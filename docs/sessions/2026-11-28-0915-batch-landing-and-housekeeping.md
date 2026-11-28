@@ -48,7 +48,7 @@ Incident: `pnpm dev` failed at first because the main checkout's `node_modules` 
 - `conflicts.spec.ts:127` is a new known occasional e2e failure (north-star Owed); one rerun of the failed job is the answer if it shows again.
 - Not recorded as run in the founder's test: Label with AI with his own provider, the coverage GeoTIFF opened in a GIS, a real tower against reference values. The real-data volume check stays open too (it needs reference figures).
 - Kept on purpose, to decide later: the five unmerged remote branches, the eleven kept local branches and the `feat/find-objects-spike` worktree.
-- Two empty folders (one under `.claude/worktrees`, one tool worktree shell) are held open by other processes and can be deleted once those close.
+- One empty former worktree folder under `.claude/worktrees` is still held open by another process and goes after a restart; the leftover tool worktree shell has been removed.
 - The main Python environment's package metadata is stale: it reports 0.24.0 although the code is 0.36.0. `uv sync --frozen` in `python/` refreshes it.
 
 ## Next session entry point
