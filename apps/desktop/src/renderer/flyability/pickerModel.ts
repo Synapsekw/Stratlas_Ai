@@ -1,15 +1,24 @@
-import type { InspectorMission, InspectorScan, InspectorSelection } from '@aio/schema';
+import {
+  SPACE_NAME_MAX,
+  uniqueSpaceName,
+  type InspectorMission,
+  type InspectorScan,
+  type InspectorSelection,
+} from '@aio/schema';
 
 type Inspection = InspectorScan['inspections'][number];
 type Flight = Inspection['flights'][number];
+type Export = InspectorMission['exports'][number];
 
 /** What is ticked: per inspection, whether it comes in and which of its flights. */
 export interface Choice {
   inspections: Readonly<Record<string, { on: boolean; flights: readonly string[] }>>;
+  /** Inspections whose flight videos are left out (the videos tick taken off). */
+  videosOff?: readonly string[];
 }
 
 /** The longest space name a selection may carry (`InspectorSelection` `space`). */
-export const SPACE_NAME_MAX = 200;
+export { SPACE_NAME_MAX };
 
 /** A flight with neither a cloud nor a path has nothing to bring in. */
 export const importable = (f: Flight): boolean => f.cloud || f.path;
@@ -34,7 +43,7 @@ export function toggleInspection(choice: Choice, scan: InspectorScan, id: string
   const all = importableIds(i);
   const full = cur.on && all.every((f) => cur.flights.includes(f));
   const next = full ? { on: false, flights: [] } : { on: true, flights: all };
-  return { inspections: { ...choice.inspections, [id]: next } };
+  return { ...choice, inspections: { ...choice.inspections, [id]: next } };
 }
 
 /** One flight; the last flight unticked unticks the inspection, a flight ticked ticks it. */
@@ -52,10 +61,27 @@ export function toggleFlight(
     ? cur.flights.filter((x) => x !== flightId)
     : [...cur.flights, flightId];
   const next = { on: flights.length > 0, flights };
-  return { inspections: { ...choice.inspections, [inspectionId]: next } };
+  return { ...choice, inspections: { ...choice.inspections, [inspectionId]: next } };
 }
 
-/** The request for `builder:import`; null when nothing is ticked. `flights` is left out for all. */
+/** The flight videos of an inspection: brought (as smaller copies), or left out. */
+export function toggleVideos(choice: Choice, id: string): Choice {
+  const off = choice.videosOff ?? [];
+  return { ...choice, videosOff: off.includes(id) ? off.filter((x) => x !== id) : [...off, id] };
+}
+
+/** Whether the flight videos of an inspection come in (the tick is on until taken off). */
+export const videosOn = (choice: Choice, id: string): boolean =>
+  !(choice.videosOff ?? []).includes(id);
+
+/** Whether the export holds a flight video of this inspection. */
+export const hasVideos = (i: Inspection): boolean =>
+  (i.videos?.main ?? 0) + (i.videos?.thermal ?? 0) > 0;
+
+/**
+ * The request for `builder:import`; null when nothing is ticked. `flights` is left out for all,
+ * and `videos` is sent only as false (the videos tick taken off an inspection that has videos).
+ */
 export function selectionOf(choice: Choice, scan: InspectorScan): InspectorSelection | null {
   const picked: InspectorSelection['inspections'] = [];
   for (const i of scan.inspections) {
@@ -65,13 +91,17 @@ export function selectionOf(choice: Choice, scan: InspectorScan): InspectorSelec
     const flights = all.filter((f) => c.flights.includes(f));
     // an inspection with flights but none ticked has nothing to bring in
     if (all.length > 0 && flights.length === 0) continue;
-    picked.push(flights.length === all.length ? { id: i.id } : { id: i.id, flights });
+    picked.push({
+      id: i.id,
+      ...(flights.length === all.length ? {} : { flights }),
+      ...(videosOn(choice, i.id) ? {} : { videos: false }),
+    });
   }
   return picked.length === 0 ? null : { inspections: picked };
 }
 
 /**
- * Every chamber's inspections as one scan, for the per-inspection ticks (inspection ids are
+ * Every export's inspections as one scan, for the per-inspection ticks (inspection ids are
  * unique across exports; a repeat of one already listed is left out).
  */
 export function flatScan(mission: InspectorMission): InspectorScan {
@@ -101,7 +131,68 @@ export function missionOfScan(path: string, scan: InspectorScan): InspectorMissi
   };
 }
 
-/** Whether all, some or none of a chamber's inspections come in. */
+/** The last folder of a path, whichever way its separators lean. */
+export function folderName(path: string): string {
+  return (
+    path
+      .replace(/[\\/]+$/, '')
+      .split(/[\\/]/)
+      .pop() ?? path
+  );
+}
+
+/** One folder however it was written: separators, a trailing one and case do not tell two apart. */
+const folderKey = (path: string): string =>
+  path
+    .replace(/[\\/]+/g, '/')
+    .replace(/\/$/, '')
+    .toLowerCase();
+
+/** Whether the export is the picked folder itself (or the picked folder lies inside it). */
+function isPicked(mission: InspectorMission, e: Export): boolean {
+  const key = folderKey(e.path);
+  return (
+    key === folderKey(mission.root) ||
+    (mission.exportAbove !== undefined && key === folderKey(mission.exportAbove))
+  );
+}
+
+/**
+ * Several folders read at once (dropped together) as the one mission the picker shows, in drop
+ * order. One folder is its own mission, untouched. With several, each dropped export is listed
+ * like an export of a folder of exports: named after its folder. An export met twice is listed
+ * once; a dropped folder that holds no export is named among the skipped folders, and what a
+ * folder of exports skipped is listed under that folder's name.
+ */
+export function mergeMissions(
+  found: readonly { path: string; mission: InspectorMission }[],
+): InspectorMission {
+  const [only] = found;
+  if (only && found.length === 1) return only.mission;
+  const exports: Export[] = [];
+  const seen = new Set<string>();
+  const folders: string[] = [];
+  let files = 0;
+  let capped = false;
+  for (const { path, mission } of found) {
+    capped ||= mission.capped;
+    if (mission.exports.length === 0) {
+      folders.push(folderName(path));
+      continue;
+    }
+    files += mission.skipped.files;
+    folders.push(...mission.skipped.folders.map((f) => `${folderName(path)}/${f}`));
+    for (const e of mission.exports) {
+      const key = folderKey(e.path);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      exports.push(isPicked(mission, e) ? { ...e, name: folderName(e.path) } : e);
+    }
+  }
+  return { root: '', exports, skipped: { folders, files }, capped };
+}
+
+/** Whether all, some or none of an export's inspections come in. */
 export function chamberTick(choice: Choice, scan: InspectorScan): 'all' | 'some' | 'none' {
   const picked = selectionOf(choice, scan)?.inspections ?? [];
   if (picked.length === 0) return 'none';
@@ -112,55 +203,157 @@ export function chamberTick(choice: Choice, scan: InspectorScan): 'all' | 'some'
   return full ? 'all' : 'some';
 }
 
-/** The whole chamber on (every inspection with every flight that has data) or off. */
+/** The whole export on (every inspection with every flight that has data) or off. */
 export function toggleChamber(choice: Choice, scan: InspectorScan): Choice {
   const on = chamberTick(choice, scan) !== 'all';
   const next = { ...choice.inspections };
   for (const i of scan.inspections)
     next[i.id] = on ? { on: true, flights: importableIds(i) } : { on: false, flights: [] };
-  return { inspections: next };
+  return { ...choice, inspections: next };
 }
 
-/** Chambers, finding photos and point clouds (flight clouds and merged models) in the mission. */
-export function missionTotals(mission: InspectorMission): {
-  chambers: number;
-  photos: number;
+/** What an import of one inspection brings, counted as the summary after the import counts it. */
+export interface Arrivals {
+  /** The ticked flights' clouds and the merged one. */
   clouds: number;
-} {
-  let photos = 0;
-  let clouds = 0;
-  for (const e of mission.exports)
-    for (const i of e.scan.inspections) {
-      photos += i.photos;
-      clouds += i.flights.filter((f) => f.cloud).length + (i.mergedCloud ? 1 : 0);
-    }
-  return { chambers: mission.exports.length, photos, clouds };
+  flightLines: number;
+  findings: number;
+  pictures: { total: number; original: number; annotated: number; thermal: number };
+  /**
+   * The flight videos, or null when there are none or they are left out. With every flight ticked
+   * the export's own count by kind and the size of the files; with some flights only, the main
+   * camera videos of those flights (the scan knows no more per flight).
+   */
+  videos: { count: number; main?: number; thermal?: number; bytes?: number } | null;
 }
 
 /**
- * The import request: the ticked chambers' folders and their inspections. A chamber found below
- * the picked folder that holds one inspection not yet imported names its new space after the
- * chamber folder (an inspection's own name is often only a date). Null when nothing is ticked.
+ * What ticking this inspection (with these flights) brings. The pictures are the original and the
+ * annotated one of each snapshot and the thermal original where the export holds one; a scan that
+ * does not say which (an older build) counts two per snapshot.
+ */
+export function arrivals(
+  i: Inspection,
+  c: { flights: readonly string[] },
+  withVideos: boolean,
+): Arrivals {
+  const usable = i.flights.filter(importable);
+  const ticked = usable.filter((f) => c.flights.includes(f.id));
+  const p = i.pictures ?? { original: i.photos, annotated: i.photos, thermal: 0 };
+  let videos: Arrivals['videos'] = null;
+  if (withVideos && i.videos && hasVideos(i)) {
+    if (ticked.length === usable.length) {
+      const { main, thermal, bytes } = i.videos;
+      videos = { count: main + thermal, main, thermal, bytes };
+    } else {
+      const count = ticked.filter((f) => (f.videos ?? 0) > 0).length;
+      videos = count > 0 ? { count } : null;
+    }
+  }
+  return {
+    clouds: ticked.filter((f) => f.cloud).length + (i.mergedCloud ? 1 : 0),
+    flightLines: ticked.filter((f) => f.path).length,
+    findings: i.findings,
+    pictures: { total: p.original + p.annotated + p.thermal, ...p },
+    videos,
+  };
+}
+
+/** The points of interest of an export that no snapshot names: the import leaves them out. */
+export function leftOutPois(scan: InspectorScan): number {
+  return scan.inspections.reduce((n, i) => n + (i.poisWithoutSnapshot ?? 0), 0);
+}
+
+/** Everything the folder holds that an import can bring, with every inspection and flight ticked. */
+export function missionTotals(mission: InspectorMission): {
+  spaces: number;
+  clouds: number;
+  flightLines: number;
+  findings: number;
+  pictures: number;
+  videos: number;
+} {
+  const out = { spaces: 0, clouds: 0, flightLines: 0, findings: 0, pictures: 0, videos: 0 };
+  for (const i of flatScan(mission).inspections) {
+    const a = arrivals(i, { flights: importableIds(i) }, true);
+    out.spaces += 1;
+    out.clouds += a.clouds;
+    out.flightLines += a.flightLines;
+    out.findings += a.findings;
+    out.pictures += a.pictures.total;
+    out.videos += a.videos?.count ?? 0;
+  }
+  return out;
+}
+
+/** The name a new space gets, and whether it had to be changed to stay the only one of its name. */
+export interface SpacePlan {
+  name: string;
+  renamed: boolean;
+}
+
+/**
+ * The name of the space each inspection that has none yet gets, by the one naming rule of the
+ * import (`uniqueSpaceName`): the name of the export's folder for the sole inspection of an export
+ * found below the picked folder (an inspection's own name is often only a date), else the
+ * inspection's name, made distinct from the spaces the project already has (`taken`) and from the
+ * ticked inspections before it. An inspection that is a space already has no entry: it merges
+ * into its space, under that space's name.
+ */
+export function spaceNames(
+  choice: Choice,
+  mission: InspectorMission,
+  taken: readonly string[],
+): Map<string, SpacePlan> {
+  const out = new Map<string, SpacePlan>();
+  const used = [...taken];
+  const seen = new Set<string>();
+  for (const e of mission.exports) {
+    const picked = isPicked(mission, e);
+    const sole = e.scan.inspections.length === 1 ? e.scan.inspections[0] : undefined;
+    const ticked = new Set((selectionOf(choice, e.scan)?.inspections ?? []).map((i) => i.id));
+    for (const i of e.scan.inspections) {
+      if (seen.has(i.id)) continue;
+      seen.add(i.id);
+      if (i.importedAs !== null) continue;
+      const base =
+        (!picked && sole?.id === i.id ? e.name : i.name).trim() || `Inspection ${i.id.slice(0, 8)}`;
+      const name = uniqueSpaceName(base, used, folderName(e.path));
+      out.set(i.id, { name, renamed: name !== base.slice(0, SPACE_NAME_MAX) });
+      if (ticked.has(i.id)) used.push(name);
+    }
+  }
+  return out;
+}
+
+/**
+ * The import request: the ticked exports' folders and their inspections. A new space is asked for
+ * by name where the import would not give that name by itself: the sole inspection of an export
+ * found below the picked folder (named after the export's folder), and a name that had to be made
+ * distinct (`spaceNames`). Null when nothing is ticked.
  */
 export function missionRequest(
   choice: Choice,
   mission: InspectorMission,
+  taken: readonly string[] = [],
 ): { paths: string[]; inspector: InspectorSelection } | null {
   const paths: string[] = [];
   const picked: InspectorSelection['inspections'] = [];
-  const taken = new Set<string>();
+  const sent = new Set<string>();
+  const names = spaceNames(choice, mission, taken);
   for (const e of mission.exports) {
     const sel = selectionOf(choice, e.scan);
     if (!sel) continue;
-    const own = e.path === mission.root;
+    const own = isPicked(mission, e);
     const sole = e.scan.inspections.length === 1 ? e.scan.inspections[0] : undefined;
-    const fresh = sel.inspections.filter((i) => !taken.has(i.id));
+    const fresh = sel.inspections.filter((i) => !sent.has(i.id));
     if (fresh.length === 0) continue;
     paths.push(e.path);
     for (const i of fresh) {
-      taken.add(i.id);
-      const named = !own && sole?.id === i.id && sole.importedAs === null;
-      picked.push(named ? { ...i, space: e.name.slice(0, SPACE_NAME_MAX).trim() } : i);
+      sent.add(i.id);
+      const plan = names.get(i.id);
+      const named = plan !== undefined && ((!own && sole?.id === i.id) || plan.renamed);
+      picked.push(named ? { ...i, space: plan.name } : i);
     }
   }
   return picked.length === 0 ? null : { paths, inspector: { inspections: picked } };

@@ -7,31 +7,50 @@ import { builder } from '../builder/state';
 import { bridge } from '../shell';
 import {
   flatScan,
+  folderName,
   initialChoice,
+  mergeMissions,
   missionOfScan,
   missionRequest,
   toggleChamber,
   toggleFlight,
   toggleInspection,
+  toggleVideos,
   type Choice,
 } from './pickerModel';
 
 export { isInspectorUiOn } from './flag';
 
 interface PickerState {
-  /** The folder being chosen from (an export or a mission folder); null while closed. */
+  /**
+   * The folder being chosen from (an export or a folder of exports; the first of several dropped
+   * together); null while closed.
+   */
   path: string | null;
-  /** Every export found in it; null when the picker was opened on one bare scan (tests). */
+  /** The folders are being read: the picker is open and says so, with nothing to tick yet. */
+  reading: boolean;
+  /** Every export found; null when the picker was opened on one bare scan (tests). */
   mission?: InspectorMission | null;
-  /** All the chambers' inspections as one scan (the per-inspection ticks). */
+  /** All the exports' inspections as one scan (the per-inspection ticks). */
   scan: InspectorScan | null;
   choice: Choice | null;
+  /** The names of the spaces the project already has: a new space gets none of them. */
+  taken: readonly string[];
 }
 
-const CLOSED: PickerState = { path: null, mission: null, scan: null, choice: null };
+const CLOSED: PickerState = {
+  path: null,
+  reading: false,
+  mission: null,
+  scan: null,
+  choice: null,
+  taken: [],
+};
 
 /** The mission the picker shows: the one scanned, or the bare scan as a mission of one. */
-export function pickerMission(s: PickerState): InspectorMission | null {
+export function pickerMission(
+  s: Pick<PickerState, 'path' | 'mission' | 'scan'>,
+): InspectorMission | null {
   if (s.mission) return s.mission;
   return s.path !== null && s.scan ? missionOfScan(s.path, s.scan) : null;
 }
@@ -42,48 +61,99 @@ export const usePicker = <T>(select: (s: PickerState) => T): T => useStore(picke
 /** The latest request wins: a scan that comes back after a newer open or a close is dropped. */
 let ticket = 0;
 
+/** One folder however it was written, so the same folder dropped twice is read once. */
+const sameFolder = (p: string) =>
+  p
+    .replace(/[\\/]+/g, '/')
+    .replace(/\/$/, '')
+    .toLowerCase();
+
 /**
- * Read the folder for exports and open the picker on what it found (an empty picker says no
- * export was found, with a hint). A failed read says so and opens nothing; exports without any
+ * Read the folder, or every folder of several dropped together, for exports and open ONE picker
+ * on all that was found. The picker opens at once and says it is reading; a large export takes a
+ * while. A folder with no export says so in the picker with a hint (among several: it is listed
+ * as skipped). A read that fails says so: alone it closes the picker, among several the rest is
+ * still offered and the notice names the folders that could not be read. Exports without any
  * inspection say so in a notice.
  */
-export async function openInspectorPicker(path: string): Promise<void> {
-  const mine = ++ticket;
-  const r = await bridge.call('builder:inspectorScan', {
-    projectId: workspace.getState().project?.id ?? null,
-    path,
+export async function openInspectorPicker(from: string | readonly string[]): Promise<void> {
+  const seen = new Set<string>();
+  const paths = (typeof from === 'string' ? [from] : from).filter((p) => {
+    const key = sameFolder(p);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
   });
-  if (mine !== ticket) return;
-  if (!r.ok || !r.value.ok) {
-    const detail = !r.ok ? r.error : r.value.ok ? '' : r.value.error;
+  const first = paths[0];
+  if (first === undefined) return;
+  const mine = ++ticket;
+  const project = workspace.getState().project;
+  const taken = (project?.manifest.spaces ?? []).map((s) => s.name);
+  picker.setState({ ...CLOSED, path: first, reading: true });
+  const found: { path: string; mission: InspectorMission }[] = [];
+  const failed: { path: string; detail: string }[] = [];
+  // one after the other: the folders often sit on one slow drive
+  for (const path of paths) {
+    let detail: string;
+    try {
+      const r = await bridge.call('builder:inspectorScan', {
+        projectId: project?.id ?? null,
+        path,
+      });
+      if (mine !== ticket) return;
+      if (r.ok && r.value.ok) {
+        found.push({ path, mission: r.value.mission });
+        continue;
+      }
+      detail = !r.ok ? r.error : r.value.ok ? '' : r.value.error;
+    } catch (e) {
+      if (mine !== ticket) return;
+      detail = e instanceof Error ? e.message : String(e);
+    }
+    failed.push({ path, detail });
+  }
+  if (failed.length > 0) {
+    // alone: the reason main gave; among several: which folders, then the first reason
+    const detail =
+      paths.length === 1
+        ? (failed[0]?.detail ?? '')
+        : [failed.map((f) => folderName(f.path)).join(', '), failed[0]?.detail ?? '']
+            .filter((x) => x !== '')
+            .join(': ');
     toast(t('fly.picker.scanFailed'), {
       tone: 'error',
       ...(detail ? { detail } : {}),
       testId: 'inspector-scan-failed',
     });
+  }
+  if (found.length === 0) {
+    picker.setState(CLOSED);
     return;
   }
-  const mission = r.value.mission;
+  const mission = mergeMissions(found);
   const scan = flatScan(mission);
   if (mission.exports.length > 0 && scan.inspections.length === 0) {
+    picker.setState(CLOSED);
     toast(t('fly.picker.none'), { tone: 'warn', testId: 'inspector-none' });
     return;
   }
-  picker.setState({ path, mission, scan, choice: initialChoice(scan) });
+  picker.setState({
+    path: first,
+    reading: false,
+    mission,
+    scan,
+    choice: initialChoice(scan),
+    taken,
+  });
 }
 
 /**
  * Inspector exports dropped into an open project without a choice (`builder/state.ts` hands over
- * every one of them, in drop order). The first is asked and a notice says to drop the others
- * again afterwards. What happens with several is decided here and nowhere else (the one picker
- * for any number of dropped folders is T5 of the confined-space plan).
+ * every one of them, in drop order): one picker lists them all, each as a space named after its
+ * folder, as a folder of exports is listed. None is left for a second drop.
  */
 export async function openDroppedExports(paths: readonly string[]): Promise<void> {
-  const first = paths[0];
-  if (first === undefined) return;
-  if (paths.length > 1)
-    toast(t('fly.picker.more', { count: paths.length - 1 }), { testId: 'flyability-more' });
-  await openInspectorPicker(first);
+  await openInspectorPicker(paths);
 }
 
 export function closeInspectorPicker(): void {
@@ -96,7 +166,7 @@ export function toggleInspectionTick(id: string): void {
   if (scan && choice) picker.setState({ choice: toggleInspection(choice, scan, id) });
 }
 
-/** A chamber's tick: all its inspections on, or off. */
+/** An export's tick: all its inspections on, or off. */
 export function toggleChamberTick(path: string): void {
   const s = picker.getState();
   const e = pickerMission(s)?.exports.find((x) => x.path === path);
@@ -109,16 +179,22 @@ export function toggleFlightTick(inspectionId: string, flightId: string): void {
     picker.setState({ choice: toggleFlight(choice, scan, inspectionId, flightId) });
 }
 
+/** The flight videos of an inspection: brought, or left out. */
+export function toggleVideosTick(inspectionId: string): void {
+  const { choice } = picker.getState();
+  if (choice) picker.setState({ choice: toggleVideos(choice, inspectionId) });
+}
+
 /** Send the choice to the import and close the picker; the import runs and reports as any other. */
 export async function confirmInspectorPicker(): Promise<void> {
   const state = picker.getState();
   const mission = pickerMission(state);
-  if (!mission || !state.choice) return;
-  const request = missionRequest(state.choice, mission);
+  if (state.reading || !mission || !state.choice) return;
+  const request = missionRequest(state.choice, mission, state.taken);
   if (request === null) return;
   closeInspectorPicker();
   try {
-    // the ticked chambers' own folders: each becomes its own job, one after the other
+    // the ticked exports' own folders: each becomes its own job, one after the other
     await builder.getState().importFiles(request.paths, undefined, {
       inspector: request.inspector,
     });

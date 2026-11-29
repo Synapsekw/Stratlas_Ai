@@ -660,10 +660,35 @@ describe('shell store', () => {
     const s = createShellStore(bridge, createWorkspace());
     await s.getState().addFolders(['D:/plain', 'D:/exp', 'D:/later']);
     fly.on = false;
-    // the picker is open on the export: the folder after it is not added behind it
+    // the picker is open on the export: the folder after it is not added behind it, and it is
+    // not left out in silence either: the one picker reads it with the export
     expect(added).toEqual(['D:/plain', 'D:/exp']);
     expect(fly.open).toHaveBeenCalledTimes(1);
+    expect(fly.open).toHaveBeenCalledWith(['D:/exp', 'D:/later']);
     expect(s.getState().libraryError).toBeNull();
+  });
+
+  it('several exports dropped on the library make one project and open one picker', async () => {
+    fly.on = true;
+    fly.open.mockClear();
+    const added: string[] = [];
+    const { bridge, calls } = fakeBridge({
+      'library:add': (req: unknown) => {
+        added.push((req as { path: string }).path);
+        return { ok: true, entry: exportEntry };
+      },
+      'library:list': () => [exportEntry],
+      'library:folders': () => ({ ok: true, folders: [] }),
+      'project:open': () => ({ ok: true, id: 'p-export', root: entry.path, manifest, issues: [] }),
+    });
+    const s = createShellStore(bridge, createWorkspace());
+    await s.getState().addFolders(['D:/Room A', 'D:/Room B', 'D:/Room C']);
+    fly.on = false;
+    // one project, for the first; the others join its picker instead of making their own
+    expect(added).toEqual(['D:/Room A']);
+    expect(calls.filter((c) => c.channel === 'project:open')).toHaveLength(1);
+    expect(fly.open).toHaveBeenCalledTimes(1);
+    expect(fly.open).toHaveBeenCalledWith(['D:/Room A', 'D:/Room B', 'D:/Room C']);
   });
 
   it('a drop the library refuses says why on the library', async () => {

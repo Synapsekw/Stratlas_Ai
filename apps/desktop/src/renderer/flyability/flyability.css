@@ -169,3 +169,94 @@
   color: var(--fg-2);
   max-width: 65ch;
 }
+/* the picker is open and the folder is still being read */
+.fly-reading {
+  margin: 0;
+  padding: var(--sp-6) 0;
+  font-size: var(--t-13);
+  color: var(--fg-2);
+}
+.fly-read-from,
+.fly-never {
+  margin: 0;
+  font-size: var(--t-12);
+  color: var(--fg-3);
+  overflow-wrap: anywhere;
+}
+.fly-insp-note,
+.fly-insp-warn {
+  margin: var(--sp-1) 0 0 var(--sp-6);
+  font-size: var(--t-12);
+  color: var(--warn-ink);
+  overflow-wrap: anywhere;
+}
+.fly-insp-desc {
+  margin: var(--sp-1) 0 0 var(--sp-6);
+  font-size: var(--t-12);
+  color: var(--fg-2);
+  max-width: 75ch;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.fly-insp-desc-label,
+.fly-leftout-label {
+  color: var(--fg-3);
+}
+/* what will arrive: a label, then one item per kind; long items wrap as a whole */
+.fly-arrive {
+  margin: var(--sp-3) 0 0 var(--sp-6);
+  padding: var(--sp-3) var(--sp-4);
+  border-radius: var(--r-4);
+  background: var(--bg-2);
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--sp-1) var(--sp-5);
+}
+.fly-arrive-label {
+  font-size: var(--t-12);
+  color: var(--fg-3);
+}
+.fly-arrive-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-5);
+  font-size: var(--t-13);
+  color: var(--fg-0);
+  font-variant-numeric: tabular-nums;
+}
+.fly-arrive-list li[data-kind='no-videos'] {
+  color: var(--fg-3);
+}
+/* an inspection that is not ticked brings nothing: its list is what it would bring */
+.fly-arrive[data-off='true'] .fly-arrive-list {
+  color: var(--fg-3);
+}
+.fly-videos {
+  margin: var(--sp-3) 0 0 var(--sp-6);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-1) var(--sp-4);
+  font-size: var(--t-13);
+  color: var(--fg-1);
+}
+.fly-videos-label {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+.fly-videos-hint {
+  font-size: var(--t-12);
+  color: var(--fg-3);
+}
+.fly-leftout {
+  margin: 0;
+  font-size: var(--t-12);
+  color: var(--fg-2);
+}

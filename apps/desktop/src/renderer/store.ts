@@ -202,7 +202,8 @@ export interface ShellActions {
   /**
    * Folders (or packages) dropped on the library with no project open: each is added as Add
    * project folder adds it, in turn, until one opens a project (an Inspector export, whose picker
-   * then asks what to bring in).
+   * then asks what to bring in). The folders after that one are read by the same picker: further
+   * exports are listed with the first, anything else is named there as left out.
    */
   addFolders: (paths: readonly string[]) => Promise<void>;
   /**
@@ -350,10 +351,13 @@ export function createShellStore(
   };
   /**
    * A folder (or package) into the library, as Add project folder adds it. An Inspector export or
-   * mission folder makes its project, which opens, and the picker (one read of the folder, against
-   * that project) asks what to bring in: true then.
+   * folder of exports makes its project, which opens, and the picker (one read of the folder,
+   * against that project) asks what to bring in: true then. `rest` are the folders dropped with it
+   * and not added yet: the same one picker reads them too, so several exports dropped together
+   * make one project and one choice, and a folder among them that holds no export is named in the
+   * picker as left out. None is dropped in silence.
    */
-  async function addFolder(path: string): Promise<boolean> {
+  async function addFolder(path: string, rest: readonly string[] = []): Promise<boolean> {
     const { getState: get, setState: set } = store;
     const added = await bridge.call('library:add', { path });
     if (!added.ok) {
@@ -376,7 +380,7 @@ export function createShellStore(
     // the picker imports into the open project: not asked when it did not open
     if (get().openError !== null || get().unlock !== null) return false;
     const { openInspectorPicker } = await import('./flyability/pickerStore');
-    await openInspectorPicker(path);
+    await openInspectorPicker(rest.length > 0 ? [path, ...rest] : path);
     return true;
   }
 
@@ -614,7 +618,7 @@ export function createShellStore(
     },
 
     addFolders: async (paths) => {
-      for (const p of paths) if (await addFolder(p)) return;
+      for (const [k, p] of paths.entries()) if (await addFolder(p, paths.slice(k + 1))) return;
     },
 
     revealProject: async (entry) => {

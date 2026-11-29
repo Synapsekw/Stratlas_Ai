@@ -5,13 +5,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const h = vi.hoisted(() => ({
   call: vi.fn(),
   importFiles: vi.fn(() => Promise.resolve()),
+  spaces: [] as { name: string }[],
 }));
 vi.mock('../shell', () => ({ bridge: { call: h.call } }));
 vi.mock('../builder/state', () => ({
   builder: { getState: () => ({ importFiles: h.importFiles }) },
 }));
 vi.mock('@aio/workspace', () => ({
-  workspace: { getState: () => ({ project: { id: 'p1' } }) },
+  workspace: {
+    getState: () => ({ project: { id: 'p1', manifest: { spaces: h.spaces } } }),
+  },
 }));
 
 import {
@@ -22,6 +25,7 @@ import {
   picker,
   toggleChamberTick,
   toggleFlightTick,
+  toggleVideosTick,
 } from './pickerStore';
 
 const scan: InspectorScan = {
@@ -54,6 +58,7 @@ const one = (sc: InspectorScan): InspectorMission => ({
 beforeEach(() => {
   h.call.mockReset();
   h.importFiles.mockClear();
+  h.spaces = [];
   clearToasts();
   closeInspectorPicker();
 });
@@ -69,14 +74,76 @@ describe('exports dropped into an open project', () => {
     expect(toastQueue()).toEqual([]);
   });
 
-  it('several: the first is asked and a notice says to drop the others again', async () => {
-    found();
-    await openDroppedExports(['/drops/one', '/drops/two', '/drops/three']);
-    expect(picker.getState().path).toBe('/drops/one');
-    expect(h.call).toHaveBeenCalledTimes(1);
-    expect(toastQueue().map((x) => x.message)).toEqual([
-      'Choose from this export first, then drop the other 2 again. To take every export at once, pick the folder that holds them with Flyability Inspector export.',
+  /** Each dropped folder is an export of one inspection, named after the folder's last letter. */
+  const eachItsOwn = () => {
+    h.call.mockImplementation((_channel: string, req: { path: string }) => {
+      const id = req.path.slice(-1);
+      const sc = { ...scan, root: req.path, inspections: [{ ...scan.inspections[0], id }] };
+      return Promise.resolve({
+        ok: true,
+        value: {
+          ok: true,
+          mission: {
+            root: req.path,
+            exports: [{ path: req.path, name: 'A', scan: sc }],
+            skipped: { folders: [], files: 0 },
+            capped: false,
+          },
+        },
+      });
+    });
+  };
+
+  it('three dropped exports open one picker with three spaces', async () => {
+    eachItsOwn();
+    await openDroppedExports(['/drops/Room a', '/drops/Room b', '/drops/Room c']);
+    expect(h.call).toHaveBeenCalledTimes(3);
+    const s = picker.getState();
+    expect(s.reading).toBe(false);
+    expect(s.mission?.exports.map((e) => e.path)).toEqual([
+      '/drops/Room a',
+      '/drops/Room b',
+      '/drops/Room c',
     ]);
+    expect(s.scan?.inspections.map((i) => i.id)).toEqual(['a', 'b', 'c']);
+    // nothing is put off to a second drop
+    expect(toastQueue()).toEqual([]);
+    await confirmInspectorPicker();
+    expect(h.importFiles).toHaveBeenCalledWith(
+      ['/drops/Room a', '/drops/Room b', '/drops/Room c'],
+      undefined,
+      {
+        inspector: {
+          inspections: [
+            { id: 'a', space: 'Room a' },
+            { id: 'b', space: 'Room b' },
+            { id: 'c', space: 'Room c' },
+          ],
+        },
+      },
+    );
+  });
+
+  it('one of several that cannot be read is named, and the others are still offered', async () => {
+    eachItsOwn();
+    h.call.mockImplementationOnce(() =>
+      Promise.resolve({ ok: true, value: { ok: false, error: 'no access' } }),
+    );
+    await openDroppedExports(['/drops/Room a', '/drops/Room b']);
+    expect(picker.getState().mission?.exports.map((e) => e.path)).toEqual(['/drops/Room b']);
+    expect(toastQueue().map((x) => [x.tone, x.message, x.detail])).toEqual([
+      [
+        'error',
+        'Could not open this folder as a Flyability Inspector export.',
+        'Room a: no access',
+      ],
+    ]);
+  });
+
+  it('the same folder dropped twice is read once', async () => {
+    eachItsOwn();
+    await openDroppedExports(['D:\\drops\\Room a', 'd:/drops/room a/']);
+    expect(h.call).toHaveBeenCalledTimes(1);
   });
 
   it('none: nothing opens', async () => {
@@ -126,6 +193,47 @@ describe('inspector picker store', () => {
     expect(toastQueue().map((x) => [x.tone, x.message, x.detail])).toEqual([
       ['error', 'Could not start the import.', 'disk gone'],
     ]);
+  });
+
+  it('says it is reading while the folder is read, and cannot import yet', async () => {
+    let done: (v: unknown) => void = () => undefined;
+    h.call.mockReturnValue(new Promise((r) => (done = r)));
+    const p = openInspectorPicker('/exp');
+    expect(picker.getState()).toMatchObject({ path: '/exp', reading: true, choice: null });
+    await confirmInspectorPicker();
+    expect(h.importFiles).not.toHaveBeenCalled();
+    done({ ok: true, value: { ok: true, mission: one(scan) } });
+    await p;
+    expect(picker.getState()).toMatchObject({ path: '/exp', reading: false });
+    expect(picker.getState().choice).not.toBeNull();
+  });
+
+  it('a read that throws closes the picker and says so', async () => {
+    h.call.mockRejectedValue(new Error('bridge gone'));
+    await openInspectorPicker('/exp');
+    expect(picker.getState().path).toBeNull();
+    expect(toastQueue().map((x) => [x.tone, x.detail])).toEqual([['error', 'bridge gone']]);
+  });
+
+  it('a name the project already has is sent made distinct', async () => {
+    h.spaces = [{ name: 'A' }];
+    h.call.mockResolvedValue({ ok: true, value: { ok: true, mission: one(scan) } });
+    await openInspectorPicker('/drops/exp');
+    expect(picker.getState().taken).toEqual(['A']);
+    await confirmInspectorPicker();
+    expect(h.importFiles).toHaveBeenCalledWith(['/exp'], undefined, {
+      inspector: { inspections: [{ id: 'a', space: 'A (exp)' }] },
+    });
+  });
+
+  it('the videos tick taken off is sent with the inspection', async () => {
+    h.call.mockResolvedValue({ ok: true, value: { ok: true, mission: one(scan) } });
+    await openInspectorPicker('/exp');
+    toggleVideosTick('a');
+    await confirmInspectorPicker();
+    expect(h.importFiles).toHaveBeenCalledWith(['/exp'], undefined, {
+      inspector: { inspections: [{ id: 'a', videos: false }] },
+    });
   });
 
   it('a scan that comes back after a close opens nothing', async () => {
