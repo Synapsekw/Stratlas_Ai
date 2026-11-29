@@ -923,9 +923,23 @@ def test_the_result_counts_what_arrived_and_what_was_left_out(tmp_path, exports)
             "thumbnails": 4,
             "invalidPoses": 0,
         },
+        # flight A's one video file is planned (it is empty here, so its size is 0); flight B
+        # has none. The copy is made after the import, by flyability.videos.
+        "videos": {
+            "main": 1,
+            "thermal": 0,
+            "bytes": 0,
+            "missing": 1,
+            "copies": [
+                {
+                    "flight": syn.flight_ids[0],
+                    "kind": "main",
+                    "layer": f"{space['id']}-{syn.flight_ids[0][:8]}-video",
+                    "state": "waiting",
+                }
+            ],
+        },
     }
-    # no video is brought by this step, so the summary names none (absent: not brought)
-    assert "videos" not in summary
     # the counts are those of the findings the space holds
     f = summary["findings"]
     assert f["unrated"] == sum(1 for i in issues if i["severity"] == "uncertain")

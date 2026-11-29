@@ -15,6 +15,7 @@ from .detect.pipeline import DetectVlm
 from .drawing.pipeline import DrawingImport
 from .engineer.pipeline import ModelEvidence
 from .flyability.pipeline import FlyabilityImport
+from .flyability.video import FlyabilityVideos
 from .geodesy.calibration import GeoCalibration
 from .haul.analyse import HaulAnalyse
 from .hydro.flood import HydroFlood
@@ -85,6 +86,7 @@ def all_pipelines() -> dict[str, Pipeline]:
         BentleyImport(),
         # Flyability Inspector export (pipeline pack 0.31.0)
         FlyabilityImport(),
+        FlyabilityVideos(),
         TilesMesh(),
         TilesCloud(),
         ImageryPack(),

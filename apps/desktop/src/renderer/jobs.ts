@@ -112,6 +112,8 @@ const MANIFEST_WRITERS: ReadonlySet<string> = new Set([
   'bentley.import',
   // Flyability Inspector: spaces, a photos layer, clouds, paths and findings
   'flyability.import',
+  // the flight videos of an Inspector import: each finished copy becomes a video layer
+  'flyability.videos',
   // M10 photo products: ortho, DSM, DTM, cloud and mesh layers of a run. `photo.align` and
   // `photo.georef` write only their run folder, the tiles jobs `tilesets.json` (TILESET_WRITERS)
   // and the pack jobs the data folder, so none of them reloads the manifest.
@@ -827,6 +829,8 @@ export const FORMS: Record<PipelineName, Field[]> = {
       help: 'The folder a Flyability Inspector export wrote. Read only.',
     },
   ],
+  // Started by the app when an Inspector import ends, never from this form
+  'flyability.videos': [],
   'bentley.import': [
     {
       key: 'xml',

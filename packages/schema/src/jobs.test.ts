@@ -43,6 +43,17 @@ describe('pipeline params', () => {
     expect(params.safeParse({ ...valid, inspections: [] }).success).toBe(false);
   });
 
+  it('flyability.videos params name the export and its inspections', () => {
+    const params = pipelineParams('flyability.videos');
+    expect(params.safeParse({ src: 'E:/exports/inspection', inspections: ['i1'] }).success).toBe(
+      true,
+    );
+    expect(params.safeParse({ src: 'E:/exports/inspection', inspections: [] }).success).toBe(false);
+    expect(
+      params.safeParse({ src: 'E:/exports/inspection', inspections: ['i1'], extra: 1 }).success,
+    ).toBe(false);
+  });
+
   it('accepts the cameras params the app sends and refuses unknown keys', () => {
     const p = pipelineParams('aik.cameras');
     expect(
@@ -102,6 +113,7 @@ describe('pipeline params', () => {
       'opf.export',
       'bentley.import',
       'flyability.import',
+      'flyability.videos',
       'tiles.mesh',
       'tiles.cloud',
       'packs.imagery',

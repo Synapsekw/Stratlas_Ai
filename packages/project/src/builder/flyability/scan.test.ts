@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { writeInspectorFixture, FIXTURE_EMAIL } from './fixture';
-import { byCodePoint, scanInspectorExport } from './scan';
+import { byCodePoint, scanInspectorExport, splitVideos } from './scan';
 
 let dir: string;
 beforeEach(async () => {
@@ -222,7 +222,35 @@ describe('scanInspectorExport, what will arrive', () => {
     const insp = (await scanInspectorExport(dir, null)).inspections[0];
     expect(insp?.videos).toEqual({ main: 1, thermal: 1, bytes: 1700 });
     expect(insp?.flights.find((f) => f.id === a)?.videos).toBe(2);
+    expect(insp?.flights.find((f) => f.id === a)?.thermalVideo).toBe(true);
     expect(insp?.flights.find((f) => f.id === b)?.videos).toBe(0);
+    expect(insp?.flights.find((f) => f.id === b)?.thermalVideo).toBeUndefined();
+  });
+
+  it('takes as videos what the import takes: the shared cases', async () => {
+    const shared = JSON.parse(
+      await readFile(join(import.meta.dirname, '__fixtures__', 'video-files.json'), 'utf8'),
+    ) as { cases: { what: string; names: string[]; main: string[]; thermal: string | null }[] };
+    expect(shared.cases.length).toBeGreaterThan(5);
+    for (const c of shared.cases)
+      expect(splitVideos(c.names), c.what).toEqual({ main: c.main, thermal: c.thermal });
+  });
+
+  it('does not count other video formats, stray copies or a second thermal file', async () => {
+    const ids = await writeInspectorFixture(dir);
+    const [a = ''] = ids.flightIds;
+    const put = (name: string, size: number) =>
+      writeFile(join(dir, 'flights', a, name), 'x'.repeat(size));
+    await put('000_0001.MOV', 1000);
+    await put('._000_0001.MOV', 4096);
+    await put('000_0001.m4v', 300);
+    await put('000_0001.avi', 300);
+    await put('000_0001.mkv', 300);
+    await put('a_thermal.mp4', 200);
+    await put('b_thermal.mp4', 50);
+    const insp = (await scanInspectorExport(dir, null)).inspections[0];
+    expect(insp?.videos).toEqual({ main: 1, thermal: 1, bytes: 1200 });
+    expect(insp?.flights.find((f) => f.id === a)?.videos).toBe(1);
   });
 
   it('reads the description, and when a flight started and how long it lasted', async () => {
@@ -380,8 +408,11 @@ describe('scanInspectorExport against the import (the committed Python fixture)'
         f.durationS ?? null,
       ]),
     );
-    // the videos: the export holds one, the import brings none and its summary names none
+    // the videos: the items the picker counts are the items the import planned, with their size
     expect((insp.videos?.main ?? 0) + (insp.videos?.thermal ?? 0)).toBeGreaterThan(0);
-    expect(summary.videos).toBeUndefined();
+    expect(summary.videos).toMatchObject({ ...insp.videos });
+    expect(summary.videos?.copies).toHaveLength(
+      (insp.videos?.main ?? 0) + (insp.videos?.thermal ?? 0),
+    );
   });
 });

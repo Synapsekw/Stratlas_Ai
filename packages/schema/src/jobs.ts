@@ -75,6 +75,8 @@ export const PipelineName = z.enum([
   'bentley.import',
   // Flyability Inspector export (31 Oct 2026)
   'flyability.import',
+  // the smaller copies of an Inspector import's flight videos (29 Nov 2026)
+  'flyability.videos',
   'tiles.mesh',
   'tiles.cloud',
   'packs.imagery',
@@ -259,6 +261,12 @@ export const PIPELINES: readonly { name: PipelineName; title: string; descriptio
     title: 'Flyability Inspector import',
     description:
       'Clouds, flight lines and findings from an Inspector export, one space per inspection.',
+  },
+  {
+    name: 'flyability.videos',
+    title: 'Flight videos',
+    description:
+      'A smaller copy of each flight video of an Inspector import, made in the background.',
   },
   {
     name: 'tiles.mesh',
@@ -888,6 +896,20 @@ export const FlyabilityImportParams = z
   })
   .strict();
 
+/**
+ * `flyability.videos` (python `aio_pipelines/flyability/video.py`, 29 Nov 2026): the smaller
+ * copies of the flight videos an import planned. The app starts it when `flyability.import`
+ * ends; the originals in `src` are only read.
+ */
+export const FlyabilityVideosParams = z
+  .object({
+    /** The Inspector export folder (absolute). Read only. */
+    src: z.string().min(1),
+    /** The inspections whose planned videos are copied. */
+    inspections: z.array(z.string().min(1)).min(1),
+  })
+  .strict();
+
 /** `opf.export` (python `aio_pipelines/opf/exporter.py`, G5). */
 export const OpfExportParams = z
   .object({
@@ -1383,6 +1405,7 @@ const PARAMS = {
   'opf.export': OpfExportParams,
   'bentley.import': BentleyImportParams,
   'flyability.import': FlyabilityImportParams,
+  'flyability.videos': FlyabilityVideosParams,
   'tiles.mesh': TilesMeshParams,
   'tiles.cloud': TilesCloudParams,
   'packs.imagery': ImageryPackParams,

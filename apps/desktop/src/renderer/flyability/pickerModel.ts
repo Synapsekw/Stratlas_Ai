@@ -64,15 +64,6 @@ export function toggleFlight(
   return { ...choice, inspections: { ...choice.inspections, [inspectionId]: next } };
 }
 
-/**
- * Whether an import brings the flight videos. Not yet: `flyability.import` counts them and brings
- * none, and its summary says so (`fly.summary.noVideos`). While this is off the picker offers no
- * videos tick, lists no video among what will arrive, counts none in its totals and says in the
- * summary's words that they are not brought. The task that brings the videos turns it on; the
- * model below (`toggleVideos`, `arrivals` with videos, `videos: false` in the request) is ready.
- */
-export const VIDEOS_ARRIVE = false as boolean;
-
 /** The flight videos of an inspection: brought (as smaller copies), or left out. */
 export function toggleVideos(choice: Choice, id: string): Choice {
   const off = choice.videosOff ?? [];
@@ -244,7 +235,7 @@ export interface Arrivals {
 export function arrivals(
   i: Inspection,
   c: { flights: readonly string[] },
-  withVideos: boolean,
+  withVideos = true,
 ): Arrivals {
   const usable = i.flights.filter(importable);
   const ticked = usable.filter((f) => c.flights.includes(f.id));
@@ -255,7 +246,10 @@ export function arrivals(
       const { main, thermal, bytes } = i.videos;
       videos = { count: main + thermal, main, thermal, bytes };
     } else {
-      const count = ticked.filter((f) => (f.videos ?? 0) > 0).length;
+      // one item per flight and camera, as the import plans them
+      const count =
+        ticked.filter((f) => (f.videos ?? 0) > 0).length +
+        ticked.filter((f) => f.thermalVideo === true).length;
       videos = count > 0 ? { count } : null;
     }
   }
@@ -289,7 +283,7 @@ export function missionTotals(mission: InspectorMission): {
 } {
   const out = { spaces: 0, clouds: 0, flightLines: 0, findings: 0, pictures: 0, videos: 0 };
   for (const i of flatScan(mission).inspections) {
-    const a = arrivals(i, { flights: importableIds(i) }, VIDEOS_ARRIVE);
+    const a = arrivals(i, { flights: importableIds(i) });
     out.spaces += 1;
     out.clouds += a.clouds;
     out.flightLines += a.flightLines;

@@ -452,6 +452,20 @@
             "annotated": 4,
             "original": 4,
             "thermal": 4
+          },
+          "videos": {
+            "bytes": 0,
+            "copies": [
+              {
+                "flight": "389eef2f-79d0-4d1d-bf42-840f356fdc04",
+                "kind": "main",
+                "layer": "fly-bbdc79ef-389eef2f-video",
+                "state": "waiting"
+              }
+            ],
+            "main": 1,
+            "missing": 1,
+            "thermal": 0
           }
         }
       }

@@ -197,6 +197,8 @@ export const InspectorScan = z.object({
           durationS: z.number().nonnegative().optional(),
           /** Main camera video files of the flight (one or two; 0 or absent: none). */
           videos: z.number().int().nonnegative().optional(),
+          /** The flight has a thermal camera video (29 Nov 2026); absent: none, or an older scan. */
+          thermalVideo: z.boolean().optional(),
         }),
       ),
       // ---- what will arrive and what the export holds beside it (29 Nov 2026); all optional ----

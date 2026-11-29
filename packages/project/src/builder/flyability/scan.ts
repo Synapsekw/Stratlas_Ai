@@ -94,9 +94,25 @@ export function byCodePoint(a: string, b: string): number {
 
 /** The picture files the import takes (python flyability/pipeline.py, `PHOTO_SUFFIXES`). */
 const PICTURE = /\.(jpe?g|png)$/i;
-/** The video files of a flight folder; one whose name says thermal is the thermal camera's. */
-const VIDEO = /\.(mov|mp4|m4v|avi|mkv)$/i;
+/**
+ * Which files of a flight's folder are its videos: the rule of the import
+ * (python flyability/video.py, `split_videos`; the shared cases are in
+ * `__fixtures__/video-files.json`). A video ends in `.mov` or `.mp4` and has no dot in front (a
+ * file browser of another system leaves such copies); a name that says thermal is the thermal
+ * camera's, the first by name; the others are the main camera's, in the order they play.
+ */
+const VIDEO = /\.(mov|mp4)$/i;
 const THERMAL_VIDEO = /thermal/i;
+
+export function splitVideos(names: readonly string[]): { main: string[]; thermal: string | null } {
+  const videos = names
+    .filter((n) => !n.startsWith('.') && VIDEO.test(n))
+    .sort((a, b) => byCodePoint(a.toLowerCase(), b.toLowerCase()) || byCodePoint(a, b));
+  return {
+    main: videos.filter((n) => !THERMAL_VIDEO.test(n)),
+    thermal: videos.find((n) => THERMAL_VIDEO.test(n)) ?? null,
+  };
+}
 
 /** The file names in a folder, lower case (a missing folder holds none). */
 async function fileNames(dir: string): Promise<Set<string>> {
@@ -134,27 +150,26 @@ async function picturesOf(s: Rec): Promise<{ original: 0 | 1; annotated: 0 | 1; 
 
 /** The video files of a flight: how many of the main camera, whether a thermal one, their size. */
 async function videosOf(dir: string): Promise<{ main: number; thermal: number; bytes: number }> {
-  let names: string[] = [];
+  const files = new Map<string, number>();
   try {
-    names = (await readdir(dir)).filter((n) => VIDEO.test(n));
+    for (const e of await readdir(dir, { withFileTypes: true })) {
+      if (!e.isFile()) continue;
+      try {
+        files.set(e.name, (await stat(join(dir, e.name))).size);
+      } catch {
+        /* gone meanwhile */
+      }
+    }
   } catch {
     /* no folder */
   }
-  const out = { main: 0, thermal: 0, bytes: 0 };
-  for (const n of names) {
-    let size: number;
-    try {
-      const st = await stat(join(dir, n));
-      if (!st.isFile()) continue;
-      size = st.size;
-    } catch {
-      continue;
-    }
-    if (THERMAL_VIDEO.test(n)) out.thermal++;
-    else out.main++;
-    out.bytes += size;
-  }
-  return out;
+  const { main, thermal } = splitVideos([...files.keys()]);
+  const taken = thermal === null ? main : [...main, thermal];
+  return {
+    main: main.length,
+    thermal: thermal === null ? 0 : 1,
+    bytes: taken.reduce((n, name) => n + (files.get(name) ?? 0), 0),
+  };
 }
 
 const finite = (v: unknown): number | null =>
@@ -282,6 +297,7 @@ export async function scanInspectorExport(
             aligned: alignment(f.data),
             ...flightTimes(f.data),
             videos: films.get(fid)?.main ?? 0,
+            ...((films.get(fid)?.thermal ?? 0) > 0 ? { thermalVideo: true } : {}),
           };
         }),
       ),

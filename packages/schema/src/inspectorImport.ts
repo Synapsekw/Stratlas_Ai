@@ -1,7 +1,15 @@
 import { z } from 'zod';
-import { IsoTime } from './common';
+import { Id, IsoTime } from './common';
 
 const Count = z.number().int().nonnegative();
+
+/**
+ * Where the smaller copy of a flight video stands: `waiting` (not made yet), `ready` (it plays),
+ * `failed` (it could not be made), `gone` (the original is no longer where the export was),
+ * `space` (refused: the project's drive has too little free room).
+ */
+export const InspectorVideoState = z.enum(['waiting', 'ready', 'failed', 'gone', 'space']);
+export type InspectorVideoState = z.infer<typeof InspectorVideoState>;
 
 /**
  * What one import of a Flyability Inspector inspection brought into its space and what it left
@@ -42,7 +50,31 @@ export const InspectorImportSummary = z.object({
    * read from, and the flights whose video was not found. Absent: the import brought no video
    * (an older pack, or the person left them out).
    */
-  videos: z.object({ main: Count, thermal: Count, bytes: Count, missing: Count }).optional(),
+  videos: z
+    .object({
+      main: Count,
+      thermal: Count,
+      bytes: Count,
+      missing: Count,
+      /**
+       * The smaller copy of each item (29 Nov 2026, decision F4), written by the import as
+       * `waiting` and then by `flyability.videos` as each copy ends. `layer` is the id of the
+       * video layer the copy becomes; the layer is in the manifest only once the copy is
+       * `ready`. Absent on a summary of an older pack.
+       */
+      copies: z
+        .array(
+          z.object({
+            flight: z.string().min(1),
+            kind: z.enum(['main', 'thermal']),
+            layer: Id,
+            state: InspectorVideoState,
+          }),
+        )
+        .max(2000)
+        .optional(),
+    })
+    .optional(),
   /** What the export holds for this inspection and the import did not bring, by count. */
   leftOut: z.object({
     /**

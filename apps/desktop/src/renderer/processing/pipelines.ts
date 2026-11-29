@@ -87,6 +87,7 @@ export const PIPELINE_GROUP: Record<PipelineName, PipelineGroupId> = {
   'opf.export': 'import',
   'bentley.import': 'import',
   'flyability.import': 'import',
+  'flyability.videos': 'import',
   'model.fit_cloud': 'import',
   'tiles.mesh': 'import',
   'tiles.cloud': 'import',
@@ -118,6 +119,7 @@ export const BENCH_ONLY: ReadonlySet<string> = new Set<PipelineName>([
   'thermal.decode',
   'thermal.hotspots',
   'flyability.import',
+  'flyability.videos',
   'walk.track',
 ]);
 
@@ -253,6 +255,7 @@ export const JOB_KIND: Record<PipelineName, JobKind> = {
   'opf.export': 'files',
   'bentley.import': 'files',
   'flyability.import': 'files',
+  'flyability.videos': 'files',
   'tiles.mesh': 'files',
   'tiles.cloud': 'files',
   'survey.export': 'files',

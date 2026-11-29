@@ -21,6 +21,7 @@ from PIL import Image
 from aio_pipelines.flyability.export import Poi, Snapshot
 from aio_pipelines.flyability.frames import location_check
 from aio_pipelines.flyability.ids import cap_id
+from aio_pipelines.flyability.video import finding_second
 
 SEVERITY = {"Low": 1, "Medium": 2, "High": 3, "Critical": 4}
 
@@ -39,7 +40,9 @@ class FindingContext:
     issue code for every code in use; `build_issue` adds the codes it hands out. `flight_datetime`
     is the flight's `datetime_utc` (seconds) and `phase_start_us` its `phase_start_us`
     (microseconds), both by flight id; both are needed for a capture time. `class_of` is the POI
-    id to class id map of `category_classes`. `now` is the import time (ISO, `...Z`).
+    id to class id map of `category_classes`. `now` is the import time (ISO, `...Z`). `video`
+    maps a flight id to the layer of its main camera video and the video's start on the
+    flight's clock (`time_sync.video_offset`, microseconds), for the finding's moment in it.
     """
 
     hit_layer: dict[str, str]
@@ -52,6 +55,7 @@ class FindingContext:
     class_of: dict[str, str] = field(default_factory=dict)
     flight_datetime: dict[str, int] = field(default_factory=dict)
     phase_start_us: dict[str, int] = field(default_factory=dict)
+    video: dict[str, tuple[str, int]] = field(default_factory=dict)
 
 
 def worst(snapshots: list[Snapshot]) -> int | Literal["uncertain"]:
@@ -213,6 +217,10 @@ def build_issue(poi: Poi, ctx: FindingContext) -> dict[str, Any] | None:
         start, stamp = ctx.phase_start_us.get(top.flight_id), ctx.flight_datetime.get(top.flight_id)
         if start is not None and stamp is not None:
             external["capturedAt"] = _iso(stamp + (top.time_us - start) / 1e6)
+        film = ctx.video.get(top.flight_id)
+        second = finding_second(top.time_us, film[1]) if film else None
+        if film and second is not None:
+            external["video"] = {"layer": film[0], "t": second}
         if top.pose_valid:
             raw = ctx.hit_m.get(top.id, math.nan)
             check = location_check(raw, wall)

@@ -13,8 +13,15 @@ annotated one, the adjusted one (`result.jpg`), a thumbnail, an extra camera fra
 snapshot, and the inspection has a description. An Asset-parent decoy map, an asset and an empty `orgs/` folder are included
 as in real exports; readers must ignore them.
 
-Runs as a script too (`python flyability_synth.py <root> [--generation 2024|2025] [--points N]`) and prints a
-small JSON summary of the ids; it imports only the standard library and numpy.
+Flight A's folder holds an empty `000_0001.MOV`, which no player can read. With `videos` the
+flights get real, tiny videos made by ffmpeg from a test pattern (nothing filmed): flight A a main
+camera recording split in two files (40 s and 22 s) and a thermal video (62 s), flight B none. The
+video starts one second after boot (`time_sync.video_offset`), so the snapshots at 30, 40 and 50 s
+lie 29, 39 and 49 s into it, the last one in the second file. `video_size` and `video_rate` make
+the main camera's picture larger, for a test that has to watch a copy being made.
+
+Runs as a script too (`python flyability_synth.py <root> [--generation 2024|2025] [--points N] [--videos]`) and
+prints a small JSON summary of the ids; it imports only the standard library and numpy.
 """
 
 from __future__ import annotations
@@ -24,8 +31,11 @@ import base64
 import copy
 import json
 import math
+import os
 import random
+import shutil
 import struct
+import subprocess
 import uuid
 from dataclasses import dataclass, field
 from itertools import pairwise
@@ -88,6 +98,8 @@ class SynthExport:
     snapshot_flight: dict[str, str] = field(default_factory=dict)
     # A point of interest no snapshot names (POI-4): an import leaves it out and counts it.
     lone_poi_id: str = ""
+    # With `videos`: the second of its flight's video each snapshot of flight A was taken at.
+    video_second: dict[str, float] = field(default_factory=dict)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -249,6 +261,45 @@ _SNAPS = [
 ]
 
 
+VIDEO_OFFSET_US = 1_000_000  # the video starts one second after boot
+MAIN_VIDEO_S = (40, 22)  # the two files of flight A's main camera recording
+THERMAL_VIDEO_S = 62
+
+
+def find_ffmpeg() -> str | None:
+    """ffmpeg for the test videos: ``QUADRION_FFMPEG``, ``FFMPEG``, then the PATH."""
+    for name in ("QUADRION_FFMPEG", "FFMPEG"):
+        value = os.environ.get(name)
+        if value and (Path(value).is_file() or shutil.which(value)):
+            return value
+    return shutil.which("ffmpeg")
+
+
+def write_video(
+    path: Path, seconds: int, size: str = "160x90", rate: int = 5, codec: str = "libx264"
+) -> None:
+    """A test pattern with a running clock, a few kilobytes: no camera, no site, no person."""
+    exe = find_ffmpeg()
+    if exe is None:
+        raise RuntimeError("The synthetic videos need ffmpeg (QUADRION_FFMPEG, FFMPEG or the PATH).")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fmt = "mov" if path.suffix.lower() == ".mov" else "mp4"
+    args = [exe, "-hide_banner", "-nostdin", "-loglevel", "error", "-y", "-f", "lavfi"]
+    args += ["-i", f"testsrc2=size={size}:rate={rate}:duration={seconds}"]
+    args += ["-c:v", codec, "-pix_fmt", "yuv420p", "-g", str(rate * 5), "-an"]
+    args += ["-map_metadata", "-1", "-fflags", "+bitexact", "-flags:v", "+bitexact", "-f", fmt, str(path)]
+    done = subprocess.run(
+        args,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    if done.returncode != 0:
+        raise RuntimeError(
+            f"ffmpeg could not write {path.name}: {done.stderr.decode('utf-8', 'replace')[-300:]}"
+        )
+
+
 def make_export(
     root: Path,
     *,
@@ -257,6 +308,9 @@ def make_export(
     transform: list[float] | None = YAW_20_SHIFT,
     points: int = 400,
     seed: int = 20261031,
+    videos: bool = False,
+    video_size: str = "160x90",
+    video_rate: int = 5,
 ) -> SynthExport:
     """``seed`` fixes every id: another seed gives another inspection of the same name."""
     rng = random.Random(seed)
@@ -339,6 +393,8 @@ def make_export(
         syn.hit[sid] = None if hit is None else [float(v) for v in hit]
         syn.camera_position[sid] = [float(v) for v in cam]
         syn.snapshot_flight[sid] = flight_ids[fi]
+        if videos and fi == 0:
+            syn.video_second[sid] = float(secs) - VIDEO_OFFSET_US / 1e6
         waypoints[fi].append((float(secs), pos, yaw))
 
         dpos, drot = to_flight(fi, pos, rb)
@@ -465,7 +521,12 @@ def make_export(
         fdir = root / "flights" / fid
         fdir.mkdir(parents=True, exist_ok=True)
         (fdir / f"{identifier}_obcbag.{ext}").write_bytes(b"")
-        if fi == 0:
+        if fi == 0 and videos:
+            for n, seconds in enumerate(MAIN_VIDEO_S):
+                write_video(fdir / f"000_000{n + 1}.MOV", seconds, video_size, video_rate)
+            # the thermal camera writes MPEG-4 Part 2, which the app cannot play as it is
+            write_video(fdir / f"{identifier}_thermal.mp4", THERMAL_VIDEO_S, "80x60", 5, "mpeg4")
+        elif fi == 0:
             (fdir / "000_0001.MOV").write_bytes(b"")
         _write_json(
             fdir / "flight.json",
@@ -483,7 +544,7 @@ def make_export(
                 "datetime_utc": epoch + 100 * fi,
                 "duration": 60_000_000,
                 "time_sync": {
-                    "video_offset": 1_000_000,
+                    "video_offset": VIDEO_OFFSET_US,
                     "phase_start_time": 20_000_000,
                     "phase_end_time": 80_000_000,
                     "av_offset": 0,
@@ -594,8 +655,20 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--generation", choices=["2024", "2025"], default="2025")
     # 400 keeps the export tiny; a camera ray needs about 100 000 to meet the walls
     ap.add_argument("--points", type=int, default=400)
+    # real, tiny test-pattern videos in flight A's folder (needs ffmpeg)
+    ap.add_argument("--videos", action="store_true")
+    # a larger picture or a higher rate makes the copies take long enough to be watched
+    ap.add_argument("--video-size", default="160x90")
+    ap.add_argument("--video-rate", type=int, default=5)
     args = ap.parse_args(argv)
-    syn = make_export(args.root, generation=args.generation, points=args.points)
+    syn = make_export(
+        args.root,
+        generation=args.generation,
+        points=args.points,
+        videos=args.videos,
+        video_size=args.video_size,
+        video_rate=args.video_rate,
+    )
     print(
         json.dumps(
             {
@@ -607,6 +680,7 @@ def main(argv: list[str] | None = None) -> None:
                 "email": syn.email,
                 "launch_lat": syn.launch_lat,
                 "wall": {k: (None if math.isinf(v) else v) for k, v in syn.wall.items()},
+                "video_second": syn.video_second,
             }
         )
     )

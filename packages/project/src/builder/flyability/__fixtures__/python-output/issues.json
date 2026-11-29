@@ -91,6 +91,10 @@
           "3d581895-9d1f-4841-8daf-9df15c1216c8"
         ],
         "source": "flyability",
+        "video": {
+          "layer": "fly-bbdc79ef-389eef2f-video",
+          "t": 39.0
+        },
         "wallDistanceM": 8.929
       },
       "id": "fly-085ae8c6-9639-4735-bcb4-fc74c396af32",
@@ -202,6 +206,10 @@
           "28c9ad96-6c67-4ad3-8abd-5d711b2641b3"
         ],
         "source": "flyability",
+        "video": {
+          "layer": "fly-bbdc79ef-389eef2f-video",
+          "t": 49.0
+        },
         "wallDistanceM": null
       },
       "id": "fly-3a970264-143f-47cc-ba82-ceb64541dbce",

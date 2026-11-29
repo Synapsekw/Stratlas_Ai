@@ -9,7 +9,9 @@ Of a snapshot's pictures three are located: the original (`picture.original_rbg`
 one (`picture.result_annotated`) and the thermal original (`picture.original_thermal`). The
 picture as the inspector adjusted it (`picture.result`), the extra camera frame (`camera_image`)
 and the thumbnail (`thumbnail`) repeat the original; the reader only says whether each is there,
-so an import can count what it leaves out. A flight's video files are counted, never opened.
+so an import can count what it leaves out. A flight's video files are found by name
+(``video.split_videos``: the main camera's files in order and the thermal one) and never opened
+here; ``time_sync.video_offset`` says when the video starts on the flight's clock.
 """
 
 from __future__ import annotations
@@ -21,6 +23,8 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+
+from .video import split_videos
 
 
 @dataclass(frozen=True)
@@ -71,7 +75,10 @@ class Flight:
     relocalised: bool
     phase_start_us: int | None = None  # time_sync.phase_start_time, microseconds since boot
     duration_s: float | None = None  # `duration` (microseconds in the export)
-    videos: int = 0  # video files in the flight's folder: counted, never opened
+    videos: int = 0  # video files in the flight's folder: the main camera's and the thermal one
+    main_videos: tuple[Path, ...] = ()  # the main camera's files, in the order they play
+    thermal_video: Path | None = None
+    video_offset_us: int | None = None  # time_sync.video_offset: the video's start, since boot
 
 
 @dataclass(frozen=True)
@@ -195,14 +202,14 @@ def _generation(root: Path) -> str:
     return "unknown"
 
 
-VIDEO_SUFFIXES = frozenset({".mov", ".mp4"})
-
-
-def _video_count(folder: Path) -> int:
+def _videos(folder: Path) -> tuple[tuple[Path, ...], Path | None]:
+    """The main camera's video files of a flight folder, in order, and its thermal video."""
     try:
-        return sum(1 for p in folder.iterdir() if p.suffix.lower() in VIDEO_SUFFIXES and p.is_file())
+        names = [p.name for p in folder.iterdir() if p.is_file()]
     except OSError:
-        return 0
+        return (), None
+    main, thermal = split_videos(names)
+    return tuple(folder / n for n in main), None if thermal is None else folder / thermal
 
 
 def _snapshot(folder: Path, data: dict[str, Any]) -> Snapshot:
@@ -297,6 +304,8 @@ def read_export(root: Path) -> Export:
         sync = f.get("time_sync")
         phase = _number(sync.get("phase_start_time")) if isinstance(sync, dict) else None
         duration = _number(f.get("duration"))
+        offset = _number(sync.get("video_offset")) if isinstance(sync, dict) else None
+        main_videos, thermal_video = _videos(fdir)
         flights_by_insp.setdefault(iid, []).append(
             Flight(
                 id=fid,
@@ -308,7 +317,10 @@ def read_export(root: Path) -> Export:
                 relocalised=bool(f.get("relocalized")),
                 phase_start_us=None if phase is None else int(phase),
                 duration_s=None if duration is None or duration < 0 else duration / 1e6,
-                videos=_video_count(fdir),
+                videos=len(main_videos) + (0 if thermal_video is None else 1),
+                main_videos=main_videos,
+                thermal_video=thermal_video,
+                video_offset_us=None if offset is None else int(offset),
             )
         )
         flight_insp[fid] = iid

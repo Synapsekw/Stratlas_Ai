@@ -28,7 +28,15 @@ Steps (data-conventions section 40):
   in packages/schema/src/inspectorImport.ts).
 
 Flight logs (``.bag``, ``.mcap``, ``.stn``), raw thermal files, operator e-mails and the launch
-location are never read or copied. Flight videos are counted and not brought by these steps.
+location are never read or copied.
+
+The flight videos (decision F4, 29 Nov 2026): the ``videos`` step plans one footage item per
+flight for the main camera (its one or two files) and one for the thermal camera, and gives each
+finding the second of its flight's video (``video.finding_second``). ``register`` keeps the plan
+in ``imports/flyability/<spaceId>/videos.json`` and the state of each copy on the space's
+summary. The copies themselves are made afterwards by ``flyability.videos`` (``video.py``), which
+the app starts when this job ends: an import never waits for them, and the originals stay in the
+export. An inspection whose ``videos`` is false brings none.
 """
 
 from __future__ import annotations
@@ -150,6 +158,8 @@ def _check_inspections(v: Any) -> list[dict[str, Any]]:
             if not isinstance(flights, list) or not all(isinstance(f, str) for f in flights):
                 raise JobError("An inspection's flights must be a list of flight ids.")
             entry["flights"] = list(flights)
+        if item.get("videos") is False:  # the person left the flight videos out
+            entry["videos"] = False
         out.append(entry)
     return out
 
@@ -299,6 +309,7 @@ def _summary(
     lines: int,
     photos: dict[str, Any],
     held: list[Any],
+    videos: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """``InspectorImportSummary`` (packages/schema/src/inspectorImport.ts) of one inspection: what
     this import brought into its space, the findings the space holds now and what was left out.
@@ -346,6 +357,8 @@ def _summary(
             "thumbnails": sum(1 for s in snaps if s.thumbnail),
             "invalidPoses": sum(1 for s in snaps if not s.pose_valid),
         },
+        # the flight videos planned and the state of each copy; absent when they were left out
+        **({"videos": videos} if videos is not None else {}),
     }
 
 
@@ -439,6 +452,7 @@ class FlyabilityImport:
                         "name": insp.name.strip() or f"Inspection {insp.id[:8]}",
                         "inspection": insp.id,
                         "flights": flights,
+                        "videos": sel.get("videos") is not False,
                     }
                 )
                 ctx.log(
@@ -446,9 +460,12 @@ class FlyabilityImport:
                     f"{len(insp.pois)} points of interest, into space {sid}."
                 )
                 videos = sum(f.videos for f in insp.flights if f.id in flights)
-                if videos:
+                if videos and sel.get("videos") is False:
+                    ctx.log(f"{videos} flight video files are in the export; they were left out.")
+                elif videos:
                     ctx.log(
-                        f"{videos} flight video files are in the export; this import does not bring them."
+                        f"{videos} flight video files are in the export; a smaller copy of each video is "
+                        "made in the background after this import."
                     )
             # a point of interest names its asset, not an inspection: one count for the export
             lone = max((i.pois_without_snapshot for i in export.inspections), default=0)
@@ -617,6 +634,7 @@ class FlyabilityImport:
                             "layer": cap_id(f"{sid}-{f8}-path"),
                             "name": f"Flight #{n} path",
                             "bootStartS": t0,
+                            "startUtcMs": start_ms,
                             "color": LINE_COLORS[(n - 1) % len(LINE_COLORS)],
                             "samples": len(samples),
                         }
@@ -682,6 +700,63 @@ class FlyabilityImport:
                                 }
                             )
             return {"photos": list(layers.values())}
+
+        # -------------------------------------------------------------------------------- videos
+        def videos(ctx: StepContext) -> dict[str, Any]:
+            """Plan the footage of each flight; no video is opened or copied here."""
+            from . import video as fv
+
+            export = _export(params)
+            root = Path(params["src"])
+            lines = {(p["space"], p["flight"]): p for p in ctx.outputs("paths")["paths"]}
+            out: dict[str, Any] = {}
+            poses: list[list[str]] = []
+            for sp, insp, flights in selection(ctx, export):
+                sid = sp["id"]
+                if not sp.get("videos", True) or sid in out:
+                    continue
+                order = {f.id: i + 1 for i, f in enumerate(insp.flights)}
+                items: list[dict[str, Any]] = []
+                with_main = 0
+                for f in flights:
+                    ctx.check()
+                    if not f.main_videos:
+                        ctx.log(f"{f.name or f.id} has no main camera video in the export.", "warn")
+                    if not f.main_videos and f.thermal_video is None:
+                        continue
+                    with_main += 1 if f.main_videos else 0
+                    line = lines.get((sid, f.id))
+                    if line is not None:
+                        rel, start_ms, boot_s = (
+                            line["rel"],
+                            int(line["startUtcMs"]),
+                            float(line["bootStartS"]),
+                        )
+                    else:
+                        # no flight line: the video stands still at the space's origin, on the
+                        # flight's clock, so it still plays and a finding still opens its moment
+                        boot_us = f.phase_start_us if f.phase_start_us is not None else f.video_offset_us
+                        boot_s = (boot_us or 0) / 1e6
+                        start_ms = 0 if f.datetime_utc is None else int(f.datetime_utc) * 1000
+                        staged = f"poses/{sid}/{f.id[:8]}.video.flight.json"
+                        rel = f"{_imports(sid)}/poses/{f.id[:8]}.video.flight.json"
+                        atomic_write_json(
+                            ctx.stage(staged),
+                            {
+                                "schema": "aio.flight/1",
+                                "startUtcMs": start_ms,
+                                "lens": LENS,
+                                "samples": [{"t": 0, "pos": [0, 0, 0], "q": [0, 0, 0, 1]}],
+                            },
+                        )
+                        poses.append([staged, rel])
+                    items += fv.plan_items(root, sid, f, order[f.id], rel, start_ms, boot_s)
+                out[sid] = {"items": items, "flights": len(flights), "withMain": with_main}
+                ctx.log(
+                    f"Space {sid}: {len(items)} flight videos planned from {len(flights)} flights; "
+                    "their smaller copies are made after the import."
+                )
+            return {"spaces": out, "poses": poses}
 
         # -------------------------------------------------------------------------------- locate
         def locate(ctx: StepContext) -> dict[str, Any]:
@@ -757,8 +832,15 @@ class FlyabilityImport:
             imported: list[dict[str, Any]] = []
             thermal: list[str] = []
             skipped = int(ctx.outputs("read").get("skipped") or 0)
+            planned = ctx.outputs("videos")["spaces"]
             for sp, insp, _ in sel:
                 loc = located.get(insp.id, {})
+                offsets = {f.id: f.video_offset_us for f in insp.flights}
+                films = {
+                    i["flight"]: (i["layer"], offsets[i["flight"]])
+                    for i in (planned.get(sp["id"]) or {}).get("items") or []
+                    if i["kind"] == "main" and offsets.get(i["flight"]) is not None
+                }
                 fctx = FindingContext(
                     hit_layer=dict(loc.get("hit_layer") or {}),
                     hit_m={k: (math.nan if v is None else v) for k, v in (loc.get("hit_m") or {}).items()},
@@ -774,6 +856,7 @@ class FlyabilityImport:
                     phase_start_us={
                         f.id: f.phase_start_us for f in insp.flights if f.phase_start_us is not None
                     },
+                    video=films,
                 )
                 for poi in insp.pois:
                     issue = build_issue(poi, fctx)
@@ -810,9 +893,12 @@ class FlyabilityImport:
 
         # ------------------------------------------------------------------------------ register
         def register(ctx: StepContext) -> dict[str, Any]:
+            from . import video as fv
             from .findings import category_classes, merge_issues
 
             export = _export(params)
+            root = Path(params["src"])
+            video_out = ctx.outputs("videos")
             spaces = ctx.outputs("read")["spaces"]
             cloud_out = ctx.outputs("clouds")["clouds"]
             path_out = ctx.outputs("paths")["paths"]
@@ -820,6 +906,7 @@ class FlyabilityImport:
             moves = [(c["staged"], c["rel"]) for c in cloud_out if c.get("staged")]
             moves += [(p["staged"], p["rel"]) for p in path_out]
             moves += [(a, b) for layer in photo_out for a, b in layer["files"]]
+            moves += [(a, b) for a, b in video_out.get("poses") or []]
             with manifest_lock(ctx.project):
                 commit_files(ctx, moves, announce=False)
                 mpath = safe_project_path(ctx.project, "manifest.json")
@@ -915,6 +1002,20 @@ class FlyabilityImport:
                             },
                             merge_items=True,
                         )
+                # the flight videos: the plan, with the copies an earlier import's plan records.
+                # A copy that is there keeps its layer; the others get theirs when they are made.
+                video_summary: dict[str, dict[str, Any]] = {}
+                for sid, plan in (video_out.get("spaces") or {}).items():
+                    items = fv.carry_done(plan["items"], fv.read_plan(ctx.project, sid))
+                    states: dict[str, str] = {}
+                    for item in items:
+                        if fv.copy_done(ctx.project, root, item):
+                            states[item["layer"]] = "ready"
+                            put(fv.video_layer(sid, item))
+                        else:
+                            item.pop("done", None)
+                    fv.write_plan(ctx.project, sid, items)
+                    video_summary[sid] = fv.summary_videos(items, states, plan["flights"], plan["withMain"])
                 # severity model and class catalogue
                 models = manifest.setdefault("severityModels", [])
                 if not any(isinstance(m, dict) and m.get("id") == model_id for m in models):
@@ -944,6 +1045,11 @@ class FlyabilityImport:
                 imported = staged["issues"]
                 _settle_codes(current, imported)
                 issues, counts = merge_issues(current, imported, set(staged.get("thermal") or []))
+                # a finding a person edited is kept as saved: it still learns its video moment
+                moments = {i["id"]: i["external"]["video"] for i in imported if "video" in i["external"]}
+                for i in issues:
+                    if i.get("id") in moments and isinstance(i.get("external"), dict):
+                        i["external"]["video"] = moments[i["id"]]
                 # earlier findings of this inspection the export no longer has (never other issues)
                 mine = {
                     layer.get("id")
@@ -975,6 +1081,7 @@ class FlyabilityImport:
                         sum(1 for p in path_out if p["space"] == sid),
                         next((ph for ph in photo_out if ph["space"] == sid), {}),
                         held,
+                        video_summary.get(sid),
                     )
                     space = next(s for s in listed if isinstance(s, dict) and s.get("id") == sid)
                     if not isinstance(space.get("source"), dict):
@@ -1030,8 +1137,18 @@ class FlyabilityImport:
                     f"and {p['thermal']} thermal pictures. Left out: {left['adjustedPictures']} adjusted "
                     f"pictures, {left['cameraFrames']} camera frames, {left['thumbnails']} thumbnails, and "
                     f"of the whole export {left['poisWithoutSnapshot']} points of interest without a "
-                    "snapshot; the flight videos are not brought."
+                    "snapshot."
                 )
+                v = summary.get("videos")
+                if v is None:
+                    ctx.log(f"{name}: the flight videos were left out.")
+                else:
+                    ready = sum(1 for c in v["copies"] if c["state"] == "ready")
+                    ctx.log(
+                        f"{name}: {v['main']} main camera and {v['thermal']} thermal videos; {ready} copies "
+                        f"are there, the others are made in the background. {v['missing']} flights have no "
+                        "main camera video."
+                    )
             return {"spaces": out_spaces, "findings": counts}
 
         return [
@@ -1039,6 +1156,7 @@ class FlyabilityImport:
             Step("clouds", "Convert the point clouds", clouds, weight=10),
             Step("paths", "Write the flight lines", paths, weight=0.5),
             Step("photos", "Copy the finding photos", photos, weight=0.5),
+            Step("videos", "List the flight videos", videos, weight=0.1),
             Step("locate", "Place the findings on the cloud", locate, weight=2),
             Step("findings", "Make the findings", findings, weight=0.3),
             Step("register", "Add everything to the project", register, weight=0.3),

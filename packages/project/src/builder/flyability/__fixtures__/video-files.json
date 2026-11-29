@@ -1,0 +1,48 @@
+{
+  "about": "Which files of a flight's folder are its videos: one rule, held by the picker's scan (packages/project/src/builder/flyability/scan.ts, `splitVideos`) and by the pipeline (python/src/aio_pipelines/flyability/video.py, `split_videos`). A video is a file whose name ends in .mov or .mp4, in any case, and does not start with a dot (a file browser of another system leaves such copies behind). A name that holds the word thermal, in any case, is the thermal camera's; the first one by name is taken. The others are the main camera's, played in the order of their names without case. Read by scan.test.ts and python/tests/test_flyability_video.py.",
+  "cases": [
+    { "what": "an empty folder", "names": [], "main": [], "thermal": null },
+    {
+      "what": "one main camera file and the thermal one",
+      "names": ["E300_00115_047_1flight_thermal.mp4", "047_0145.MOV", "flight.json"],
+      "main": ["047_0145.MOV"],
+      "thermal": "E300_00115_047_1flight_thermal.mp4"
+    },
+    {
+      "what": "a recording split in two files plays in the order of the names",
+      "names": ["043_0094.MOV", "043_0093.MOV"],
+      "main": ["043_0093.MOV", "043_0094.MOV"],
+      "thermal": null
+    },
+    {
+      "what": "the order ignores case",
+      "names": ["b_0002.mov", "A_0001.MOV", "c_0003.Mp4"],
+      "main": ["A_0001.MOV", "b_0002.mov", "c_0003.Mp4"],
+      "thermal": null
+    },
+    {
+      "what": "other video formats are not read",
+      "names": ["a.m4v", "b.avi", "c.mkv", "d.webm", "e.mov.txt", "mov", "f.MP4"],
+      "main": ["f.MP4"],
+      "thermal": null
+    },
+    {
+      "what": "a copy a file browser left behind is not a video",
+      "names": ["._043_0093.MOV", ".hidden.mp4", "043_0093.MOV"],
+      "main": ["043_0093.MOV"],
+      "thermal": null
+    },
+    {
+      "what": "the side files of the thermal video are not videos",
+      "names": ["x_thermal.meta", "x_thermal.stn", "x_THERMAL.MP4"],
+      "main": [],
+      "thermal": "x_THERMAL.MP4"
+    },
+    {
+      "what": "of two thermal files the first by name is taken",
+      "names": ["b_thermal.mp4", "a_thermal.mp4", "main.mov"],
+      "main": ["main.mov"],
+      "thermal": "a_thermal.mp4"
+    }
+  ]
+}
