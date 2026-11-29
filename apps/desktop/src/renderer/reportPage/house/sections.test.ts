@@ -6,10 +6,16 @@ import {
   type ReportRow,
 } from '@aio/project/export';
 import { ProjectManifest, type FieldValue } from '@aio/schema';
+import { t } from '@aio/ui';
 import { describe, expect, it } from 'vitest';
+import {
+  spacesIssues,
+  spacesManifest,
+} from '../../../../../../packages/project/src/export/spaceFixtures';
 import { isFlat, locatorMap, niceStep } from './charts';
 import {
   auditFooter,
+  coverageBlocks,
   coverHtml,
   frameHtml,
   issuePageHtml,
@@ -280,5 +286,40 @@ describe('processing section helpers', () => {
     ]);
     expect(svg).toContain('viewBox="-10 -10 40 20"');
     expect(svg.match(/<circle /g)).toHaveLength(2);
+  });
+});
+
+describe('the findings map of a project with spaces', () => {
+  const branding = resolveReportBranding(undefined, 'Quadrion AI');
+  const dots = (html: string) => (html.match(/<circle/g) ?? []).length;
+
+  it('draws one plan per space under its name, never two spaces in one plan', () => {
+    const h = houseReportModel({ manifest: spacesManifest(), issues: spacesIssues(), branding });
+    const blocks = coverageBlocks(h);
+    expect(blocks).toHaveLength(4);
+    expect(blocks[0]).toContain(t('fly.report.group', { name: 'Tank A' }));
+    expect(blocks[2]).toContain(t('fly.report.group', { name: 'Tank B' }));
+    // one placed finding in each space: each plan holds one dot
+    expect(dots(blocks[1] ?? '')).toBe(1);
+    expect(dots(blocks[3] ?? '')).toBe(1);
+  });
+
+  it('keeps the one plan of a project whose issues share a frame', () => {
+    const issues = spacesIssues().filter((i) => i.space === 'tank-a');
+    const h = houseReportModel({ manifest: spacesManifest(), issues, branding });
+    const blocks = coverageBlocks(h);
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0]).not.toContain('data-space');
+  });
+
+  it('prints a local finding as X, Y, Z in its space, with no latitude row', () => {
+    const h = houseReportModel({ manifest: spacesManifest(), issues: spacesIssues(), branding });
+    const f2 = h.base.rows.find((r) => r.code === 'F02');
+    if (!f2) throw new Error('fixture');
+    const html = issuePageHtml(f2, {}, extra);
+    const place = t('fly.local.place', { x: '11.00', y: '23.00', z: '7.00', space: 'Tank B' });
+    expect(html).toContain(`<dt>${t('house.issue.position')}</dt><dd>${place}</dd>`);
+    expect(html).not.toContain(t('house.issue.wgs84'));
+    expect(html).not.toContain('EPSG');
   });
 });

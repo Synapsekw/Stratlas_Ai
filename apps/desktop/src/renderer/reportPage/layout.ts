@@ -5,10 +5,20 @@ import {
   noDashes,
   type CountRow,
   type ReportBranding,
+  type ReportGroup,
   type ReportModel,
   type ReportRow,
 } from '@aio/project/export';
-import { ReportBrandingSettings, type FieldValue, type Vec3 } from '@aio/schema';
+import {
+  layersOfSpace,
+  ReportBrandingSettings,
+  spaceFrame,
+  type FieldValue,
+  type ProjectManifest,
+  type Vec3,
+} from '@aio/schema';
+import { t } from '@aio/ui';
+import { flightLine } from '../issueCard/flightLine';
 
 export function esc(s: string): string {
   return s
@@ -162,11 +172,60 @@ function brandMark(b: ReportBranding): string {
   return `<div class="brand">${logo}${name}</div>`;
 }
 
+/**
+ * The groups of a report that names its spaces: every group once the project lists a space, none
+ * for a project without spaces (its register is one list, as it always was).
+ */
+export function spaceGroups(m: ReportModel): ReportGroup[] {
+  const groups = m.groups ?? [];
+  return groups.some((g) => !g.main) ? groups : [];
+}
+
+/** A group's name: the space's, or "Outside the spaces" for what no listed space holds. */
+const groupName = (g: ReportGroup) => (g.main ? t('fly.space.main') : g.name);
+
+/**
+ * The frames the report's positions are in. A local frame is named as one, never as a map grid;
+ * a report with no local frame keeps the project's coordinate system line.
+ */
+function frames(m: ReportModel): string {
+  const groups = m.groups ?? [];
+  if (!groups.some((g) => g.local)) return esc(m.crs);
+  const lines = groups.map((g) => (g.local ? t('fly.local.frameOf', { space: g.name }) : g.crs));
+  return [...new Set(lines)].map(txt).join('<br>');
+}
+
+/**
+ * The rows in the order their pages are printed: space by space when the report names spaces.
+ * The page (`main.ts`) draws the pictures in this order, one space after the other.
+ */
+export function pageGroups(m: ReportModel): { space: string | null; rows: ReportRow[] }[] {
+  const groups = spaceGroups(m);
+  if (groups.length > 0) return groups.map((g) => ({ space: g.space, rows: g.rows }));
+  return [{ space: m.groups?.[0]?.space ?? null, rows: m.rows }];
+}
+
+/**
+ * The project as one space alone: that space's layers, in that space's frame. The 3D views of a
+ * space are drawn from this, so a model or point cloud of another space never stands in them and
+ * positions are read against the right origin. `null` gives the project as it is.
+ */
+export function spaceManifest(m: ProjectManifest, space: string | null): ProjectManifest {
+  if (space === null) return m;
+  const frame = spaceFrame(m, space);
+  return {
+    ...m,
+    layers: layersOfSpace(m, space),
+    ...(frame ? { crs: frame.crs, origin: frame.origin } : {}),
+  };
+}
+
 function cover(m: ReportModel): string {
   const worst = m.bySeverity
     .filter((s) => s.count > 0)
     .map((s) => `${chip(s.color, s.label)}<b>${String(s.count)}</b>`)
     .join('');
+  const scope = spaceGroups(m).map(groupName).join(', ');
   return `<section class="cover">
   ${brandMark(m.branding)}
   <div class="cover-main">
@@ -179,7 +238,7 @@ function cover(m: ReportModel): string {
   <dl class="cover-meta">
     <dt>Report date</dt><dd>${esc(m.date)}</dd>
     ${m.captureLabel ? `<dt>Capture</dt><dd>${txt(m.captureLabel)}</dd>` : ''}
-    <dt>Coordinates</dt><dd>${esc(m.crs)}</dd>
+    ${scope ? `<dt>${txt(t('fly.report.scope'))}</dt><dd>${txt(scope)}</dd>` : ''}<dt>Coordinates</dt><dd>${frames(m)}</dd>
   </dl>
 </section>`;
 }
@@ -208,13 +267,61 @@ function summary(m: ReportModel): string {
 </section>`;
 }
 
-function register(m: ReportModel): string {
-  const rows = m.rows
+const REGISTER_HEAD =
+  '<thead><tr><th>Code</th><th>Title</th><th>Class</th><th>Severity</th><th>Status</th><th>Zone</th></tr></thead>';
+
+const registerRows = (rows: readonly ReportRow[]) =>
+  rows
     .map(
       (r) =>
         `<tr><td class="code">${esc(r.code)}</td><td>${txt(r.title)}</td><td>${txt(r.classLabel)}</td><td>${chip(r.severityColor, r.severityLabel)}</td><td>${esc(r.status)}</td><td>${txt(r.zone)}</td></tr>`,
     )
     .join('');
+
+/** An imported finding with no 3D position: the import found no point on the point cloud for it. */
+const noPoint = (r: ReportRow) => r.imported === true && r.position === null;
+
+/**
+ * What a reader of an imported inspection would otherwise wonder about: why findings carry no
+ * rating, and why some have no position. Nothing for a register without such findings.
+ */
+function importNotes(rows: readonly ReportRow[]): string {
+  const notes: string[] = [];
+  const unrated = rows.filter((r) => r.imported === true && r.severity === 'uncertain');
+  const label = unrated[0]?.severityLabel;
+  if (label !== undefined)
+    notes.push(
+      unrated.length === 1
+        ? `1 finding is shown as ${label}: the inspection export gave it no rating.`
+        : `${String(unrated.length)} findings are shown as ${label}: the inspection export gave them no rating.`,
+    );
+  const unplaced = rows.filter(noPoint).length;
+  if (unplaced > 0)
+    notes.push(
+      unplaced === 1
+        ? '1 finding has no point on the point cloud, so it has no position and no 3D view.'
+        : `${String(unplaced)} findings have no point on the point cloud, so they have no position and no 3D view.`,
+    );
+  return notes.map((n) => `<p class="small">${txt(n)}</p>`).join('');
+}
+
+/** The register of one space under its name: its description, its issues, its notes. */
+function groupRegister(g: ReportGroup, first: boolean): string {
+  const title = g.main ? t('fly.space.main') : t('fly.report.group', { name: g.name });
+  return `<div class="space" data-space="${esc(g.space)}">
+  <h3 style="margin:${first ? '0' : '7mm'} 0 2mm;break-after:avoid">${txt(title)}</h3>
+  ${g.description ? `<p class="small" style="margin:0 0 2mm">${txt(g.description)}</p>` : ''}
+  <table>${REGISTER_HEAD}<tbody>${registerRows(g.rows)}</tbody></table>
+  ${importNotes(g.rows)}
+</div>`;
+}
+
+function register(m: ReportModel): string {
+  const groups = spaceGroups(m);
+  const body =
+    groups.length > 0
+      ? groups.map((g, i) => groupRegister(g, i === 0)).join('\n')
+      : `<table>${REGISTER_HEAD}<tbody>${registerRows(m.rows)}</tbody></table>${importNotes(m.rows)}`;
   const tables = fieldTables(m.rows)
     .map((t) => {
       const head = t.columns
@@ -231,19 +338,35 @@ function register(m: ReportModel): string {
     .join('');
   return `<section class="register">
   <h2>Issue register</h2>
-  <table><thead><tr><th>Code</th><th>Title</th><th>Class</th><th>Severity</th><th>Status</th><th>Zone</th></tr></thead><tbody>${rows}</tbody></table>
+  ${body}
   ${tables ? `<h2 class="fields-title">Recorded values</h2>${tables}` : ''}
 </section>`;
 }
 
-function issuePage(r: ReportRow, img: IssueImages | undefined): string {
+/** Where an issue is, as its page prints it: a local place in the catalogue's words. */
+function positionText(r: ReportRow): string {
+  if (r.local) {
+    const [x, y, z] = r.local.xyz;
+    return t('fly.local.place', {
+      x: x.toFixed(2),
+      y: y.toFixed(2),
+      z: z.toFixed(2),
+      space: r.local.name,
+    });
+  }
+  return r.coords || (noPoint(r) ? 'No point on the point cloud' : 'Not placed');
+}
+
+function issuePage(r: ReportRow, img: IssueImages | undefined, space: string | null): string {
   const fig = (src: string | undefined, caption: string, empty: string) =>
     `<figure>${src ? `<img src="${esc(src)}" alt="">` : `<div class="noimg">${esc(empty)}</div>`}<figcaption>${esc(caption)}</figcaption></figure>`;
+  const flight = flightLine(r.flight);
   const meta: [string, string][] = [
+    ...(space === null ? [] : ([[t('fly.space.menu'), space]] as [string, string][])),
     ['Class', r.classLabel],
     ['Status', r.status],
     ['Zone', r.zone],
-    ['Position', r.coords || 'Not placed'],
+    ['Position', positionText(r)],
     ...(r.wgs84 ? ([['WGS84', r.wgs84]] as [string, string][]) : []),
     ...r.fields.map((f): [string, string] => [f.label, fieldText(f)]),
     ['Sightings', String(r.sightings)],
@@ -251,10 +374,18 @@ function issuePage(r: ReportRow, img: IssueImages | undefined): string {
     ['Updated', r.updatedAt],
   ];
   return `<section class="issue-page">
-  <header class="ih"><span class="code">${esc(r.code)}</span><h3>${txt(r.title)}</h3>${chip(r.severityColor, r.severityLabel)}</header>
+  <header class="ih"><span class="code">${esc(r.code)}</span><h3>${txt(r.title)}</h3>${chip(r.severityColor, r.severityLabel)}</header>${flight ? `<p class="small flight" style="margin:-2mm 0 3mm">${txt(flight)}</p>` : ''}
   <div class="figs">
     ${fig(img?.photo, r.photo ? `Photo ${r.photo.photo}` : 'Photo', 'No photo')}
-    ${fig(img?.view, '3D view', r.position ? '3D view not available' : 'No 3D position')}
+    ${fig(
+      img?.view,
+      '3D view',
+      r.position
+        ? '3D view not available'
+        : noPoint(r)
+          ? 'No point on the point cloud'
+          : 'No 3D position',
+    )}
   </div>
   <dl class="meta">${meta.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${txt(v)}</dd>`).join('')}</dl>
   ${r.note ? `<div class="note">${txt(r.note)}</div>` : ''}
@@ -263,11 +394,14 @@ function issuePage(r: ReportRow, img: IssueImages | undefined): string {
 
 /** The whole report body. */
 export function reportHtml(m: ReportModel, images: ReadonlyMap<string, IssueImages>): string {
+  const groups = spaceGroups(m);
   return [
     brandStyle(m.branding),
     cover(m),
     summary(m),
     register(m),
-    ...m.rows.map((r) => issuePage(r, images.get(r.id))),
+    ...(groups.length > 0
+      ? groups.flatMap((g) => g.rows.map((r) => issuePage(r, images.get(r.id), groupName(g))))
+      : m.rows.map((r) => issuePage(r, images.get(r.id), null))),
   ].join('\n');
 }

@@ -13,7 +13,14 @@ import {
 import { Issue, parseManifest, type ProjectManifest } from '@aio/schema';
 import { assetUrl, dateShiftOf } from '@aio/workspace';
 import { z } from 'zod';
-import { brandingFromQuery, cropRect, reportHtml, type IssueImages } from './layout';
+import {
+  brandingFromQuery,
+  cropRect,
+  pageGroups,
+  reportHtml,
+  spaceManifest,
+  type IssueImages,
+} from './layout';
 import { createSnapshotter, type Snapshotter } from './snapshots';
 
 interface PageState {
@@ -84,6 +91,29 @@ async function photoCrop(projectId: string, row: ReportRow): Promise<string | un
   );
 }
 
+/**
+ * The 3D views of one space of the report, or null when it has nothing to draw. The snapshotter
+ * is given that space's layers only: an issue's position is in its space's frame, so the models
+ * of another space would stand in the wrong place. `space` is null for a report that does not
+ * name spaces (every layer of the project, as before).
+ *
+ * The views come from mesh layers today, so a space that holds only point clouds has none: that
+ * is the place where the view from the point cloud goes (`createSnapshotter` in `snapshots.ts`
+ * gets the space's manifest and decides what it can draw).
+ */
+async function spaceSnapshotter(
+  projectId: string,
+  manifest: ProjectManifest,
+  space: string | null,
+): Promise<Snapshotter | null> {
+  try {
+    return await createSnapshotter(projectId, spaceManifest(manifest, space));
+  } catch (e) {
+    console.warn('Report: no 3D views', e);
+    return null;
+  }
+}
+
 async function run(): Promise<void> {
   const params = new URLSearchParams(location.search);
   const projectId = params.get('project');
@@ -108,33 +138,30 @@ async function run(): Promise<void> {
   document.title = `${model.title} issue register`;
 
   set({ phase: 'Loading the 3D model', total: model.rows.length });
-  let snap: Snapshotter | null = null;
-  try {
-    snap = await createSnapshotter(projectId, manifest);
-  } catch (e) {
-    console.warn('Report: no 3D views', e);
-  }
-
   const images = new Map<string, IssueImages>();
   let done = 0;
-  for (const row of model.rows) {
-    const entry: IssueImages = {};
-    try {
-      const photo = await photoCrop(projectId, row);
-      if (photo) entry.photo = photo;
-    } catch (e) {
-      console.warn(`Report: photo of ${row.code}`, e);
+  // one space after the other: each has its own frame, so each gets its own 3D views
+  for (const group of pageGroups(model)) {
+    const snap = await spaceSnapshotter(projectId, manifest, group.space);
+    for (const row of group.rows) {
+      const entry: IssueImages = {};
+      try {
+        const photo = await photoCrop(projectId, row);
+        if (photo) entry.photo = photo;
+      } catch (e) {
+        console.warn(`Report: photo of ${row.code}`, e);
+      }
+      if (snap && row.position) {
+        const view = blobUrl(await snap.shoot(row.position, row.normal, row.severityColor));
+        if (view) entry.view = view;
+      }
+      images.set(row.id, entry);
+      done++;
+      if (done % 5 === 0 || done === model.rows.length)
+        set({ phase: 'Drawing issue pages', done, total: model.rows.length });
     }
-    if (snap && row.position) {
-      const view = blobUrl(await snap.shoot(row.position, row.normal, row.severityColor));
-      if (view) entry.view = view;
-    }
-    images.set(row.id, entry);
-    done++;
-    if (done % 5 === 0 || done === model.rows.length)
-      set({ phase: 'Drawing issue pages', done, total: model.rows.length });
+    snap?.dispose();
   }
-  snap?.dispose();
 
   set({ phase: 'Laying out pages' });
   const root = document.getElementById('report');

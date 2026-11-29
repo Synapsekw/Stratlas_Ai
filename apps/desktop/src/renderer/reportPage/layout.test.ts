@@ -1,13 +1,25 @@
-import { resolveReportBranding, type ReportModel, type ReportRow } from '@aio/project/export';
+import {
+  reportModel,
+  resolveReportBranding,
+  type ReportModel,
+  type ReportRow,
+} from '@aio/project/export';
+import { t } from '@aio/ui';
 import { describe, expect, it } from 'vitest';
+import {
+  spacesIssues,
+  spacesManifest,
+} from '../../../../../packages/project/src/export/spaceFixtures';
 import {
   barChart,
   brandingFromQuery,
   cropRect,
   esc,
   exteriorPose,
+  pageGroups,
   reportHtml,
   snapshotPose,
+  spaceManifest,
 } from './layout';
 
 describe('cropRect', () => {
@@ -180,5 +192,156 @@ describe('reportHtml', () => {
 
   it('escapes text', () => {
     expect(esc('<b>"x" & \'y\'</b>')).toBe('&lt;b&gt;&quot;x&quot; &amp; &#39;y&#39;&lt;/b&gt;');
+  });
+});
+
+describe('the register of a project with spaces', () => {
+  const branding = resolveReportBranding(undefined, 'Quadrion AI');
+  const now = new Date('2026-11-29T12:00:00Z');
+  const tanks = (issues = spacesIssues(), manifest = spacesManifest()) =>
+    reportModel({ manifest, issues }, { branding, now });
+  const html = (m: ReportModel) => reportHtml(m, new Map());
+  /** The text from one marker up to another, to look inside one part of the page. */
+  const part = (s: string, from: string, to?: string) => {
+    const a = s.indexOf(from);
+    const b = to === undefined ? -1 : s.indexOf(to, a + from.length);
+    return a < 0 ? '' : s.slice(a, b < 0 ? undefined : b);
+  };
+  const page = (code: string) => `class="ih"><span class="code">${code}`;
+
+  it('has one group per space, each under its name, with its own findings', () => {
+    const out = html(tanks());
+    const a = part(out, 'data-space="tank-a"', 'data-space="tank-b"');
+    const b = part(out, 'data-space="tank-b"', 'class="issue-page"');
+    expect(a).toContain(t('fly.report.group', { name: 'Tank A' }));
+    expect(a).toContain('Annual inspection of the roof plates.');
+    expect(a).toContain('F01');
+    expect(a).toContain('F03');
+    expect(a).not.toContain('F02');
+    expect(b).toContain(t('fly.report.group', { name: 'Tank B' }));
+    expect(b).toContain('F02');
+    expect(b).not.toContain('F01');
+    // the cover names the spaces the report covers
+    const cover = part(out, 'class="cover"', 'class="summary"');
+    expect(cover).toContain(`<dt>${t('fly.report.scope')}</dt><dd>Tank A, Tank B</dd>`);
+  });
+
+  it('prints the pages of a space together, in the order of the groups', () => {
+    const out = html(tanks());
+    const codes = [...out.matchAll(/class="ih"><span class="code">(\w+)</g)].map((x) => x[1]);
+    expect(codes).toEqual(['F01', 'F03', 'F02']);
+    expect(part(out, page('F02'))).toContain(`<dt>${t('fly.space.menu')}</dt><dd>Tank B</dd>`);
+  });
+
+  it('prints a local finding as X, Y, Z in its space, and no latitude or grid anywhere', () => {
+    const m = tanks();
+    const out = html(m);
+    const place = t('fly.local.place', { x: '11.00', y: '23.00', z: '7.00', space: 'Tank B' });
+    expect(out).toContain(`<dt>Position</dt><dd>${place}</dd>`);
+    // the wording the report model carries (the project report prints it) is the catalogue's
+    expect(m.rows.find((r) => r.code === 'F02')?.coords).toBe(place);
+    expect(out).not.toContain('WGS84');
+    expect(out).not.toContain('EPSG');
+    expect(out).not.toMatch(/\bE \d/);
+    const cover = part(out, 'class="cover"', 'class="summary"');
+    expect(cover).toContain(t('fly.local.frameOf', { space: 'Tank A' }));
+    expect(cover).toContain(t('fly.local.frameOf', { space: 'Tank B' }));
+  });
+
+  it('made for one space, names that space alone', () => {
+    const out = html(tanks(spacesIssues().filter((i) => i.space === 'tank-b')));
+    expect(out).toContain(`<dt>${t('fly.report.scope')}</dt><dd>Tank B</dd>`);
+    expect(out).not.toContain('data-space="tank-a"');
+    expect((out.match(/class="issue-page"/g) ?? []).length).toBe(1);
+  });
+
+  it('explains Not rated and a finding without a point on the point cloud', () => {
+    const out = html(tanks());
+    const a = part(out, 'data-space="tank-a"', 'data-space="tank-b"');
+    const b = part(out, 'data-space="tank-b"', 'class="issue-page"');
+    expect(a).toContain(
+      '1 finding is shown as Not rated: the inspection export gave it no rating.',
+    );
+    expect(a).toContain(
+      '1 finding has no point on the point cloud, so it has no position and no 3D view.',
+    );
+    expect(b).toContain('1 finding is shown as Not rated');
+    expect(b).not.toContain('no point on the point cloud');
+    const f3 = part(out, page('F03'), page('F02'));
+    expect(f3).toContain('<dt>Position</dt><dd>No point on the point cloud</dd>');
+    expect(f3).toContain('No point on the point cloud</div>');
+    // a finding with a point still waits for its view
+    expect(part(out, page('F01'), page('F03'))).toContain('3D view not available');
+  });
+
+  it('prints the flight and the capture time of an imported finding', () => {
+    const out = html(tanks());
+    expect(part(out, page('F01'), page('F03'))).toContain('Flight 1, 1 Nov 2026, 08:15:30 UTC');
+    expect(part(out, page('F03'), page('F02'))).not.toContain('class="small flight"');
+  });
+
+  it('names what lies outside the spaces', () => {
+    const m = spacesManifest();
+    const [cloud] = m.layers;
+    const [f1, ...rest] = spacesIssues();
+    if (!f1 || !cloud) throw new Error('fixture');
+    const loose = { ...cloud };
+    delete loose.space;
+    const manifest = { ...m, layers: [...m.layers, { ...loose, id: 'loose' }] };
+    const found = { ...f1 };
+    delete found.space;
+    const outside = {
+      ...found,
+      id: 'out',
+      code: 'F09',
+      sightings: [
+        {
+          on: 'pointcloud' as const,
+          layer: 'loose',
+          geom: { type: 'point3' as const, p: [1, 2, 3] as [number, number, number] },
+        },
+      ],
+    };
+    const out = html(tanks([f1, ...rest, outside], manifest));
+    const main = part(out, 'data-space="main"', 'class="issue-page"');
+    expect(main).toContain(t('fly.space.main'));
+    expect(main).toContain('F09');
+    // the project's own frame has map coordinates: this one keeps its grid position
+    expect(part(out, page('F09'))).toContain('(EPSG:32639)');
+  });
+});
+
+describe('the register of a project without spaces', () => {
+  it('is laid out as it always was: no group, no space row, no note', () => {
+    const out = reportHtml(model(), new Map());
+    expect(out).not.toContain('data-space');
+    expect(out).not.toContain(t('fly.report.scope'));
+    expect(out).not.toContain(`<dt>${t('fly.space.menu')}</dt>`);
+    expect(out).not.toContain('Not rated');
+    expect(out).toContain('<dt>Coordinates</dt><dd>EPSG:32640</dd>');
+    expect(out).toContain('<dt>Position</dt><dd>E 1.00, N 2.00 (EPSG:32639)</dd>');
+  });
+});
+
+describe('the 3D views of a report with spaces', () => {
+  const branding = resolveReportBranding(undefined, 'Quadrion AI');
+  it('are drawn space by space, each from its own layers and frame', () => {
+    const manifest = spacesManifest();
+    const m = reportModel({ manifest, issues: spacesIssues() }, { branding });
+    expect(pageGroups(m).map((g) => [g.space, g.rows.map((r) => r.code)])).toEqual([
+      ['tank-a', ['F01', 'F03']],
+      ['tank-b', ['F02']],
+    ]);
+    const b = spaceManifest(manifest, 'tank-b');
+    expect(b.layers.map((l) => l.id)).toEqual(['cloud-b']);
+    expect(b.origin).toEqual([10, 20, 5]);
+    expect(b.crs).toEqual({ local: 'flyability' });
+  });
+
+  it('are drawn from every layer, in one pass, in a project without spaces', () => {
+    const m = model();
+    expect(pageGroups(m)).toEqual([{ space: null, rows: m.rows }]);
+    const manifest = spacesManifest();
+    expect(spaceManifest(manifest, null)).toBe(manifest);
   });
 });

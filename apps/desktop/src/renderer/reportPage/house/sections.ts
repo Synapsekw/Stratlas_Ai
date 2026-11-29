@@ -5,10 +5,11 @@ import {
   formatFieldValue,
   noDashes,
   type HouseModel,
+  type PlanPoint,
   type ReportBranding,
   type ReportRow,
 } from '@aio/project/export';
-import type { NarrativeSectionId, ReportSectionId } from '@aio/schema';
+import { DEFAULT_SPACE_ID, type NarrativeSectionId, type ReportSectionId } from '@aio/schema';
 import { t } from '@aio/ui';
 import { listOf, longDate, num, num1 } from '../../report/narrativeTemplate';
 import { barChart, esc, logoUrl } from '../layout';
@@ -377,6 +378,32 @@ function colourRank(h: HouseModel): Map<string, number> {
   return rank;
 }
 
+/**
+ * The findings map, as blocks to lay out: the plan (and the side view of a tall asset) of the
+ * placed issues. Every space has its own frame, so a project with issues in several spaces gets
+ * one plan per space under the space's name, never the points of two spaces in one drawing.
+ */
+export function coverageBlocks(h: HouseModel): string[] {
+  const rank = colourRank(h);
+  const maps = (points: readonly PlanPoint[]) => {
+    const plan = (w: number, ht: number) =>
+      `<figure>${planMap(points, rank, tk('house.coverage.plan'), { width: w, height: ht })}<figcaption>${txt(tk('house.coverage.plan'))}</figcaption></figure>`;
+    return isFlat(points)
+      ? `<div class="maps one">${plan(FULL, 330)}</div>`
+      : `<div class="maps">${plan(340, 260)}<figure>${sideView(points, rank, tk('house.coverage.side'))}<figcaption>${txt(tk('house.coverage.side'))}</figcaption></figure></div>`;
+  };
+  const plans = h.plans ?? [];
+  if (plans.length < 2) return [maps(h.plan)];
+  return plans.flatMap((s) => [
+    `<p class="caption" data-space="${esc(s.space)}"><b>${txt(
+      s.space === DEFAULT_SPACE_ID
+        ? tk('fly.space.main')
+        : tk('fly.report.group', { name: s.name }),
+    )}</b></p>`,
+    maps(s.points),
+  ]);
+}
+
 export function layoutSite(p: Pager, ctx: HouseContext, n: string): void {
   const { h } = ctx;
   heading(p, `${n} · ${kickerOf(h)}`, tk('house.sec.site'));
@@ -428,16 +455,7 @@ export function layoutSite(p: Pager, ctx: HouseContext, n: string): void {
   if (!piles || h.plan.length > 0) {
     subheading(p, tk('house.coverage'));
     if (h.plan.length > 0) {
-      const rank = colourRank(h);
-      const plan = (w: number, ht: number) =>
-        `<figure>${planMap(h.plan, rank, tk('house.coverage.plan'), { width: w, height: ht })}<figcaption>${txt(tk('house.coverage.plan'))}</figcaption></figure>`;
-      p.add(
-        el(
-          isFlat(h.plan)
-            ? `<div class="maps one">${plan(FULL, 330)}</div>`
-            : `<div class="maps">${plan(340, 260)}<figure>${sideView(h.plan, rank, tk('house.coverage.side'))}<figcaption>${txt(tk('house.coverage.side'))}</figcaption></figure></div>`,
-        ),
-      );
+      for (const block of coverageBlocks(h)) p.add(el(block));
       p.add(el(`<p class="caption">${txt(tk('house.coverage.caption'))}</p>`));
     } else {
       p.add(el(`<p class="empty">${txt(tk('house.coverage.none'))}</p>`));
