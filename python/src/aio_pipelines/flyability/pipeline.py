@@ -68,7 +68,8 @@ CATALOGUE_NAME = "Confined-space findings"
 ASSET_TYPE = "confined-space"
 DEFAULT_CLASS = {"id": "finding", "label": "Finding", "color": "#95a0ab"}
 MAIN_SPACE = "main"
-DESCRIPTION_MAX = 4000  # Space.description in packages/schema/src/manifest.ts
+# Space.description in packages/schema/src/manifest.ts: characters, counted as code points there too
+DESCRIPTION_MAX = 4000
 
 
 def _id(v: Any, what: str) -> str:

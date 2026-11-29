@@ -84,8 +84,13 @@ export const Space = z.object({
   crs: Crs,
   origin: Vec3,
   source: SpaceSource.optional(),
-  /** What the space is, in the words of its source (an inspection's description); 29 Nov 2026. */
-  description: z.string().max(4000).optional(),
+  /**
+   * What the space is, in the words of its source (an inspection's description); 29 Nov 2026. At
+   * most 4000 characters, which zod counts as code points (a character outside the basic plane is
+   * one), the count the import cuts by (`DESCRIPTION_MAX` in python flyability/pipeline.py). One
+   * that is longer or no text reads as absent: a description never keeps a project from opening.
+   */
+  description: z.string().max(4000).optional().catch(undefined),
 });
 
 export const ProjectManifest = z

@@ -272,6 +272,31 @@ describe('spaces', () => {
     expect(read.spaces?.[0]?.source?.inspectionId).toBe('insp-1');
   });
 
+  test('a description that is too long is dropped, and the project still opens', () => {
+    const fits = 'a'.repeat(4000);
+    // the cap counts characters as code points: 4000 outside the basic plane fit (8000 UTF-16
+    // units), which is how the import counts when it cuts (python flyability/pipeline.py)
+    const astral = '\u{1F6E2}'.repeat(4000);
+    const m = ProjectManifest.parse({
+      ...withSpaces,
+      spaces: [
+        { ...localSpace('s-a'), description: fits },
+        { ...localSpace('s-b'), description: astral },
+      ],
+    });
+    expect(m.spaces?.map((s) => s.description)).toEqual([fits, astral]);
+    // one character more, or no text at all: the space is kept without it
+    const over = ProjectManifest.parse({
+      ...withSpaces,
+      spaces: [
+        { ...localSpace('s-a'), description: `${fits}a` },
+        { ...localSpace('s-b'), description: 7 },
+      ],
+    });
+    expect(over.spaces?.map((s) => s.id)).toEqual(['s-a', 's-b']);
+    expect(over.spaces?.map((s) => s.description)).toEqual([undefined, undefined]);
+  });
+
   test('an imported finding carries the moment of its flight video', () => {
     const external = {
       source: 'flyability',
