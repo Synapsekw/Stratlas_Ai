@@ -1,0 +1,235 @@
+import type { Layer, Space } from '@aio/schema';
+import { Button, Dialog, useT } from '@aio/ui';
+import { useWorkspace } from '@aio/workspace';
+import { showArrived } from './summaryGo';
+import {
+  countsList,
+  splitCount,
+  summaryView,
+  sumSummaries,
+  type ArrivedKind,
+  type ArrivedRow,
+} from './summaryModel';
+import {
+  arrivedSpaces,
+  closeImportSummary,
+  openImportSummary,
+  useImportSummary,
+  type ArrivedSpace,
+} from './summaryStore';
+import './importSummary.css';
+
+/*
+ * "What arrived" (confined-space plan, items 50, 54 and 57): after an Inspector import, per space,
+ * the point clouds, flight lines, findings, pictures and videos with their counts, where each is
+ * in the app (Show leads there) and what was left out and why. The numbers are the ones the import
+ * wrote on the space, so they can be held against Inspector at any time; a space without them says
+ * only that nothing was recorded.
+ *
+ * Ways in: the import card right after an import (`ArrivedCounts`, `useArrivedSpaces`), and
+ * `openImportSummary(spaceId)` (summaryStore.ts) from the space itself at any later time.
+ */
+
+const NO_LAYERS: readonly Layer[] = [];
+const NO_SPACES: readonly Space[] = [];
+
+function Row({ row, onShow }: { row: ArrivedRow; onShow: (kind: ArrivedKind) => void }) {
+  const t = useT();
+  const { number, words } = splitCount(row.label, row.count);
+  return (
+    <tr data-testid={`import-summary-row-${row.kind}`}>
+      <td className="fly-arrived-n">{number}</td>
+      <th scope="row">
+        <span className="fly-arrived-words">{words}</span>
+        {row.detail !== null && <span className="fly-arrived-detail">{row.detail}</span>}
+        {row.where !== null && row.count > 0 && <p className="fly-arrived-where">{row.where}</p>}
+        {row.notes.map((n) => (
+          <p key={n} className="fly-arrived-note">
+            {n}
+          </p>
+        ))}
+      </th>
+      <td className="fly-arrived-go">
+        {row.count > 0 && (
+          <Button
+            size="sm"
+            aria-label={`${t('fly.summary.show')}: ${row.label}`}
+            data-testid={`import-summary-show-${row.kind}`}
+            onClick={() => {
+              onShow(row.kind);
+            }}
+          >
+            {t('fly.summary.show')}
+          </Button>
+        )}
+      </td>
+    </tr>
+  );
+}
+
+/**
+ * The summary of one space. `videoLayers`: the videos the space holds now. `onShow` leads to where
+ * a line's things are. `named`: the space's name heads it (several spaces are listed together).
+ */
+export function ImportSummary({
+  space,
+  videoLayers,
+  named = false,
+  onShow,
+}: {
+  space: Space;
+  videoLayers?: number;
+  named?: boolean;
+  onShow: (kind: ArrivedKind) => void;
+}) {
+  const t = useT();
+  const v = summaryView(space, t, videoLayers === undefined ? {} : { videoLayers });
+  return (
+    <section className="fly-arrived" data-testid="import-summary-space" data-space={space.id}>
+      {named && (
+        <h3 className="fly-arrived-name">{t('fly.summary.titleSpace', { name: space.name })}</h3>
+      )}
+      {v.description !== null && (
+        <p className="fly-arrived-desc" data-testid="import-summary-description">
+          <b>{t('fly.summary.description')}</b>
+          {v.description}
+        </p>
+      )}
+      {!v.known ? (
+        <p className="fly-arrived-quiet" data-testid="import-summary-unknown">
+          {t('fly.summary.unknown')}
+        </p>
+      ) : (
+        <>
+          <table className="fly-arrived-rows">
+            <tbody>
+              {v.rows.map((r) => (
+                <Row key={r.kind} row={r} onShow={onShow} />
+              ))}
+            </tbody>
+          </table>
+          {v.videosPreparing && (
+            <p
+              className="fly-arrived-quiet"
+              role="status"
+              data-testid="import-summary-videos-preparing"
+            >
+              {t('fly.summary.videosPreparing')}
+            </p>
+          )}
+          {v.flights.length > 0 && (
+            <div className="fly-arrived-block" data-testid="import-summary-flights">
+              <h4 className="fly-arrived-head">{t('fly.summary.flights')}</h4>
+              <ul className="fly-arrived-lines">
+                {v.flights.map((f, i) => (
+                  <li key={`${String(i)}-${f}`}>{f}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <div className="fly-arrived-block" data-testid="import-summary-leftout">
+            <h4 className="fly-arrived-head">{t('fly.summary.leftOut')}</h4>
+            {v.nothingLeftOut ? (
+              <p className="fly-arrived-quiet">{t('fly.summary.leftOut.none')}</p>
+            ) : (
+              <ul className="fly-arrived-lines">
+                {v.leftOut.map((l) => (
+                  <li key={l}>{l}</li>
+                ))}
+              </ul>
+            )}
+            <p className="fly-arrived-quiet">{t('fly.summary.neverRead')}</p>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
+/** The dialog with the summary of the spaces asked for (`openImportSummary`). */
+export function ImportSummaryHost() {
+  const t = useT();
+  const open = useImportSummary((s) => s.open);
+  const projectId = useWorkspace((s) => s.project?.id ?? null);
+  const spaces = useWorkspace((s) => s.project?.manifest.spaces ?? NO_SPACES);
+  const layers = useWorkspace((s) => s.project?.manifest.layers ?? NO_LAYERS);
+  if (!open) return null;
+  if (open.projectId !== projectId) return null;
+  const shown = open.spaceIds.flatMap((id) => spaces.filter((s) => s.id === id));
+  // a space deleted meanwhile is gone from the list; with none left there is nothing to show
+  if (shown.length === 0) return null;
+  const [only] = shown;
+  return (
+    <Dialog
+      open
+      size="md"
+      testId="import-summary"
+      title={
+        shown.length === 1 && only
+          ? t('fly.summary.titleSpace', { name: only.name })
+          : t('fly.summary.title')
+      }
+      onClose={closeImportSummary}
+    >
+      <div className="fly-arrived-list">
+        {shown.map((space) => (
+          <ImportSummary
+            key={space.id}
+            space={space}
+            named={shown.length > 1}
+            videoLayers={layers.filter((l) => l.kind === 'video' && l.space === space.id).length}
+            onShow={(kind) => {
+              if (showArrived(kind, space.id)) closeImportSummary();
+            }}
+          />
+        ))}
+      </div>
+    </Dialog>
+  );
+}
+
+/** The spaces the imports that have just ended filled, as the open project stands now. */
+export function useArrivedSpaces(): ArrivedSpace[] {
+  const arrivals = useImportSummary((s) => s.arrivals);
+  const project = useWorkspace((s) => s.project);
+  return project ? arrivedSpaces(arrivals, project.id, project.manifest) : [];
+}
+
+/**
+ * What an import brought, in one line of the import card, with the way to the full summary:
+ * "Imported: 7 point clouds, 6 flight lines, ..." and **What arrived**. The counts of several
+ * spaces are added up. Spaces whose import recorded none say so instead; nothing is drawn while
+ * no space has anything to say.
+ */
+export function ArrivedCounts({ spaces }: { spaces: readonly ArrivedSpace[] }) {
+  const t = useT();
+  if (spaces.length === 0) return null;
+  const sum = sumSummaries(
+    spaces.flatMap((a) =>
+      a.state === 'fresh' && a.space.source?.summary ? [a.space.source.summary] : [],
+    ),
+  );
+  const list = sum ? countsList(sum, t) : '';
+  return (
+    <>
+      {/* an import that brought nothing at all has no counts to name: the way in still shows */}
+      {(!sum || list) && (
+        <p data-testid="import-counts">
+          {sum ? t('fly.queue.doneCounts', { list }) : t('fly.summary.unknown')}
+        </p>
+      )}
+      {sum && (
+        <button
+          type="button"
+          className="btn sm"
+          data-testid="import-what-arrived"
+          onClick={() => {
+            openImportSummary(spaces.map((a) => a.space.id));
+          }}
+        >
+          {t('fly.queue.summary')}
+        </button>
+      )}
+    </>
+  );
+}
