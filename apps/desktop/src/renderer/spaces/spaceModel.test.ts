@@ -5,9 +5,15 @@ import {
   inSpace,
   issuesInSpace,
   mapAvailable,
+  measurementsInSpace,
   offSpaceLayers,
+  renameProblem,
   scopeChange,
+  spaceEditable,
+  spaceToRecord,
   switcherShown,
+  typedSpaceName,
+  withSpaceRecorded,
 } from './spaceModel';
 
 const photos = (id: string, space?: string) => ({
@@ -133,5 +139,76 @@ describe('space model', () => {
     expect(issuesInSpace(two, all, 's-a').map((i) => i.id)).toEqual(['i2']);
     expect(issuesInSpace(two, all, 'main').map((i) => i.id)).toEqual(['i1', 'i3']);
     expect(all.filter(inSpace(two, 's-a')).map((i) => i.id)).toEqual(['i2']);
+  });
+});
+
+describe('what belongs to a space', () => {
+  it('main is listed last and is never the space shown by default', () => {
+    // a layer outside the spaces brings `main` back (item 6): it must not become the default
+    expect(activeSpaceOf(two, undefined)).toBe('s-a');
+    // a choice the person made is kept, also when it is `main`
+    expect(activeSpaceOf(two, 'main')).toBe('main');
+  });
+
+  it('a measurement belongs to the space recorded on it, an older one to main', () => {
+    const ms = [{ id: 'old' }, { id: 'a', space: 's-a' }, { id: 'b', space: 's-b' }];
+    expect(measurementsInSpace(ms, 's-a').map((m) => m.id)).toEqual(['a']);
+    expect(measurementsInSpace(ms, 'main').map((m) => m.id)).toEqual(['old']);
+  });
+
+  it('only a listed space is recorded on new things, never main', () => {
+    expect(spaceToRecord(two, 's-a')).toBe('s-a');
+    expect(spaceToRecord(two, 'main')).toBeUndefined();
+    expect(spaceToRecord(two, 'gone')).toBeUndefined();
+    expect(spaceToRecord(one, 'main')).toBeUndefined();
+  });
+
+  it('a new issue records the space of its layer, an older one is left as written', () => {
+    const before = [issue('old', 'la')];
+    const now = [...before, issue('new', 'la'), issue('outside', 'lm'), issue('lost', 'nope')];
+    const out = withSpaceRecorded(two, now, new Set(before.map((i) => i.id)));
+    expect(out.map((i) => [i.id, i.space])).toEqual([
+      ['old', undefined],
+      ['new', 's-a'],
+      ['outside', undefined],
+      ['lost', undefined],
+    ]);
+    // nothing to record: the same list, so nothing is written
+    expect(withSpaceRecorded(two, before, new Set(['old']))).toBe(before);
+    expect(withSpaceRecorded(one, now, new Set())).toBe(now);
+    // a space an import recorded is never replaced
+    const kept = [{ ...issue('imported', 'la'), space: 's-b' }];
+    expect(withSpaceRecorded(two, kept, new Set())).toBe(kept);
+  });
+
+  it('with its space recorded an issue stays there when its layer is deleted (item 12)', () => {
+    const [recorded] = withSpaceRecorded(two, [issue('f', 'la')], new Set());
+    const without = ProjectManifest.parse({
+      ...base,
+      layers: [photos('lm'), photos('lb', 's-a')],
+      spaces: two.spaces,
+    });
+    expect(recorded && inSpace(without, 's-a')(recorded)).toBe(true);
+    // the defect: without it the finding fell to main and showed in no space of the crumb
+    expect(inSpace(without, 'main')(issue('f', 'la'))).toBe(true);
+  });
+
+  it('main cannot be renamed or deleted', () => {
+    expect(spaceEditable(two, 's-a')).toBe(true);
+    expect(spaceEditable(two, 'main')).toBe(false);
+    expect(spaceEditable(two, 'gone')).toBe(false);
+  });
+
+  it('a new name is checked before main is asked', () => {
+    const spaces = [
+      { id: 's-a', name: 'Tank 1' },
+      { id: 's-b', name: 'Tank 2' },
+    ];
+    expect(renameProblem(spaces, 's-a', '   ')).toBe('empty');
+    expect(renameProblem(spaces, 's-a', ' Tank 1 ')).toBe('same');
+    expect(renameProblem(spaces, 's-a', ' tank 2 ')).toBe('taken');
+    expect(renameProblem(spaces, 's-a', 'tank 1')).toBeNull();
+    expect(renameProblem(spaces, 's-a', 'Boiler')).toBeNull();
+    expect(typedSpaceName(`  ${'x'.repeat(300)}  `)).toHaveLength(200);
   });
 });

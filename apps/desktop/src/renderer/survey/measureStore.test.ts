@@ -46,7 +46,11 @@ import {
   setMeasureNote,
   undoMeasureChange,
   updateMeasurement,
+  addMeasurement,
+  dropSpaceMeasurements,
+  setMeasureSpace,
 } from './measureStore';
+import { measurementsOn } from './measureDates';
 import { createMeasureVisibilityMemory } from './measureVisibility';
 
 const io = vi.hoisted(() => ({
@@ -1073,5 +1077,137 @@ describe('a recompute after a base change, with Autosave on', () => {
     await flush();
     expect(io.writes).toBe(before);
     setAutosave(false);
+  });
+});
+
+describe('measurements and the space on screen', () => {
+  afterEach(() => {
+    setMeasureSpace(null);
+    measureStore.setState({ offSpace: [] });
+  });
+  const inA = () => ({ ...measurement('a1'), space: 's-a' });
+  const inB = () => ({ ...measurement('b1'), space: 's-b' });
+  const ids = () => measureStore.getState().file.measurements.map((m) => m.id);
+  /** What a view draws: the scenes ask `measurementsOn` with the store's state. */
+  const drawn = () =>
+    measurementsOn(measureStore.getState(), { dates: null, hidden: {} }).map((m) => m.id);
+
+  it('a saved measurement carries the space on screen', () => {
+    setMeasureSpace('s-a', true);
+    startTool('distance');
+    click([0, 0, 0]);
+    click([3, 4, 0]);
+    drawEvent({ type: 'finish' }, env);
+    expect(measureStore.getState().file.measurements.map((m) => m.space)).toEqual(['s-a']);
+    // it is what is saved
+    expect(isDirty(measureStore.getState())).toBe(true);
+  });
+
+  it('no space is written in main, and with no space known', () => {
+    addMeasurement(measurement('m0'));
+    setMeasureSpace('main', true);
+    addMeasurement(measurement('m1'));
+    expect(measureStore.getState().file.measurements.map((m) => 'space' in m)).toEqual([
+      false,
+      false,
+    ]);
+  });
+
+  it('a project of one listed space records it too, and hides nothing', async () => {
+    await loadFile([measurement('old')]);
+    setMeasureSpace('s-a', false);
+    addMeasurement(measurement('new'));
+    expect(measureStore.getState().file.measurements.at(-1)?.space).toBe('s-a');
+    expect(measureStore.getState().hiddenMeasurements).toEqual([]);
+    expect(drawn()).toEqual(['old', 'new']);
+  });
+
+  it('a copy keeps the space of its original', () => {
+    setMeasureSpace('s-b', true);
+    addMeasurement(inA());
+    expect(measureStore.getState().file.measurements[0]?.space).toBe('s-a');
+  });
+
+  it('the views draw only the measurements of the space on screen', async () => {
+    await loadFile([measurement('old'), inA(), inB()]);
+    // the defect (item 10): every space drew every measurement
+    expect(drawn()).toEqual(['old', 'a1', 'b1']);
+    setMeasureSpace('s-a', true);
+    expect(drawn()).toEqual(['a1']);
+    setMeasureSpace('s-b', true);
+    expect(drawn()).toEqual(['b1']);
+    // an older measurement, with no space, is in main
+    setMeasureSpace('main', true);
+    expect(drawn()).toEqual(['old']);
+    setMeasureSpace(null);
+    expect(drawn()).toEqual(['old', 'a1', 'b1']);
+    expect(measureStore.getState().hiddenMeasurements).toEqual([]);
+  });
+
+  it('a measurement made in a space is not drawn in the next one', async () => {
+    await loadFile([inA()]);
+    setMeasureSpace('s-a', true);
+    addMeasurement(measurement('made'));
+    expect(drawn()).toEqual(['a1', 'made']);
+    setMeasureSpace('s-b', true);
+    expect(drawn()).toEqual([]);
+    // and it leaves the selection and the panel
+    expect(measureStore.getState().selected).toEqual([]);
+    expect(measureStore.getState().focus).toBeNull();
+  });
+
+  it('what a space hides is not an eye: it is not remembered and comes back', async () => {
+    await loadFile([inA(), { ...measurement('a2'), space: 's-a' }, inB()]);
+    setMeasureSpace('s-a', true);
+    setMeasurementsHidden(['a2'], true);
+    expect(memory.load('p1')).toEqual(['a2']);
+    expect(drawn()).toEqual(['a1']);
+    setMeasureSpace('s-b', true);
+    // the eye of a2 holds while its space is off screen, and b1 was never hidden by a person
+    expect(drawn()).toEqual(['b1']);
+    expect(memory.load('p1')).toEqual(['a2']);
+    setMeasurementsHidden(['b1'], true);
+    setMeasurementsHidden(['b1'], false);
+    expect(memory.load('p1')).toEqual(['a2']);
+    setMeasureSpace('s-a', true);
+    expect(drawn()).toEqual(['a1']);
+    setMeasurementsHidden(['a2'], false);
+    expect(drawn()).toEqual(['a1', 'a2']);
+    expect(memory.load('p1')).toEqual([]);
+    // none of it is an edit
+    expect(isDirty(measureStore.getState())).toBe(false);
+    expect(io.writes).toBe(0);
+  });
+
+  it('a reload keeps the scope', async () => {
+    setMeasureSpace('s-b', true);
+    await loadFile([inA(), inB()]);
+    expect(drawn()).toEqual(['b1']);
+  });
+
+  it('a deleted space takes its measurements from the window without an unsaved change', async () => {
+    await loadFile([measurement('old'), inA(), inB()]);
+    renameMeasurement('b1', 'Wall');
+    expect(isDirty(measureStore.getState())).toBe(true);
+    select(['a1']);
+    expect(dropSpaceMeasurements('s-a')).toBe(1);
+    expect(ids()).toEqual(['old', 'b1']);
+    expect(measureStore.getState().selected).toEqual([]);
+    expect(measureStore.getState().focus).toBeNull();
+    // the rename is still the only unsaved change
+    revertMeasurements();
+    expect(ids()).toEqual(['old', 'b1']);
+    expect(isDirty(measureStore.getState())).toBe(false);
+    expect(dropSpaceMeasurements('s-a')).toBe(0);
+  });
+
+  it('a deleted measurement of a deleted space cannot be brought back', async () => {
+    await loadFile([inA(), inB()]);
+    deleteMeasurements(['a1']);
+    deleteMeasurements(['b1']);
+    dropSpaceMeasurements('s-a');
+    expect(measureStore.getState().undoDeletes.map((u) => u.items.map((x) => x.m.id))).toEqual([
+      ['b1'],
+    ]);
   });
 });

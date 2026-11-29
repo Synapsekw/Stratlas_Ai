@@ -5,6 +5,8 @@
  * Autosave is off by default (as Propeller does): changes wait for **Save measurements**.
  */
 import {
+  DEFAULT_SPACE_ID,
+  spaceOfMeasurement,
   type BoundaryEditsFile,
   type ComparisonResult,
   defaultSurveySettings,
@@ -208,8 +210,24 @@ export interface MeasureState {
    * compare it.
    */
   readonly measurementsVisible: boolean;
-  /** Saved measurements hidden one by one in the views (the eye on their row; view only). */
+  /**
+   * Saved measurements the views do not draw: those hidden one by one (the eye on their row; view
+   * only, remembered per project) and, in a project of several spaces, those of a space that is
+   * not on screen (`offSpace`).
+   */
   hiddenMeasurements: readonly string[];
+  /**
+   * The space on screen (`setMeasureSpace`): a new measurement is recorded in it. null: no space
+   * is known yet (no project on the stage).
+   */
+  space: string | null;
+  /** The project has several spaces: only the measurements of `space` are drawn and selected. */
+  spaceScoped: boolean;
+  /**
+   * The ids in `hiddenMeasurements` that are there only because their space is not on screen.
+   * Never remembered, and no eye shows them: their rows are not in the tree either.
+   */
+  offSpace: readonly string[];
   /**
    * The deletions that can still be undone, oldest first and at most `UNDO_DELETES`: the
    * deleted measurements with where each stood in the file (`seq` makes each deletion new).
@@ -285,6 +303,9 @@ const initial = (): Omit<MeasureState, 'snap' | 'autosave' | 'surface'> => ({
   editing: null,
   measurementsVisible: true,
   hiddenMeasurements: [],
+  space: null,
+  spaceScoped: false,
+  offSpace: [],
   undoDeletes: [],
   reveal: null,
   newFolder: null,
@@ -313,6 +334,39 @@ const set = (patch: Partial<MeasureState>) => {
   measureStore.setState(patch);
 };
 const get = () => measureStore.getState();
+
+/**
+ * Measurements of another space are never drawn (confined-space plan, item 10). The views draw
+ * what `hiddenMeasurements` leaves, so the ids of the spaces off screen are kept in it, apart from
+ * the ones a person hid (`offSpace` tells the two apart). Runs after every change of the file, the
+ * space or the hidden list, and settles in one pass.
+ */
+measureStore.subscribe((s, prev) => {
+  if (
+    s.file === prev.file &&
+    s.space === prev.space &&
+    s.spaceScoped === prev.spaceScoped &&
+    s.hiddenMeasurements === prev.hiddenMeasurements
+  )
+    return;
+  if (!s.spaceScoped && s.offSpace.length === 0) return;
+  const was = new Set(s.offSpace);
+  const eyes = s.hiddenMeasurements.filter((id) => !was.has(id));
+  const eye = new Set(eyes);
+  const off =
+    s.spaceScoped && s.space !== null
+      ? s.file.measurements
+          .filter((m) => spaceOfMeasurement(m) !== s.space && !eye.has(m.id))
+          .map((m) => m.id)
+      : [];
+  const hidden = new Set(s.hiddenMeasurements);
+  if (
+    off.length === s.offSpace.length &&
+    off.every((id, i) => id === s.offSpace[i] && hidden.has(id))
+  )
+    return;
+  measureStore.setState({ hiddenMeasurements: [...eyes, ...off], offSpace: off });
+});
 
 let visibilityMemory: MeasureVisibilityMemory = createMeasureVisibilityMemory(measureStorage());
 /** Replace where hidden ids are remembered (tests). */
@@ -375,7 +429,9 @@ export const isDirty = (s: Pick<MeasureState, 'file' | 'savedText'>): boolean =>
 export async function loadMeasurements(projectId: string | null): Promise<void> {
   if (projectId === get().projectId && get().status !== 'error') return;
   const epoch = ++loadEpoch;
-  set({ ...initial(), projectId, status: projectId ? 'loading' : 'idle' });
+  // the space on screen is the stage's to say (`setMeasureSpace`), whichever of the two comes first
+  const { space, spaceScoped } = get();
+  set({ ...initial(), space, spaceScoped, projectId, status: projectId ? 'loading' : 'idle' });
   if (kitDsms?.projectId !== projectId) kitDsms = null;
   if (!projectId) return;
   const pending = writing.get(projectId);
@@ -472,6 +528,7 @@ export async function loadMeasurements(projectId: string | null): Promise<void> 
     savedText: text(file),
     readOnly,
     hiddenMeasurements: hidden,
+    offSpace: [],
     ...(write ? { resultsUnwritten: true } : {}),
   };
   if (t.ok && t.value.ok) patch.templates = { project: t.value.project, user: t.value.user };
@@ -1365,13 +1422,85 @@ export function setFolder(ids: readonly string[], folder: string): void {
   });
 }
 
+/**
+ * Add a measurement. It records the space on screen (a listed one, never `main`), so it is listed
+ * and drawn only there; a copy keeps the space of its original.
+ */
 export function addMeasurement(m: SurveyMeasurement): void {
   const s = get();
   if (s.readOnly) return;
+  const made: SurveyMeasurement =
+    m.space === undefined && s.space !== null && s.space !== DEFAULT_SPACE_ID
+      ? { ...m, space: s.space }
+      : m;
   changed(
-    { ...s.file, measurements: [...s.file.measurements, m] },
-    { selected: [m.id], focus: m.id },
+    { ...s.file, measurements: [...s.file.measurements, made] },
+    { selected: [made.id], focus: made.id },
   );
+}
+
+/**
+ * The space on screen changed (`space`), or the project left the stage (null). `scoped`: the
+ * project has several spaces, so only the measurements of `space` are drawn, and the ones of
+ * another space leave the selection and the panel.
+ */
+export function setMeasureSpace(space: string | null, scoped = false): void {
+  const s = get();
+  const spaceScoped = scoped && space !== null;
+  if (s.space === space && s.spaceScoped === spaceScoped) return;
+  const inside = (id: string): boolean => {
+    const m = s.file.measurements.find((x) => x.id === id);
+    return !spaceScoped || !m || spaceOfMeasurement(m) === space;
+  };
+  const selected = s.selected.filter(inside);
+  const focus = s.focus !== null && inside(s.focus) ? s.focus : null;
+  set({
+    space,
+    spaceScoped,
+    ...(selected.length === s.selected.length ? {} : { selected }),
+    ...(focus === s.focus ? {} : { focus, editing: null }),
+  });
+}
+
+/**
+ * A space was deleted with everything in it: its measurements leave the window as main took them
+ * out of the file. They leave the saved copy too, so this is not an unsaved change, and what a
+ * person had not saved yet in the other spaces stays unsaved. Answers how many went.
+ */
+export function dropSpaceMeasurements(spaceId: string): number {
+  const s = get();
+  const gone = new Set(s.file.measurements.filter((m) => m.space === spaceId).map((m) => m.id));
+  const undoDeletes = s.undoDeletes.flatMap((u) => {
+    const items = u.items.filter((x) => x.m.space !== spaceId);
+    return items.length === 0 ? [] : [items.length === u.items.length ? u : { ...u, items }];
+  });
+  const undoSame =
+    undoDeletes.length === s.undoDeletes.length &&
+    undoDeletes.every((u, i) => u === s.undoDeletes[i]);
+  if (gone.size === 0) {
+    if (!undoSame) set({ undoDeletes });
+    return 0;
+  }
+  const without = (f: MeasurementsFile): MeasurementsFile => ({
+    ...f,
+    measurements: f.measurements.filter((m) => !gone.has(m.id)),
+  });
+  let savedText = s.savedText;
+  try {
+    savedText = text(without(JSON.parse(s.savedText) as MeasurementsFile));
+  } catch {
+    // a saved copy that cannot be read stays as it is: the file then counts as changed
+  }
+  const lost = s.focus !== null && gone.has(s.focus);
+  set({
+    file: without(s.file),
+    savedText,
+    selected: s.selected.filter((id) => !gone.has(id)),
+    focus: lost ? null : s.focus,
+    editing: lost ? null : s.editing,
+    ...(undoSame ? {} : { undoDeletes }),
+  });
+  return gone.size;
 }
 
 export function deleteMeasurements(ids: readonly string[]): void {
@@ -1481,10 +1610,15 @@ export function toggleSelected(id: string): void {
 export function setMeasurementsHidden(ids: readonly string[], hidden: boolean): void {
   const s = get();
   const which = new Set(ids);
-  const rest = s.hiddenMeasurements.filter((x) => !which.has(x));
-  const next = hidden ? [...rest, ...ids.filter((id) => !s.hiddenMeasurements.includes(id))] : rest;
+  // the eyes alone: what another space hides is neither switched here nor remembered
+  const off = new Set(s.offSpace);
+  const eyes = s.hiddenMeasurements.filter((x) => !off.has(x));
+  const rest = eyes.filter((x) => !which.has(x));
+  const next = hidden ? [...rest, ...ids.filter((id) => !eyes.includes(id))] : rest;
+  const offSpace = s.offSpace.filter((id) => !next.includes(id));
   set({
-    hiddenMeasurements: next,
+    hiddenMeasurements: [...next, ...offSpace],
+    ...(offSpace.length === s.offSpace.length ? {} : { offSpace }),
     ...(hidden && s.focus !== null && which.has(s.focus) ? { editing: null } : {}),
   });
   if (s.projectId) visibilityMemory.save(s.projectId, next);

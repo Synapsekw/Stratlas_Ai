@@ -85,7 +85,12 @@ import { walkFilesMissing, walkRecordKey } from '../walks/walkStore';
 import { useCaptureIndex } from '../workspace/compare';
 import { flightPathShown, toggleFlightPath } from '../workspace/flightPaths';
 import { useActiveSpace } from '../spaces/activeSpace';
-import { issuesInSpace, scopedManifest, switcherShown } from '../spaces/spaceModel';
+import {
+  issuesInSpace,
+  measurementsInSpace,
+  scopedManifest,
+  switcherShown,
+} from '../spaces/spaceModel';
 import { updateFlightPaths, useFlightPathModel } from '../workspace/pathModel';
 import { selectClip } from '../workspace/pickClip';
 import { timeline, useTimeline } from '../workspace/timeline';
@@ -206,7 +211,21 @@ export function Datasets() {
     [walkLayers, walkRecords, walkChecked],
   );
   // the Measurements group: rows from the measurement store, their eyes remembered per project
-  const measureFile = useMeasure((s) => s.file);
+  const { spaceId } = useActiveSpace();
+  // with more than one space the tree lists, counts and marks only the measurements made in the
+  // space on screen, as the views draw only those; one without a space is in `main`
+  const everyMeasureFile = useMeasure((s) => s.file);
+  const measureScoped = project !== null && switcherShown(project.manifest);
+  const measureFile = useMemo(
+    () =>
+      measureScoped
+        ? {
+            ...everyMeasureFile,
+            measurements: measurementsInSpace(everyMeasureFile.measurements, spaceId),
+          }
+        : everyMeasureFile,
+    [everyMeasureFile, measureScoped, spaceId],
+  );
   const measureSettings = useMeasure((s) => s.settings);
   const measureTemplates = useMeasure((s) => s.templates);
   const hiddenMeasurements = useMeasure((s) => s.hiddenMeasurements);
@@ -263,7 +282,6 @@ export function Datasets() {
     () => Object.fromEntries(hiddenMeasurements.map((id) => [id, true] as const)),
     [hiddenMeasurements],
   );
-  const { spaceId } = useActiveSpace();
   // with more than one space the tree counts the active space's issues (as the Issues screen does)
   const spaceIssues = useMemo(
     () =>

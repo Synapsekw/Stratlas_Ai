@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
-import { ProjectManifest } from '@aio/schema';
+import { ProjectManifest, emptyMeasurements, type SitePoint } from '@aio/schema';
 import { workspace } from '@aio/workspace';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { shell } from '../shell';
 import { activeSpace, setActiveSpace } from '../spaces/activeSpace';
+import { measureStore } from '../survey/measureStore';
 import { LayersColumn } from './LayersColumn';
 import { removal } from './removal';
 
@@ -126,5 +127,59 @@ describe('the Layers column in a project with several spaces', () => {
     expect(text).toContain('Annotations · 1');
     expect(text).toContain('Issues1');
     expect(text).not.toContain('Annotations · 3');
+  });
+
+  it('lists only the measurements made in the space on screen', () => {
+    const measurement = (id: string, space?: string) => ({
+      id,
+      family: 'line' as const,
+      tool: 'distance' as const,
+      label: id,
+      scope: { kind: 'site' as const },
+      items: [],
+      results: [],
+      points: [
+        [0, 0, 0],
+        [3, 4, 0],
+      ] as SitePoint[],
+      createdAt: '2026-01-01T00:00:00.000Z',
+      ...(space ? { space } : {}),
+    });
+    const file = {
+      ...emptyMeasurements(),
+      measurements: [
+        measurement('wall-a', 's-a'),
+        measurement('wall-b', 's-b'),
+        measurement('old'),
+      ],
+    };
+    measureStore.setState({
+      projectId: 'p',
+      status: 'ready',
+      file,
+      savedText: JSON.stringify(file),
+      selected: [],
+      focus: null,
+      hiddenMeasurements: [],
+    });
+    const listed = () =>
+      [...document.body.querySelectorAll<HTMLElement>('[data-testid="measure-row"]')].map(
+        (el) => el.textContent,
+      );
+    setActiveSpace('p', 's-a');
+    render(undated);
+    expect(listed()).toHaveLength(1);
+    expect(listed()[0]).toContain('wall-a');
+    act(() => {
+      setActiveSpace('p', 's-b');
+    });
+    expect(listed()).toHaveLength(1);
+    expect(listed()[0]).toContain('wall-b');
+    // nothing left the file: the other space still has its own
+    expect(measureStore.getState().file.measurements).toHaveLength(3);
+    measureStore.setState({
+      file: emptyMeasurements(),
+      savedText: JSON.stringify(emptyMeasurements()),
+    });
   });
 });

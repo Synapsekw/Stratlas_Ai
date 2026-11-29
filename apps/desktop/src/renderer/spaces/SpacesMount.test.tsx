@@ -55,6 +55,8 @@ const { IssuesScreen } = await import('../screens/Issues');
 const { setActiveSpace } = await import('./activeSpace');
 const { stagePrefs } = await import('../workspace/stagePrefs');
 const { FLIGHTLINE_GROUP } = await import('../flyability/flightlineScene');
+const { installIssueOverlay } = await import('@aio/annotate');
+const { measureStore } = await import('../survey/measureStore');
 
 const photos = (id: string, space?: string) => ({
   kind: 'photos' as const,
@@ -428,5 +430,64 @@ describe('SpacesMount', () => {
       root?.render(<IssuesScreen />);
     });
     expect([...host.querySelectorAll('li')].map((x) => x.textContent)).toEqual(['i1', 'i2']);
+  });
+
+  describe('one space on screen means one space everywhere', () => {
+    const scope = () => {
+      const m = measureStore.getState();
+      return [m.space, m.spaceScoped];
+    };
+
+    it('the issue pins and the measurements follow the space on screen', () => {
+      const shown = vi.spyOn(installIssueOverlay, 'showSpace');
+      open(withSpaces([photos('lm'), photos('la', 's-a')]));
+      setActiveSpace('p1', 's-a');
+      mount(stage());
+      expect(shown.mock.calls.at(-1)).toEqual(['s-a']);
+      expect(scope()).toEqual(['s-a', true]);
+      act(() => {
+        setActiveSpace('p1', 'main');
+      });
+      expect(shown.mock.calls.at(-1)).toEqual(['main']);
+      expect(scope()).toEqual(['main', true]);
+      // the stage leaves: everything is drawn again
+      act(() => {
+        root?.unmount();
+      });
+      root = undefined;
+      expect(shown.mock.calls.at(-1)).toEqual([null]);
+      expect(scope()).toEqual([null, false]);
+      shown.mockRestore();
+    });
+
+    it('one listed space scopes nothing, and a new measurement still records it', () => {
+      const shown = vi.spyOn(installIssueOverlay, 'showSpace');
+      open(withSpaces([photos('la', 's-a')]));
+      setActiveSpace('p1', 's-a');
+      mount(stage());
+      expect(shown.mock.calls.at(-1)).toEqual([null]);
+      expect(scope()).toEqual(['s-a', false]);
+      shown.mockRestore();
+    });
+
+    it('a second space that arrives turns the scope on', () => {
+      open(withSpaces([photos('la', 's-a')]));
+      setActiveSpace('p1', 's-a');
+      mount(stage());
+      expect(scope()).toEqual(['s-a', false]);
+      act(() => {
+        workspace.getState().replaceManifest(
+          ProjectManifest.parse({
+            ...base,
+            layers: [photos('la', 's-a'), photos('lb', 's-b')],
+            spaces: [
+              { id: 's-a', name: 'Inside', crs: { local: 'flyability' }, origin: [0, 0, 0] },
+              { id: 's-b', name: 'Other', crs: { local: 'flyability' }, origin: [0, 0, 0] },
+            ],
+          }),
+        );
+      });
+      expect(scope()).toEqual(['s-a', true]);
+    });
   });
 });

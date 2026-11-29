@@ -1,3 +1,4 @@
+import { installIssueOverlay } from '@aio/annotate';
 import type { EngineStage } from '@aio/engine';
 import { layersOfSpace, spacesOf } from '@aio/schema';
 import { useWorkspace, workspace } from '@aio/workspace';
@@ -12,14 +13,16 @@ import {
 } from '../flyability/flightlineModel';
 import { attachFlightlines, type FlightlineView } from '../flyability/flightlineScene';
 import { shell, useShell } from '../shell';
+import { setMeasureSpace } from '../survey/measureStore';
 import { useActiveSpace } from './activeSpace';
 import { useSplitShowsMap } from './splitMap';
-import { offSpaceLayers, scopeChange, type SpaceMemory } from './spaceModel';
+import { offSpaceLayers, scopeChange, switcherShown, type SpaceMemory } from './spaceModel';
 
 /*
  * What the open project's active space does to the stage: the other spaces' layers are hidden
- * (the in-memory hidden set only, never a saved `visible`), a space without a map never stays on
- * the map view, and the space's flight lines are drawn in the 3D view.
+ * (the in-memory hidden set only, never a saved `visible`), the issue pins and the saved
+ * measurements of the other spaces are not drawn, a space without a map never stays on the map
+ * view, and the space's flight lines are drawn in the 3D view.
  */
 
 /** Bumped when the theme changes, so flight lines resolve their `var(--date-N)` colour again. */
@@ -119,6 +122,24 @@ export function SpacesMount({ stage }: { stage: EngineStage | null }): null {
     const hide = offSpaceLayers(m, spaceId).filter((id) => !cur[id]);
     if (hide.length > 0) workspace.getState().applyVisibility([], hide);
   }, [manifest, hidden, spaceId]);
+
+  // (1c) one space on screen means one space everywhere: with several spaces the issue pins and
+  // the saved measurements of the others are not drawn either, and a new measurement records the
+  // space it is made in (also in a project of one listed space, so it stays there when a second
+  // one is imported). Told once per change; the stage leaving tells both to draw everything.
+  const scoped = manifest !== undefined && switcherShown(manifest);
+  useEffect(() => {
+    if (projectId === null) return;
+    installIssueOverlay.showSpace(scoped ? spaceId : null);
+    setMeasureSpace(spaceId, scoped);
+  }, [projectId, spaceId, scoped]);
+  useEffect(
+    () => () => {
+      installIssueOverlay.showSpace(null);
+      setMeasureSpace(null);
+    },
+    [],
+  );
 
   // (2) backstop for the greyed Map and Split (the island and the keys explain them): a stage in
   // the map view, or in a split with a map pane, when a space without a map comes on goes to 3D.
