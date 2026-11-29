@@ -11,6 +11,7 @@ import {
   utcTime,
 } from './facts.mjs';
 import { repoRoot } from './files.mjs';
+import { buildStanding } from './logic.mjs';
 import { validatePageModel } from './schema.mjs';
 
 /** A git that answers from a table of `args joined by a space`, and fails on anything else. */
@@ -125,6 +126,90 @@ describe('gatherFacts', () => {
     };
     expect(validatePageModel(model)).toEqual([]);
     expect(facts.commit).toBe(gitRunner(repoRoot)(['rev-parse', '--short', 'HEAD']));
+  });
+});
+
+describe('what the overview says the build is', () => {
+  const TWO = GIT[`log --format=%h%x09%s ${PUSHED}..HEAD`];
+  /** The facts of a checkout whose git answers differ from the table above. */
+  const factsOf = (answers) => gatherFacts({ git: fakeGit({ ...GIT, ...answers }), read });
+  const pushedIs = (sha) => ({ [`rev-parse --short --verify --quiet ${PUSHED}`]: sha });
+  const logIs = (log) => ({ [`log --format=%h%x09%s ${PUSHED}..HEAD`]: log });
+
+  it('says "on local main, not pushed" only on main ahead of the pushed main', () => {
+    expect(buildStanding(factsOf({}))).toEqual({
+      standing: 'ahead',
+      label: 'On local main, not pushed',
+      value: '2 commits',
+    });
+    const one = buildStanding(factsOf(logIs('fbe83c150\tdocs(plans): a permanent test hub\n')));
+    expect(one.value).toBe('1 commit');
+  });
+
+  it('says "on origin main" when main is the pushed commit', () => {
+    expect(buildStanding(factsOf({ ...pushedIs('fbe83c150'), ...logIs('') }))).toEqual({
+      standing: 'pushed',
+      label: 'On origin main',
+      value: 'pushed, nothing waits',
+    });
+    // one commit, written at two lengths
+    const long = factsOf({ ...pushedIs('fbe83c150a1b2'), ...logIs('') });
+    expect(buildStanding(long).standing).toBe('pushed');
+  });
+
+  it('names a feature branch and counts what it has beyond the pushed main', () => {
+    const branch = { 'branch --show-current': 'feat/test-hub' };
+    expect(buildStanding(factsOf(branch))).toEqual({
+      standing: 'branch',
+      label: 'Branch feat/test-hub, not on origin main',
+      value: '2 commits',
+    });
+    expect(TWO.trim().split('\n')).toHaveLength(2);
+    expect(buildStanding(factsOf({ ...branch, ...pushedIs('fbe83c150'), ...logIs('') }))).toEqual({
+      standing: 'branch',
+      label: 'Branch feat/test-hub',
+      value: 'the same commit as origin main',
+    });
+    expect(buildStanding(factsOf({ ...branch, ...logIs('') }))).toEqual({
+      standing: 'branch',
+      label: 'Branch feat/test-hub',
+      value: 'behind origin main',
+    });
+  });
+
+  it('never calls a branch or a checkout without one "local main"', () => {
+    for (const name of ['feat/test-hub', 'fix/main', 'maintenance', '']) {
+      const { label } = buildStanding(factsOf({ 'branch --show-current': name }));
+      expect(label).not.toMatch(/local main/i);
+    }
+    expect(buildStanding(factsOf({ 'branch --show-current': '' })).label).toBe(
+      'No branch (a detached commit), not on origin main',
+    );
+  });
+
+  it('says so when main lags the pushed main, and when there is no pushed main to compare', () => {
+    expect(buildStanding(factsOf(logIs('')))).toEqual({
+      standing: 'behind',
+      label: 'On local main',
+      value: 'behind origin main',
+    });
+    const rest = Object.fromEntries(
+      Object.entries(GIT).filter(([key]) => !key.startsWith('rev-parse --short --verify')),
+    );
+    expect(buildStanding(gatherFacts({ git: fakeGit(rest), read }))).toEqual({
+      standing: 'unknown',
+      label: 'On local main',
+      value: 'origin main is not known here',
+    });
+  });
+
+  it('reads the facts of this checkout', () => {
+    const facts = gatherFacts();
+    const said = buildStanding(facts);
+    expect(said.label).toContain(facts.branch === 'main' ? 'main' : facts.branch);
+    expect(said.label === 'On local main, not pushed').toBe(
+      facts.branch === 'main' && facts.unpushed.length > 0,
+    );
   });
 });
 

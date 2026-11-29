@@ -837,6 +837,41 @@ export function markParts(printed) {
   return parts;
 }
 
+/**
+ * What the overview says the build is, from the build facts: where the commit sits against the
+ * pushed `main`. "On local main, not pushed" is said only of `main` ahead of the pushed `main`
+ * (the open batch); a page built on a feature branch names that branch, and `main` at the pushed
+ * commit reads "On origin main".
+ * @param {import('./schema.mjs').BuildFacts} facts
+ * @returns {{ standing: 'ahead' | 'pushed' | 'behind' | 'branch' | 'unknown', label: string,
+ *   value: string }}
+ */
+export function buildStanding(facts) {
+  const ahead = facts.unpushed.length;
+  const commits = `${ahead} ${ahead === 1 ? 'commit' : 'commits'}`;
+  const onMain = facts.branch === 'main';
+  const place = onMain
+    ? 'On local main'
+    : facts.branch === 'detached'
+      ? 'No branch (a detached commit)'
+      : `Branch ${facts.branch}`;
+  if (!facts.lastPushed)
+    return { standing: 'unknown', label: place, value: 'origin main is not known here' };
+  const same = sameCommit(facts.commit, facts.lastPushed);
+  if (onMain) {
+    if (ahead) return { standing: 'ahead', label: 'On local main, not pushed', value: commits };
+    if (same)
+      return { standing: 'pushed', label: 'On origin main', value: 'pushed, nothing waits' };
+    return { standing: 'behind', label: place, value: 'behind origin main' };
+  }
+  if (ahead) return { standing: 'branch', label: `${place}, not on origin main`, value: commits };
+  return {
+    standing: 'branch',
+    label: place,
+    value: same ? 'the same commit as origin main' : 'behind origin main',
+  };
+}
+
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /** `2026-11-29` or a UTC time as `29 Nov 2026`. */

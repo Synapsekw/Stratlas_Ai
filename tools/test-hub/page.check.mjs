@@ -44,7 +44,15 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { readModel, scriptJson } from './build.mjs';
 import { PATHS, assertOutsideRepo, readLedger, repoRoot } from './files.mjs';
-import { activeRunId, earlierTesting, hubView, isLive, retestList, sectionOf } from './logic.mjs';
+import {
+  activeRunId,
+  buildStanding,
+  earlierTesting,
+  hubView,
+  isLive,
+  retestList,
+  sectionOf,
+} from './logic.mjs';
 import { record } from './record.mjs';
 import {
   PHASES,
@@ -244,6 +252,12 @@ console.log(
   for (const section of APPROVED) assert.equal(await stateOf(page, section), 'Approved');
   assert.equal(await page.locator('#n-retest').innerText(), String(retestList(start).length));
   assert.match(await page.locator('#build').innerText(), new RegExp(MODEL.facts.commit));
+  // the strip says what the build is: a branch is never called local main
+  const standing = buildStanding(MODEL.facts);
+  assert.equal(await page.locator('#standing dt').innerText(), standing.label);
+  assert.equal(await page.locator('#standing dd').innerText(), standing.value);
+  if (MODEL.facts.branch !== 'main')
+    assert.doesNotMatch(await page.locator('#overview').innerText(), /local main/i);
   await noOverflow(page, 'overview');
   await noLeftovers(page, 'at the start');
   await page.screenshot({ path: shot('01-overview-dark.png') });

@@ -1962,14 +1962,19 @@
         )
         .join('');
 
+      const standing = buildStanding(facts);
+      const [count, ...words] = standing.value.split(' ');
+      const standingValue = /^\d+$/.test(count)
+        ? `${count} <small>${esc(words.join(' '))}</small>`
+        : `<small>${esc(standing.value)}</small>`;
       const unpushed = facts.unpushed.map((c) => `${short(c.sha)} ${c.subject}`).join('\n');
       $('overview').innerHTML = `<div class="dash"><div>
         <dl class="panel under">
           <div><dt>Build under test</dt><dd>${esc(short(facts.commit))} <small>${esc(facts.branch)}, ${esc(dayTime(facts.commitDate))}</small></dd></div>
           <div><dt>App</dt><dd>${esc(facts.app)}</dd></div>
           <div><dt>Processing tools</dt><dd>${esc(facts.pack)}</dd></div>
-          <div title="${esc(unpushed)}"><dt>On local main, not pushed</dt><dd>${facts.unpushed.length} <small>${facts.unpushed.length === 1 ? 'commit' : 'commits'}</small></dd></div>
-          <div><dt>Last pushed</dt><dd>${facts.lastPushed ? esc(short(facts.lastPushed)) : '<small>nothing yet</small>'}</dd></div>
+          <div id="standing" title="${esc(unpushed)}"><dt>${esc(standing.label)}</dt><dd>${standingValue}</dd></div>
+          <div><dt>Last pushed (origin main)</dt><dd>${facts.lastPushed ? esc(short(facts.lastPushed)) : '<small>nothing yet</small>'}</dd></div>
           <div><dt>Page built</dt><dd><small>${esc(dayTime(MODEL.builtAt))}${MODEL.private ? '' : ', generic words for your data'}</small></dd></div>
         </dl>
         <div class="panel">${rows || '<div class="empty">No section has steps yet. They arrive with the build of each section.</div>'}

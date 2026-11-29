@@ -644,7 +644,7 @@ export async function runBuild({
   if (archived) say(`  and ${archived} archived sections of earlier testing, under History.`);
   for (const warning of warnings) say(`  warning: ${warning}`);
   say(
-    `Built from ${facts.commit} on ${facts.branch}: app ${facts.app}, processing tools ${facts.pack}, ${facts.unpushed.length} commits not pushed.`,
+    `Built from ${facts.commit} on ${facts.branch}: app ${facts.app}, processing tools ${facts.pack}, ${facts.unpushed.length} commits not on origin main.`,
   );
   say(
     folder
