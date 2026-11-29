@@ -44,6 +44,27 @@ export function listedInspections(m: {
   );
 }
 
+/**
+ * What `builder:remove` does once a removal has ended: when it took a space, the flight videos of
+ * that space that still wait for their copy job are not prepared (`spacesLeft`). `done` is the
+ * removal's answer and `root` the project's folder. A removal that failed or took no space, and a
+ * project without a folder, drop nothing. Answers how many copies were left out.
+ */
+export function dropCopiesOfRemovedSpaces(
+  done:
+    | { ok: false; error?: string }
+    | {
+        ok: true;
+        plan: { spaces?: readonly unknown[] | undefined };
+        manifest: Parameters<typeof listedInspections>[0];
+      },
+  root: string | undefined,
+  queue: { spacesLeft(project: string, listed: ReadonlySet<string>): number },
+): number {
+  if (!done.ok || (done.plan.spaces?.length ?? 0) === 0 || root === undefined) return 0;
+  return queue.spacesLeft(root, listedInspections(done.manifest));
+}
+
 export interface VideoLaneDeps {
   start: (req: StartRequest) => Promise<IpcResponse<'jobs:start'>>;
   log: (line: string) => void;

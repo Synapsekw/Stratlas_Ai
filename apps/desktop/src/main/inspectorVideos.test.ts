@@ -1,6 +1,11 @@
 import type { IpcRequest, JobEvent, JobRecord } from '@aio/schema';
 import { describe, expect, it } from 'vitest';
-import { filmedInspections, inspectorVideoLane, listedInspections } from './inspectorVideos';
+import {
+  dropCopiesOfRemovedSpaces,
+  filmedInspections,
+  inspectorVideoLane,
+  listedInspections,
+} from './inspectorVideos';
 
 type Start = IpcRequest<'jobs:start'>;
 
@@ -146,6 +151,44 @@ describe('the flight videos of an Inspector import', () => {
     expect(l.spacesLeft('C:/projects/tank', new Set(['i1', 'i2']))).toBe(0);
     await l.settled(ended({ id: 'v1', pipeline: 'flyability.videos', status: 'done' }));
     expect(started[1]).toMatchObject({ params: { src: 'D:/export', inspections: ['i2'] } });
+  });
+
+  it('a removal that took a space drops the copies that wait for it, and no other removal does', async () => {
+    const waitingFor = async () => {
+      const { l } = lane();
+      await l.settled(ended({ id: 'j1' }));
+      await l.settled(
+        ended({
+          id: 'j2',
+          params: { src: 'D:/export', inspections: [{ id: 'i2' }, { id: 'i3' }] },
+        }),
+      );
+      return l;
+    };
+    const space = (inspectionId: string) => ({ source: { kind: 'flyability', inspectionId } });
+    // what the project lists after the removal: the space of i3 is gone
+    const manifest = { spaces: [space('i1'), space('i2')] };
+    const took = { ok: true as const, plan: { spaces: ['fly-i3'] }, manifest };
+
+    const l = await waitingFor();
+    expect(dropCopiesOfRemovedSpaces(took, 'C:/projects/tank', l)).toBe(1);
+    expect(l.state().waiting).toEqual([
+      { project: 'C:/projects/tank', src: 'D:/export', inspections: ['i2'] },
+    ]);
+
+    // a removal that failed, one that took no space, and a project without a folder: nothing
+    for (const [done, root] of [
+      [{ ok: false as const, error: 'refused' }, 'C:/projects/tank'],
+      [{ ok: true as const, plan: { spaces: [] }, manifest }, 'C:/projects/tank'],
+      [{ ok: true as const, plan: {}, manifest }, 'C:/projects/tank'],
+      [took, undefined],
+    ] as const) {
+      const kept = await waitingFor();
+      expect(dropCopiesOfRemovedSpaces(done, root, kept)).toBe(0);
+      expect(kept.state().waiting).toEqual([
+        { project: 'C:/projects/tank', src: 'D:/export', inspections: ['i2', 'i3'] },
+      ]);
+    }
   });
 
   it('names the inspections the listed spaces of a project were made for', () => {
