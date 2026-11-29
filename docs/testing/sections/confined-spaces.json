@@ -1,0 +1,1554 @@
+{
+  "format": "quadrion-test-section/1",
+  "id": "confined-spaces",
+  "prefix": "cs",
+  "title": "Confined spaces",
+  "order": 3,
+  "state": "building",
+  "plan": "docs/plans/2026-11-28-confined-space-finalize.md",
+  "covers": [
+    "apps/desktop/src/renderer/flyability/**",
+    "apps/desktop/src/renderer/spaces/**",
+    "apps/desktop/src/main/inspectorLane.ts",
+    "packages/project/src/builder/flyability/**",
+    "python/src/aio_pipelines/flyability/**"
+  ],
+  "data": {
+    "C": "The Demo chamber: a generated project of two spaces, each a room with flight lines, a merged point cloud and three findings. Built by `pnpm demo:build`.",
+    "X": "A generated export folder of two rooms, written by `pnpm demo:chamber --export <folder>`. It holds no client data.",
+    "N": "A generated export of one room without a point cloud. The confined-space build says how it is made.",
+    "O": "A confined-space project imported with an earlier build, so it holds no record of what arrived.",
+    "R": "Your real export. Pick its top folder: the one that holds `assets`, `flights`, `inspections`, `maps`, `orgs`, `pois` and `snapshots`."
+  },
+  "groups": [
+    {
+      "id": "setup",
+      "phase": "setup",
+      "title": "Before anything else",
+      "steps": [
+        {
+          "id": "cs-setup-build",
+          "title": "The page and the app are the same build",
+          "kind": "eye",
+          "where": "{{nav.settings}} > {{settings.page.about}}",
+          "do": "Compare the commit in the top bar of this page with the commit in the build line of the app.",
+          "expect": "Both read the same commit, and the app version is {{app}}. If they differ, stop: this page describes another build.",
+          "needs": [],
+          "after": [],
+          "proof": [
+            {
+              "type": "eye",
+              "why": "Only the founder sees the app in front of him."
+            }
+          ]
+        },
+        {
+          "id": "cs-setup-pack",
+          "title": "The processing tools are the current ones",
+          "kind": "eye",
+          "where": "{{nav.settings}} > {{settings.page.tools}}",
+          "do": "Read the line {{tools.version}}. If it is lower than {{pack}}, click {{tools.choose}} and pick the pack archive of this build. Do this in the development app and in the installed one: each keeps its own.",
+          "expect": "The version reads {{pack}} in both. This section needs 0.37.0 or higher; an import on anything older is refused.",
+          "needs": [
+            {
+              "pack": "current"
+            }
+          ],
+          "after": ["cs-setup-build"],
+          "proof": [
+            {
+              "type": "eye",
+              "why": "Only the founder sees his own two apps."
+            },
+            {
+              "type": "planned",
+              "task": "T1",
+              "what": "jobsStart.test.ts: the import is refused below the new minimum, 0.37.0"
+            }
+          ]
+        },
+        {
+          "id": "cs-setup-project",
+          "title": "Open or make a confined-space project",
+          "kind": "recheck",
+          "where": "{{nav.projects}} screen",
+          "do": "Click **New project**, pick **Confined space inspection** and finish the wizard. An empty confined-space project you already have works too.",
+          "expect": "Under **Add first** the first line is the Flyability Inspector export. {{island.tools}} > {{island.group.measure}} offers {{measureCat.family.point}}, {{measureCat.family.line}}, {{measureCat.family.polygon}}, {{measureCat.family.markup}} and {{measureCat.family.section}}, and no Telecom family. The wizard still asks for a location: it places the site on the Globe.",
+          "names": ["New project", "Confined space inspection", "Add first"],
+          "needs": [],
+          "after": ["cs-setup-pack"],
+          "proof": [
+            {
+              "type": "e2e",
+              "spec": "project-types.spec.ts",
+              "test": "the wizard offers seven types, and the project keeps the one picked"
+            },
+            {
+              "type": "e2e",
+              "spec": "tools-by-project.spec.ts",
+              "test": "a confined space project has no telecom, coverage or survey check tools"
+            },
+            {
+              "type": "planned",
+              "task": "T7",
+              "what": "the first Add first line of a confined-space project is the Inspector export"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "import",
+      "phase": "import",
+      "title": "Import an export",
+      "steps": [
+        {
+          "id": "cs-import-pick",
+          "title": "Pick the export's top folder",
+          "kind": "recheck",
+          "where": "Layers header, right-click",
+          "do": "Choose {{fly.addData}} and pick one room of X: the folder that holds `flights`, `inspections`, `maps`, `pois` and `snapshots`.",
+          "expect": "The picker {{fly.picker.title}} opens and says {{fly.picker.scanning}} until the folder is read. It never stays empty.",
+          "needs": [
+            {
+              "data": "X"
+            },
+            {
+              "pack": "current"
+            }
+          ],
+          "after": ["cs-setup-project"],
+          "proof": [
+            {
+              "type": "e2e",
+              "spec": "flyability-import.spec.ts",
+              "test": "imports a synthetic export as a space with clouds, paths and findings"
+            },
+            {
+              "type": "planned",
+              "task": "T5",
+              "what": "pickerStore.test.ts and confined-space-finalize.spec.ts: the reading state shows while a folder is read"
+            }
+          ]
+        },
+        {
+          "id": "cs-import-will-arrive",
+          "title": "The picker says what will arrive",
+          "kind": "eye",
+          "where": "The picker",
+          "do": "Read the list under {{fly.picker.willArrive}}.",
+          "expect": "One space, with its point clouds, flight lines, findings, pictures (original, annotated, thermal) and videos with their size, its description, and its flights with their dates. One line reads {{fly.picker.neverRead}} The picker fits a window of 1100 x 720.",
+          "asks": "Is anything in the picker unclear about what will arrive?",
+          "needs": [
+            {
+              "data": "X"
+            }
+          ],
+          "after": ["cs-import-pick"],
+          "proof": [
+            {
+              "type": "eye",
+              "why": "Whether the list makes clear what the import brings, and how the picker looks."
+            },
+            {
+              "type": "planned",
+              "task": "T5",
+              "what": "pickerModel.test.ts: the picker lists per space what will arrive and what is never read"
+            }
+          ]
+        },
+        {
+          "id": "cs-import-ticks",
+          "title": "Tick flights and the flight videos",
+          "kind": "recheck",
+          "where": "The picker",
+          "do": "Untick one flight and tick it again. Untick the tick that starts with \"Flight videos\" and tick it again. Read the hint below it.",
+          "expect": "The numbers under {{fly.picker.willArrive}} follow every tick. {{fly.picker.merged}} has its own tick. The hint reads {{fly.picker.videosHint}}",
+          "needs": [
+            {
+              "data": "X"
+            }
+          ],
+          "after": ["cs-import-pick"],
+          "proof": [
+            {
+              "type": "planned",
+              "task": "T5",
+              "what": "pickerModel.test.ts: the counts follow the ticks; a selection can leave the videos out"
+            },
+            {
+              "type": "planned",
+              "task": "T12",
+              "what": "the picker offers the flight videos with their size"
+            }
+          ]
+        },
+        {
+          "id": "cs-import-run",
+          "title": "The import runs",
+          "kind": "recheck",
+          "where": "The picker, then the import card",
+          "do": "With everything ticked, click {{fly.picker.import}} and wait for the job to end.",
+          "expect": "The import card reads {{fly.queue.started}} and then the progress in per cent. When the job ends the Layers column fills. There is no space crumb in the title bar and no switch notice, because the project holds one space.",
+          "needs": [
+            {
+              "data": "X"
+            },
+            {
+              "pack": "current"
+            }
+          ],
+          "after": ["cs-import-pick"],
+          "proof": [
+            {
+              "type": "e2e",
+              "spec": "flyability-import.spec.ts",
+              "test": "imports a synthetic export as a space with clouds, paths and findings"
+            }
+          ]
+        },
+        {
+          "id": "cs-import-second",
+          "title": "A second export is a second space",
+          "kind": "recheck",
+          "where": "Layers header, right-click",
+          "do": "With no tool open, import the other room of X the same way.",
+          "expect": "When the job ends the app shows the new space, and a notice names it and says where to switch. The title bar now has a space crumb that lists both spaces.",
+          "needs": [
+            {
+              "data": "X"
+            },
+            {
+              "pack": "current"
+            }
+          ],
+          "after": ["cs-import-run"],
+          "proof": [
+            {
+              "type": "e2e",
+              "spec": "flyability-import.spec.ts",
+              "test": "a second inspection is a second space, with its own layers and no map"
+            }
+          ]
+        },
+        {
+          "id": "cs-import-clash",
+          "title": "A space name the project already has",
+          "kind": "recheck",
+          "where": "Layers header, right-click",
+          "do": "Make a copy of one room of X in another folder and import the copy.",
+          "expect": "Before the import the picker says the space will get another name, because this project already has a space of that name. After the import the crumb lists three spaces that can be told apart.",
+          "needs": [
+            {
+              "data": "X"
+            },
+            {
+              "pack": "current"
+            }
+          ],
+          "after": ["cs-import-second"],
+          "proof": [
+            {
+              "type": "planned",
+              "task": "T5",
+              "what": "pickerModel.test.ts: a name the project already has is made distinct"
+            },
+            {
+              "type": "planned",
+              "task": "T1",
+              "what": "raw.test.ts: a second space of the same name gets a distinct name"
+            },
+            {
+              "type": "planned",
+              "task": "T2",
+              "what": "test_flyability_import.py: a second inspection of the same name gets a distinct space name"
+            }
+          ]
+        },
+        {
+          "id": "cs-import-again",
+          "title": "Import the same export again",
+          "kind": "recheck",
+          "where": "Layers header, right-click",
+          "do": "Pick the first room of X again.",
+          "expect": "The picker marks it {{fly.picker.imported}}. After the import nothing is doubled: the same layers, the same findings.",
+          "needs": [
+            {
+              "data": "X"
+            },
+            {
+              "pack": "current"
+            }
+          ],
+          "after": ["cs-import-run"],
+          "proof": [
+            {
+              "type": "e2e",
+              "spec": "flyability-import.spec.ts",
+              "test": "moving a finding point survives a re-import"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "confirm",
+      "phase": "confirm",
+      "title": "Confirm what arrived",
+      "steps": [
+        {
+          "id": "cs-confirm-card",
+          "title": "The import card counts what arrived",
+          "kind": "recheck",
+          "where": "The import card",
+          "do": "Read the card of the import that just ended.",
+          "expect": "It lists what was imported in numbers (point clouds, flight lines, findings, pictures, videos) and offers {{fly.queue.summary}}.",
+          "needs": [
+            {
+              "data": "X"
+            }
+          ],
+          "after": ["cs-import-run"],
+          "proof": [
+            {
+              "type": "planned",
+              "task": "T13",
+              "what": "the import card shows the counts of the space and opens the summary"
+            }
+          ]
+        },
+        {
+          "id": "cs-confirm-dialog",
+          "title": "The What arrived dialog",
+          "kind": "eye",
+          "where": "The import card",
+          "do": "Click {{fly.queue.summary}}.",
+          "expect": "A dialog lists, per space: point clouds, flight lines, findings, pictures by kind and videos by kind with their size, the description of the inspection, and each flight with its date and duration.",
+          "asks": "Is anything missing from the summary that you expected to see?",
+          "needs": [
+            {
+              "data": "X"
+            }
+          ],
+          "after": ["cs-confirm-card"],
+          "proof": [
+            {
+              "type": "eye",
+              "why": "Whether the summary tells him at a glance what the import brought."
+            },
+            {
+              "type": "planned",
+              "task": "T13",
+              "what": "summaryModel.test.ts: the summary lists clouds, flight lines, findings, pictures and videos per space"
+            },
+            {
+              "type": "planned",
+              "task": "T9",
+              "what": "confined-space-finalize.spec.ts: the summary after an import of the generated export lists what arrived"
+            }
+          ]
+        },
+        {
+          "id": "cs-confirm-counts",
+          "title": "The numbers are the ones the picker promised",
+          "kind": "recheck",
+          "where": "The What arrived dialog",
+          "do": "Compare each number with what the picker listed before the import.",
+          "expect": "Same words, same numbers. On your real export the same numbers are compared with Inspector, in the last group of this list.",
+          "needs": [
+            {
+              "data": "X"
+            }
+          ],
+          "after": ["cs-confirm-dialog", "cs-import-will-arrive"],
+          "proof": [
+            {
+              "type": "planned",
+              "task": "T9",
+              "what": "confined-space-finalize.spec.ts: the counts of the picker and of the summary agree on the generated export"
+            }
+          ]
+        },
+        {
+          "id": "cs-confirm-show",
+          "title": "Show on each row opens the right place",
+          "kind": "recheck",
+          "where": "The What arrived dialog",
+          "do": "Click {{fly.summary.show}} on each row in turn.",
+          "expect": "Point clouds: the Layers column, with only the merged one shown. Flight lines: the group {{wb.section.flightlines}}. Findings: {{nav.issues}}. Pictures: the layer **Finding photos**. Videos: the footage strip.",
+          "names": ["Finding photos"],
+          "needs": [
+            {
+              "data": "X"
+            }
+          ],
+          "after": ["cs-confirm-dialog"],
+          "proof": [
+            {
+              "type": "planned",
+              "task": "T13",
+              "what": "ImportSummary.test.tsx: each line opens where the thing is"
+            },
+            {
+              "type": "planned",
+              "task": "T9",
+              "what": "confined-space-finalize.spec.ts: each line of the summary opens the right place"
+            }
+          ]
+        },
+        {
+          "id": "cs-confirm-left-out",
+          "title": "What was left out and what is never read",
+          "kind": "recheck",
+          "where": "The What arrived dialog",
+          "do": "Read the part under {{fly.summary.leftOut}} and the lines below it.",
+          "expect": "It names with a count: points of interest without a snapshot, adjusted pictures, camera frames and thumbnails. One line reads {{fly.summary.neverRead}} Findings without a rating, without a point on the point cloud, or at another distance than the drone measured are counted, each with where to deal with it.",
+          "needs": [
+            {
+              "data": "X"
+            }
+          ],
+          "after": ["cs-confirm-dialog"],
+          "proof": [
+            {
+              "type": "planned",
+              "task": "T2",
+              "what": "test_flyability_import.py: the result counts what was left out"
+            },
+            {
+              "type": "planned",
+              "task": "T13",
+              "what": "summaryModel.test.ts: what was left out is named with its count"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "view",
+      "phase": "view",
+      "title": "Look around a space",
+      "steps": [
+        {
+          "id": "cs-view-demo",
+          "title": "The Demo chamber opens",
+          "kind": "recheck",
+          "where": "{{nav.projects}} screen",
+          "do": "Open **Demo chamber**.",
+          "expect": "It opens with two spaces, each a room with a merged point cloud, flight lines and three findings. Use it for any step below if an import above failed.",
+          "names": ["Demo chamber"],
+          "needs": [
+            {
+              "data": "C"
+            }
+          ],
+          "after": ["cs-setup-pack"],
+          "proof": [
+            {
+              "type": "planned",
+              "task": "T9",
+              "what": "the demo builder test: the demo opens with two spaces, findings and flight lines"
+            },
+            {
+              "type": "planned",
+              "task": "T9",
+              "what": "first-start.spec.ts (changed): the demo list names the Demo chamber"
+            }
+          ]
+        },
+        {
+          "id": "cs-view-crumb",
+          "title": "Switch spaces in the crumb",
+          "kind": "recheck",
+          "where": "The space crumb in the title bar",
+          "do": "Pick each space in turn. Hover the crumb. Then try {{island.mode.map}}.",
+          "expect": "Each space shows only its own layers. The tip of the crumb names the space and its description. {{island.mode.map}} is greyed with {{fly.map.local}}.",
+          "needs": [
+            {
+              "data": "X"
+            }
+          ],
+          "after": ["cs-import-second"],
+          "proof": [
+            {
+              "type": "e2e",
+              "spec": "flyability-import.spec.ts",
+              "test": "a second inspection is a second space, with its own layers and no map"
+            },
+            {
+              "type": "planned",
+              "task": "T4",
+              "what": "SpaceSegment.test.tsx: the tip of the crumb carries the description of the space"
+            }
+          ]
+        },
+        {
+          "id": "cs-view-cloud",
+          "title": "The point clouds",
+          "kind": "eye",
+          "where": "{{island.mode.3d}} view and the Layers column",
+          "do": "Look at the first view of a space, move the cursor over the cloud, then switch on the cloud of one flight in the Layers column.",
+          "expect": "The first view frames the room. The cursor reads local X, Y and Z in metres. Only the merged cloud is shown at first; each flight has its own cloud that can be shown beside it.",
+          "needs": [
+            {
+              "data": "X"
+            }
+          ],
+          "after": ["cs-import-run"],
+          "proof": [
+            {
+              "type": "eye",
+              "why": "How the room looks and whether the first view is a good one."
+            }
+          ]
+        },
+        {
+          "id": "cs-view-flight-lines",
+          "title": "The flight lines",
+          "kind": "eye",
+          "where": "Layers column, group {{wb.section.flightlines}}",
+          "do": "Show the flight lines. Change {{fly.display.width}} and switch {{fly.display.colour}} between {{fly.display.byFlight}} and {{fly.display.oneColour}}. Select one flight in the list and tick {{fly.display.activeOnly}}.",
+          "expect": "One line per flight, drawn inside the cloud. The display follows each setting, and with the tick only the selected flight is drawn.",
+          "needs": [
+            {
+              "data": "X"
+            }
+          ],
+          "after": ["cs-import-run"],
+          "proof": [
+            {
+              "type": "eye",
+              "why": "Whether the lines read well inside the cloud."
+            }
+          ]
+        },
+        {
+          "id": "cs-view-videos",
+          "title": "The flight videos are footage of their space",
+          "kind": "recheck",
+          "where": "The footage strip ({{strip.switch.footage}})",
+          "do": "Open the footage strip in each space and play a video.",
+          "expect": "Each flight has its main camera video and, where the export has one, its thermal video, listed only in its own space. A video plays once its smaller copy is made; until then the summary says the videos are being prepared. In a project without video the strip does not open by itself.",
+          "needs": [
+            {
+              "data": "X"
+            }
+          ],
+          "after": ["cs-import-run"],
+          "proof": [
+            {
+              "type": "planned",
+              "task": "T12",
+              "what": "test_flyability_video.py: a flight with two video files gives one footage item in order"
+            },
+            {
+              "type": "planned",
+              "task": "T6",
+              "what": "the layout preset: an empty footage strip does not open by itself"
+            }
+          ]
+        },
+        {
+          "id": "cs-view-video-at",
+          "title": "A finding opens its video at its moment",
+          "kind": "eye",
+          "where": "{{nav.issues}}, a finding",
+          "do": "Open a finding and click {{fly.video.open}}.",
+          "expect": "The flight's video opens at the moment the picture was taken: the frame shows what the picture shows. While the copy is being made the button says so instead.",
+          "needs": [
+            {
+              "data": "X"
+            }
+          ],
+          "after": ["cs-view-videos"],
+          "proof": [
+            {
+              "type": "eye",
+              "why": "Whether the frame the video opens on is the one of the picture."
+            },
+            {
+              "type": "planned",
+              "task": "T12",
+              "what": "videoAt.test.ts and test_flyability_video.py: a finding maps to a second of the video of its flight"
+            },
+            {
+              "type": "planned",
+              "task": "T9",
+              "what": "confined-space-finalize.spec.ts: a finding opens its flight's video at its moment"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "work",
+      "phase": "work",
+      "title": "Work in a space",
+      "steps": [
+        {
+          "id": "cs-work-card",
+          "title": "The issue card of a finding",
+          "kind": "recheck",
+          "where": "{{nav.issues}}, a finding",
+          "do": "Open a finding and read its card.",
+          "expect": "The card names the space, the place as X, Y and Z in the local frame of that space, the flight and the time the picture was taken, and the severity. The name of the point of interest is the title. No latitude or longitude anywhere.",
+          "needs": [
+            {
+              "data": "X"
+            }
+          ],
+          "after": ["cs-import-run"],
+          "proof": [
+            {
+              "type": "e2e",
+              "spec": "flyability-import.spec.ts",
+              "test": "imports a synthetic export as a space with clouds, paths and findings"
+            },
+            {
+              "type": "planned",
+              "task": "T7",
+              "what": "IssueCard.test.tsx: the card shows the flight and the capture time"
+            }
+          ]
+        },
+        {
+          "id": "cs-work-pictures",
+          "title": "Three pictures, the thermal one among them",
+          "kind": "recheck",
+          "where": "The issue card",
+          "do": "Look through the pictures of the finding.",
+          "expect": "The original, the annotated one and, when the export has it, the thermal original.",
+          "needs": [
+            {
+              "data": "X"
+            }
+          ],
+          "after": ["cs-work-card"],
+          "proof": [
+            {
+              "type": "planned",
+              "task": "T2",
+              "what": "test_flyability_import.py: the thermal original is the third picture of its finding"
+            }
+          ]
+        },
+        {
+          "id": "cs-work-location-line",
+          "title": "The location line states two distances",
+          "kind": "recheck",
+          "where": "The issue card",
+          "do": "Read the location line of a finding with a wall distance, then of the finding that is placed where the cloud disagrees. Change the unit setting to imperial and back.",
+          "expect": "The line gives the wall distance the drone read and how far away the point on the point cloud lies. Where the two differ it reads {{fly.check.differs}} It does not call the location wrong. The distances follow the unit setting.",
+          "needs": [
+            {
+              "data": "X"
+            }
+          ],
+          "after": ["cs-work-card"],
+          "proof": [
+            {
+              "type": "e2e",
+              "spec": "flyability-import.spec.ts",
+              "test": "imports a synthetic export as a space with clouds, paths and findings"
+            },
+            {
+              "type": "planned",
+              "task": "T14",
+              "what": "LocationCheckRow.test.tsx: the two distances are stated"
+            },
+            {
+              "type": "planned",
+              "task": "T14",
+              "what": "locationCheck.test.ts: the distances follow the unit setting"
+            }
+          ]
+        },
+        {
+          "id": "cs-work-move-point",
+          "title": "Move point, undo, and a re-import keeps it",
+          "kind": "recheck",
+          "where": "A finding, right-click",
+          "do": "Choose {{fly.move.action}} and click the point cloud. Click {{fly.move.undo}} in the notice. Move it again, then import the same room of X again.",
+          "expect": "The pin moves and the line reads {{fly.check.moved}} {{fly.move.undo}} puts it back. After the import the finding is still where you put it.",
+          "needs": [
+            {
+              "data": "X"
+            },
+            {
+              "pack": "current"
+            }
+          ],
+          "after": ["cs-work-card"],
+          "proof": [
+            {
+              "type": "e2e",
+              "spec": "flyability-import.spec.ts",
+              "test": "moving a finding point survives a re-import"
+            }
+          ]
+        },
+        {
+          "id": "cs-work-measure",
+          "title": "Measure inside a space",
+          "kind": "recheck",
+          "where": "{{island.tools}} > {{island.group.measure}} > {{measureCat.family.line}}",
+          "do": "Measure a wall and click {{measureBench.save}}.",
+          "expect": "The length reads in local metres and the measurement is listed in the project list of this space.",
+          "needs": [
+            {
+              "data": "X"
+            }
+          ],
+          "after": ["cs-import-second"],
+          "proof": [
+            {
+              "type": "planned",
+              "task": "T4",
+              "what": "measureStore.test.ts: a saved measurement carries the space on screen"
+            }
+          ]
+        },
+        {
+          "id": "cs-work-own-space",
+          "title": "Findings, pins and measurements stay in their own space",
+          "kind": "recheck",
+          "where": "The space crumb in the title bar",
+          "do": "Add a pin with {{island.group.annotate}} in the space on screen, then switch to the other space and back.",
+          "expect": "The other space lists and draws only its own findings, pins and measurements: the measurement and the pin you just made are not there. Back in the first space they are.",
+          "needs": [
+            {
+              "data": "X"
+            }
+          ],
+          "after": ["cs-work-measure"],
+          "proof": [
+            {
+              "type": "planned",
+              "task": "T4",
+              "what": "the overlay test: pins of another space are not drawn"
+            },
+            {
+              "type": "planned",
+              "task": "T9",
+              "what": "confined-space-finalize.spec.ts: pins and a saved measurement follow the space"
+            }
+          ]
+        },
+        {
+          "id": "cs-work-tool-open",
+          "title": "An import ends while a tool is open",
+          "kind": "eye",
+          "where": "{{island.tools}} > {{island.group.measure}} > {{measureCat.family.line}}",
+          "do": "In the first space, open the tool and leave it open. Import the room of the other space again. When the job ends, try to pick the other space in the crumb, then click {{fly.space.show}} in the notice.",
+          "expect": "The space on screen stays. A notice names the imported space and offers {{fly.space.show}}. Picking a space in the crumb answers {{fly.space.busy}} {{fly.space.show}} switches: the crumb names the other space and the Layers column lists its layers.",
+          "asks": "Should the app stay on the space while a tool is open, as it does now?",
+          "needs": [
+            {
+              "data": "X"
+            },
+            {
+              "pack": "current"
+            }
+          ],
+          "after": ["cs-work-measure"],
+          "proof": [
+            {
+              "type": "eye",
+              "why": "Whether staying put while a tool is open feels right (founder decision F2)."
+            },
+            {
+              "type": "planned",
+              "task": "T3",
+              "what": "followImport.test.ts: with a measuring tool open the space stays and the notice offers Show it"
+            },
+            {
+              "type": "planned",
+              "task": "T9",
+              "what": "confined-space-finalize.spec.ts: with a measuring tool open the space stays and Show it switches"
+            }
+          ]
+        },
+        {
+          "id": "cs-work-add-other",
+          "title": "Other data lands in the space on screen",
+          "kind": "recheck",
+          "where": "Layers header, right-click",
+          "do": "With a space on screen, import any small folder of photos.",
+          "expect": "The photos land in the space on screen. The crumb does not gain an entry {{fly.space.main}}.",
+          "needs": [
+            {
+              "data": "X"
+            }
+          ],
+          "after": ["cs-import-second"],
+          "proof": [
+            {
+              "type": "planned",
+              "task": "T4",
+              "what": "an import sends the space on screen, and every layer it makes lands there"
+            },
+            {
+              "type": "planned",
+              "task": "T9",
+              "what": "confined-space-finalize.spec.ts: an import into a space adds no space outside the spaces"
+            }
+          ]
+        },
+        {
+          "id": "cs-work-rename",
+          "title": "Rename a space",
+          "kind": "recheck",
+          "where": "The space crumb, the menu of a space",
+          "do": "Choose {{fly.space.rename}}. Type the name of another space first, then a new name.",
+          "expect": "The dialog {{fly.space.rename.title}} refuses a taken name with {{fly.space.rename.taken}} With a new name the crumb, the notices and the report use it.",
+          "needs": [
+            {
+              "data": "X"
+            }
+          ],
+          "after": ["cs-import-second"],
+          "proof": [
+            {
+              "type": "planned",
+              "task": "T4",
+              "what": "SpaceSegment.test.tsx: Rename"
+            },
+            {
+              "type": "planned",
+              "task": "T9",
+              "what": "confined-space-finalize.spec.ts: rename and delete a space"
+            }
+          ]
+        },
+        {
+          "id": "cs-work-delete",
+          "title": "Delete a space",
+          "kind": "recheck",
+          "where": "The space crumb, the menu of a space",
+          "do": "On the space made from the copy, choose {{fly.space.delete}} and confirm.",
+          "expect": "The dialog counts its datasets, findings and measurements and reads {{fly.space.delete.body}} After the delete the space is gone from the crumb and the other spaces are untouched.",
+          "needs": [
+            {
+              "data": "X"
+            }
+          ],
+          "after": ["cs-import-clash"],
+          "proof": [
+            {
+              "type": "planned",
+              "task": "T1",
+              "what": "removePlan.test.ts: a space is removed with its layers; its findings are counted"
+            },
+            {
+              "type": "planned",
+              "task": "T4",
+              "what": "SpaceSegment.test.tsx: Delete"
+            },
+            {
+              "type": "planned",
+              "task": "T9",
+              "what": "confined-space-finalize.spec.ts: rename and delete a space"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tools",
+      "phase": "tools",
+      "title": "Tools in a local frame",
+      "steps": [
+        {
+          "id": "cs-tools-greyed",
+          "title": "Survey tools list a local cloud greyed, with the reason",
+          "kind": "recheck",
+          "where": "{{wb.sec.checks}}, {{wb.sec.changes}}, {{cleanup.title}}, {{wb.sec.terrain}} and {{wb.sec.environment}}",
+          "do": "Open each tool. If the project does not offer one, add its tool set in the project settings first.",
+          "expect": "The clouds of the space are listed greyed with {{fly.local.reason}}, and a tool that needs a map says {{fly.local.noMapTools}} Nothing starts a job that fails later.",
+          "needs": [
+            {
+              "data": "X"
+            }
+          ],
+          "after": ["cs-import-run"],
+          "proof": [
+            {
+              "type": "planned",
+              "task": "T6",
+              "what": "one test per list: a cloud in a local frame is listed greyed with the reason"
+            },
+            {
+              "type": "planned",
+              "task": "T2",
+              "what": "test_spaces.py: a cloud of a local project is refused as a survey surface"
+            },
+            {
+              "type": "planned",
+              "task": "T9",
+              "what": "confined-space-finalize.spec.ts: a local cloud is greyed in Survey checks, Change and Clean up with the reason"
+            }
+          ]
+        },
+        {
+          "id": "cs-tools-drop",
+          "title": "No Drop to ground on a local cloud",
+          "kind": "recheck",
+          "where": "Layers column, a point cloud, right-click",
+          "do": "Read the menu.",
+          "expect": "{{actions.layer.dropToGround}} is not offered.",
+          "needs": [
+            {
+              "data": "X"
+            }
+          ],
+          "after": ["cs-import-run"],
+          "proof": [
+            {
+              "type": "planned",
+              "task": "T9",
+              "what": "confined-space-finalize.spec.ts: Drop to ground is not offered"
+            }
+          ]
+        },
+        {
+          "id": "cs-tools-globe",
+          "title": "The Globe pins the project, never a finding",
+          "kind": "recheck",
+          "where": "{{globe.nav}}",
+          "do": "Open the Globe and look for this project.",
+          "expect": "At most one pin for the project (none for a project made by a drop), and no pin for any finding of a space.",
+          "needs": [
+            {
+              "data": "X"
+            }
+          ],
+          "after": ["cs-import-run"],
+          "proof": [
+            {
+              "type": "planned",
+              "task": "T6",
+              "what": "the GlobeScreen test: no finding of a local space is pinned"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "report",
+      "phase": "report",
+      "title": "Report and export",
+      "steps": [
+        {
+          "id": "cs-report-scope",
+          "title": "The issue register for this space or for all spaces",
+          "kind": "recheck",
+          "where": "{{nav.reports}} > {{issues.register}}",
+          "do": "Read the choice {{fly.report.scope}}. Make the report for the space on screen.",
+          "expect": "The choice offers the space on screen by name and {{fly.space.all}}. The report of one space holds only the findings of that space, under its name.",
+          "needs": [
+            {
+              "data": "X"
+            }
+          ],
+          "after": ["cs-import-second"],
+          "proof": [
+            {
+              "type": "planned",
+              "task": "T7",
+              "what": "report.test.ts and confined-space-finalize.spec.ts: the register is made for one space or for all"
+            }
+          ]
+        },
+        {
+          "id": "cs-report-register",
+          "title": "The register grouped by space, with local positions",
+          "kind": "eye",
+          "where": "{{nav.reports}} > {{issues.register}}",
+          "do": "Make the report for {{fly.space.all}} and read it.",
+          "expect": "One group per space under its name. Each finding has its pictures, its flight and time, and its place as X, Y and Z in the local frame of its space. No latitude or longitude anywhere.",
+          "asks": "Would you hand this report to a customer as it is?",
+          "needs": [
+            {
+              "data": "X"
+            }
+          ],
+          "after": ["cs-report-scope"],
+          "proof": [
+            {
+              "type": "eye",
+              "why": "Whether the report reads as a hand-over for a customer."
+            },
+            {
+              "type": "planned",
+              "task": "T7",
+              "what": "report.test.ts: two spaces give two groups, each under its name; a local finding prints X, Y, Z and no latitude"
+            },
+            {
+              "type": "planned",
+              "task": "T9",
+              "what": "confined-space-finalize.spec.ts: the register report of two spaces has two groups and local coordinates"
+            }
+          ]
+        },
+        {
+          "id": "cs-report-3d",
+          "title": "The report's 3D view comes from the point cloud",
+          "kind": "eye",
+          "where": "The issue register report",
+          "do": "Look at the 3D view of three findings.",
+          "expect": "Each finding has a view of its room, drawn from the merged point cloud, with the point marked.",
+          "needs": [
+            {
+              "data": "X"
+            }
+          ],
+          "after": ["cs-report-register"],
+          "proof": [
+            {
+              "type": "eye",
+              "why": "Whether the view shows where in the room the finding is."
+            },
+            {
+              "type": "planned",
+              "task": "T8",
+              "what": "snapshots.test.ts: a finding whose space holds only a cloud gets a view"
+            }
+          ]
+        },
+        {
+          "id": "cs-report-house",
+          "title": "The project report draws one findings plan per space",
+          "kind": "recheck",
+          "where": "{{nav.reports}}",
+          "do": "Click {{reports.house.export}} and open the findings plan.",
+          "expect": "One plan per space, never the points of two spaces in one plan.",
+          "needs": [
+            {
+              "data": "X"
+            }
+          ],
+          "after": ["cs-import-second"],
+          "proof": [
+            {
+              "type": "planned",
+              "task": "T7",
+              "what": "house.test.ts: one findings plan per space"
+            }
+          ]
+        },
+        {
+          "id": "cs-report-csv",
+          "title": "Measurements as CSV, in local metres",
+          "kind": "recheck",
+          "where": "The export of the measurements",
+          "do": "Export the measurement of the step \"Measure inside a space\" as CSV and open the file.",
+          "expect": "The coordinates are local metres, and one line names the local frame of the space instead of a map coordinate system.",
+          "needs": [
+            {
+              "data": "X"
+            }
+          ],
+          "after": ["cs-work-measure"],
+          "proof": [
+            {
+              "type": "planned",
+              "task": "T8",
+              "what": "surveyCsv.test.ts: a local frame is named, not WKT"
+            },
+            {
+              "type": "planned",
+              "task": "T9",
+              "what": "confined-space-finalize.spec.ts: the measurements of a space export in local metres"
+            }
+          ]
+        },
+        {
+          "id": "cs-report-dxf",
+          "title": "Measurements as DXF, in local metres",
+          "kind": "recheck",
+          "where": "The export of the measurements",
+          "do": "Export the same measurement as DXF and open it in a drawing program.",
+          "expect": "The drawing is in local metres and says it is in a local frame.",
+          "needs": [
+            {
+              "data": "X"
+            },
+            {
+              "pack": "current"
+            }
+          ],
+          "after": ["cs-work-measure"],
+          "proof": [
+            {
+              "type": "planned",
+              "task": "T2",
+              "what": "the export test: DXF in a local frame says so"
+            }
+          ]
+        },
+        {
+          "id": "cs-report-map-formats",
+          "title": "Map formats are refused with the reason",
+          "kind": "recheck",
+          "where": "The export of the measurements",
+          "do": "Look at GeoJSON, SHP and the WGS84 choice.",
+          "expect": "Each is greyed with {{fly.local.noMapTools}}",
+          "needs": [
+            {
+              "data": "X"
+            }
+          ],
+          "after": ["cs-work-measure"],
+          "proof": [
+            {
+              "type": "planned",
+              "task": "T8",
+              "what": "ExportDialog.test.tsx: WGS84 greyed with the reason"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "edge",
+      "phase": "edge",
+      "title": "Edge cases",
+      "steps": [
+        {
+          "id": "cs-edge-drop-project",
+          "title": "Several folders dropped at once on a project",
+          "kind": "recheck",
+          "where": "A new confined-space project, open",
+          "do": "Drop both room folders of X on the window in one drop.",
+          "expect": "One picker opens and lists two spaces. No folder is left out and none has to be dropped again.",
+          "needs": [
+            {
+              "data": "X"
+            },
+            {
+              "pack": "current"
+            }
+          ],
+          "after": ["cs-setup-project"],
+          "proof": [
+            {
+              "type": "planned",
+              "task": "T5",
+              "what": "pickerStore.test.ts: three dropped exports open one picker with three spaces"
+            },
+            {
+              "type": "planned",
+              "task": "T9",
+              "what": "confined-space-finalize.spec.ts: a drop of two exports into an open project opens one picker"
+            }
+          ]
+        },
+        {
+          "id": "cs-edge-drop-projects",
+          "title": "Folders dropped on Projects",
+          "kind": "recheck",
+          "where": "{{nav.projects}} screen",
+          "do": "Drop the folder X. Then, from a clean start, drop both room folders of X in one drop.",
+          "expect": "Each time a project is made and opens, and one picker lists the two spaces.",
+          "needs": [
+            {
+              "data": "X"
+            },
+            {
+              "pack": "current"
+            }
+          ],
+          "after": ["cs-setup-pack"],
+          "proof": [
+            {
+              "type": "e2e",
+              "spec": "flyability-import.spec.ts",
+              "test": "an export dropped on the Projects screen makes its project and opens the picker"
+            },
+            {
+              "type": "e2e",
+              "spec": "flyability-import.spec.ts",
+              "test": "a folder of exports dropped on the Projects screen lists its chambers"
+            },
+            {
+              "type": "planned",
+              "task": "T5",
+              "what": "store.test.ts: no folder of a drop is left out in silence"
+            }
+          ]
+        },
+        {
+          "id": "cs-edge-folder-of-exports",
+          "title": "A folder of exports picked whole",
+          "kind": "recheck",
+          "where": "A new project: Layers header, right-click",
+          "do": "Choose {{fly.addData}} and pick the folder X itself.",
+          "expect": "The picker lists two spaces named after their folders. They convert one after the other. The view stays where it is until the last one ends, then one notice.",
+          "needs": [
+            {
+              "data": "X"
+            },
+            {
+              "pack": "current"
+            }
+          ],
+          "after": ["cs-setup-project"],
+          "proof": [
+            {
+              "type": "e2e",
+              "spec": "flyability-import.spec.ts",
+              "test": "a mission folder picked whole imports its two chambers as two spaces"
+            }
+          ]
+        },
+        {
+          "id": "cs-edge-inside",
+          "title": "A folder picked inside an export",
+          "kind": "recheck",
+          "where": "Layers header, right-click",
+          "do": "Choose {{fly.addData}} and pick the folder `inspections` inside one room of X. Then pick a folder that holds no export at all.",
+          "expect": "The first time the picker lists the export and says which folder it read, because the folder you picked is inside it. The second time it reads {{fly.picker.noneFound}} and {{fly.picker.noneHint}}",
+          "needs": [
+            {
+              "data": "X"
+            }
+          ],
+          "after": ["cs-setup-project"],
+          "proof": [
+            {
+              "type": "planned",
+              "task": "T1",
+              "what": "mission.test.ts: the inspections folder of an export finds the export"
+            },
+            {
+              "type": "planned",
+              "task": "T9",
+              "what": "confined-space-finalize.spec.ts: picking the inspections folder of an export finds the export"
+            }
+          ]
+        },
+        {
+          "id": "cs-edge-no-cloud",
+          "title": "An export with no point cloud",
+          "kind": "recheck",
+          "where": "Layers header, right-click",
+          "do": "Choose {{fly.addData}} and pick N.",
+          "expect": "The picker says {{fly.picker.noCloud}} before the import. The import still runs: the findings arrive with their pictures and without a location check.",
+          "needs": [
+            {
+              "data": "N"
+            },
+            {
+              "pack": "current"
+            }
+          ],
+          "after": ["cs-setup-project"],
+          "proof": [
+            {
+              "type": "planned",
+              "task": "T5",
+              "what": "pickerModel.test.ts: an inspection without a usable flight carries the no-cloud warning"
+            }
+          ]
+        },
+        {
+          "id": "cs-edge-old-project",
+          "title": "An older project with no summary",
+          "kind": "recheck",
+          "where": "{{nav.projects}} screen",
+          "do": "Open O and look for what its import brought.",
+          "expect": "The project opens as before. Where the counts would be it reads {{fly.summary.unknown}}",
+          "needs": [
+            {
+              "data": "O"
+            }
+          ],
+          "after": ["cs-setup-pack"],
+          "proof": [
+            {
+              "type": "planned",
+              "task": "T13",
+              "what": "summaryModel.test.ts: a space without a summary reads as not recorded"
+            }
+          ]
+        },
+        {
+          "id": "cs-edge-cancel",
+          "title": "A cancelled import's empty space",
+          "kind": "recheck",
+          "where": "{{nav.processing}}",
+          "do": "Start an import of a room of X into a new project, cancel the job while it converts, then remove the job with {{processing.remove}}.",
+          "expect": "The card reads {{fly.queue.jobCancelled}} The empty space stays while the job can still be resumed and goes when the job is removed. It can also be deleted by hand from the crumb.",
+          "needs": [
+            {
+              "data": "X"
+            },
+            {
+              "pack": "current"
+            }
+          ],
+          "after": ["cs-setup-project"],
+          "proof": [
+            {
+              "type": "planned",
+              "task": "T1",
+              "what": "the emptySpaces test: the space of a job removed from Processing is tidied"
+            }
+          ]
+        },
+        {
+          "id": "cs-edge-resume",
+          "title": "Stop and resume",
+          "kind": "recheck",
+          "where": "{{nav.processing}}",
+          "do": "Start an import of the folder X, close the app while it converts and open it again. In {{nav.processing}} click **Resume** on the stopped import.",
+          "expect": "The import is listed with {{fly.queue.interrupted}} After **Resume** it finishes, with one switch or one notice, not one per space.",
+          "names": ["Resume"],
+          "needs": [
+            {
+              "data": "X"
+            },
+            {
+              "pack": "current"
+            }
+          ],
+          "after": ["cs-setup-project"],
+          "proof": [
+            {
+              "type": "planned",
+              "task": "T1",
+              "what": "inspectorLane.test.ts: a resume that waits sends a line state; the line state reaches zero once"
+            },
+            {
+              "type": "planned",
+              "task": "T3",
+              "what": "followImport.test.ts: a resume that waits switches once"
+            }
+          ]
+        },
+        {
+          "id": "cs-edge-waiting",
+          "title": "An import while another waits",
+          "kind": "recheck",
+          "where": "Layers header, right-click, and {{nav.processing}}",
+          "do": "While an import of one room of X converts, start the import of the other room, then resume a stopped import from {{nav.processing}} behind it.",
+          "expect": "The imports convert one after the other; a waiting one says it waits. When the line is empty the app switches once or shows one notice.",
+          "needs": [
+            {
+              "data": "X"
+            },
+            {
+              "pack": "current"
+            }
+          ],
+          "after": ["cs-edge-resume"],
+          "proof": [
+            {
+              "type": "planned",
+              "task": "T9",
+              "what": "confined-space-finalize.spec.ts: a resume from Processing behind a running import switches once"
+            }
+          ]
+        },
+        {
+          "id": "cs-edge-old-tools",
+          "title": "Old processing tools are refused",
+          "kind": "recheck",
+          "where": "{{nav.settings}} > {{settings.page.tools}}",
+          "do": "With {{tools.choose}} install the pack 0.36.0 and try an import of a room of X. Afterwards install {{pack}} again and check the line {{tools.version}}.",
+          "expect": "The import does not start, and the message names the version it needs. No empty space is left behind. At the end the version reads {{pack}} again.",
+          "needs": [
+            {
+              "data": "X"
+            },
+            {
+              "pack": "0.36.0"
+            }
+          ],
+          "after": ["cs-setup-project"],
+          "proof": [
+            {
+              "type": "planned",
+              "task": "T1",
+              "what": "jobsStart.test.ts: the import is refused below the new minimum, 0.37.0"
+            },
+            {
+              "type": "planned",
+              "task": "T9",
+              "what": "confined-space-finalize.spec.ts: an import refused on an old pack says which version"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "own-data",
+      "phase": "own-data",
+      "title": "On your real export (once)",
+      "steps": [
+        {
+          "id": "cs-real-import",
+          "title": "Your real export imports",
+          "kind": "data",
+          "where": "{{nav.projects}} screen",
+          "do": "Check that the processing tools read {{pack}}. Drop the top folder of R on the screen, tick every inspection and the flight videos, then {{fly.picker.import}}.",
+          "expect": "The picker lists two inspections, each with its flights, findings, pictures and videos. They convert one after the other, a few minutes each; the videos are prepared in the background afterwards.",
+          "needs": [
+            {
+              "data": "R"
+            },
+            {
+              "pack": "current"
+            }
+          ],
+          "after": ["cs-setup-pack"],
+          "proof": [
+            {
+              "type": "run",
+              "on": "2026-11-29",
+              "what": "The import job on R outside the app, on the code of pack 0.36.0: both inspections finished without a warning (sections 7 and 8 of the plan)."
+            },
+            {
+              "type": "eye",
+              "why": "Only the founder has R, and the app route on it has not been driven yet."
+            },
+            {
+              "type": "planned",
+              "task": "T9",
+              "what": "flyability-import.spec.ts: the real-data case through a named export folder"
+            }
+          ]
+        },
+        {
+          "id": "cs-real-counts",
+          "title": "Everything is there: the counts match Inspector",
+          "kind": "data",
+          "where": "The What arrived dialog",
+          "do": "Open {{fly.queue.summary}} and compare each number with what Inspector shows for the same inspection.",
+          "expect": "Per space: 7 point clouds (6 flights and the merged one), 6 flight lines, its findings (95 and 97), three kinds of pictures, its main camera and thermal videos, and what was left out: points of interest without a snapshot, adjusted pictures, camera frames and thumbnails. Every finding is counted as not rated, and a few as having no point on the point cloud.",
+          "asks": "Which number differs from Inspector, if one does?",
+          "needs": [
+            {
+              "data": "R"
+            }
+          ],
+          "after": ["cs-real-import"],
+          "proof": [
+            {
+              "type": "eye",
+              "why": "The comparison with Inspector."
+            },
+            {
+              "type": "planned",
+              "task": "T11",
+              "what": "the counts of the real-export run compared with section 8 of the plan"
+            }
+          ]
+        },
+        {
+          "id": "cs-real-pictures",
+          "title": "The pictures of real findings, thermal included",
+          "kind": "data",
+          "where": "{{nav.issues}}, five findings",
+          "do": "Open five findings of each space and look through their pictures.",
+          "expect": "Each has the original, the annotated one and the thermal original. The title is the name of the point of interest, and the card names the flight and the time.",
+          "needs": [
+            {
+              "data": "R"
+            }
+          ],
+          "after": ["cs-real-import"],
+          "proof": [
+            {
+              "type": "eye",
+              "why": "Whether the pictures are the right ones for each finding."
+            }
+          ]
+        },
+        {
+          "id": "cs-real-videos",
+          "title": "The real videos play, and a finding opens its moment",
+          "kind": "data",
+          "where": "The footage strip, then {{nav.issues}}",
+          "do": "Once the copies are made, play the main camera video and the thermal video of two flights, one of them a flight whose video is split in two files. Then click {{fly.video.open}} on five findings.",
+          "expect": "Each flight is one item per camera, also when its video came in two files. Each finding opens its video at the moment of its picture.",
+          "asks": "Does any finding open its video at the wrong moment?",
+          "needs": [
+            {
+              "data": "R"
+            }
+          ],
+          "after": ["cs-real-import"],
+          "proof": [
+            {
+              "type": "eye",
+              "why": "Whether the frame matches the picture, on real video."
+            }
+          ]
+        },
+        {
+          "id": "cs-real-places",
+          "title": "Findings are where they should be",
+          "kind": "data",
+          "where": "{{island.mode.3d}} view",
+          "do": "Open ten findings in 3D, five of them with a location line whose two distances differ by more than a metre.",
+          "expect": "The pin sits on the surface the picture shows.",
+          "asks": "How many of the ten pins do not sit on the surface the picture shows?",
+          "needs": [
+            {
+              "data": "R"
+            }
+          ],
+          "after": ["cs-real-import"],
+          "proof": [
+            {
+              "type": "eye",
+              "why": "Whether a pin sits on the surface the picture shows. The location rule is judged on this."
+            }
+          ]
+        },
+        {
+          "id": "cs-real-report",
+          "title": "The register of your real export",
+          "kind": "data",
+          "where": "{{nav.reports}} > {{issues.register}}",
+          "do": "Make the report for {{fly.space.all}}.",
+          "expect": "Two groups, one per space, each finding with its pictures, a 3D view of its room and its local position. It reads as a hand-over.",
+          "needs": [
+            {
+              "data": "R"
+            }
+          ],
+          "after": ["cs-real-import"],
+          "proof": [
+            {
+              "type": "eye",
+              "why": "Whether the report of real findings can go to a customer."
+            }
+          ]
+        },
+        {
+          "id": "cs-real-look",
+          "title": "By eye, on real names and sizes",
+          "kind": "eye",
+          "where": "The whole section",
+          "do": "At a window of 1100 x 720 look at: the picker, the crumb with long names, the notice with {{fly.space.show}}, the What arrived dialog, a video opened from a finding, and the 3D views of the report.",
+          "expect": "Nothing is cut off, overlaps or reads oddly.",
+          "needs": [
+            {
+              "data": "R"
+            }
+          ],
+          "after": ["cs-real-import"],
+          "proof": [
+            {
+              "type": "eye",
+              "why": "Layout and wording on real data."
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "retired": []
+}
