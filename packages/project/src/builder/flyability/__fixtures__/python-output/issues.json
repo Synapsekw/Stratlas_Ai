@@ -55,9 +55,22 @@
           "layer": "fly-bbdc79ef-photos",
           "on": "image",
           "photo": "c5db956e-2ec2-4fa5-b99d-b6559031fb3e-annotated"
+        },
+        {
+          "geom": {
+            "h": 6,
+            "type": "box",
+            "w": 8,
+            "x": 0,
+            "y": 0
+          },
+          "layer": "fly-bbdc79ef-photos",
+          "on": "image",
+          "photo": "c5db956e-2ec2-4fa5-b99d-b6559031fb3e-thermal"
         }
       ],
       "source": "import",
+      "space": "fly-bbdc79ef",
       "status": "draft",
       "title": "finding 1",
       "updatedAt": "2026-01-01T00:00:00Z"
@@ -142,9 +155,34 @@
           "layer": "fly-bbdc79ef-photos",
           "on": "image",
           "photo": "3d581895-9d1f-4841-8daf-9df15c1216c8-annotated"
+        },
+        {
+          "geom": {
+            "h": 6,
+            "type": "box",
+            "w": 8,
+            "x": 0,
+            "y": 0
+          },
+          "layer": "fly-bbdc79ef-photos",
+          "on": "image",
+          "photo": "abdc9cc7-df83-4fa0-a0c4-d484f5ce5038-thermal"
+        },
+        {
+          "geom": {
+            "h": 6,
+            "type": "box",
+            "w": 8,
+            "x": 0,
+            "y": 0
+          },
+          "layer": "fly-bbdc79ef-photos",
+          "on": "image",
+          "photo": "3d581895-9d1f-4841-8daf-9df15c1216c8-thermal"
         }
       ],
       "source": "import",
+      "space": "fly-bbdc79ef",
       "status": "draft",
       "title": "finding 2",
       "updatedAt": "2026-01-01T00:00:00Z"
@@ -194,9 +232,22 @@
           "layer": "fly-bbdc79ef-photos",
           "on": "image",
           "photo": "28c9ad96-6c67-4ad3-8abd-5d711b2641b3-annotated"
+        },
+        {
+          "geom": {
+            "h": 6,
+            "type": "box",
+            "w": 8,
+            "x": 0,
+            "y": 0
+          },
+          "layer": "fly-bbdc79ef-photos",
+          "on": "image",
+          "photo": "28c9ad96-6c67-4ad3-8abd-5d711b2641b3-thermal"
         }
       ],
       "source": "import",
+      "space": "fly-bbdc79ef",
       "status": "draft",
       "title": "POI-3",
       "updatedAt": "2026-01-01T00:00:00Z"

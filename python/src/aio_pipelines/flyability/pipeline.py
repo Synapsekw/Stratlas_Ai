@@ -11,17 +11,23 @@ Steps (data-conventions section 40):
   (its size and matrix, kept in ``imports/flyability/<spaceId>/clouds.json``) is not built again.
 - ``paths``: each selected flight's livetraj as a pose file (``aio.flight/1``),
   ``imports/flyability/<spaceId>/poses/<flight 8>.flight.json``, in the scene frame.
-- ``photos``: each snapshot's still and annotated image copied to
-  ``imports/flyability/<spaceId>/photos/``, placed at the transformed ``camera_pose``.
+- ``photos``: three pictures of each snapshot, the original, the annotated one and the thermal
+  original (29 Nov 2026), copied to ``imports/flyability/<spaceId>/photos/`` and placed at the
+  transformed ``camera_pose``. The picture as the inspector adjusted it, the extra camera frame
+  and the thumbnail repeat the original and stay out; they are counted.
 - ``locate``: every snapshot's camera ray cast into the merged cloud (or the union of the
   space's flight clouds) to pin its finding.
-- ``findings``: one issue per point of interest (``findings.build_issue``).
+- ``findings``: one issue per point of interest (``findings.build_issue``), with the space it is
+  in and its thermal pictures as further sightings.
 - ``register``: the files committed, then one manifest write (spaces, layers, the severity model
   and class catalogue when absent) and the issues merged into ``issues.json`` keeping every edit;
-  both keep their previous file as ``.bak``.
+  both keep their previous file as ``.bak``. A space this job makes gets a name no other space
+  has (``spaces.unique_space_name``); every space gets the inspection's description and, on
+  ``source.summary``, what this import brought and what it left out (``InspectorImportSummary``
+  in packages/schema/src/inspectorImport.ts).
 
-Video, flight logs (``.bag``, ``.mcap``, ``.stn``), thermal files, operator e-mails and the launch
-location are never read or copied.
+Flight logs (``.bag``, ``.mcap``, ``.stn``), raw thermal files, operator e-mails and the launch
+location are never read or copied. Flight videos are counted and not brought by these steps.
 """
 
 from __future__ import annotations
@@ -46,6 +52,7 @@ from ..runtime import (
     now_iso,
     safe_project_path,
 )
+from ..spaces import space_names, unique_space_name
 from .ids import ID_MAX, cap_id
 
 NAME = "flyability.import"
@@ -60,6 +67,7 @@ CATALOGUE_NAME = "Confined-space findings"
 ASSET_TYPE = "confined-space"
 DEFAULT_CLASS = {"id": "finding", "label": "Finding", "color": "#95a0ab"}
 MAIN_SPACE = "main"
+DESCRIPTION_MAX = 4000  # Space.description in packages/schema/src/manifest.ts
 
 
 def _id(v: Any, what: str) -> str:
@@ -217,6 +225,89 @@ def _captured_at(flight, time_us: int) -> str | None:
     return datetime.fromtimestamp(seconds, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def _picture_size(path: Path) -> tuple[int, int] | None:
+    """Pixel size of a picture from its header (the pixels are not read); None when unreadable."""
+    from PIL import Image
+
+    try:
+        with Image.open(path) as im:
+            return im.size
+    except (OSError, ValueError):
+        return None
+
+
+def _thermal_id(snapshot_id: str) -> str:
+    return cap_id(f"{snapshot_id}-thermal")
+
+
+def _disagrees(issue: dict[str, Any]) -> bool:
+    """A finding whose point lies at another distance than the drone's own reading."""
+    ext = issue.get("external")
+    return isinstance(ext, dict) and ext.get("locationCheck") == "disagrees"
+
+
+def _is_finding(issue: dict[str, Any]) -> bool:
+    ext = issue.get("external")
+    return (
+        str(issue.get("id", "")).startswith("fly-")
+        and isinstance(ext, dict)
+        and ext.get("source") == "flyability"
+    )
+
+
+def _summary(
+    insp,
+    flights: list[Any],
+    clouds: list[dict[str, Any]],
+    lines: int,
+    photos: dict[str, Any],
+    held: list[Any],
+) -> dict[str, Any]:
+    """``InspectorImportSummary`` (packages/schema/src/inspectorImport.ts) of one inspection: what
+    this import brought into its space, the findings the space holds now and what was left out."""
+    from datetime import UTC, datetime
+
+    listed = []
+    for f in flights[:1000]:
+        entry: dict[str, Any] = {"id": f.id, "name": f.name}
+        if f.datetime_utc is not None:
+            entry["startedAt"] = datetime.fromtimestamp(f.datetime_utc, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        if f.duration_s is not None:
+            entry["durationS"] = f.duration_s
+        listed.append(entry)
+    snaps = [s for poi in insp.pois for s in poi.snapshots]
+    counts = photos.get("counts") or {}
+    return {
+        "at": now_iso(),
+        "clouds": {
+            "flights": sum(1 for c in clouds if c["flight"]),
+            "merged": 1 if any(c["flight"] is None for c in clouds) else 0,
+        },
+        "flightLines": lines,
+        "flights": listed,
+        "findings": {
+            "total": len(held),
+            "unrated": sum(1 for i in held if i.get("severity") == "uncertain"),
+            "unplaced": sum(
+                1
+                for i in held
+                if not any(
+                    isinstance(s, dict) and s.get("on") == "pointcloud" for s in i.get("sightings") or []
+                )
+            ),
+            "differ": sum(1 for i in held if _disagrees(i)),
+        },
+        "pictures": {k: int(counts.get(k) or 0) for k in ("original", "annotated", "thermal")},
+        "leftOut": {
+            "poisWithoutSnapshot": insp.pois_without_snapshot,
+            "adjustedPictures": sum(1 for s in snaps if s.adjusted),
+            "cameraFrames": sum(1 for s in snaps if s.camera_frame),
+            "thumbnails": sum(1 for s in snaps if s.thumbnail),
+            "invalidPoses": sum(1 for s in snaps if not s.pose_valid),
+        },
+    }
+
+
 def _catalogue(manifest: dict[str, Any], cid: str, model_id: str) -> dict[str, Any]:
     """The manifest's catalogue ``cid`` (made when absent), with the untagged ``finding`` class."""
     cats = manifest.setdefault("classCatalogues", [])
@@ -313,6 +404,15 @@ class FlyabilityImport:
                     f"Inspection {insp.name or insp.id}: {len(flights)} of {len(insp.flights)} flights, "
                     f"{len(insp.pois)} points of interest, into space {sid}."
                 )
+                if insp.pois_without_snapshot:
+                    ctx.log(
+                        f"{insp.pois_without_snapshot} points of interest have no snapshot and are left out."
+                    )
+                videos = sum(f.videos for f in insp.flights if f.id in flights)
+                if videos:
+                    ctx.log(
+                        f"{videos} flight video files are in the export; this import does not bring them."
+                    )
             if export.skipped_snapshots:
                 ctx.log(f"{export.skipped_snapshots} snapshots name no known flight and are skipped.", "warn")
             return {"generation": export.generation, "skipped": export.skipped_snapshots, "spaces": spaces}
@@ -492,7 +592,14 @@ class FlyabilityImport:
                 sid = sp["id"]
                 by_id = {f.id: f for f in insp.flights}
                 layer = layers.setdefault(
-                    sid, {"space": sid, "layer": cap_id(f"{sid}-photos"), "items": [], "files": []}
+                    sid,
+                    {
+                        "space": sid,
+                        "layer": cap_id(f"{sid}-photos"),
+                        "items": [],
+                        "files": [],
+                        "counts": {"original": 0, "annotated": 0, "thermal": 0},
+                    },
                 )
                 for poi in insp.pois:
                     for s in poi.snapshots:
@@ -508,9 +615,12 @@ class FlyabilityImport:
                                 "q": [round(v, 7) for v in three_camera_q(q)],
                             }
                         taken = _captured_at(flight, s.time_us)
-                        for image, pid in (
-                            (s.photo, cap_id(s.id)),
-                            (s.annotated, cap_id(f"{s.id}-annotated")),
+                        # the adjusted picture, the camera frame and the thumbnail repeat the
+                        # original and stay out (the summary counts them)
+                        for kind, image, pid in (
+                            ("original", s.photo, cap_id(s.id)),
+                            ("annotated", s.annotated, cap_id(f"{s.id}-annotated")),
+                            ("thermal", s.thermal, _thermal_id(s.id)),
                         ):
                             if image is None or image.suffix.lower() not in PHOTO_SUFFIXES:
                                 continue
@@ -519,13 +629,15 @@ class FlyabilityImport:
                             shutil.copyfile(image, ctx.stage(staged))
                             rel = f"{_imports(sid)}/photos/{name}"
                             layer["files"].append([staged, rel])
+                            layer["counts"][kind] += 1
                             layer["items"].append(
                                 {
                                     "id": pid,
                                     "src": {"path": rel},
                                     **({"takenAt": taken} if taken else {}),
                                     **pose,
-                                    "lens": dict(LENS),
+                                    # LENS is the main camera's: the thermal camera has its own
+                                    **({} if kind == "thermal" else {"lens": dict(LENS)}),
                                 }
                             )
             return {"photos": list(layers.values())}
@@ -625,14 +737,30 @@ class FlyabilityImport:
                     issue = build_issue(poi, fctx)
                     if issue is None:
                         skipped += 1
-                    else:
-                        imported.append(issue)
+                        continue
+                    # the space it is in, kept when the layer it was seen on is deleted
+                    issue["space"] = sp["id"]
+                    # the thermal original: the third picture of each snapshot (D16)
+                    for s in poi.snapshots:
+                        ok = s.thermal is not None and s.thermal.suffix.lower() in PHOTO_SUFFIXES
+                        size = _picture_size(s.thermal) if ok else None
+                        if size is None:
+                            continue
+                        issue["sightings"].append(
+                            {
+                                "on": "image",
+                                "layer": fctx.photos_layer,
+                                "photo": _thermal_id(s.id),
+                                "geom": {"type": "box", "x": 0, "y": 0, "w": size[0], "h": size[1]},
+                            }
+                        )
+                    imported.append(issue)
             atomic_write_json(ctx.stage("issues-imported.json"), {"issues": imported})
             checks = [i["external"]["locationCheck"] for i in imported]
             return {
                 "imported": len(imported),
                 "skipped": skipped,
-                "disagree": checks.count("disagrees"),
+                "disagree": sum(1 for i in imported if _disagrees(i)),
                 "no_hit": checks.count("no-hit"),
             }
 
@@ -655,20 +783,26 @@ class FlyabilityImport:
                 # spaces
                 listed = manifest.setdefault("spaces", [])
                 have = {s.get("id") for s in listed if isinstance(s, dict)}
-                for sp in spaces:
-                    if sp["id"] in have:
-                        continue  # an existing space keeps its name, frame and source
-                    insp = _inspection(export, sp["inspection"])
+                folder = Path(params["src"]).name
+
+                def source_of(insp) -> dict[str, Any]:
                     source: dict[str, Any] = {"kind": "flyability", "inspectionId": insp.id}
                     if export.asset_name:
                         source["assetName"] = export.asset_name
+                    return source
+
+                for sp in spaces:
+                    if sp["id"] in have:
+                        continue  # an existing space keeps its name and frame
+                    insp = _inspection(export, sp["inspection"])
                     listed.append(
                         {
                             "id": sp["id"],
-                            "name": sp["name"],
+                            # a name no other space has, by the rule the picker shows it with
+                            "name": unique_space_name(sp["name"], space_names(manifest), folder),
                             "crs": dict(LOCAL_CRS),
                             "origin": [0, 0, 0],
-                            "source": source,
+                            "source": source_of(insp),
                         }
                     )
                     have.add(sp["id"])
@@ -760,8 +894,6 @@ class FlyabilityImport:
                         if c["space"] == sid:
                             recs[c["rel"]] = _cloud_key(c)
                     atomic_write_json(rpath, {"schema": CLOUD_RECORD, "clouds": recs}, indent=2)
-                shutil.copyfile(mpath, mpath.with_name("manifest.json.bak"))
-                atomic_write_json(mpath, manifest, indent=2)
                 # issues: every edit and every issue the import does not make are kept
                 ipath, current, doc = _read_issues(ctx.project, with_doc=True)
                 imported = json.loads(ctx.stage("issues-imported.json").read_text("utf-8"))["issues"]
@@ -775,6 +907,38 @@ class FlyabilityImport:
                 }
                 fresh = {i["id"] for i in imported}
                 counts["kept_missing"] = sum(1 for i in issues if i["id"] not in fresh and _ours(i, mine))
+                # what this import brought and left out, kept on each space with its description
+                layer_space = {
+                    layer.get("id"): str(layer.get("space") or MAIN_SPACE)
+                    for layer in manifest["layers"]
+                    if isinstance(layer, dict)
+                }
+                summaries: dict[str, dict[str, Any]] = {}
+                for sp in spaces:
+                    sid = sp["id"]
+                    if sid in summaries:
+                        continue
+                    insp = _inspection(export, sp["inspection"])
+                    held = [i for i in issues if _is_finding(i) and _issue_space(i, layer_space, have) == sid]
+                    for i in held:
+                        i["space"] = sid  # also on a finding kept from a build that did not record it
+                    wanted = set(sp["flights"])
+                    summaries[sid] = _summary(
+                        insp,
+                        [f for f in insp.flights if f.id in wanted],
+                        [c for c in cloud_out if c["space"] == sid],
+                        sum(1 for p in path_out if p["space"] == sid),
+                        next((ph for ph in photo_out if ph["space"] == sid), {}),
+                        held,
+                    )
+                    space = next(s for s in listed if isinstance(s, dict) and s.get("id") == sid)
+                    if not isinstance(space.get("source"), dict):
+                        space["source"] = source_of(insp)
+                    space["source"]["summary"] = summaries[sid]
+                    if insp.description:
+                        space["description"] = insp.description[:DESCRIPTION_MAX]
+                shutil.copyfile(mpath, mpath.with_name("manifest.json.bak"))
+                atomic_write_json(mpath, manifest, indent=2)
                 if ipath.exists():
                     shutil.copyfile(ipath, ipath.with_name("issues.json.bak"))
                 atomic_write_json(ipath, {**doc, "schema": ISSUES_SCHEMA, "issues": issues}, indent=2)
@@ -803,8 +967,24 @@ class FlyabilityImport:
                 name = next(
                     (s.get("name") for s in manifest["spaces"] if s.get("id") == sp["id"]), sp["name"]
                 )
+                summary = summaries[sp["id"]]
                 out_spaces.append(
-                    {"id": sp["id"], "name": name, "layers": sorted(set(made.get(sp["id"], [])))}
+                    {
+                        "id": sp["id"],
+                        "name": name,
+                        "layers": sorted(set(made.get(sp["id"], []))),
+                        "summary": summary,
+                    }
+                )
+                c, f, p, left = (summary[k] for k in ("clouds", "findings", "pictures", "leftOut"))
+                ctx.log(
+                    f"{name}: {c['flights']} flight clouds and {c['merged']} merged, "
+                    f"{summary['flightLines']} flight lines, {f['total']} findings ({f['unrated']} not rated, "
+                    f"{f['unplaced']} without a place), {p['original']} original, {p['annotated']} annotated "
+                    f"and {p['thermal']} thermal pictures. Left out: {left['poisWithoutSnapshot']} points of "
+                    f"interest without a snapshot, {left['adjustedPictures']} adjusted pictures, "
+                    f"{left['cameraFrames']} camera frames, {left['thumbnails']} thumbnails; the flight "
+                    "videos are not brought."
                 )
             return {"spaces": out_spaces, "findings": counts}
 
@@ -847,6 +1027,17 @@ def _ours(issue: dict[str, Any], layers: set[Any]) -> bool:
         and ext.get("source") == "flyability"
         and any(isinstance(s, dict) and s.get("layer") in layers for s in issue.get("sightings") or [])
     )
+
+
+def _issue_space(issue: dict[str, Any], layer_space: dict[Any, str], listed: set[Any]) -> str:
+    """The space of an issue, as ``spaceOfIssue`` in packages/schema/src/spaces.ts: that of the
+    first sighting whose layer the project still has, else the space recorded on the issue while
+    the project lists it, else ``main``."""
+    for s in issue.get("sightings") or []:
+        if isinstance(s, dict) and s.get("layer") in layer_space:
+            return layer_space[s.get("layer")]
+    kept = issue.get("space")
+    return kept if isinstance(kept, str) and kept in listed else MAIN_SPACE
 
 
 def _read_issues(project: Path, with_doc: bool = False):

@@ -181,7 +181,7 @@ def test_import_one_space_per_inspection(tmp_path, exports):
     assert space["id"] == sid
     assert space["crs"] == {"local": "flyability"}
     assert space["origin"] == [0, 0, 0]
-    assert space["source"] == {
+    assert {k: v for k, v in space["source"].items() if k != "summary"} == {
         "kind": "flyability",
         "inspectionId": syn.inspection_id,
         "assetName": "Synthetic chamber",
@@ -202,10 +202,13 @@ def test_import_one_space_per_inspection(tmp_path, exports):
     photos = by_id[f"{sid}-photos"]
     assert photos["name"] == "Finding photos"
     ids = {item["id"] for item in photos["items"]}
-    assert ids == set(syn.snapshot_ids) | {f"{s}-annotated" for s in syn.snapshot_ids}
+    assert ids == set(syn.snapshot_ids) | {
+        f"{s}-{k}" for s in syn.snapshot_ids for k in ("annotated", "thermal")
+    }
     for item in photos["items"]:
         assert (root / item["src"]["path"]).is_file()
-        assert item["lens"] == {"model": "ftheta", "hfovDeg": 114, "aspect": 1.7778}
+        if not item["id"].endswith("-thermal"):
+            assert item["lens"] == {"model": "ftheta", "hfovDeg": 114, "aspect": 1.7778}
         assert len(item["pos"]) == 3 and len(item["q"]) == 4
     for layer in m["layers"]:
         if "src" in layer:
@@ -227,7 +230,12 @@ def test_import_one_space_per_inspection(tmp_path, exports):
     for issue in issues:
         for s in issue["sightings"]:
             assert s["layer"] in by_id
-    assert out["spaces"] == [{"id": sid, "name": "Synthetic room", "layers": sorted(by_id)}]
+    (made,) = out["spaces"]
+    assert {k: made[k] for k in ("id", "name", "layers")} == {
+        "id": sid,
+        "name": "Synthetic room",
+        "layers": sorted(by_id),
+    }
     f = out["findings"]
     assert f["added"] == 3 and f["refreshed"] == 0 and f["kept_edited"] == 0
     assert f["no_hit"] == 1 and f["skipped"] == 0 and f["invalid_pose"] == 0
@@ -523,7 +531,7 @@ def _stable(v, key: str = ""):
         return {k: _stable(x, k) for k, x in v.items()}
     if isinstance(v, list):
         return [_stable(x) for x in v]
-    if key in {"createdAt", "updatedAt"} and isinstance(v, str):
+    if key in {"createdAt", "updatedAt", "at"} and isinstance(v, str):
         return "2026-01-01T00:00:00Z"
     if isinstance(v, float):
         return round(v, 3) + 0.0  # no -0.0, which JSON.stringify writes as 0
@@ -713,3 +721,212 @@ def test_severity_levels_without_criteria_get_an_empty_one(tmp_path, exports):
     _run(root, params)
     (model,) = _manifest(root)["severityModels"]
     assert all(level["criteria"] == "" for level in model["levels"])
+
+
+# ------------------------------------------------- what arrived, what was left out (29 Nov 2026)
+
+
+def test_the_reader_finds_the_thermal_picture_the_description_and_what_is_left_out(exports):
+    from aio_pipelines.flyability.export import read_export
+
+    syn = exports()
+    (insp,) = read_export(syn.root).inspections
+    assert insp.description == "box room"
+    assert insp.pois_without_snapshot == 1
+    assert syn.lone_poi_id not in {p.id for p in insp.pois}
+    snaps = [s for p in insp.pois for s in p.snapshots]
+    assert len(snaps) == 4
+    for s in snaps:
+        assert s.thermal is not None and s.thermal.name == f"{s.id}_thm.jpg"
+        assert s.adjusted and s.camera_frame and s.thumbnail
+    assert [f.duration_s for f in insp.flights] == [60.0, 60.0]
+    assert [f.videos for f in insp.flights] == [1, 0]  # one empty .MOV beside flight A
+    # a 2024 export has no thermal picture
+    old = read_export(exports("2024").root).inspections[0]
+    assert all(s.thermal is None for p in old.pois for s in p.snapshots)
+
+
+def test_a_point_of_interest_without_a_snapshot_is_counted_for_each_inspection_of_its_asset(tmp_path):
+    from aio_pipelines.flyability.export import read_export
+
+    syn = fs.make_export(tmp_path / "export")
+    first = json.loads((syn.root / "inspections" / syn.inspection_id / "inspection.json").read_text("utf-8"))
+    (syn.root / "inspections" / "insp-two").mkdir()
+    (syn.root / "inspections" / "insp-two" / "inspection.json").write_text(
+        json.dumps({"id": "insp-two", "name": "Second room", "asset_id": first["asset_id"]}), "utf-8"
+    )
+    (syn.root / "inspections" / "insp-three").mkdir()
+    (syn.root / "inspections" / "insp-three" / "inspection.json").write_text(
+        json.dumps({"id": "insp-three", "name": "Elsewhere", "asset_id": "another-asset"}), "utf-8"
+    )
+    counts = {i.id: i.pois_without_snapshot for i in read_export(syn.root).inspections}
+    assert counts == {syn.inspection_id: 1, "insp-two": 1, "insp-three": 0}
+
+
+def test_the_thermal_original_is_the_third_picture_of_its_finding(tmp_path, exports):
+    syn = exports()
+    root = _project(tmp_path)
+    _run(root, _params(syn))
+    sid = f"fly-{syn.inspection_id[:8]}"
+    photos = next(layer for layer in _manifest(root)["layers"] if layer["kind"] == "photos")
+    items = {item["id"]: item for item in photos["items"]}
+    for snap in syn.snapshot_ids:
+        # three pictures of a snapshot arrive: the original, the annotated one, the thermal original
+        assert {snap, f"{snap}-annotated", f"{snap}-thermal"} <= set(items)
+        thermal = items[f"{snap}-thermal"]
+        assert thermal["src"] == {"path": f"imports/flyability/{sid}/photos/{snap}-thermal.jpg"}
+        assert (root / thermal["src"]["path"]).is_file()
+        # it sits where the snapshot was taken, without the main camera's lens
+        assert thermal["pos"] == items[snap]["pos"] and thermal["q"] == items[snap]["q"]
+        assert thermal["takenAt"] == items[snap]["takenAt"] and "lens" not in thermal
+    # the pictures the import leaves out are not copied
+    copied = {p.name for p in (root / "imports" / "flyability" / sid / "photos").iterdir()}
+    assert len(copied) == 12 and not copied & {"result.jpg", "thumbnail.jpg", "001_0001.JPG"}
+    by_poi = {i["external"]["poi"]: i for i in _issues(root)}
+    for poi, snaps in zip(syn.poi_ids, ([0], [1, 2], [3]), strict=True):
+        issue = by_poi[poi]
+        seen = [s["photo"] for s in issue["sightings"] if s["on"] == "image"]
+        pictures = list(dict.fromkeys(seen))  # in order, each once
+        ids = [syn.snapshot_ids[k] for k in snaps]
+        assert pictures == [*ids, *(f"{s}-annotated" for s in ids), *(f"{s}-thermal" for s in ids)]
+        for s in issue["sightings"]:
+            if s["on"] == "image" and s["photo"].endswith("-thermal"):
+                assert s["layer"] == photos["id"]
+                assert s["geom"] == {"type": "box", "x": 0, "y": 0, "w": 8, "h": 6}
+
+
+def test_an_export_without_thermal_pictures_brings_two_pictures_per_finding(tmp_path, exports):
+    syn = exports("2024")
+    root = _project(tmp_path)
+    _run(root, _params(syn))
+    (space,) = _manifest(root)["spaces"]
+    assert space["source"]["summary"]["pictures"] == {"original": 4, "annotated": 4, "thermal": 0}
+    assert not any(s.get("photo", "").endswith("-thermal") for i in _issues(root) for s in i["sightings"])
+
+
+def _iso(seconds: int) -> str:
+    from datetime import UTC, datetime
+
+    return datetime.fromtimestamp(seconds, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def test_the_result_counts_what_arrived_and_what_was_left_out(tmp_path, exports):
+    syn = exports()
+    root = _project(tmp_path)
+    out = _run(root, _params(syn))
+    (space,) = _manifest(root)["spaces"]
+    assert space["description"] == "box room"
+    summary = dict(space["source"]["summary"])
+    at = summary.pop("at")
+    assert at.endswith("Z") and len(at) == 20
+    issues = _issues(root)
+    # the shape of InspectorImportSummary (packages/schema/src/inspectorImport.ts), key for key
+    assert summary == {
+        "clouds": {"flights": 2, "merged": 1},
+        "flightLines": 2,
+        "flights": [
+            {"id": syn.flight_ids[0], "name": "Flight #1", "startedAt": _iso(1732600000), "durationS": 60},
+            {"id": syn.flight_ids[1], "name": "Flight #2", "startedAt": _iso(1732600100), "durationS": 60},
+        ],
+        "findings": {"total": 3, "unrated": 1, "unplaced": 1, "differ": 1},
+        "pictures": {"original": 4, "annotated": 4, "thermal": 4},
+        "leftOut": {
+            "poisWithoutSnapshot": 1,
+            "adjustedPictures": 4,
+            "cameraFrames": 4,
+            "thumbnails": 4,
+            "invalidPoses": 0,
+        },
+    }
+    # no video is brought by this step, so the summary names none (absent: not brought)
+    assert "videos" not in summary
+    # the counts are those of the findings the space holds
+    f = summary["findings"]
+    assert f["unrated"] == sum(1 for i in issues if i["severity"] == "uncertain")
+    assert f["unplaced"] == sum(1 for i in issues if not any(s["on"] == "pointcloud" for s in i["sightings"]))
+    assert f["differ"] == out["findings"]["disagree"]
+    # every finding records its space, so it stays there when its layer is deleted
+    assert all(i["space"] == space["id"] for i in issues)
+    # the job's result carries the same summary
+    assert out["spaces"][0]["summary"] == space["source"]["summary"]
+
+
+def test_a_later_import_replaces_the_summary_and_keeps_the_count_of_edited_findings(tmp_path, exports):
+    syn = exports()
+    root = _project(tmp_path)
+    _run(root, _params(syn))
+    path = root / "issues.json"
+    doc = json.loads(path.read_text("utf-8"))
+    edited = next(i for i in doc["issues"] if i["severity"] == "uncertain")
+    edited["severity"] = 2  # a person rates it, which keeps it over the next import
+    edited["updatedAt"] = "2027-01-01T00:00:00Z"
+    del edited["space"]  # as a finding saved by an older build
+    path.write_text(json.dumps(doc), "utf-8")
+    # the second import takes one flight only
+    params = _params(syn)
+    params["inspections"] = [{"id": syn.inspection_id, "flights": [syn.flight_ids[0]]}]
+    _run(root, params, job_id="j2")
+    (space,) = _manifest(root)["spaces"]
+    summary = space["source"]["summary"]
+    assert summary["clouds"] == {"flights": 1, "merged": 1} and summary["flightLines"] == 1
+    assert [f["id"] for f in summary["flights"]] == [syn.flight_ids[0]]
+    assert summary["findings"] == {"total": 3, "unrated": 0, "unplaced": 1, "differ": 1}
+    kept = next(i for i in _issues(root) if i["id"] == edited["id"])
+    assert kept["severity"] == 2 and kept["updatedAt"] == "2027-01-01T00:00:00Z"
+    assert kept["space"] == space["id"]
+
+
+def test_a_space_made_ahead_keeps_its_name_and_gets_the_summary(tmp_path, exports):
+    syn = exports()
+    root = _project(tmp_path)
+    m = _manifest(root)
+    m["spaces"] = [
+        {
+            "id": "tank-a",
+            "name": "Named by the picker",
+            "crs": {"local": "flyability"},
+            "origin": [0, 0, 0],
+            "source": {"kind": "flyability", "inspectionId": syn.inspection_id, "pending": True},
+        },
+        {"id": "loose", "name": "Loose", "crs": {"local": "flyability"}, "origin": [0, 0, 0]},
+    ]
+    (root / "manifest.json").write_text(json.dumps(m), "utf-8")
+    _run(root, _params(syn))
+    ahead, loose = _manifest(root)["spaces"]
+    assert ahead["name"] == "Named by the picker" and ahead["description"] == "box room"
+    assert ahead["source"]["inspectionId"] == syn.inspection_id and ahead["source"]["pending"] is True
+    assert ahead["source"]["summary"]["findings"]["total"] == 3
+    assert "source" not in loose and "description" not in loose
+
+
+def test_a_second_inspection_of_the_same_name_gets_a_distinct_space_name(tmp_path, exports):
+    syn = exports()
+    root = _project(tmp_path)
+    _run(root, _params(syn))
+    # another export folder whose inspection has the same name (other ids)
+    other = fs.make_export(tmp_path / "export-b", seed=7)
+    assert other.inspection_id != syn.inspection_id
+    _run(root, _params(other), job_id="j2")
+    third = fs.make_export(tmp_path / "third" / "export-b", seed=8)
+    out = _run(root, _params(third), job_id="j3")
+    names = [s["name"] for s in _manifest(root)["spaces"]]
+    # the export folder's name in brackets first, then a number (uniqueSpaceName)
+    assert names == ["Synthetic room", "Synthetic room (export-b)", "Synthetic room (2)"]
+    assert out["spaces"][0]["name"] == "Synthetic room (2)"
+    # an import of the same inspection again keeps the name its space has
+    _run(root, _params(other), job_id="j4")
+    assert [s["name"] for s in _manifest(root)["spaces"]] == names
+
+
+def test_an_inspection_named_as_the_project_is_told_apart_while_main_is_listed(tmp_path, exports):
+    syn = exports()
+    root = _project(tmp_path)
+    m = _manifest(root)
+    m["name"] = "synthetic ROOM"
+    m["layers"] = [
+        {"kind": "photos", "id": "site-photos", "name": "Site photos", "visible": True, "items": []}
+    ]
+    (root / "manifest.json").write_text(json.dumps(m), "utf-8")
+    _run(root, _params(syn))
+    (space,) = _manifest(root)["spaces"]
+    assert space["name"] == f"Synthetic room ({syn.root.name})"

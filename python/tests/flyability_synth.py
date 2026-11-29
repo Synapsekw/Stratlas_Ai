@@ -7,7 +7,10 @@ one folder per id, each JSON with `.json.<ms>.backup` revisions beside it), but 
 frame). Each flight cloud is a different subset of the merged cloud's points. Flight B has a `transform` (flight to inspection frame, row-major 4 x 4) and its cloud,
 livetraj and poses are written in its own frame, as Inspector does. Nothing here describes a real
 site, person or flight. In the '2024' generation every snapshot `criticality` is null, as in the
-real 2024 samples. An Asset-parent decoy map, an asset and an empty `orgs/` folder are included
+real 2024 samples. Every snapshot folder holds the pictures a real one does: the original, the
+annotated one, the adjusted one (`result.jpg`), a thumbnail, an extra camera frame and, in the
+'2025' generation only, a thermal original (`<id>_thm.jpg`). A fourth point of interest has no
+snapshot, and the inspection has a description. An Asset-parent decoy map, an asset and an empty `orgs/` folder are included
 as in real exports; readers must ignore them.
 
 Runs as a script too (`python flyability_synth.py <root> [--generation 2024|2025] [--points N]`) and prints a
@@ -83,6 +86,8 @@ class SynthExport:
     # Camera position in the inspection frame, and the flight that took each snapshot.
     camera_position: dict[str, list[float]] = field(default_factory=dict)
     snapshot_flight: dict[str, str] = field(default_factory=dict)
+    # A point of interest no snapshot names (POI-4): an import leaves it out and counts it.
+    lone_poi_id: str = ""
 
 
 # ---------------------------------------------------------------------------------------------
@@ -251,9 +256,11 @@ def make_export(
     merged: bool = True,
     transform: list[float] | None = YAW_20_SHIFT,
     points: int = 400,
+    seed: int = 20261031,
 ) -> SynthExport:
-    rng = random.Random(20261031)
-    np_rng = np.random.default_rng(20261031)
+    """``seed`` fixes every id: another seed gives another inspection of the same name."""
+    rng = random.Random(seed)
+    np_rng = np.random.default_rng(seed)
 
     def new_id() -> str:
         return str(uuid.UUID(int=rng.getrandbits(128), version=4))
@@ -341,9 +348,17 @@ def make_export(
         )  # read from behind the camera
         snap_dir = root / "snapshots" / sid
         rgb, ann = f"{sid}_rgb.jpg", "result_annotated.jpg"
+        # the thermal original: on every snapshot of a 2025 export, on none of a 2024 one
+        thm = f"{sid}_thm.jpg" if generation == "2025" else None
         snap_dir.mkdir(parents=True, exist_ok=True)
-        for name in (rgb, ann, "result.jpg", "thumbnail.jpg", "001_0001.JPG"):
-            (snap_dir / name).write_bytes(_JPG)
+        for name in (rgb, ann, thm, "result.jpg", "thumbnail.jpg", "001_0001.JPG"):
+            if name:
+                (snap_dir / name).write_bytes(_JPG)
+        thermal = (
+            {"original_thermal": thm, "original_thermal_file": {"last_updated_date": epoch, "path": thm}}
+            if thm
+            else {}
+        )
         points_ann = (
             [{"x": 0.5, "y": 0.4, "text": "rust patch"}]
             if pi == 0
@@ -366,9 +381,14 @@ def make_export(
                 "path": None,
                 "camera_image": "001_0001.JPG",
                 "camera_image_file": {"last_updated_date": epoch, "path": "001_0001.JPG"},
+                "thumbnail": "thumbnail.jpg",
+                "thumbnail_file": {"last_updated_date": epoch, "path": "thumbnail.jpg"},
                 "picture": {
                     "original_rbg": rgb,
                     "original_rbg_file": {"last_updated_date": epoch, "path": rgb},
+                    **thermal,
+                    "result": "result.jpg",
+                    "result_file": {"last_updated_date": epoch, "path": "result.jpg"},
                     "result_annotated": ann,
                     "result_annotated_file": {"last_updated_date": epoch, "path": ann},
                     "annotations": {"points": points_ann} if points_ann else None,
@@ -547,6 +567,22 @@ def make_export(
             "audit": _audit(epoch + 60),
         },
         {"parent_type": "Inspection", "parent_id": inspection_id},
+        ms,
+    )
+    # a point of interest no snapshot names; its id is drawn last, so every other id stays as it was
+    syn.lone_poi_id = new_id()
+    _write_json(
+        root / "pois" / syn.lone_poi_id / "poi.json",
+        {
+            "id": syn.lone_poi_id,
+            "name": "POI-4",
+            "description": None,
+            "asset_id": asset_id,
+            "tags": [],
+            "path": None,
+            "audit": _audit(epoch + 10),
+        },
+        {"name": "Old POI"},
         ms,
     )
     return syn

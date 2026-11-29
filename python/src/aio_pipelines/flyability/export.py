@@ -4,6 +4,12 @@ Only the live `<name>.json` files are read (the `*.json.<ms>.backup` revisions n
 exact names). Operator e-mails (`audit`) and the launch location (`flight.location`) are not read
 at all. Clouds are located through `maps/*/map.json` (`parent_type` Flight or Inspection, the
 `Asset` relocalisation map is ignored) and named by `point_clouds[].file_path`, never guessed.
+
+Of a snapshot's pictures three are located: the original (`picture.original_rbg`), the annotated
+one (`picture.result_annotated`) and the thermal original (`picture.original_thermal`). The
+picture as the inspector adjusted it (`picture.result`), the extra camera frame (`camera_image`)
+and the thumbnail (`thumbnail`) repeat the original; the reader only says whether each is there,
+so an import can count what it leaves out. A flight's video files are counted, never opened.
 """
 
 from __future__ import annotations
@@ -38,6 +44,11 @@ class Snapshot:
     folder: Path
     # False when the camera pose has a missing, non-numeric or non-finite value or a zero quaternion
     pose_valid: bool = True
+    thermal: Path | None = None  # the thermal original (`picture.original_thermal`)
+    # pictures that repeat the original and are never brought; True when the file is there
+    adjusted: bool = False  # `picture.result`: the original with brightness and contrast applied
+    camera_frame: bool = False  # `camera_image`: the same view from the video
+    thumbnail: bool = False
 
 
 @dataclass(frozen=True)
@@ -59,6 +70,8 @@ class Flight:
     datetime_utc: int | None
     relocalised: bool
     phase_start_us: int | None = None  # time_sync.phase_start_time, microseconds since boot
+    duration_s: float | None = None  # `duration` (microseconds in the export)
+    videos: int = 0  # video files in the flight's folder: counted, never opened
 
 
 @dataclass(frozen=True)
@@ -68,6 +81,9 @@ class Inspection:
     merged_cloud: Path | None
     flights: list[Flight] = field(default_factory=list)
     pois: list[Poi] = field(default_factory=list)
+    description: str = ""
+    # points of interest of this inspection's asset that no snapshot of the export names
+    pois_without_snapshot: int = 0
 
 
 @dataclass(frozen=True)
@@ -178,12 +194,29 @@ def _generation(root: Path) -> str:
     return "unknown"
 
 
+VIDEO_SUFFIXES = frozenset({".mov", ".mp4"})
+
+
+def _video_count(folder: Path) -> int:
+    try:
+        return sum(1 for p in folder.iterdir() if p.suffix.lower() in VIDEO_SUFFIXES and p.is_file())
+    except OSError:
+        return 0
+
+
 def _snapshot(folder: Path, data: dict[str, Any]) -> Snapshot:
     pic = data.get("picture") if isinstance(data.get("picture"), dict) else {}
 
     def image(key: str) -> Path | None:
         name = pic.get(key)
-        return folder / name if isinstance(name, str) and (folder / name).is_file() else None
+        return folder / name if isinstance(name, str) and name and (folder / name).is_file() else None
+
+    def there(name: Any, usual: str | None = None) -> bool:
+        """Whether a picture the import leaves out is in the folder: the file the record names,
+        else the usual file name (a record of an older export may not name it)."""
+        if isinstance(name, str) and name:
+            return (folder / name).is_file()
+        return usual is not None and (folder / usual).is_file()
 
     ann = pic.get("annotations")
     raw_points = ann.get("points") if isinstance(ann, dict) else None
@@ -217,6 +250,10 @@ def _snapshot(folder: Path, data: dict[str, Any]) -> Snapshot:
         image_size=image_size,
         folder=folder,
         pose_valid=_pose_valid(cam),
+        thermal=image("original_thermal"),
+        adjusted=there(pic.get("result"), "result.jpg"),
+        camera_frame=there(data.get("camera_image")),
+        thumbnail=there(data.get("thumbnail"), "thumbnail.jpg"),
     )
 
 
@@ -226,7 +263,10 @@ def read_export(root: Path) -> Export:
     Rules for gaps: a snapshot with an empty or unknown `poi_id` gets one synthetic POI of its own
     (id = snapshot id, name `Snapshot <first 8 of id>`); a snapshot whose flight is unknown is put
     in the sole inspection, or skipped (counted in `skipped_snapshots`) when there are several;
-    POIs without snapshots are left out (nothing to place or show).
+    POIs without snapshots are left out (nothing to place or show) and counted
+    (`Inspection.pois_without_snapshot`). A point of interest names its asset, not an inspection,
+    so one without a snapshot is counted for every inspection of that asset, and for the sole
+    inspection of the export when its asset matches none.
     """
     root = Path(root)
     assets = _records(root, "assets", "asset.json")
@@ -254,6 +294,7 @@ def read_export(root: Path) -> Export:
         stamp = _number(f.get("datetime_utc"))
         sync = f.get("time_sync")
         phase = _number(sync.get("phase_start_time")) if isinstance(sync, dict) else None
+        duration = _number(f.get("duration"))
         flights_by_insp.setdefault(iid, []).append(
             Flight(
                 id=fid,
@@ -264,6 +305,8 @@ def read_export(root: Path) -> Export:
                 datetime_utc=None if stamp is None else int(stamp),
                 relocalised=bool(f.get("relocalized")),
                 phase_start_us=None if phase is None else int(phase),
+                duration_s=None if duration is None or duration < 0 else duration / 1e6,
+                videos=_video_count(fdir),
             )
         )
         flight_insp[fid] = iid
@@ -277,7 +320,9 @@ def read_export(root: Path) -> Export:
     poi_records = {_id(p, d): d for p, d in _records(root, "pois", "poi.json")}
     pois_by_insp: dict[str, dict[str, list[Snapshot]]] = {i: {} for i in insp_ids}
     skipped = 0
+    named: set[str] = set()  # every point of interest a snapshot names, also a skipped one's
     for sdir, s in _records(root, "snapshots", "snapshot.json"):
+        named.add(_text(s.get("poi_id")))
         snap = _snapshot(sdir, s)
         iid = flight_insp.get(snap.flight_id)
         if iid not in pois_by_insp:
@@ -289,8 +334,19 @@ def read_export(root: Path) -> Export:
         key = poi_id if poi_id in poi_records else f"orphan:{snap.id}"
         pois_by_insp[iid].setdefault(key, []).append(snap)
 
+    # points of interest no snapshot names, by the asset each belongs to
+    lone: dict[str, int] = {}
+    for poi_id, rec in poi_records.items():
+        if poi_id not in named:
+            asset = _text(rec.get("asset_id"))
+            lone[asset] = lone.get(asset, 0) + 1
+    assets_of = {_text(d.get("asset_id")) for _, d in inspections} - {""}
+    stray = sum(n for asset, n in lone.items() if asset not in assets_of)
+
     out: list[Inspection] = []
     for iid, (_, idata) in zip(insp_ids, inspections, strict=True):
+        asset = _text(idata.get("asset_id"))
+        without = (lone.get(asset, 0) if asset else 0) + (stray if len(insp_ids) == 1 else 0)
         pois: list[Poi] = []
         for poi_id, snaps in pois_by_insp[iid].items():
             snaps.sort(key=lambda s: (s.time_us, s.id))
@@ -315,6 +371,8 @@ def read_export(root: Path) -> Export:
                 merged_cloud=inspection_maps.get(iid),
                 flights=flights_by_insp.get(iid, []),
                 pois=pois,
+                description=_text(idata.get("description")).strip(),
+                pois_without_snapshot=without,
             )
         )
     return Export(asset_name, _generation(root), out, skipped)
