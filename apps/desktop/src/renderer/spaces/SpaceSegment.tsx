@@ -10,6 +10,8 @@ import { useActiveSpace } from './activeSpace';
 import './issueSpaces';
 // and so is what the project holds outside its spaces, which lists "Outside the spaces"
 import './outsideFeed';
+// and a picked issue is let go when another space comes on screen
+import './selectionScope';
 import { DeleteSpaceDialog, RenameSpaceDialog } from './SpaceDialogs';
 import { crumbShown, spaceEditable } from './spaceModel';
 import { switchSpace } from './switchGuard';
