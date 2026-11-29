@@ -249,13 +249,24 @@ describe('a failed step blocks its dependents', () => {
   });
 
   it('comes back when the failed step passes', () => {
-    const view = chambers(
-      {
-        'sc-confirm-summary': doc('sc-confirm-summary', 'pass', { t: '2026-11-30T11:00:00Z' }),
-      },
-      'all',
-    );
-    expect(view.counts.blocked).toBe(0);
+    const failed = { [RUN]: run('sample-chambers', { 'sc-confirm-summary': 'fail' }) };
+    const scopes = { 'sample-chambers': 'all' };
+    const before = sectionOf(hubView(MODEL, failed, scopes), 'sample-chambers');
+    expect(before.counts.blocked).toBeGreaterThan(0);
+    expect(statuses(before)['sc-view-look']).toBe('blocked');
+    // the same step passes in a later run
+    const passed = {
+      ...failed,
+      'sample-chambers-20261130T110000': run(
+        'sample-chambers',
+        { 'sc-confirm-summary': doc('sc-confirm-summary', 'pass', { t: '2026-11-30T11:05:00Z' }) },
+        { startedAt: '2026-11-30T11:00:00Z' },
+      ),
+    };
+    const after = sectionOf(hubView(MODEL, passed, scopes), 'sample-chambers');
+    expect(statuses(after)['sc-confirm-summary']).toBe('pass');
+    expect(after.counts.blocked).toBe(0);
+    expect(statuses(after)['sc-view-look']).toBe('todo');
   });
 
   it('follows a dependency into another section, passes over unknown ids and survives a loop', () => {
@@ -399,6 +410,73 @@ describe('Approve section (F2)', () => {
       approvedAt: '2026-11-30T12:00:00Z',
     });
     expect(approved.approve).toBe('approved');
+  });
+
+  it('is not offered again when the approval is known from the ledger only', () => {
+    // The approving run was recorded and the page rebuilt: the store may be empty (another
+    // browser, or old runs folded away). The answers of that run are later than its start, which
+    // is the moment the verdict counts from; they are the approval's own, not something new.
+    const model = structuredClone(MODEL);
+    const section = model.sections.find((s) => s.id === 'sample-chambers');
+    const all = section.groups.flatMap((g) => g.steps);
+    section.state = 'approved';
+    section.ledger = {
+      format: 'quadrion-test-ledger/1',
+      section: section.id,
+      runs: [
+        {
+          id: RUN,
+          granularity: 'step',
+          scope: 'mine',
+          build: COMMIT,
+          app: '0.32.0',
+          pack: '0.36.0',
+          startedAt: '2026-11-30T08:00:00Z',
+          recordedAt: '2026-11-30T13:00:00Z',
+          steps: Object.fromEntries(
+            MINE.map((id, i) => [
+              id,
+              { s: 'pass', t: `2026-11-30T09:1${i}:00Z`, rev: stepOf(id).rev },
+            ]),
+          ),
+        },
+      ],
+      verdicts: [
+        {
+          outcome: 'approved',
+          on: '2026-11-30',
+          via: 'page',
+          run: RUN,
+          build: COMMIT,
+          app: '0.32.0',
+          pack: '0.36.0',
+          passed: all.map((s) => s.id),
+          skipped: [],
+          notRun: [],
+        },
+      ],
+      fixes: [],
+    };
+    expect(validatePageModel(model)).toEqual([]);
+    const fromLedger = sectionOf(hubView(model, {}), section.id);
+    expect(fromLedger.state).toBe('approved');
+    expect(fromLedger.steps.every((item) => !item.required || item.status === 'pass')).toBe(true);
+    expect(fromLedger.approve).toBe('approved');
+    // the same run still in the store, as on the browser that approved it
+    const kept = run(section.id, allPass(MINE), {
+      verdict: 'approved',
+      approvedAt: '2026-11-30T12:00:00Z',
+    });
+    expect(sectionOf(hubView(model, { [RUN]: kept }), section.id).approve).toBe('approved');
+    // an answer in a later run is something new: the approval can be given again
+    const again = {
+      'sample-chambers-20261201T080000': run(
+        section.id,
+        { 'sc-view-look': doc('sc-view-look', 'pass', { t: '2026-12-01T08:05:00Z' }) },
+        { startedAt: '2026-12-01T08:00:00Z' },
+      ),
+    };
+    expect(sectionOf(hubView(model, again), section.id).approve).toBe('offered');
   });
 
   it('lists the never-run steps of an approved section, and offers a clean approval once run', () => {

@@ -362,7 +362,14 @@ export function hubView(model, runs, scopes = {}) {
     const settled = steps.every(
       (item) => !item.required || item.status === 'pass' || item.status === 'skip',
     );
-    const moved = !approval || answered.some((answer) => answer.at > approval.at);
+    // Something new since the approval: an answer later than it that is not of its own run. A
+    // verdict counts from the start of its run, so the answers of that run are all later.
+    const moved =
+      !approval ||
+      answered.some(
+        (answer) =>
+          answer.at > approval.at && !(approval.run !== null && answer.run === approval.run),
+      );
     let approve = 'offered';
     if (counts.fail > 0) approve = 'failed';
     else if (!settled) approve = 'open';
