@@ -2,7 +2,7 @@ import { ProjectManifest } from '@aio/schema';
 import { execFileSync } from 'node:child_process';
 import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import type { ElectronApplication, Page } from '@playwright/test';
 import {
   expect,
@@ -15,6 +15,7 @@ import {
   VENV_PYTHON,
 } from './fixtures';
 import { stageModeButton } from './island';
+import { packEnv } from './photoPack';
 import { hasRealData, REALDATA, realDataPath } from './realData';
 
 /**
@@ -22,7 +23,7 @@ import { hasRealData, REALDATA, realDataPath } from './realData';
  * a 10 x 6 x 4 m room with two flights and three findings, one of them placed where the cloud
  * disagrees; no client data) against the development pipeline runtime (Python with aio_pipelines
  * and PDAL, as the Bentley import spec). The project starts empty, so the first inspection is its
- * only space: no space crumb, the Layers column holds the clouds and the Flight lines group, and
+ * only space: the crumb names it, the Layers column holds the clouds and the Flight lines group, and
  * the Issues list holds the findings. Move point survives a re-import of the same export, and a
  * second inspection makes a second space (the crumb, one space's layers at a time, no Map).
  *
@@ -31,6 +32,11 @@ import { hasRealData, REALDATA, realDataPath } from './realData';
  * the import then brings; one line says what is never read; a name the project already has is
  * shown made distinct, and the space gets that name; several folders dropped together, on the
  * Projects screen or in a project, open one picker that lists them all.
+ *
+ * After the batch was put together (29 Nov 2026): the card and the summary after an import show
+ * the picker's numbers, the thermal pictures and what was left out; the `inspections` folder of an
+ * export is taken as that export; processing tools older than the import needs are refused, also
+ * for a project a drop made.
  *
  * Without the pipeline Python or PDAL the specs skip with the reason. Run them the CI way
  * (CONTRIBUTING.md, "End to end the way CI runs it") with QUADRION_E2E_PYTHON set to the venv
@@ -53,6 +59,9 @@ interface IssueLite {
   sightings: { on: string; layer: string; geom: { type: string; p?: number[] } }[];
   external?: { locationCheck: string; poi: string };
 }
+
+/** A manifest-only pack older than the import needs (`FLYABILITY_MIN_PACK`, 0.37.0). */
+const OLD_PACK = join(tmpdir(), `fly-old-pack-${String(process.pid)}`);
 
 let scratch = '';
 let first: Synth;
@@ -306,16 +315,13 @@ test.describe('Flyability Inspector import', () => {
     expect(annotated).toBe(holds.snapshots);
     expect(total).toBe((original ?? 0) + (annotated ?? 0) + (thermal ?? 0));
     expect(thermal).toBeLessThanOrEqual(holds.snapshots);
-    // the flight videos: counted, offered with their size, and said to arrive as smaller copies
-    expect(lines[4] ?? '').toMatch(/^\d+ videos?: \d+ main camera, \d+ thermal, [\d.]+ [KMGT]?B$/);
-    await expect(win.getByTestId(`inspector-videos-${first.inspection_id}`)).toBeChecked();
-    await expect(row).toContainText(/Flight videos, [\d.]+ [KMGT]?B/);
-    await expect(row).toContainText(
-      'The app makes a smaller copy of each video in the background. The originals stay in the export.',
+    // the flight videos: an import brings none yet, so none is listed among what arrives, no tick
+    // is offered, and the row says so in the words of the summary
+    expect(lines).toHaveLength(4);
+    await expect(win.getByTestId(`inspector-videos-${first.inspection_id}`)).toHaveCount(0);
+    await expect(win.getByTestId(`inspector-videos-not-brought-${first.inspection_id}`)).toHaveText(
+      /^Flight videos, [\d.]+ [KMGT]?B: imports do not bring videos yet\.$/,
     );
-    await win.getByTestId(`inspector-videos-${first.inspection_id}`).uncheck();
-    expect(await arriveLines(win, first.inspection_id)).toHaveLength(4);
-    await win.getByTestId(`inspector-videos-${first.inspection_id}`).check();
     // a flight taken off takes its cloud and its flight line off the list
     const lastFlight = win.getByTestId(`inspector-flight-${first.flight_ids[1] ?? ''}`);
     await lastFlight.uncheck();
@@ -330,11 +336,13 @@ test.describe('Flyability Inspector import', () => {
     );
     // what is never read is said once; what is left out is counted, and only when there is any
     await expect(win.getByTestId('inspector-never-read')).toHaveText(
-      'Never read: flight logs and raw sensor files.',
+      'Never read: flight logs and raw sensor files. Never brought: the adjusted pictures and the extra camera frames, which repeat the originals.',
     );
     if (holds.lonePois > 0)
       await expect(win.getByTestId('inspector-leftout-0')).toContainText(
-        new RegExp(`^Left out: ${String(holds.lonePois)} points? of interest without a snapshot$`),
+        new RegExp(
+          `^Left out: ${String(holds.lonePois)} points? of interest without a snapshot, counted for the whole export$`,
+        ),
       );
     else await expect(win.getByTestId('inspector-leftout-0')).toHaveCount(0);
     // the lists read whole in the CI window: nothing of the row is cut off sideways
@@ -380,8 +388,50 @@ test.describe('Flyability Inspector import', () => {
       total ?? -1,
     );
 
-    // one space: no crumb; the Layers column holds the Flight lines group and the clouds
-    await expect(win.getByTestId('crumb-space')).toHaveCount(0);
+    // one space: the crumb names it (its menu renames it and opens What arrived)
+    await expect(win.getByTestId('crumb-space')).toContainText(SPACE_NAME);
+
+    // what arrived: the card left behind names the numbers the picker promised
+    const card = win.getByTestId('import-arrived');
+    await expect(card).toBeVisible({ timeout: 30_000 });
+    const counts = card.getByTestId('import-counts');
+    for (const part of ['3 point clouds', '2 flight lines', '3 findings'])
+      await expect(counts).toContainText(part);
+    await expect(counts).toContainText(`${String(total)} pictures`);
+    // and the summary lists them per kind, with the thermal pictures and what was left out
+    await card.getByTestId('import-what-arrived').click();
+    const summary = win.getByTestId('import-summary');
+    await expect(summary).toBeVisible();
+    await expect(summary.getByTestId('import-summary-row-clouds')).toContainText('point clouds');
+    await expect(summary.getByTestId('import-summary-row-clouds').locator('td').first()).toHaveText(
+      '3',
+    );
+    await expect(
+      summary.getByTestId('import-summary-row-flightLines').locator('td').first(),
+    ).toHaveText('2');
+    await expect(
+      summary.getByTestId('import-summary-row-findings').locator('td').first(),
+    ).toHaveText('3');
+    const pictures = summary.getByTestId('import-summary-row-pictures');
+    await expect(pictures.locator('td').first()).toHaveText(String(total));
+    await expect(pictures).toContainText(
+      `${String(original)} original, ${String(annotated)} annotated, ${String(thermal)} thermal`,
+    );
+    expect(thermal, 'the synthetic export has a thermal picture').toBeGreaterThan(0);
+    if (holds.lonePois > 0)
+      await expect(summary.getByTestId('import-summary-leftout')).toContainText(
+        new RegExp(
+          `${String(holds.lonePois)} points? of interest without a snapshot, counted for the whole export`,
+        ),
+      );
+    // no video was brought, and the summary says so in the picker's words
+    await expect(summary).toContainText('imports do not bring videos yet');
+    await win.keyboard.press('Escape');
+    await expect(summary).toBeHidden();
+    await card.getByTestId('import-arrived-close').click();
+    await expect(card).toBeHidden();
+
+    // the Layers column holds the Flight lines group and the clouds
     await expect(win.getByTestId('tree-group-flightlines')).toBeVisible({ timeout: 30_000 });
     await openCloudGroup(win);
     for (const c of clouds) await expect(win.getByTestId(`tree-row-${c.id}`)).toBeVisible();
@@ -412,6 +462,35 @@ test.describe('Flyability Inspector import', () => {
       'data-tone',
       'warn',
     );
+  });
+
+  test('the inspections folder of an export is taken as that export, and imports', async ({
+    dataRoot,
+    app,
+    win,
+  }) => {
+    test.setTimeout(300_000);
+    await openTinyProject(win);
+    // a folder inside the export: the picker reads the export above it and says so
+    await answerFolder(app, join(first.root, 'inspections'));
+    await openPicker(win);
+    const readFrom = win.getByTestId('inspector-read-from');
+    await expect(readFrom).toContainText('the folder you picked is inside it');
+    await expect(readFrom).toContainText(basename(first.root));
+    await expect(win.getByTestId(`inspector-row-${first.inspection_id}`)).toContainText(
+      '3 findings',
+    );
+    await win.getByTestId('inspector-import').click();
+    await expect(win.getByTestId('inspector-list')).toBeHidden();
+    await expect
+      .poll(async () => (await flyIssues(dataRoot.projectDir)).length, { timeout: 240_000 })
+      .toBe(3);
+    await jobsSettled(win);
+    const m = await manifestOf(dataRoot.projectDir);
+    expect(m.spaces).toHaveLength(1);
+    expect(m.spaces?.[0]?.source).toMatchObject({ inspectionId: first.inspection_id });
+    expect(m.layers.filter((l) => l.kind === 'pointcloud')).toHaveLength(3);
+    expect(m.layers.filter((l) => l.kind === 'flightline')).toHaveLength(2);
   });
 
   test('moving a finding point survives a re-import', async ({ dataRoot, app, win }) => {
@@ -843,6 +922,29 @@ test.describe('Flyability Inspector import', () => {
     const m = await manifestOf(dataRoot.projectDir);
     const made = (m.spaces ?? []).find((s) => s.source?.inspectionId === first.inspection_id);
     expect(made?.name).toBe(wanted);
+  });
+
+  test.describe('on processing tools older than the import needs', () => {
+    test.use({ appEnv: { QUADRION_PIPELINE_PACK: OLD_PACK, QUADRION_PIPELINE_PYTHON: '' } });
+    test.beforeAll(async () => {
+      await packEnv(OLD_PACK, '0.36.0');
+    });
+    test.afterAll(async () => {
+      await rm(OLD_PACK, { recursive: true, force: true });
+    });
+
+    test('an export dropped on the Projects screen is refused with the version, and no project is made', async ({
+      dataRoot,
+      win,
+    }) => {
+      await dropOnLibrary(win, first.root);
+      // refused before anything is made: the notice names the version needed and the one found
+      await expect(
+        win.getByText('needs processing tools 0.37.0 or later (these are 0.36.0)').first(),
+      ).toBeVisible({ timeout: 60_000 });
+      await expect(win.getByTestId('inspector-list')).toHaveCount(0);
+      expect(await madeProjects(dataRoot)).toEqual([]);
+    });
   });
 });
 

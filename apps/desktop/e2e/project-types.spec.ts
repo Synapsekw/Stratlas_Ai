@@ -137,8 +137,10 @@ test('the wizard offers seven types, and the project keeps the one picked', asyn
   await expect(hint(win).getByTestId('project-kind')).toHaveText('Confined space inspection');
   const starter = hint(win).getByTestId('project-starter');
   await expect(starter).toContainText('Add first');
-  await expect(starter.getByRole('listitem')).toHaveCount(3);
-  await expect(starter.getByRole('listitem').first()).toContainText('Photos from inside');
+  // an indoor drone inspection arrives as one export, named first; the other ways in follow it
+  await expect(starter.getByRole('listitem')).toHaveCount(4);
+  await expect(starter.getByRole('listitem').first()).toContainText('Flyability Inspector export');
+  await expect(starter.getByRole('listitem').nth(1)).toContainText('Photos from inside');
   // and the list did not push the button out of reach: a click on it lands on it
   const importFiles = hint(win).getByRole('button', { name: 'Import files' });
   await expect(importFiles).toBeVisible();
