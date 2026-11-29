@@ -1,6 +1,7 @@
 // The house-format report (PRD BLD-8): everything the full project report shows, for any project
 // type, ready to lay out. Pure and renderer safe; wording lives in the report page (i18n).
 import {
+  DEFAULT_SPACE_ID,
   reportSectionOn,
   type Issue,
   type IssuePagesRule,
@@ -11,7 +12,7 @@ import {
   type ReportSectionId,
   type RoadModel,
 } from '@aio/schema';
-import { issueLocation, noDashes, severityModelOf, type ExportContext } from './facts';
+import { issueFrame, issueLocation, noDashes, severityModelOf, type ExportContext } from './facts';
 import type { ProcessingSummary } from './processing';
 import { RUN_SECTIONS, SURVEY_SECTIONS } from './surveyCsv';
 import { reportModel, type ReportBranding, type ReportModel, type ReportRow } from './report';
@@ -214,6 +215,15 @@ export interface PlanPoint {
   code: string;
   /** Placed on the map only (no 3D position). */
   map: boolean;
+  /** The id of the issue's space: points of two spaces share no frame and no plan. */
+  space?: string;
+}
+
+/** The findings plan of one space. */
+export interface SpacePlan {
+  space: string;
+  name: string;
+  points: PlanPoint[];
 }
 
 export interface HouseModel {
@@ -236,6 +246,11 @@ export interface HouseModel {
   road: RoadSummary | null;
   /** Issue positions for the findings map (local frame). */
   plan: PlanPoint[];
+  /**
+   * The same points by space, in the order of the register's groups: one plan per space, since
+   * each space has its own frame. A project without spaces has one plan (or none).
+   */
+  plans?: SpacePlan[];
   /** M9: the audit head and change log; null for a project without a journal. */
   audit: AuditSummary | null;
   /** M10: the latest processing run's accuracy; null for a project without one. */
@@ -501,20 +516,29 @@ export function houseReportModel(input: HouseInput): HouseModel {
   const plan: PlanPoint[] = [];
   const byId = new Map(input.issues.map((i) => [i.id, i]));
   for (const r of base.rows) {
+    const space = r.space ?? DEFAULT_SPACE_ID;
     if (r.position) {
       const [x, y, z] = r.position;
-      plan.push({ id: r.id, x, y, z, color: r.severityColor, code: r.code, map: false });
+      plan.push({ id: r.id, x, y, z, color: r.severityColor, code: r.code, map: false, space });
       continue;
     }
     // placed on the map only: back to the local frame from the project CRS
     const issue = byId.get(r.id);
     const loc = issue ? issueLocation(m, issue, input.shiftOf) : null;
-    if (loc) {
-      const x = loc.project[0] - m.origin[0];
-      const z = m.origin[1] - loc.project[1];
-      plan.push({ id: r.id, x, y: 0, z, color: r.severityColor, code: r.code, map: true });
+    if (issue && loc) {
+      const origin = issueFrame(m, issue).origin;
+      const x = loc.project[0] - origin[0];
+      const z = origin[1] - loc.project[1];
+      plan.push({ id: r.id, x, y: 0, z, color: r.severityColor, code: r.code, map: true, space });
     }
   }
+  const plans: SpacePlan[] = (base.groups ?? [])
+    .map((g) => ({
+      space: g.space,
+      name: g.name,
+      points: plan.filter((p) => p.space === g.space),
+    }))
+    .filter((p) => p.points.length > 0);
   return {
     base,
     kind,
@@ -533,6 +557,7 @@ export function houseReportModel(input: HouseInput): HouseModel {
     volumes: input.volumes ?? null,
     road: input.road ? roadSummary(input.road) : null,
     plan,
+    plans,
     audit: input.audit ?? null,
     processing: input.processing ?? null,
     qa: [...m.captures]

@@ -1,8 +1,12 @@
 import { fromWgs84, isKnownCrs, localToProject, toWgs84 } from '@aio/geo';
 import {
+  isLocalCrs,
   isZeroShift,
   shiftEN,
   shiftLocal,
+  spaceOfIssue,
+  spacesOf,
+  type Crs,
   type DateShift,
   type ImageGeom,
   type Issue,
@@ -218,30 +222,69 @@ export function geoJsonPositions(g: unknown): [number, number][] {
   return out;
 }
 
-export function epsgOf(m: ProjectManifest): number | null {
+export function epsgOf(m: Pick<ProjectManifest, 'crs'>): number | null {
   return 'epsg' in m.crs && isKnownCrs(m.crs.epsg) ? m.crs.epsg : null;
 }
 
+/** The frame an issue's positions are written in: that of its space. */
+export interface IssueFrame {
+  /** The id of the issue's space (`spaceOfIssue`); `main` for the project's own frame. */
+  space: string;
+  /** The space's name; the project's name for `main`. */
+  name: string;
+  /** What the space is, in the words of its source (an inspection's description), or empty. */
+  description: string;
+  crs: Crs;
+  origin: Vec3;
+  /** A local frame: metres from its own origin, with no map, grid or latitude and longitude. */
+  local: boolean;
+}
+
+/**
+ * The frame of an issue: its space's crs and origin, else the project's (the `main` space, or a
+ * space the project no longer lists). Every position of an issue is read against this frame,
+ * never against the project's when the two differ.
+ */
+export function issueFrame(
+  m: ProjectManifest,
+  issue: Pick<Issue, 'sightings' | 'space'>,
+): IssueFrame {
+  const space = spaceOfIssue(m, issue);
+  const s = spacesOf(m).find((x) => x.id === space);
+  const crs = s?.crs ?? m.crs;
+  return {
+    space,
+    name: s?.name ?? m.name,
+    description: s?.description ?? '',
+    crs,
+    origin: s?.origin ?? m.origin,
+    local: isLocalCrs(crs),
+  };
+}
+
 export interface IssueLocation {
-  /** E, N, H in the project CRS; H is null when only a map position is known. */
+  /** E, N, H in the CRS of the issue's space; H is null when only a map position is known. */
   project: [number, number, number | null];
-  /** lon, lat, H (WGS84); null when the project CRS is not in the bundled registry. */
+  /** lon, lat, H (WGS84); null when that CRS is not in the bundled registry. */
   wgs84: [number, number, number | null] | null;
 }
 
 /**
- * Where an issue is: its 3D position, else the centre of its map geometry; where it is drawn
- * (its layer's date shift) when `shiftOf` is given.
+ * Where an issue is on the map grid: its 3D position, else the centre of its map geometry; where
+ * it is drawn (its layer's date shift) when `shiftOf` is given. Null for an issue of a local
+ * frame, which has no grid coordinates and no latitude and longitude: see `issueLocalPlace`.
  */
 export function issueLocation(
   m: ProjectManifest,
   issue: Issue,
   shiftOf?: ShiftOf,
 ): IssueLocation | null {
-  const epsg = epsgOf(m);
+  const frame = issueFrame(m, issue);
+  if (frame.local) return null;
+  const epsg = epsgOf(frame);
   const p = issuePosition(issue, shiftOf);
   if (p) {
-    const [e, n, h] = localToProject(p, m.origin);
+    const [e, n, h] = localToProject(p, frame.origin);
     const ll = epsg === null ? null : toWgs84([e, n, h], epsg);
     return { project: [e, n, h], wgs84: ll ? [ll[0], ll[1], h] : null };
   }
@@ -259,6 +302,40 @@ export function issueLocation(
     return { project: [e, n, null], wgs84: [lo, la, null] };
   }
   return null;
+}
+
+/** The place of an issue of a local frame. */
+export interface LocalPlace {
+  space: string;
+  /** The space's name. */
+  name: string;
+  /** X, Y, Z in metres in the frame the space's files are written in (Z up). */
+  xyz: Vec3;
+}
+
+/**
+ * Where an issue of a local frame is: X, Y, Z in metres of its space, as its point cloud's own
+ * coordinates read. Null for an issue with map coordinates (`issueLocation`) and for one with no
+ * 3D position (a finding without a point on the point cloud).
+ */
+export function issueLocalPlace(
+  m: ProjectManifest,
+  issue: Issue,
+  shiftOf?: ShiftOf,
+): LocalPlace | null {
+  const frame = issueFrame(m, issue);
+  if (!frame.local) return null;
+  const p = issuePosition(issue, shiftOf);
+  return p ? { space: frame.space, name: frame.name, xyz: localToProject(p, frame.origin) } : null;
+}
+
+/**
+ * A local place as the reports print it. The app's own text (`fly.local.place`) says the same;
+ * `layout.test.ts` holds the two to one wording.
+ */
+export function localPlaceText(p: LocalPlace): string {
+  const [x, y, z] = p.xyz;
+  return `X ${x.toFixed(2)}, Y ${y.toFixed(2)}, Z ${z.toFixed(2)} in the local frame of ${p.name}`;
 }
 
 /** Axis-aligned pixel box [x, y, w, h] of an image geometry, or null for masks. */

@@ -12,6 +12,7 @@ import {
   type HouseVolumes,
 } from './house';
 import { resolveReportBranding } from './report';
+import { spacesIssues, spacesManifest } from './spaceFixtures';
 
 const branding = resolveReportBranding(undefined, 'Quadrion AI');
 const now = new Date('2026-10-04T12:00:00Z');
@@ -344,5 +345,37 @@ describe('houseReportModel', () => {
       { name: 'Walk a', count: 2 },
       { name: 'Walk b', count: 3 },
     ]);
+  });
+});
+
+describe('the findings plan of a project with spaces', () => {
+  it('draws one plan per space, never the points of two spaces in one', () => {
+    const h = houseReportModel({
+      manifest: spacesManifest(),
+      issues: spacesIssues(),
+      branding,
+      now,
+    });
+    expect(h.plans?.map((p) => [p.space, p.name, p.points.map((x) => x.code)])).toEqual([
+      ['tank-a', 'Tank A', ['F01']],
+      ['tank-b', 'Tank B', ['F02']],
+    ]);
+    // every point is still in the whole list, with its space
+    expect(h.plan.map((p) => [p.code, p.space])).toEqual([
+      ['F01', 'tank-a'],
+      ['F02', 'tank-b'],
+    ]);
+  });
+
+  it('keeps the one plan of a project without spaces', () => {
+    const h = houseReportModel({
+      manifest: sampleManifest(),
+      issues: sampleIssues(),
+      branding,
+      now,
+    });
+    expect(h.plans).toHaveLength(1);
+    expect(h.plans?.[0]?.space).toBe('main');
+    expect(h.plans?.[0]?.points).toEqual(h.plan);
   });
 });

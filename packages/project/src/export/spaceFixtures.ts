@@ -1,0 +1,175 @@
+// Test fixtures for the exporters: a confined-space project with two local spaces, as an
+// Inspector import leaves it. The project itself has map coordinates (made by the wizard).
+import { ProjectManifest, type Issue } from '@aio/schema';
+
+const cloud = (id: string, space: string) => ({
+  kind: 'pointcloud' as const,
+  id,
+  name: `Merged model ${space}`,
+  src: { path: `clouds/${id}.copc.laz` },
+  format: 'copc' as const,
+  space,
+});
+
+const flightLine = (id: string, name: string, flight: string, space: string) => ({
+  kind: 'flightline' as const,
+  id,
+  name,
+  src: { path: `flights/${id}.json` },
+  flight,
+  bootStartS: 0,
+  space,
+});
+
+/** Two spaces with a local frame each; tank B's files start 10 m east, 20 m north and 5 m up. */
+export function spacesManifest(crs: ProjectManifest['crs'] = { epsg: 32639 }): ProjectManifest {
+  return ProjectManifest.parse({
+    schema: 'aio.project/1',
+    id: 'tanks',
+    name: 'Tank farm',
+    crs,
+    origin: [245714, 3179542, 100],
+    captures: [],
+    spaces: [
+      {
+        id: 'tank-a',
+        name: 'Tank A',
+        crs: { local: 'flyability' },
+        origin: [0, 0, 0],
+        source: { kind: 'flyability', inspectionId: 'insp-a' },
+        description: 'Annual inspection of the roof plates.',
+      },
+      {
+        id: 'tank-b',
+        name: 'Tank B',
+        crs: { local: 'flyability' },
+        origin: [10, 20, 5],
+        source: { kind: 'flyability', inspectionId: 'insp-b' },
+      },
+    ],
+    layers: [
+      cloud('cloud-a', 'tank-a'),
+      flightLine('line-a1', 'Flight 1', 'flight-a1', 'tank-a'),
+      {
+        kind: 'photos',
+        id: 'photos-a',
+        name: 'Finding photos',
+        space: 'tank-a',
+        items: [
+          { id: 'snap-1', src: { path: 'photos/snap-1.jpg' } },
+          { id: 'snap-1-annotated', src: { path: 'photos/snap-1-annotated.jpg' } },
+          { id: 'snap-1-thermal', src: { path: 'photos/snap-1-thermal.jpg' } },
+        ],
+      },
+      cloud('cloud-b', 'tank-b'),
+    ],
+    severityModels: [
+      {
+        id: 'confined-space-4',
+        name: 'Confined space',
+        levels: [
+          { value: 1, label: 'Low', color: '#fad34b', criteria: 'Monitor' },
+          { value: 3, label: 'High', color: '#ee3f4b', criteria: 'Act' },
+        ],
+        uncertain: { label: 'Not rated', color: '#b68ef8' },
+      },
+    ],
+    classCatalogues: [
+      {
+        id: 'cat',
+        name: 'Findings',
+        assetType: 'tank',
+        classes: [
+          {
+            id: 'corrosion',
+            label: 'Corrosion',
+            color: '#ee3f4b',
+            severityModel: 'confined-space-4',
+          },
+        ],
+      },
+    ],
+  });
+}
+
+const base = {
+  classId: 'corrosion',
+  severityModelId: 'confined-space-4',
+  status: 'draft' as const,
+  note: '',
+  author: 'Flyability Inspector',
+  createdAt: '2026-11-02T10:00:00Z',
+  updatedAt: '2026-11-02T10:00:00Z',
+  source: 'import' as const,
+};
+
+const box = { type: 'box' as const, x: 0, y: 0, w: 4000, h: 3000 };
+
+/**
+ * F01 in tank A: rated, on the cloud, with its original, annotated and thermal pictures, its
+ * flight and its capture time. F02 in tank B: not rated, on the cloud. F03 in tank A: not rated,
+ * no point on the cloud (its pictures only).
+ */
+export function spacesIssues(): Issue[] {
+  return [
+    {
+      ...base,
+      id: 'fly-1',
+      code: 'F01',
+      severity: 3,
+      title: 'Pitting on the roof plate',
+      space: 'tank-a',
+      sightings: [
+        { on: 'pointcloud', layer: 'cloud-a', geom: { type: 'point3', p: [1.5, 4, -2.25] } },
+        { on: 'image', layer: 'photos-a', photo: 'snap-1', geom: box },
+        { on: 'image', layer: 'photos-a', photo: 'snap-1-annotated', geom: box },
+        { on: 'image', layer: 'photos-a', photo: 'snap-1-thermal', geom: box },
+      ],
+      external: {
+        source: 'flyability',
+        poi: 'poi-1',
+        snapshots: ['snap-1'],
+        flight: 'flight-a1',
+        capturedAt: '2026-11-01T08:15:30Z',
+        wallDistanceM: 0.8,
+        hitDistanceM: 0.82,
+        locationCheck: 'agrees',
+      },
+    },
+    {
+      ...base,
+      id: 'fly-2',
+      code: 'F02',
+      severity: 'uncertain',
+      title: 'Coating loss',
+      space: 'tank-b',
+      sightings: [{ on: 'pointcloud', layer: 'cloud-b', geom: { type: 'point3', p: [1, 2, -3] } }],
+      external: {
+        source: 'flyability',
+        poi: 'poi-2',
+        snapshots: ['snap-2'],
+        flight: 'flight-b9',
+        wallDistanceM: null,
+        hitDistanceM: null,
+        locationCheck: 'unchecked',
+      },
+    },
+    {
+      ...base,
+      id: 'fly-3',
+      code: 'F03',
+      severity: 'uncertain',
+      title: 'Weld seam',
+      space: 'tank-a',
+      sightings: [{ on: 'image', layer: 'photos-a', photo: 'snap-1', geom: box }],
+      external: {
+        source: 'flyability',
+        poi: 'poi-3',
+        snapshots: ['snap-3'],
+        wallDistanceM: null,
+        hitDistanceM: null,
+        locationCheck: 'no-hit',
+      },
+    },
+  ];
+}

@@ -1,15 +1,28 @@
-import type { FieldValue, Issue, ReportBrandingSettings, Vec3 } from '@aio/schema';
+import {
+  DEFAULT_SPACE_ID,
+  spacesOf,
+  type Crs,
+  type FieldValue,
+  type Issue,
+  type ProjectManifest,
+  type ReportBrandingSettings,
+  type Vec3,
+} from '@aio/schema';
 import {
   bestPhoto,
   classInfo,
   compareCodes,
+  issueFrame,
+  issueLocalPlace,
   issueLocation,
   issuePosition,
   issueZone,
   noDashes,
   severityInfo,
   severityModelOf,
+  localPlaceText,
   type ExportContext,
+  type LocalPlace,
   type PhotoPick,
 } from './facts';
 
@@ -30,8 +43,12 @@ export interface ReportRow {
   severityColor: string;
   status: string;
   zone: string;
-  /** "E 245724.000, N 3179562.000, H 102.0 (EPSG:32639)" or empty. */
+  /**
+   * "E 245724.000, N 3179562.000, H 102.0 (EPSG:32639)", or for a finding of a local frame
+   * "X 1.50, Y 2.25, Z 4.00 in the local frame of Tank A", or empty.
+   */
   coords: string;
+  /** Latitude and longitude, or empty: always empty in a local frame, which has none. */
   wgs84: string;
   note: string;
   author: string;
@@ -44,6 +61,36 @@ export interface ReportRow {
   normal: Vec3 | null;
   /** Custom values read off the photo (gauge readings and the like), in the order recorded. */
   fields: FieldValue[];
+  /** The id of the issue's space (`spaceOfIssue`). */
+  space?: string;
+  /** The place in a local frame, in metres of the space; null with map coordinates or no place. */
+  local?: LocalPlace | null;
+  /** The flight an imported finding was taken on, and when; null for any other issue. */
+  flight?: ReportFlight | null;
+  /** Brought in by an import of an inspection export (it carries the export's own rating). */
+  imported?: boolean;
+}
+
+/** The flight of an imported finding: its name in the project and the capture time (ISO). */
+export interface ReportFlight {
+  name: string;
+  capturedAt: string | null;
+}
+
+/** The issues of one space, under its name. */
+export interface ReportGroup {
+  space: string;
+  name: string;
+  /** What the space is, in the words of its source (an inspection's description), or empty. */
+  description: string;
+  /** The project's own frame (issues outside every listed space). */
+  main: boolean;
+  /** A local frame: its positions are X, Y, Z in metres of the space. */
+  local: boolean;
+  /** "EPSG:32639" or "project CRS"; empty for a local frame. */
+  crs: string;
+  /** The space's rows of `ReportModel.rows`, in register order. */
+  rows: ReportRow[];
 }
 
 /**
@@ -94,6 +141,11 @@ export interface ReportModel {
   byZone: { zone: string; count: number }[];
   byStatus: { status: string; count: number }[];
   rows: ReportRow[];
+  /**
+   * The rows by space, in the order the project lists its spaces (`main` last); only spaces with
+   * an issue in the report. A project without spaces has one group, `main`.
+   */
+  groups?: ReportGroup[];
 }
 
 const rank = (i: Issue) => (i.severity === 'uncertain' ? -1 : i.severity);
@@ -103,14 +155,69 @@ function normalOf(issue: Issue): Vec3 | null {
   return null;
 }
 
-/** Everything the issue register report shows, ready to lay out. Text has no em or en dashes. */
+const crsText = (crs: Crs) => ('epsg' in crs ? `EPSG:${String(crs.epsg)}` : 'project CRS');
+
+/**
+ * The name of an Inspector flight in the project: that of its flight line, else the name the
+ * import recorded for it, else the start of its id.
+ */
+export function flightName(m: ProjectManifest, flight: string): string {
+  for (const l of m.layers) if (l.kind === 'flightline' && l.flight === flight) return l.name;
+  for (const s of m.spaces ?? []) {
+    const named = s.source?.summary?.flights?.find((f) => f.id === flight)?.name.trim();
+    if (named) return named;
+  }
+  return flight.slice(0, 8);
+}
+
+/** The flight and capture time of an imported finding; null for any other issue. */
+export function issueFlight(m: ProjectManifest, issue: Issue): ReportFlight | null {
+  const ext = issue.external;
+  if (!ext?.flight && !ext?.capturedAt) return null;
+  return {
+    name: ext.flight ? noDashes(flightName(m, ext.flight)) : '',
+    capturedAt: ext.capturedAt ?? null,
+  };
+}
+
+/** The rows by space, in the order the project lists its spaces. */
+function groupsOf(m: ProjectManifest, issues: readonly Issue[], rows: ReportRow[]): ReportGroup[] {
+  const frames = new Map(issues.map((i) => [i.id, issueFrame(m, i)]));
+  const groups = new Map<string, ReportGroup>();
+  for (const r of rows) {
+    const f = frames.get(r.id);
+    if (!f) continue;
+    let g = groups.get(f.space);
+    if (!g) {
+      g = {
+        space: f.space,
+        name: noDashes(f.name),
+        description: noDashes(f.description),
+        main: f.space === DEFAULT_SPACE_ID,
+        local: f.local,
+        crs: f.local ? '' : crsText(f.crs),
+        rows: [],
+      };
+      groups.set(f.space, g);
+    }
+    g.rows.push(r);
+  }
+  const order = spacesOf(m).map((s) => s.id);
+  const at = (id: string) => (order.includes(id) ? order.indexOf(id) : order.length);
+  return [...groups.values()].sort((a, b) => at(a.space) - at(b.space));
+}
+
+/**
+ * Everything the issue register report shows, ready to lay out. Text has no em or en dashes.
+ * The issues given are the report's scope: pass those of one space for a report of that space.
+ */
 export function reportModel(
   ctx: ExportContext,
   opts: { branding: ReportBranding; now?: Date },
 ): ReportModel {
   const m = ctx.manifest;
   const now = opts.now ?? new Date();
-  const crs = 'epsg' in m.crs ? `EPSG:${String(m.crs.epsg)}` : 'project CRS';
+  const crs = crsText(m.crs);
   const issues = [...ctx.issues].sort((a, b) => rank(b) - rank(a) || compareCodes(a.code, b.code));
 
   const bySeverity: CountRow[] = [];
@@ -159,12 +266,17 @@ export function reportModel(
   const rows: ReportRow[] = issues.map((issue) => {
     const sev = severityInfo(m, issue);
     const cls = classInfo(m, issue.classId);
+    // a finding of a local frame has no grid coordinates and no latitude and longitude
+    const frame = issueFrame(m, issue);
+    const local = issueLocalPlace(m, issue, ctx.shiftOf);
     const loc = issueLocation(m, issue, ctx.shiftOf);
     const coords = loc
       ? `E ${loc.project[0].toFixed(2)}, N ${loc.project[1].toFixed(2)}${
           loc.project[2] === null ? '' : `, H ${loc.project[2].toFixed(2)}`
-        } (${crs})`
-      : '';
+        } (${crsText(frame.crs)})`
+      : local
+        ? noDashes(localPlaceText(local))
+        : '';
     const wgs84 = loc?.wgs84
       ? `${loc.wgs84[1].toFixed(7)}, ${loc.wgs84[0].toFixed(7)} (WGS84)`
       : '';
@@ -189,6 +301,10 @@ export function reportModel(
       position: issuePosition(issue, ctx.shiftOf),
       normal: normalOf(issue),
       fields: issue.fields ?? [],
+      space: frame.space,
+      local,
+      flight: issueFlight(m, issue),
+      imported: issue.external !== undefined,
     };
   });
 
@@ -207,6 +323,7 @@ export function reportModel(
     byZone,
     byStatus,
     rows,
+    groups: groupsOf(m, ctx.issues, rows),
   };
 }
 
