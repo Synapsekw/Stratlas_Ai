@@ -12,6 +12,7 @@ import { workspace } from '@aio/workspace';
 import { loadDetections } from '../detections/store';
 import { mergeDiskIssues } from '../jobs';
 import { bridge } from '../shell';
+import { issuesFromDisk } from '../spaces/issuesFromDisk';
 
 /** Read the open project's records again, keeping selection and camera. */
 export async function reloadRecords(
@@ -29,6 +30,8 @@ export async function reloadRecords(
   const now = workspace.getState();
   if (!r.ok || !r.value.ok || now.project?.id !== projectId) return;
   const merged = mergeDiskIssues(now.issues, r.value.issues);
+  // read from disk, not made here: none is given a space and saved back
+  issuesFromDisk(r.value.issues);
   workspace.setState({
     project: { ...now.project, manifest: r.value.manifest },
     issues: merged.issues,

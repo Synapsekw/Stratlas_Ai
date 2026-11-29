@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { closeImportSummary, importSummary } from '../flyability/summaryStore';
 import { measureStore } from '../survey/measureStore';
 import { activeSpace } from './activeSpace';
+import { issuesFromDisk } from './issuesFromDisk';
 import { setSpacePorts, type SpacePorts } from './spaceActions';
 import { SpaceSegment } from './SpaceSegment';
 import { scopedManifest } from './spaceModel';
@@ -602,6 +603,25 @@ describe('a new issue records its space', () => {
     workspace.getState().removeIssue('new');
     workspace.getState().upsertIssue(issue('new', 'lb'));
     expect(workspace.getState().issues.at(-1)?.space).toBe('s-b');
+    workspace.getState().closeProject();
+    render();
+  });
+
+  it('issues read from disk after the open are not new: none gets a space or is saved back', () => {
+    workspace.getState().openProject({ id: 'p1', root: 'x', manifest: two }, [issue('old', 'la')]);
+    // a teammate's merge brought one more: the reload says so before it shows them
+    const disk = [issue('old', 'la'), issue('theirs', 'lb')];
+    issuesFromDisk(disk);
+    workspace.setState({ issues: disk });
+    expect(workspace.getState().issues.map((i) => [i.id, i.space])).toEqual([
+      ['old', undefined],
+      ['theirs', undefined],
+    ]);
+    expect(saver.schedule).not.toHaveBeenCalled();
+    // an issue made here afterwards is still recorded
+    workspace.getState().upsertIssue(issue('new', 'lb'));
+    expect(workspace.getState().issues.at(-1)?.space).toBe('s-b');
+    expect(saver.schedule).toHaveBeenCalledTimes(1);
     workspace.getState().closeProject();
     render();
   });

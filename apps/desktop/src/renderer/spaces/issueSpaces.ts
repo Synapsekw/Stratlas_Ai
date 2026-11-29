@@ -1,6 +1,7 @@
 import { isAnnotateReadOnly, issueSaver } from '@aio/annotate';
 import { workspace, type Workspace } from '@aio/workspace';
 import type { StoreApi } from 'zustand/vanilla';
+import { diskIssueIds, forgetDiskIssues } from './issuesFromDisk';
 import { withSpaceRecorded } from './spaceModel';
 
 /*
@@ -27,14 +28,20 @@ export function followIssueSpaces(
     const project = s.project;
     if (!project) {
       seen = null;
+      forgetDiskIssues();
       return;
     }
     const key = `${project.id}:${String(s.openSeq)}`;
     const known = seen?.key === key ? seen.ids : null;
+    // another project, or this one opened again: what was read for the last open says nothing
+    if (known === null) forgetDiskIssues();
     seen = { key, ids: new Set(s.issues.map((i) => i.id)) };
     // the first look at an opened project: everything in it is older than this window
     if (known === null || readOnly()) return;
-    const next = withSpaceRecorded(project.manifest, s.issues, known);
+    // issues a reload read from disk since are as old as the file (`issuesFromDisk.ts`)
+    const disk = diskIssueIds();
+    const older = disk.size === 0 ? known : new Set([...known, ...disk]);
+    const next = withSpaceRecorded(project.manifest, s.issues, older);
     if (next === s.issues) return;
     const recorded = [...next];
     store.setState({ issues: recorded });

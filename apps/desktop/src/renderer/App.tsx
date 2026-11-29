@@ -1,5 +1,6 @@
 import { layoutPrefs } from './layout/layoutStore';
 import { mapAvailableNow } from './spaces/activeSpace';
+import { issuesFromDisk } from './spaces/issuesFromDisk';
 import {
   AnnotateStyles,
   issueSaver,
@@ -613,6 +614,8 @@ export function App() {
         const ws = workspace.getState();
         if (!r.ok || !r.value.ok || ws.project?.id !== project.id) return;
         const merged = mergeDiskIssues(ws.issues, r.value.issues);
+        // written by the pipeline, not made here: none is given a space and saved back
+        issuesFromDisk(r.value.issues);
         workspace.setState({ issues: merged.issues });
         if (merged.unsaved) issueSaver.schedule(project.id, merged.issues);
         // the review keeps its own copy of the passes (the pipeline wrote the issue of each
