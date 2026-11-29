@@ -5,33 +5,36 @@ export interface LocationLine {
   text: MessageKey;
   vars: Record<string, string>;
   tone: 'warn' | 'plain';
+  /** A second sentence after the distances: why they can differ, or that the place is wrong. */
+  note?: MessageKey;
 }
 
-const metres = (n: number): string => `${n.toFixed(1)} m`;
-
 /**
- * What the location check of an imported finding says: a warning when the recorded place does not
- * match the cloud (or the cloud has nothing there), otherwise a plain line. An agreeing finding
- * reads its wall distance and how far the cloud point is from the recorded place.
+ * What the location check of an imported finding says (D15). The line states the drone's wall
+ * distance and the distance to the point on the cloud, in the person's length unit (`length`).
+ *
+ * The import (`python/src/aio_pipelines/flyability/frames.py`, `location_check`) marks a finding
+ * `disagrees` only when the cloud lies NEARER than the drone's reading: its distance sensor would
+ * have read that surface. A reading shorter than the cloud point proves nothing (the sensor reads
+ * the nearest thing in a wide cone, reaches about 4 m and is often unsure), so such a finding is
+ * `unchecked` with both distances and reads plain, with a note on why the two differ. A finding
+ * imported before that rule may still say `disagrees` with the cloud farther away; it reads the
+ * same plain way.
  */
-export function locationLine(ext: ExternalFinding): LocationLine {
-  switch (ext.locationCheck) {
-    case 'disagrees':
-      return { text: 'fly.check.disagrees', vars: {}, tone: 'warn' };
-    case 'no-hit':
-      return { text: 'fly.check.noHit', vars: {}, tone: 'warn' };
-    case 'moved':
-      return { text: 'fly.check.moved', vars: {}, tone: 'plain' };
-    case 'agrees':
-      if (ext.wallDistanceM !== null && ext.hitDistanceM !== null) {
-        return {
-          text: 'fly.check.wall',
-          vars: { wall: metres(ext.wallDistanceM), hit: metres(ext.hitDistanceM) },
-          tone: 'plain',
-        };
-      }
-      return { text: 'fly.check.unchecked', vars: {}, tone: 'plain' };
-    case 'unchecked':
-      return { text: 'fly.check.unchecked', vars: {}, tone: 'plain' };
+export function locationLine(ext: ExternalFinding, length: (m: number) => string): LocationLine {
+  const wall = ext.wallDistanceM;
+  const hit = ext.hitDistanceM;
+  if (ext.locationCheck === 'no-hit') return { text: 'fly.check.noHit', vars: {}, tone: 'warn' };
+  if (ext.locationCheck === 'moved') return { text: 'fly.check.moved', vars: {}, tone: 'plain' };
+  if (wall === null || hit === null) {
+    return ext.locationCheck === 'disagrees'
+      ? { text: 'fly.check.disagrees', vars: {}, tone: 'warn' }
+      : { text: 'fly.check.unchecked', vars: {}, tone: 'plain' };
   }
+  const vars = { wall: length(wall), hit: length(hit) };
+  if (ext.locationCheck === 'agrees') return { text: 'fly.check.distances', vars, tone: 'plain' };
+  if (ext.locationCheck === 'disagrees' && hit < wall) {
+    return { text: 'fly.check.distances', vars, tone: 'warn', note: 'fly.check.disagrees' };
+  }
+  return { text: 'fly.check.distances', vars, tone: 'plain', note: 'fly.check.differs' };
 }

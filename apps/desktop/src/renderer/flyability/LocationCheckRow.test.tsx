@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import type { Issue } from '@aio/schema';
+import { defaultSurveySettings, type Issue } from '@aio/schema';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vitest';
+import { measureStore } from '../survey/measureStore';
 import { LocationCheckRow } from './LocationCheckRow';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -58,14 +59,41 @@ describe('LocationCheckRow', () => {
     expect(row()).toBeNull();
   });
 
-  it('reads the wall distance naturally', () => {
+  it('states the two distances with their unit', () => {
     show({ ...base, external: ext });
-    expect(row()?.textContent).toBe('Wall distance 3.1 m, point 3.2 m away');
+    expect(row()?.textContent).toBe('Wall distance 3.1 m, point cloud 3.2 m away');
     expect(row()?.dataset.tone).toBe('plain');
   });
 
-  it('warns when the location disagrees', () => {
-    show({ ...base, external: { ...ext, locationCheck: 'disagrees' } });
+  it('states the distances in the length unit of the site settings', () => {
+    const before = measureStore.getState().settings;
+    const settings = defaultSurveySettings();
+    measureStore.setState({
+      settings: { ...settings, units: { ...settings.units, distance: 'ft' } },
+    });
+    try {
+      show({ ...base, external: ext });
+      expect(row()?.textContent).toBe('Wall distance 10.3 ft, point cloud 10.5 ft away');
+    } finally {
+      measureStore.setState({ settings: before });
+    }
+  });
+
+  it('says why two distances differ, without a warning, when the reading is shorter', () => {
+    show({
+      ...base,
+      external: { ...ext, locationCheck: 'unchecked', wallDistanceM: 1.5, hitDistanceM: 4.8 },
+    });
+    expect(row()?.dataset.tone).toBe('plain');
+    expect(row()?.textContent).toContain('Wall distance 1.5 m, point cloud 4.8 m away');
+    expect(row()?.textContent).toContain('The two distances differ.');
+    expect(row()?.textContent).not.toContain('does not match');
+  });
+
+  it('warns, with the distances, when the location disagrees', () => {
+    show({ ...base, external: { ...ext, locationCheck: 'disagrees', hitDistanceM: 0.6 } });
     expect(row()?.dataset.tone).toBe('warn');
+    expect(row()?.textContent).toContain('Wall distance 3.1 m, point cloud 0.6 m away');
+    expect(row()?.textContent).toContain('does not match the point cloud');
   });
 });

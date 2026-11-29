@@ -12,28 +12,76 @@ const ext = (o: Partial<ExternalFinding>): ExternalFinding => ({
   ...o,
 });
 
-describe('locationLine', () => {
-  it('a disagreeing finding shows the warning', () => {
-    expect(locationLine(ext({ locationCheck: 'disagrees' }))).toMatchObject({
-      text: 'fly.check.disagrees',
-      tone: 'warn',
-    });
-    expect(locationLine(ext({ locationCheck: 'no-hit' }))).toMatchObject({
-      text: 'fly.check.noHit',
-      tone: 'warn',
-    });
-  });
+const metres = (m: number) => `${m.toFixed(1)} m`;
+const feet = (m: number) => `${(m / 0.3048).toFixed(1)} ft`;
 
-  it('an agreeing finding shows wall and point distances', () => {
-    expect(locationLine(ext({}))).toEqual({
-      text: 'fly.check.wall',
+describe('locationLine', () => {
+  it('an agreeing finding states the two distances, plain', () => {
+    expect(locationLine(ext({}), metres)).toEqual({
+      text: 'fly.check.distances',
       vars: { wall: '3.1 m', hit: '3.2 m' },
       tone: 'plain',
     });
   });
 
+  it('the distances follow the unit setting', () => {
+    expect(locationLine(ext({}), feet).vars).toEqual({ wall: '10.3 ft', hit: '10.5 ft' });
+  });
+
+  it('a reading shorter than the cloud point says why the two differ, without a warning', () => {
+    const line = locationLine(
+      ext({ locationCheck: 'unchecked', wallDistanceM: 1.5, hitDistanceM: 4.8 }),
+      metres,
+    );
+    expect(line).toEqual({
+      text: 'fly.check.distances',
+      vars: { wall: '1.5 m', hit: '4.8 m' },
+      tone: 'plain',
+      note: 'fly.check.differs',
+    });
+  });
+
+  it('an older import that called a farther cloud point wrong reads the same plain way', () => {
+    const line = locationLine(
+      ext({ locationCheck: 'disagrees', wallDistanceM: 1.5, hitDistanceM: 4.8 }),
+      metres,
+    );
+    expect(line.tone).toBe('plain');
+    expect(line.note).toBe('fly.check.differs');
+  });
+
+  it('a cloud nearer than the reading states the distances and warns', () => {
+    const line = locationLine(ext({ locationCheck: 'disagrees', hitDistanceM: 0.6 }), metres);
+    expect(line).toEqual({
+      text: 'fly.check.distances',
+      vars: { wall: '3.1 m', hit: '0.6 m' },
+      tone: 'warn',
+      note: 'fly.check.disagrees',
+    });
+  });
+
+  it('a disagreeing finding without both distances still warns', () => {
+    expect(locationLine(ext({ locationCheck: 'disagrees', hitDistanceM: null }), metres)).toEqual({
+      text: 'fly.check.disagrees',
+      vars: {},
+      tone: 'warn',
+    });
+  });
+
+  it('no point on the cloud warns', () => {
+    expect(locationLine(ext({ locationCheck: 'no-hit' }), metres)).toMatchObject({
+      text: 'fly.check.noHit',
+      tone: 'warn',
+    });
+  });
+
   it('the other states read plain', () => {
-    expect(locationLine(ext({ locationCheck: 'unchecked' })).tone).toBe('plain');
-    expect(locationLine(ext({ locationCheck: 'moved' })).text).toBe('fly.check.moved');
+    expect(locationLine(ext({ locationCheck: 'unchecked', wallDistanceM: null }), metres)).toEqual({
+      text: 'fly.check.unchecked',
+      vars: {},
+      tone: 'plain',
+    });
+    expect(locationLine(ext({ wallDistanceM: null }), metres).text).toBe('fly.check.unchecked');
+    expect(locationLine(ext({ locationCheck: 'moved' }), metres).text).toBe('fly.check.moved');
   });
 });
