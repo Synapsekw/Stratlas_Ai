@@ -566,6 +566,25 @@ export async function planRemovalDetailed(
           `Preparing the flight videos of "${hit.name}" is still running. Cancel it first.`,
         );
     }
+    // one flight video of such a space, deleted by itself: the job writes the state of every
+    // copy of the space, and would say this one is ready after it is gone
+    if (j.pipeline === INSPECTOR_VIDEOS) {
+      const reads = new Set(asStrings(j.params.inspections));
+      for (const id of layerIds) {
+        const l = byId.get(id);
+        const sp = l?.kind === 'video' ? (m.spaces ?? []).find((s) => s.id === l.space) : undefined;
+        if (
+          l?.kind === 'video' &&
+          sp?.source?.kind === 'flyability' &&
+          reads.has(sp.source.inspectionId) &&
+          'path' in l.src &&
+          norm(l.src.path).startsWith(`video/flyability/${sp.id}/`)
+        )
+          return refuse(
+            `Preparing the flight videos of "${sp.name}" is still running. Cancel it first.`,
+          );
+      }
+    }
     const words = JOB_WORDS[j.pipeline] ?? `The ${j.pipeline} job`;
     const run = str(j.params.run);
     if (run !== undefined && runIds.has(run))

@@ -1,5 +1,6 @@
 import type { InspectorImportSummary, ProjectManifest, Space } from '@aio/schema';
 import { formatBytes, formatDate, formatDuration, type t as translate } from '@aio/ui';
+import { standingCopies } from './videoAt';
 
 /*
  * What an Inspector import brought into its space, in the words the window shows (confined-space
@@ -66,13 +67,16 @@ export interface VideoLine {
  * at work, `percent` how far it is. While one is at work the copies that wait read as being
  * prepared, with how many are ready; with none at work they read as stopped. A copy that
  * failed, whose original is gone or that had no room is counted and said, each with its reason.
+ * `layers`: the ids of the project's video layers; a caller that has the project passes them.
  */
 export function videoLines(
   s: InspectorImportSummary,
   t: T,
-  opts: { copying?: boolean; percent?: number } = {},
+  opts: { copying?: boolean; percent?: number; layers?: ReadonlySet<string> } = {},
 ): VideoLine[] {
-  const copies = s.videos?.copies ?? [];
+  const written = s.videos?.copies ?? [];
+  // against the project's layers a ready copy whose video dataset was deleted is not ready
+  const copies = opts.layers ? standingCopies(written, opts.layers) : written;
   const count = (state: (typeof copies)[number]['state']) =>
     copies.filter((c) => c.state === state).length;
   const waiting = count('waiting');
@@ -153,7 +157,7 @@ function leftOutLines(s: InspectorImportSummary, t: T): string[] {
 export function summaryView(
   space: Pick<Space, 'source' | 'description'>,
   t: T,
-  opts: { copying?: boolean; percent?: number } = {},
+  opts: { copying?: boolean; percent?: number; layers?: ReadonlySet<string> } = {},
 ): SummaryView {
   const s = space.source?.summary;
   const description = space.description?.trim() ? space.description.trim() : null;

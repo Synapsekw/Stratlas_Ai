@@ -36,9 +36,28 @@ interface CopyRow {
   state: InspectorVideoState;
 }
 
-/** The copies an import planned, of every space of the project. */
+/**
+ * The copies as they stand in a project that holds the video layers `layers`: a copy written as
+ * `ready` whose layer is no longer there (the person deleted that video dataset) is not ready. It
+ * reads as waiting, so the summary and the issue card say it is not prepared, and **Prepare the
+ * videos** makes it again.
+ */
+export function standingCopies<C extends { layer: string; state: InspectorVideoState }>(
+  copies: readonly C[],
+  layers: ReadonlySet<string>,
+): C[] {
+  return copies.map((c) =>
+    c.state === 'ready' && !layers.has(c.layer) ? { ...c, state: 'waiting' } : c,
+  );
+}
+
+/** The copies an import planned, of every space of the project, as they stand. */
 function copiesOf(m: ProjectManifest): CopyRow[] {
-  return (m.spaces ?? []).flatMap((s) => s.source?.summary?.videos?.copies ?? []);
+  const videos = new Set(m.layers.flatMap((l) => (l.kind === 'video' ? [l.id] : [])));
+  return standingCopies(
+    (m.spaces ?? []).flatMap((s) => s.source?.summary?.videos?.copies ?? []),
+    videos,
+  );
 }
 
 /** Whether a copy job of this project is waiting to start or at work. */

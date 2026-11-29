@@ -1,4 +1,5 @@
-import type { Space } from '@aio/schema';
+import type { Layer, Space } from '@aio/schema';
+import { useMemo } from 'react';
 import { Button, Dialog, Icon, useT } from '@aio/ui';
 import { useWorkspace } from '@aio/workspace';
 import { showArrived } from './summaryGo';
@@ -32,6 +33,7 @@ import './importSummary.css';
  */
 
 const NO_SPACES: readonly Space[] = [];
+const NO_LAYERS: readonly Layer[] = [];
 
 function Row({ row, onShow }: { row: ArrivedRow; onShow: (kind: ArrivedKind) => void }) {
   const t = useT();
@@ -71,13 +73,15 @@ function Row({ row, onShow }: { row: ArrivedRow; onShow: (kind: ArrivedKind) => 
  * The summary of one space. `copying`: the smaller copies of the project's flight videos are being
  * made now, `percent` how far that job is. `onShow` leads to where a line's things are, `onRetry`
  * prepares the videos again. `named`: the space's name heads it (several spaces are listed
- * together).
+ * together). `layers`: the ids of the project's video layers, so that a copy whose video dataset
+ * was deleted is not said to be ready.
  */
 export function ImportSummary({
   space,
   copying = false,
   percent = 0,
   named = false,
+  layers,
   onShow,
   onRetry,
 }: {
@@ -85,11 +89,12 @@ export function ImportSummary({
   copying?: boolean;
   percent?: number;
   named?: boolean;
+  layers?: ReadonlySet<string>;
   onShow: (kind: ArrivedKind) => void;
   onRetry?: () => void;
 }) {
   const t = useT();
-  const v = summaryView(space, t, { copying, percent });
+  const v = summaryView(space, t, { copying, percent, ...(layers ? { layers } : {}) });
   return (
     <section className="fly-arrived" data-testid="import-summary-space" data-space={space.id}>
       {named && (
@@ -176,6 +181,11 @@ export function ImportSummaryHost() {
   const open = useImportSummary((s) => s.open);
   const projectId = useWorkspace((s) => s.project?.id ?? null);
   const spaces = useWorkspace((s) => s.project?.manifest.spaces ?? NO_SPACES);
+  const layerList = useWorkspace((s) => s.project?.manifest.layers ?? NO_LAYERS);
+  const videos = useMemo(
+    () => new Set(layerList.flatMap((l) => (l.kind === 'video' ? [l.id] : []))),
+    [layerList],
+  );
   const { copying, percent } = useVideoCopying();
   if (!open) return null;
   if (open.projectId !== projectId) return null;
@@ -201,6 +211,7 @@ export function ImportSummaryHost() {
             key={space.id}
             space={space}
             named={shown.length > 1}
+            layers={videos}
             copying={copying}
             percent={percent}
             onRetry={() => {

@@ -637,9 +637,55 @@ describe('removing a space', () => {
       expect(
         (await planRemoval(root, [{ space: 'fly-1' }], { jobs: [j] })).refused,
       ).toBeUndefined();
-    // a single dataset of the space is not held by the copy job, unless the job names it
+    // a dataset of the space that is no flight video is not held by the copy job
     expect(
       (await planRemoval(root, [{ layer: 'cloud-1' }], { jobs: [job(['insp-1'])] })).refused,
+    ).toBeUndefined();
+  });
+
+  it('refuses one flight video dataset while the copies of its space are being prepared', async () => {
+    await withVideos();
+    const job = (inspections: string[], status = 'running') => ({
+      id: 'v1',
+      pipeline: 'flyability.videos',
+      status,
+      params: { src: 'D:/export', inspections },
+    });
+    // the job would write the copy's state, and the copy itself, back
+    for (const status of ['starting', 'running', 'cancelling']) {
+      const p = await planRemoval(root, [{ layer: 'fly-1-aaaa-video' }], {
+        jobs: [job(['insp-1'], status)],
+      });
+      expect(p.refused).toBe(
+        'Preparing the flight videos of "Tank 1" is still running. Cancel it first.',
+      );
+    }
+    // among several datasets too, and it names the space of the video
+    expect(
+      (
+        await planRemoval(root, [{ layer: 'cloud-2' }, { layer: 'fly-2-cccc-video' }], {
+          jobs: [job(['insp-1', 'insp-2'])],
+        })
+      ).refused,
+    ).toBe('Preparing the flight videos of "Tank 2" is still running. Cancel it first.');
+    // the copies of another space, an ended job, or no job: the dataset goes, with its copy
+    for (const jobs of [
+      [job(['insp-2'])],
+      [job(['insp-1'], 'done')],
+      [job(['insp-1'], 'failed')],
+      [],
+    ]) {
+      const p = await planRemoval(root, [{ layer: 'fly-1-aaaa-video' }], { jobs });
+      expect(p.refused).toBeUndefined();
+      expect(ids(p.layers)).toEqual(['fly-1-aaaa-video']);
+      expect([...p.files]).toContain('video/flyability/fly-1/aaaa.mp4');
+    }
+    // a video a person added to the space is no flight video of the import: never held
+    const own = video('own-video', 'fly-1', 'x.mp4', 'x.flight.json');
+    if (own.kind === 'video') own.src = { path: 'video/own/x.mp4' };
+    await addLayers(own);
+    expect(
+      (await planRemoval(root, [{ layer: 'own-video' }], { jobs: [job(['insp-1'])] })).refused,
     ).toBeUndefined();
   });
 });

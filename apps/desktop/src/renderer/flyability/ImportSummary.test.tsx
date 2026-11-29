@@ -170,9 +170,12 @@ describe('What arrived', () => {
     }),
   ];
 
+  /** The video layers of the copies that were made (a ready copy has its layer in the project). */
+  const made = (...ns: number[]) => ns.map((n) => videoLayer(`s-a-f${String(n)}-video`, 's-a'));
+
   it('says how far the videos are while their copies are being made, and offers no second start', () => {
     h.copying = { copying: true, percent: 0.5 };
-    open(withCopies('ready', 'waiting', 'waiting'), 's-a');
+    open(withCopies('ready', 'waiting', 'waiting'), 's-a', made(0));
     const line = byId('import-summary-videos-preparing');
     expect(line?.textContent).toBe(
       '1 of 3 videos are ready, and the copies are 50 % made. Each video plays once its copy is made.',
@@ -183,7 +186,7 @@ describe('What arrived', () => {
   });
 
   it('says when copies failed, lost their original or had no room, and prepares them again', () => {
-    open(withCopies('ready', 'failed', 'gone', 'space', 'waiting'), 's-a');
+    open(withCopies('ready', 'failed', 'gone', 'space', 'waiting'), 's-a', made(0));
     expect(byId('import-summary-videos-stopped')?.textContent).toContain('1 video is not prepared');
     expect(byId('import-summary-videos-failed')?.textContent).toContain('could not be made');
     expect(byId('import-summary-videos-gone')?.textContent).toContain('no longer where it was');
@@ -195,8 +198,28 @@ describe('What arrived', () => {
   });
 
   it('says nothing of copies once every video is ready', () => {
-    open(withCopies('ready', 'ready'), 's-a');
+    open(withCopies('ready', 'ready'), 's-a', made(0, 1));
     expect(byId('import-summary-videos')).toBeNull();
+  });
+
+  it('a ready copy whose video dataset was deleted reads as not prepared, at once', () => {
+    // both copies were made; the person then deleted the video dataset of the second flight
+    open(withCopies('ready', 'ready'), 's-a', made(0, 1));
+    expect(byId('import-summary-videos')).toBeNull();
+    const m = workspace.getState().project?.manifest;
+    if (!m) throw new Error('no project');
+    act(() => {
+      workspace.getState().openProject({
+        id: 'p1',
+        root: 'E:/p',
+        manifest: { ...m, layers: m.layers.filter((l) => l.id !== 's-a-f1-video') },
+      });
+    });
+    expect(byId('import-summary-videos-stopped')?.textContent).toBe(
+      '1 video is not prepared yet, and nothing is preparing it now.',
+    );
+    click('import-summary-videos-retry');
+    expect(h.retryVideos).toHaveBeenCalledTimes(1);
   });
 
   it('each line opens where the thing is', () => {

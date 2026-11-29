@@ -5,7 +5,7 @@ import {
   type JobRecord,
 } from '@aio/schema';
 import { describe, expect, it } from 'vitest';
-import { clockAt, copyingVideos, videoMoment } from './videoAt';
+import { clockAt, copyingVideos, standingCopies, videoMoment } from './videoAt';
 
 const FLIGHT = 'f1f1f1f1-0000-4000-8000-000000000001';
 const OTHER = 'f2f2f2f2-0000-4000-8000-000000000002';
@@ -128,6 +128,26 @@ describe('a finding in its flight video', () => {
     expect(videoMoment(manifest(state, false), finding({ layer: LAYER, t: 39 }), true)).toEqual({
       state,
     });
+  });
+
+  it('a copy said to be ready whose video dataset was deleted reads as not prepared', () => {
+    // the person deleted the video dataset: the summary still says ready, the layer is gone
+    const m = manifest('ready', false);
+    expect(videoMoment(m, finding({ layer: LAYER, t: 39 }), false)).toEqual({ state: 'stopped' });
+    expect(videoMoment(m, finding({ layer: LAYER, t: 39 }), true)).toEqual({ state: 'preparing' });
+    expect(videoMoment(m, finding(null), false)).toEqual({ state: 'stopped' });
+    expect(standingCopies(m.spaces?.[0]?.source?.summary?.videos?.copies ?? [], new Set())).toEqual(
+      [{ flight: FLIGHT, kind: 'main', layer: LAYER, state: 'waiting' }],
+    );
+    // with its layer the copy stands as written, and so does every state but ready
+    const made = manifest('ready', true);
+    const copies = made.spaces?.[0]?.source?.summary?.videos?.copies ?? [];
+    expect(standingCopies(copies, new Set(made.layers.map((l) => l.id)))).toEqual(copies);
+    for (const state of ['waiting', 'failed', 'gone', 'space'] as const)
+      expect(
+        standingCopies([{ flight: FLIGHT, kind: 'main', layer: LAYER, state }], new Set())[0]
+          ?.state,
+      ).toBe(state);
   });
 
   it('a layer that is there wins over an old state', () => {

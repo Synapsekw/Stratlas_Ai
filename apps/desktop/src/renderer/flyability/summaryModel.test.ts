@@ -238,6 +238,32 @@ describe('summaryView', () => {
     expect(v.videosRetry).toBe(true);
   });
 
+  it('a ready copy whose video dataset was deleted is not said to be ready', () => {
+    const sp = copies('ready', 'ready', 'waiting');
+    // the project holds the layer of the first copy only: the second was deleted by hand
+    const layers = new Set(['s-a-f0-video']);
+    const idle = summaryView(sp, t, { copying: false, layers });
+    expect(idle.videoLines).toEqual([
+      {
+        state: 'stopped',
+        warn: true,
+        text: '2 videos are not prepared yet, and nothing is preparing them now.',
+      },
+    ]);
+    expect(idle.videosRetry).toBe(true);
+    const busy = summaryView(sp, t, { copying: true, percent: 0.5, layers });
+    expect(busy.videoLines[0]?.text).toBe(
+      '1 of 3 videos are ready, and the copies are 50 % made. Each video plays once its copy is made.',
+    );
+    // every ready copy has its layer: nothing to say
+    expect(
+      summaryView(copies('ready', 'ready'), t, {
+        layers: new Set(['s-a-f0-video', 's-a-f1-video']),
+      }).videoLines,
+    ).toEqual([]);
+    expect(summaryView(copies('ready', 'ready'), t, { layers: new Set() }).videosRetry).toBe(true);
+  });
+
   it('every copy made: nothing is said and nothing is offered', () => {
     const v = summaryView(copies('ready', 'ready'), t, { copying: false });
     expect(v.videoLines).toEqual([]);
