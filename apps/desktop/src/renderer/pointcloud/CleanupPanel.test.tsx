@@ -180,6 +180,62 @@ describe('CleanupHost', () => {
   });
 });
 
+describe('CleanupPanel on a cloud in a local frame', () => {
+  const LISTED = 'This space has its own frame';
+  const inSpace = (id: string, space?: string): Layer => ({
+    ...copc(id),
+    ...(space ? { space } : {}),
+  });
+  const open = (layers: Layer[], frame: Record<string, unknown>) => {
+    workspace.getState().openProject({
+      id: 'p',
+      root: 'D:/p',
+      manifest: ProjectManifest.parse({
+        schema: 'aio.project/1',
+        id: 'p',
+        name: 'P',
+        customer: 'E2E',
+        site: 'Synthetic site',
+        origin: [500000, 3200000, 0],
+        crs: { epsg: 32639 },
+        captures: [],
+        layers,
+        severityModels: [],
+        classCatalogues: [],
+        ...frame,
+      }),
+    });
+  };
+  const tank = { id: 's-a', name: 'Tank', crs: { local: 'tank' }, origin: [0, 0, 0] };
+
+  it('lists the cloud greyed with the reason beside one it can clean', () => {
+    open([inSpace('a'), inSpace('t', 's-a')], { spaces: [tank] });
+    render();
+    const pick = q('cleanup-layer') as HTMLSelectElement;
+    const options = [...pick.options].filter((o) => o.value !== '');
+    expect(options.map((o) => [o.value, o.disabled, o.textContent])).toEqual([
+      ['a', false, 'Scan a'],
+      ['t', true, `Scan t (${LISTED})`],
+    ]);
+  });
+
+  it('says why and keeps every tool off when the cloud on screen is in a local frame', () => {
+    open([inSpace('t', 's-a')], { spaces: [tank] });
+    render();
+    expect(q('cleanup-hint')?.textContent).toBe(LISTED);
+    expect((q('cleanup-noise-run') as HTMLButtonElement).disabled).toBe(true);
+    expect((q('cleanup-select-box') as HTMLButtonElement).disabled).toBe(true);
+    expect((q('cleanup-save') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('does the same in a project whose own frame is local', () => {
+    open([inSpace('t')], { crs: { local: 'tank' }, origin: [0, 0, 0] });
+    render();
+    expect(q('cleanup-hint')?.textContent).toBe(LISTED);
+    expect((q('cleanup-noise-run') as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
 describe('CleanupPanel', () => {
   it('acts on the only cloud and offers every section', () => {
     project([copc('a')]);

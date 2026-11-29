@@ -4,6 +4,7 @@ import { setAgentModelCheck } from '../agent/modelCheck';
 import { bridge, jobs } from '../shell';
 import { registerModellingTools } from './agentTools';
 import { activeEngineerSession } from './engineerTools';
+import { fitClouds } from './fitClouds';
 import { createModeller, type Modeller } from './store';
 
 /** The Model builder of this window (BLD-11). */
@@ -41,10 +42,7 @@ registerModellingTools({
   },
   cloudDrawings: () => workspace.getState().project?.manifest.aiCloudDrawings === true,
   dataUrl,
-  clouds: () =>
-    (workspace.getState().project?.manifest.layers ?? [])
-      .filter((l) => l.kind === 'pointcloud')
-      .map((l) => ({ id: l.id, name: l.name })),
+  clouds: () => fitClouds(workspace.getState().project?.manifest),
 });
 
 // The agent is offered the modelling tools only in a project with a model (a procedural model or

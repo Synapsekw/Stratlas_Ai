@@ -356,3 +356,71 @@ describe('actions per kind', () => {
     expect(alignTargets(ctx, new Set(['mesh'])).map((s) => s.id)).not.toContain('mesh');
   });
 });
+
+describe('actions on a cloud in a local frame', () => {
+  const LISTED = 'This space has its own frame';
+  const tank = { id: 's-a', name: 'Tank', crs: { local: 'tank' }, origin: [0, 0, 0] };
+  const framed = { name: 'P', crs: { epsg: 32636 }, origin: [0, 0, 0] };
+  const site = L({ kind: 'pointcloud', id: 'site', name: 'Site', format: 'copc' });
+  /** Made in the wizard: a map frame, with a cloud in a local space and one on the map. */
+  const wizard = makeActionCtx({
+    manifest: {
+      ...manifest,
+      ...framed,
+      spaces: [tank],
+      layers: [
+        ...manifest.layers,
+        site,
+        L({ kind: 'pointcloud', id: 'tank', name: 'Tank', format: 'copc', space: 's-a' }),
+      ],
+    } as unknown as ProjectManifest,
+  });
+  /** Made by a drop: the project's own frame is local. */
+  const dropped = makeActionCtx({
+    manifest: {
+      ...manifest,
+      ...framed,
+      crs: { local: 'tank' },
+      layers: [L({ kind: 'pointcloud', id: 'tank', name: 'Tank', format: 'copc' })],
+    } as unknown as ProjectManifest,
+  });
+  /** The same clouds with no local frame anywhere. */
+  const georeferenced = makeActionCtx({
+    manifest: {
+      ...manifest,
+      ...framed,
+      layers: [
+        ...manifest.layers,
+        site,
+        L({ kind: 'pointcloud', id: 'tank', name: 'Tank', format: 'copc' }),
+      ],
+    } as unknown as ProjectManifest,
+  });
+
+  it('does not offer Drop to ground, alone or with a cloud on the map', () => {
+    expect(ids(on('tank'), wizard)).not.toContain('layer.dropToGround');
+    expect(ids(on('site', 'tank'), wizard)).not.toContain('layer.dropToGround');
+    expect(ids(on('tank'), dropped)).not.toContain('layer.dropToGround');
+    // the cloud on the map keeps it
+    expect(ids(on('site'), wizard)).toContain('layer.dropToGround');
+  });
+
+  it('greys the clean up actions and Create engineering model with the reason', () => {
+    for (const c of [wizard, dropped])
+      for (const id of [
+        'pointcloud.cleanup',
+        'pointcloud.removeNoise',
+        'pointcloud.saveCleaned',
+        'engineering.create',
+      ])
+        expect(item(on('tank'), id, c)?.disabled, id).toBe(LISTED);
+    expect(item(on('site'), 'pointcloud.removeNoise', wizard)?.disabled).toBeFalsy();
+    expect(item(on('site'), 'engineering.create', wizard)?.disabled).toBeFalsy();
+  });
+
+  it('leaves a georeferenced project as it was', () => {
+    expect(ids(on('tank'), georeferenced)).toContain('layer.dropToGround');
+    for (const id of ['pointcloud.cleanup', 'pointcloud.saveCleaned', 'engineering.create'])
+      expect(item(on('tank'), id, georeferenced)?.disabled, id).toBeFalsy();
+  });
+});

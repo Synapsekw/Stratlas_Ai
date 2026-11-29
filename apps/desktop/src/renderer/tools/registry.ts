@@ -241,6 +241,8 @@ const in3d = (c: ToolCtx) => needs(c.stage3d && c.tools !== 'map', 'palette.unav
 const onMap = (c: ToolCtx) => needs(c.mode !== '3d', 'toolReg.reason.needsMap');
 const writable = (c: ToolCtx) => needs(!c.readOnly, 'palette.unavailable.readOnly');
 const notPkg = (c: ToolCtx) => needs(!c.pkg, 'toolReg.reason.package');
+/** A tool that works in map coordinates: greyed on a space with its own frame. */
+const hasMap = (c: ToolCtx) => needs(c.mapAvailable, 'fly.local.noMapTools');
 
 const onScene = (fn: () => void) => () => {
   shell.getState().go('scene');
@@ -365,7 +367,8 @@ const VIEW_TOOLS: readonly ToolDef[] = [
     labelKey: 'island.tile.skyTime',
     nameKey: 'island.tile.skyTimeName',
     icon: 'sun',
-    available: in3d,
+    // the sun and the water are placed by latitude, longitude and map heights
+    available: (c) => all(in3d(c), hasMap(c)),
     start: () => {
       showBench('environment');
     },
@@ -805,6 +808,27 @@ export const toolsShown = (ctx: Pick<ToolCtx, 'sets'>): ToolDef[] =>
   TOOLS.filter((d) => toolShown(d, ctx));
 
 /**
+ * The groups whose tools work in map coordinates (flood and flow on a surface, the survey checks,
+ * the sun and the water). On a space with its own frame each is listed greyed with the reason,
+ * never offered and then refused inside a job.
+ */
+export const MAP_GROUPS: readonly ToolGroup[] = ['terrain', 'checks', 'environment'];
+
+/**
+ * The one greyed row such a group leads with on a local space: the group's own name with the
+ * reason under it. It is not in `TOOLS`, so the palette and the island never list it, and a space
+ * with a map never sees it.
+ */
+const LOCAL_ROWS: readonly ToolDef[] = MAP_GROUPS.map((group) => ({
+  id: `${group}.local`,
+  group,
+  labelKey: GROUPS[group].labelKey,
+  icon: GROUPS[group].icon,
+  available: hasMap,
+  start: () => undefined,
+}));
+
+/**
  * The groups to offer, each with its tools, in registry order, or `order` first and then the rest
  * in registry order (a preset leads with some groups, it never removes one). A group shows when
  * its tool set is part of the project and the project holds its data.
@@ -819,7 +843,10 @@ export function toolsFor(
     .filter((g) => groupShown(g, ctx))
     .map((group) => ({
       group,
-      tools: TOOLS.filter((d) => d.group === group && !d.paletteOnly && toolShown(d, ctx)),
+      tools: [
+        ...(ctx.mapAvailable ? [] : LOCAL_ROWS.filter((d) => d.group === group)),
+        ...TOOLS.filter((d) => d.group === group && !d.paletteOnly && toolShown(d, ctx)),
+      ],
     }));
 }
 

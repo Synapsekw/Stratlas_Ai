@@ -26,6 +26,7 @@ import { AntennaDeleteDialog } from './AntennaDeleteDialog';
 import { AntennaLabelsControl } from './AntennaLabelsControl';
 import { AntennaMenu } from './AntennaMenu';
 import { AntennaSendPreview } from './AntennaSendPreview';
+import { antennaClouds } from './antennaClouds';
 import { attachAntennaHandles } from './antennaHandles';
 import { attachAntennaLabels } from './antennaLabels';
 import { antennaCorners } from './antennaMeasure';
@@ -51,14 +52,14 @@ import {
 } from './antennaStore';
 import { useAntennaKeys } from './useAntennaKeys';
 
-/** The point cloud layers of the open project, none in a package (read only, no pipelines). */
+/**
+ * The point cloud layers of the open project the telecom tools work on (`antennaClouds`: none in
+ * a local frame), none in a package (read only, no pipelines).
+ */
 export function useAntennaClouds() {
   const manifest = useWorkspace((s) => s.project?.manifest ?? null);
   const pkg = useShell((s) => s.pkg);
-  const clouds = useMemo(
-    () => (manifest?.layers ?? []).filter((l) => l.kind === 'pointcloud'),
-    [manifest],
-  );
+  const clouds = useMemo(() => antennaClouds(manifest), [manifest]);
   return pkg === null ? clouds : [];
 }
 

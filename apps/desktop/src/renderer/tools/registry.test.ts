@@ -334,3 +334,57 @@ describe("the island's modes", () => {
     expect(availability(timeline, toolCtxOf(input({ dated: true, road: true })))).not.toBe(true);
   });
 });
+
+describe('the tools that need map coordinates, on a space with its own frame (29 Nov 2026)', () => {
+  const NO_MAP = { reason: 'fly.local.noMapTools' };
+  // a survey project (Earthworks, so Survey checks too) that holds a point cloud
+  const ctxFor = (over: Partial<ToolCtxInput> = {}) =>
+    toolCtxOf(
+      input({
+        stage3d: true,
+        manifest: { layers: [layer('pointcloud')] as never, purpose: 'survey' },
+        ...over,
+      }),
+    );
+  const rowsOf = (ctx: ToolCtx) =>
+    Object.fromEntries(
+      toolsFor(ctx).map((g) => [g.group, g.tools.map((d) => [d.id, availability(d, ctx)])]),
+    );
+  const skyTime = () => {
+    const def = TOOLS.find((d) => d.id === 'view.skyTime');
+    if (!def) throw new Error('no Sky and time');
+    return def;
+  };
+
+  it('greys Terrain analysis, Survey checks and Environment with the reason, a row each', () => {
+    const local = ctxFor({ mapAvailable: false });
+    const rows = rowsOf(local);
+    expect(rows.terrain).toEqual([['terrain.local', NO_MAP]]);
+    expect(rows.checks).toEqual([['checks.local', NO_MAP]]);
+    expect(rows.environment).toEqual([['environment.local', NO_MAP]]);
+    // the row carries its group's own name, and starts nothing
+    const row = toolsFor(local).find((g) => g.group === 'terrain')?.tools[0];
+    expect(row?.labelKey).toBe('wb.sec.terrain');
+    expect(() => row?.start(local)).not.toThrow();
+    // the way to the sun and the water from View is greyed with the same reason
+    expect(availability(skyTime(), local)).toEqual(NO_MAP);
+    // what works in the space's own metres stays
+    expect(rows.pointcloud?.every(([, can]) => can === true)).toBe(true);
+  });
+
+  it('leaves a space with a map as it was: no such row, Sky and time on', () => {
+    const geo = ctxFor();
+    const rows = rowsOf(geo);
+    expect(rows.terrain).toEqual([]);
+    expect(rows.checks).toEqual([]);
+    expect(rows.environment).toEqual([]);
+    expect(availability(skyTime(), geo)).toBe(true);
+  });
+
+  it('keeps the rows out of the registry: the palette and the island never list them', () => {
+    expect(TOOLS.map((d) => d.id).filter((id) => id.endsWith('.local'))).toEqual([]);
+    expect(toolsShown(ctxFor({ mapAvailable: false })).map((d) => d.id)).not.toContain(
+      'terrain.local',
+    );
+  });
+});

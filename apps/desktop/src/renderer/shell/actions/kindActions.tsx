@@ -37,6 +37,7 @@ import { startWalkCompare } from '../../walks/walkCompare';
 import { openWalk, placeWalk } from '../../walks/walks';
 import { flightPathShown, toggleFlightPath } from '../../workspace/flightPaths';
 import { flightPathModel, updateFlightPaths } from '../../workspace/pathModel';
+import { inLocalFrame, localReason } from '../../tools/localFrame';
 import { stagePrefs } from '../../workspace/stagePrefs';
 import { knowsWhere } from '../layerBounds';
 import { dateLabel, editBlocked } from './reasons';
@@ -63,6 +64,14 @@ function oneOf<K extends Layer['kind']>(
 /** A walk with a saved placement (two pins or more, not marked unplaced). */
 const walkPlaced = (w: Walk): boolean =>
   w.place !== undefined && w.place.pins.length >= 2 && w.place.quality !== 'unplaced';
+
+/**
+ * Why an action is greyed on a layer in a local frame, or false: its result would be written in
+ * the project's own frame (a cleaned copy, an engineering model), where that layer's metres are
+ * not.
+ */
+const localBlocked = (tg: MenuTarget, ctx: ActionCtx): string | false =>
+  targetLayers(tg, ctx).some((l) => inLocalFrame(ctx.manifest, l)) && localReason();
 
 const projectId = () => workspace.getState().project?.id;
 
@@ -178,7 +187,8 @@ const actions: readonly Action[] = [
         const l = only(tg, ctx);
         return l !== null && isCleanable(l);
       },
-      disabled: (_tg, ctx) => (c.section === undefined ? false : editBlocked(ctx)),
+      disabled: (tg, ctx) =>
+        (c.section === undefined ? false : editBlocked(ctx)) || localBlocked(tg, ctx),
       run: (tg, ctx) => {
         const l = only(tg, ctx);
         if (l) cleanupActionContext.openPanel(l.id, c.section);
@@ -241,9 +251,12 @@ const actions: readonly Action[] = [
     targets: ['layers'],
     multi: true,
     testId: 'menu-drop-to-ground',
+    // not offered on a layer in a local frame: a space of its own has no project ground to drop to
     appliesTo: (tg, ctx) => {
       const ls = targetLayers(tg, ctx);
-      return ls.length > 0 && ls.every((l) => droppable(l) !== 'no');
+      return (
+        ls.length > 0 && ls.every((l) => droppable(l) !== 'no' && !inLocalFrame(ctx.manifest, l))
+      );
     },
     disabled: (tg, ctx) =>
       editBlocked(ctx) ||
@@ -263,7 +276,7 @@ const actions: readonly Action[] = [
       const l = only(tg, ctx);
       return engineeringUiOn() && l !== null && ENGINEERING_SOURCES.includes(l.kind);
     },
-    disabled: (_tg, ctx) => editBlocked(ctx),
+    disabled: (tg, ctx) => editBlocked(ctx) || localBlocked(tg, ctx),
     run: (tg, ctx) => {
       const l = only(tg, ctx);
       if (l) createEngineeringModel([l.id]);
