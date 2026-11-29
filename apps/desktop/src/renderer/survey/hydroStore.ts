@@ -18,6 +18,9 @@ import { assetUrl, workspace } from '@aio/workspace';
 import { useStore } from 'zustand';
 import { createStore } from 'zustand/vanilla';
 import { bridge, jobs } from '../shell';
+import { activeSpace } from '../spaces/activeSpace';
+import { activeSpaceOf } from '../spaces/spaceModel';
+import { inLocalFrame, noMapToolsReason, spaceIsLocal } from '../tools/localFrame';
 import { prepareRunningOn } from './surfaceStates';
 
 export type HydroTab = 'flood' | 'runoff' | 'catchment' | 'rainfall';
@@ -121,6 +124,19 @@ export function newRunId(kind: string, now = new Date()): string {
   return `${kind}-${d}-${t}`;
 }
 
+/**
+ * Why terrain analysis cannot run now, or null: the space on screen has a frame of its own, so it
+ * has no map to flood, drain or rain on. No job starts then, and the panel can say why.
+ */
+export function hydroBlock(): string | null {
+  const project = workspace.getState().project;
+  if (!project?.manifest) return null;
+  const pref = activeSpace().getState().byProject[project.id];
+  return spaceIsLocal(project.manifest, activeSpaceOf(project.manifest, pref))
+    ? noMapToolsReason()
+    : null;
+}
+
 /** Start a hydrology job for the open project; answers an error sentence or null. */
 export async function startHydro(
   pipeline: 'hydro.flood' | 'hydro.flow' | 'hydro.rainfall',
@@ -129,6 +145,8 @@ export async function startHydro(
 ): Promise<string | null> {
   const project = workspace.getState().project;
   if (!project) return 'No project is open.';
+  const block = hydroBlock();
+  if (block) return block;
   watchHydroJobs();
   const run = newRunId(kind);
   const err = await jobs.getState().start({
@@ -228,11 +246,14 @@ export function withRegion(
   return region && region.length >= 3 ? { ...params, region } : params;
 }
 
-/** The DSM layers of a project as `survey.prepare` surfaces (`dsm-<capture or layer>`). */
+/**
+ * The DSM layers of a project as `survey.prepare` surfaces (`dsm-<capture or layer>`). A DSM in a
+ * local frame is left out: it cannot be made a survey surface.
+ */
 export function prepareParams(manifest: ProjectManifest): SurveyPrepareParams | null {
   const surfaces: SurveyPrepareParams['surfaces'] = [];
   for (const l of manifest.layers) {
-    if (l.kind !== 'raster' || l.role !== 'dsm') continue;
+    if (l.kind !== 'raster' || l.role !== 'dsm' || inLocalFrame(manifest, l)) continue;
     const id = `dsm-${l.capture ?? l.id}`.replace(/[^A-Za-z0-9._-]/g, '-').slice(0, 80);
     if (surfaces.some((s) => s.id === id)) continue;
     surfaces.push({
@@ -253,6 +274,8 @@ export function prepareParams(manifest: ProjectManifest): SurveyPrepareParams | 
 export async function prepareSurfaces(): Promise<string | null> {
   const project = workspace.getState().project;
   if (!project) return 'No project is open.';
+  const block = hydroBlock();
+  if (block) return block;
   watchHydroJobs();
   if (prepareRunningOn(jobs.getState().jobs, project.root)) return null;
   const params = prepareParams(project.manifest);

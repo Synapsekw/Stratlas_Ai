@@ -44,6 +44,7 @@ import type { EnginePort, HeatGrid, ItemShare, RunReply } from './engineProtocol
 import { storedPoints } from './measureDates';
 import { fetchKitText } from './kitHeights';
 import { prepareKitSurfaces } from './kitSurface';
+import { inLocalFrame, type FrameManifest } from '../tools/localFrame';
 import { refreshQa, sourceOfCapture } from './qaStore';
 import { prepareRunningOn, preparedSurfaces } from './surfaceStates';
 import { carriedItem, datesToRun, lineUps, seriesDate, seriesKeyOf } from './seriesRule';
@@ -1047,10 +1048,11 @@ const safeId = (s: string) =>
 /**
  * `survey.prepare` parameters for every survey date without a prepared surface: its DSM raster,
  * else its point cloud (as the QA checks prepare one), each with its `capture`. A DSM with no date
- * is prepared too, unless `only` names the dates to cover.
+ * is prepared too, unless `only` names the dates to cover. A layer in a local frame is left out:
+ * it cannot be made a survey surface.
  */
 export function prepareParams(
-  manifest: Pick<ProjectManifest, 'captures' | 'layers'>,
+  manifest: Pick<ProjectManifest, 'captures'> & FrameManifest,
   prepared: readonly HeightTiles[],
   only?: readonly string[],
 ): SurveyPrepareParams | null {
@@ -1063,6 +1065,7 @@ export function prepareParams(
   for (const l of manifest.layers) {
     if (l.kind !== 'raster' || l.role !== 'dsm' || l.capture || wanted || haveLayer.has(l.id))
       continue;
+    if (inLocalFrame(manifest, l)) continue;
     surfaces.push({ id: safeId(l.id), name: l.name, source: { kind: 'dsm', layer: l.id } });
   }
   for (const c of manifest.captures) {

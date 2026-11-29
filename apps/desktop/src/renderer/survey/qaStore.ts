@@ -15,9 +15,16 @@ import type {
   TerrainEdit,
   TerrainEditsFile,
 } from '@aio/schema';
+import { workspace } from '@aio/workspace';
 import { createStore, useStore } from 'zustand';
 import type { Jobs } from '../jobs';
 import { bridge, jobs } from '../shell';
+import {
+  inLocalFrame,
+  localReason,
+  noMapToolsReason,
+  type FrameManifest,
+} from '../tools/localFrame';
 import { prepareRunningOn } from './surfaceStates';
 
 export type QaPanel = 'qa' | 'cleanup' | 'surveys' | null;
@@ -194,17 +201,32 @@ export function surfaceOfCapture(
   return best;
 }
 
-/** The surface source of a survey's own data: its DSM raster, else its point cloud. */
+/**
+ * The surface source of a survey's own data: its DSM raster, else its point cloud. A layer in a
+ * local frame is never one: a survey surface is written in the project's map grid.
+ */
 export function sourceOfCapture(
-  manifest: Pick<ProjectManifest, 'layers'>,
+  manifest: FrameManifest,
   capture: string,
 ): { kind: 'dsm' | 'cloud'; layer: string } | null {
-  const dsm = manifest.layers.find(
-    (l) => l.kind === 'raster' && l.role === 'dsm' && l.capture === capture,
-  );
+  const mine = manifest.layers.filter((l) => l.capture === capture && !inLocalFrame(manifest, l));
+  const dsm = mine.find((l) => l.kind === 'raster' && l.role === 'dsm');
   if (dsm) return { kind: 'dsm', layer: dsm.id };
-  const cloud = manifest.layers.find((l) => l.kind === 'pointcloud' && l.capture === capture);
+  const cloud = mine.find((l) => l.kind === 'pointcloud');
   return cloud ? { kind: 'cloud', layer: cloud.id } : null;
+}
+
+/** The survey has a DSM or a cloud, but only in a local frame: it cannot be a survey surface. */
+export function localSourceOnly(manifest: FrameManifest, capture: string): boolean {
+  return (
+    sourceOfCapture(manifest, capture) === null &&
+    manifest.layers.some(
+      (l) =>
+        l.capture === capture &&
+        ((l.kind === 'raster' && l.role === 'dsm') || l.kind === 'pointcloud') &&
+        inLocalFrame(manifest, l),
+    )
+  );
 }
 
 /** Resolves once no `survey.prepare` job is at work on the project in `root` any more. */
@@ -244,6 +266,9 @@ async function ensureSurface(
     if (made) return { id: made.id };
   }
   const source = sourceOfCapture(manifest, capture);
+  // said up front: the job would only refuse it (`require_project_frame`)
+  if (!source && localSourceOnly(manifest, capture))
+    return { error: `${label}: ${noMapToolsReason()}` };
   if (!source) return { error: `${label} has no DSM or point cloud to check.` };
   set({ busy: `Preparing the surface of ${label}` });
   const id = `${source.kind}-${capture}`.replace(/[^A-Za-z0-9._-]/g, '-').slice(0, 80);
@@ -405,22 +430,45 @@ export interface PipelineTools {
   pdal?: boolean | undefined;
 }
 
-/** The point cloud layers of a project, the sources of a DTM filter. */
-export function cloudLayers(
-  manifest: Pick<ProjectManifest, 'layers'>,
-): { id: string; name: string; capture?: string }[] {
-  return manifest.layers
-    .filter((l) => l.kind === 'pointcloud')
-    .map((l) => ({ id: l.id, name: l.name, ...(l.capture ? { capture: l.capture } : {}) }));
+/** A point cloud the DTM filter lists; `disabledReason` greys it out (a cloud in a local frame). */
+export interface DtmCloud {
+  id: string;
+  name: string;
+  capture?: string;
+  disabledReason?: string;
 }
 
-/** Why the DTM filter cannot run here (no cloud layer, no pipeline pack, no PDAL), or null. */
+/**
+ * The point cloud layers of a project, the sources of a DTM filter. A cloud in a local frame is
+ * listed greyed with the reason, after the ones the filter can read (so the first is one it can).
+ */
+export function cloudLayers(manifest: FrameManifest): DtmCloud[] {
+  const all = manifest.layers
+    .filter((l) => l.kind === 'pointcloud')
+    .map((l): DtmCloud => ({
+      id: l.id,
+      name: l.name,
+      ...(l.capture ? { capture: l.capture } : {}),
+      ...(inLocalFrame(manifest, l) ? { disabledReason: localReason() } : {}),
+    }));
+  return [
+    ...all.filter((c) => c.disabledReason === undefined),
+    ...all.filter((c) => c.disabledReason !== undefined),
+  ];
+}
+
+/**
+ * Why the DTM filter cannot run here (no cloud layer, every cloud in a local frame, no pipeline
+ * pack, no PDAL), or null.
+ */
 export function dtmFilterBlock(
-  manifest: Pick<ProjectManifest, 'layers'>,
+  manifest: FrameManifest,
   tools: PipelineTools | null,
 ): string | null {
-  if (cloudLayers(manifest).length === 0)
+  const clouds = cloudLayers(manifest);
+  if (clouds.length === 0)
     return 'The DTM filter works on a point cloud, and this project has none.';
+  if (clouds.every((c) => c.disabledReason !== undefined)) return noMapToolsReason();
   if (!tools) return 'Checking the processing tools…';
   if (!tools.found)
     return 'The DTM filter needs the processing tools, which are not installed. Install them in Settings, Processing tools.';
@@ -432,6 +480,13 @@ export function dtmFilterBlock(
 /** A DTM from a cloud layer with a filter preset, as a new prepared surface `<capture>-dtm`. */
 export async function runDtmFilter(layer: string, preset: DtmPreset): Promise<void> {
   if (get().busy || get().readOnly) return;
+  // a cloud in a local frame is refused here, not inside the job
+  const manifest = workspace.getState().project?.manifest;
+  const cloud = manifest?.layers.find((l) => l.id === layer);
+  if (manifest && cloud && inLocalFrame(manifest, cloud)) {
+    set({ message: { kind: 'error', text: noMapToolsReason() } });
+    return;
+  }
   set({ busy: 'Filtering the ground', message: null });
   try {
     const err = await run('survey.cleanup', { dtmFilter: { layer, preset } });

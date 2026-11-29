@@ -14,6 +14,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import { isActive, sameFolder } from '../jobs';
 import { jobs, shell } from '../shell';
+import { inLocalFrame, type FrameManifest } from '../tools/localFrame';
 
 export type SurfaceState =
   { kind: 'ready' } | { kind: 'preparing'; pct: number } | { kind: 'missing' } | { kind: 'none' };
@@ -64,10 +65,11 @@ function datesOf(job: JobRecord, layerDate: ReadonlyMap<string, string>): string
 /**
  * Each survey date's surface state, by capture id. `running` may hold any jobs: only the
  * `survey.prepare` jobs still at work count. A date with a kit DSM grid (`kit`) can be prepared
- * too, and reads as preparing while the app converts it.
+ * too, and reads as preparing while the app converts it. A DSM or a cloud in a local frame is no
+ * source: it cannot be made a survey surface, so its date reads as none, not as missing.
  */
 export function surfaceStates(
-  manifest: Pick<ProjectManifest, 'captures' | 'layers'>,
+  manifest: Pick<ProjectManifest, 'captures'> & FrameManifest,
   prepared: readonly HeightTiles[],
   running: readonly JobRecord[],
   kit?: KitDates,
@@ -77,7 +79,10 @@ export function surfaceStates(
   for (const l of manifest.layers) {
     if (!l.capture) continue;
     layerDate.set(l.id, l.capture);
-    if ((l.kind === 'raster' && l.role === 'dsm') || l.kind === 'pointcloud')
+    if (
+      ((l.kind === 'raster' && l.role === 'dsm') || l.kind === 'pointcloud') &&
+      !inLocalFrame(manifest, l)
+    )
       hasSource.add(l.capture);
   }
   for (const d of kit?.dates ?? []) hasSource.add(d);
