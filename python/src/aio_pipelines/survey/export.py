@@ -37,6 +37,13 @@ Every export goes through ``aio_pipelines.export.frame`` (G1's one PROJ pipeline
 CRS, vertical datum, geoid, calibration and units in the file (or a sidecar note for GeoTIFF, LAZ,
 CSV and SHP) and in the outputs' ``suffix`` (``_site-grid_usft`` and so on), which the app puts in
 the default file name.
+
+**A space with a local frame** (a confined-space inspection; 29 Nov 2026) has no map coordinates.
+Measurements made in one export as CSV or DXF in the space's own X, Y, Z, and the file says
+``Local frame of <space>`` (``build_local_frame``); every other format, WGS 84 and an EPSG
+coordinate system are refused with the reason, and so is every other ``what`` of such a space.
+The test is the one of ``spaces.is_local_frame``, so a project whose own frame is local (made by
+dropping an export) behaves as one that holds local spaces.
 """
 
 from __future__ import annotations
@@ -62,7 +69,7 @@ from ..design.model import (
     Points,
     Surface,
 )
-from ..export.frame import EMBEDDED, LINEAR, Frame, build_frame, export_name
+from ..export.frame import EMBEDDED, LINEAR, Frame, build_frame, build_local_frame, export_name
 from ..params import known_keys
 from ..runtime import JobError, Step, StepContext
 
@@ -239,6 +246,71 @@ def _in_project_crs(manifest: dict[str, Any], layer: dict[str, Any], same_origin
     from ..spaces import require_project_frame
 
     require_project_frame(manifest, [layer], "so it cannot be exported", origin=same_origin)
+
+
+_LOCAL_THING = {
+    "surface": "a surface",
+    "ortho": "an orthomosaic",
+    "cloud": "a point cloud",
+    "contours": "contours",
+    "section": "a section",
+}
+
+
+def local_space_of(project: Path, params: dict[str, Any]) -> str | None:
+    """The name of the space with a local frame that the export's subject lies in; None when the
+    subject has map coordinates. Measurements of several spaces, one of them local, are refused:
+    one file holds one frame."""
+    from ..spaces import DEFAULT_SPACE_ID, is_local_frame, require_project_frame, space_name
+
+    if not (project / "manifest.json").is_file():
+        return None
+    manifest = _manifest(project)
+    what = params["what"]
+    if what in ("measurements", "section"):
+        p = project / "survey" / "measurements.json"
+        if not p.is_file():
+            return None  # the export itself says that nothing is saved
+        doc = _read_json(p, "measurements")
+        ms = [m for m in (doc.get("measurements") or []) if isinstance(m, dict)]
+        ids = params.get("measurements")
+        if ids:
+            ms = [m for m in ms if m.get("id") in set(ids)]
+        spaces = list(dict.fromkeys(str(m.get("space") or DEFAULT_SPACE_ID) for m in ms))
+        local = [s for s in spaces if is_local_frame(manifest, {"space": s})]
+        if not local:
+            return None
+        if len(spaces) > 1:
+            raise JobError(
+                "The chosen measurements are in different spaces, each with its own coordinates. "
+                "Export the measurements of one space at a time."
+            )
+        return space_name(manifest, local[0])
+    # a layer of a local frame: the words every job that needs map coordinates refuses it with
+    layer = _manifest_layer(manifest, str(params.get("layer") or ""))
+    if layer is not None and is_local_frame(manifest, layer):
+        require_project_frame(manifest, [layer], "so it cannot be exported")
+    return None
+
+
+def _write_local_csv(path: Path, rows: list[Any], frame: Frame) -> None:
+    """Points of a local frame: X, Y, Z under a header that names them (a survey CSV's northing
+    and easting columns would say what the numbers are not). The note beside the file names the
+    frame."""
+    import csv
+    import io
+
+    from ..export.vector import r
+    from ..runtime import AtomicPath
+
+    unit = frame.meta["unitsId"]
+    buf = io.StringIO()
+    w = csv.writer(buf, lineterminator="\n")
+    w.writerow(["Point", f"X ({unit})", f"Y ({unit})", f"Z ({unit})", "Code"])
+    for p in rows:
+        w.writerow([csv_text(p.id), r(p.x), r(p.y), r(p.z), csv_text(p.code or "")])
+    with AtomicPath(path) as tmp:
+        tmp.write_bytes(buf.getvalue().encode("utf-8"))
 
 
 def _overlay(project: Path, oid: str) -> dict[str, Any]:
@@ -531,7 +603,10 @@ def write_parts(
             ]
         if not rows:
             raise JobError("There are no points to write to the CSV file.")
-        write_points_csv(path, rows, _csv_order(ctx, frame))
+        if frame.kind == "local":
+            _write_local_csv(path, rows, frame)
+        else:
+            write_points_csv(path, rows, _csv_order(ctx, frame))
         counts["rows"] = len(rows)
     else:
         raise JobError(f"{fmt} is not a format for surfaces and designs.")
@@ -1060,6 +1135,11 @@ def export_measurements(ctx: StepContext, params: dict[str, Any], frame: Frame, 
 
     fmt = params["format"]
     ms = _measurements(ctx.project, params.get("measurements"))
+    if frame.kind == "local" and params.get("surface"):
+        raise JobError(
+            f"{frame.meta['crs']}: a space with its own frame has no survey surface to cut the "
+            "measurements from. Export them without a surface."
+        )
     ps = ProjectSurfaces(ctx.project) if params.get("surface") else None
     groups = [[m] for m in ms] if out.folder else [ms]
     files: list[str] = []
@@ -1325,7 +1405,16 @@ class SurveyExport:
     def plan(self, params: dict[str, Any]) -> list[Step]:
         def run(ctx: StepContext) -> dict[str, Any]:
             what, fmt = params["what"], params["format"]
-            frame = build_frame(ctx.project, params["crs"], fmt, params.get("units"))
+            local = local_space_of(ctx.project, params)
+            if local is not None and what != "measurements":
+                raise JobError(
+                    f"{local} has its own local frame and no map coordinates, so {_LOCAL_THING[what]} "
+                    "of it cannot be exported. Its measurements export as CSV or DXF, in local metres."
+                )
+            if local is not None:
+                frame = build_local_frame(local, fmt, params.get("units"), params["crs"])
+            else:
+                frame = build_frame(ctx.project, params["crs"], fmt, params.get("units"))
             dest = Path(params["out"])
             folder = dest.is_dir()
             if folder and what not in ("measurements", "section"):

@@ -27,6 +27,13 @@ Every export states its CRS, vertical datum, geoid, calibration and units (``Fra
 calibration), ``wgs84`` or ``epsg<code>``; ``<heights>`` is left out for project heights, ``ellh``
 for ellipsoidal heights, the geoid id for a geoid and ``cal`` for the calibration's vertical
 adjustment; ``<units>`` is ``m``, ``ft`` or ``usft``.
+
+A fourth frame is never chosen, it follows from the data: ``local`` (:func:`build_local_frame`,
+29 Nov 2026), for what lies in a space with a local frame (a confined-space inspection). Such a
+space has no map coordinates, so nothing is converted: the numbers are the space's own X, Y, Z,
+the file says ``Local frame of <space>`` and its suffix is ``_local_<units>``. Only formats that
+carry no CRS take it (``LOCAL_FORMATS``); a format or a coordinate system that needs a map is
+refused with the reason.
 """
 
 from __future__ import annotations
@@ -58,6 +65,13 @@ GRID_ONLY = frozenset({"dxf", "landxml", "12da"})
 #: Vertical EPSG codes of the geoids that ship in the pack, when the settings name none.
 GEOID_EPSG = {"egm96": 5773, "egm2008": 3855}
 PRODUCT = "Quadrion AI"
+#: Formats that can hold the numbers of a local frame: they carry no CRS and need no map.
+LOCAL_FORMATS = frozenset({"csv", "dxf"})
+FORMAT_WORD = {"geotiff": "GeoTIFF", "geojson": "GeoJSON", "landxml": "LandXML", "12da": "12da"}
+
+
+def format_word(fmt: str) -> str:
+    return FORMAT_WORD.get(fmt, fmt.upper())
 
 
 def unit_of(crs: Any) -> str | None:
@@ -112,6 +126,11 @@ def site_files(project: Path) -> tuple[dict[str, Any], dict[str, Any], dict[str,
     """(manifest CRS, survey settings, the applied calibration or None) of a project."""
     m = read_json(project / "manifest.json", "project manifest") or {}
     crs = m.get("crs")
+    if isinstance(crs, dict) and "local" in crs:
+        raise JobError(
+            "This project has its own local frame and no map coordinates, so it has nothing to export "
+            "in a map coordinate system. Its measurements export as CSV or DXF, in local metres."
+        )
     if not isinstance(crs, dict) or not (isinstance(crs.get("epsg"), int) or isinstance(crs.get("wkt"), str)):
         raise JobError("The project has no coordinate system; set one before exporting survey data.")
     data_crs = {"epsg": crs["epsg"]} if isinstance(crs.get("epsg"), int) else {"wkt": crs["wkt"]}
@@ -171,6 +190,8 @@ class Frame:
         p = self.pipe
         xs = np.asarray(x, dtype=np.float64).ravel() * self.k_h
         ys = np.asarray(y, dtype=np.float64).ravel() * self.k_h
+        if self.kind == "local":
+            return xs, ys
         if p.calibration is not None:
             xs, ys, _ = p.calibration.transform(
                 xs, ys, np.zeros_like(xs), direction=TransformDirection.INVERSE, errcheck=False
@@ -353,6 +374,86 @@ def build_frame(
         wkt=wkt,
         meta=meta,
         suffix=suffix,
+    )
+
+
+class _NoOperation:
+    """The pipeline of a local frame: every number stays as it is stored."""
+
+    calibration = None
+    calibration_id = None
+    operation = "None: the space's own local coordinates, as stored"
+
+    def to_site(self, e: Any, n: Any, z: Any = None) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        x = np.asarray(e, dtype=np.float64)
+        y = np.asarray(n, dtype=np.float64)
+        zz = np.zeros_like(x) if z is None else np.asarray(z, dtype=np.float64)
+        return x, y, zz
+
+
+def local_frame_refusal(space: str, fmt: str, crs: Any) -> str | None:
+    """Why an export of ``fmt`` in ``crs`` cannot hold what lies in the local frame of ``space``;
+    None when it can (CSV or DXF, with no coordinate system chosen)."""
+    reason = f"{space} has its own local frame and no map coordinates"
+    if crs != "site":
+        system = "WGS 84" if crs == "wgs84" else "an EPSG coordinate system"
+        return f"{reason}, so nothing in it can be exported in {system}. Export it in its local frame."
+    if fmt not in LOCAL_FORMATS:
+        return (
+            f"{reason}, so nothing in it can be exported as {format_word(fmt)}. "
+            "Export it as CSV or DXF, in local metres."
+        )
+    return None
+
+
+def build_local_frame(space: str, fmt: str, units: str | None = None, crs: Any = "site") -> Frame:
+    """The frame of an export of what lies in a space with a local frame: no conversion, the
+    space's own X, Y, Z in ``units`` (metres unless chosen), stated as ``Local frame of <space>``.
+    ``crs`` is the coordinate system the request names; anything but ``site`` is refused."""
+    if units is not None and units not in LINEAR:
+        raise JobError(
+            f"Survey files are written in metres, feet (international) or US survey feet, not {units}."
+        )
+    refusal = local_frame_refusal(space, fmt, crs)
+    if refusal:
+        raise JobError(refusal)
+    u = units or "m"
+    words = f"Local frame of {space}"
+    unit_wkt = {
+        "m": 'UNIT["metre",1]',
+        "ft": 'UNIT["foot",0.3048]',
+        "us-ft": 'UNIT["US survey foot",0.304800609601219]',
+    }[u]
+    label = words.replace('"', "'")
+    wkt = f'LOCAL_CS["{label}",LOCAL_DATUM["{label}",0],{unit_wkt},AXIS["X",EAST],AXIS["Y",NORTH]]'
+    pipe = _NoOperation()
+    meta = {
+        "crs": words,
+        "crsKind": "local",
+        "epsg": None,
+        "verticalDatum": "Local heights of the space, as stored",
+        "verticalEpsg": None,
+        "geoid": None,
+        "calibration": None,
+        "units": UNIT_LABEL[u],
+        "unitsId": u,
+        "horizontalUnits": UNIT_LABEL[u],
+        "operation": pipe.operation,
+        "writtenAt": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }
+    return Frame(
+        kind="local",
+        fmt=fmt,
+        pipe=pipe,
+        geographic=False,
+        calibrated=False,
+        units=u,
+        horizontal=u,
+        epsg=None,
+        vertical_epsg=None,
+        wkt=wkt,
+        meta=meta,
+        suffix=f"_local_{UNIT_WORD[u]}",
     )
 
 
