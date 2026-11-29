@@ -96,9 +96,15 @@ export function ImportSummary({
         </p>
       )}
       {!v.known ? (
-        <p className="fly-arrived-quiet" data-testid="import-summary-unknown">
-          {t('fly.summary.unknown')}
-        </p>
+        v.pending ? (
+          <p className="fly-arrived-quiet" role="status" data-testid="import-summary-pending">
+            {t('fly.summary.pending')}
+          </p>
+        ) : (
+          <p className="fly-arrived-quiet" data-testid="import-summary-unknown">
+            {t('fly.summary.unknown')}
+          </p>
+        )
       ) : (
         <>
           <table className="fly-arrived-rows">

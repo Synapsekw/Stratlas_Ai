@@ -209,9 +209,25 @@ describe('What arrived', () => {
     expect(byId('import-summary-show-clouds')).not.toBeNull();
   });
 
+  it('a space whose import is still queued or running says so, not that it ran on older tools', () => {
+    // made ahead of its import: pending, and no summary yet
+    const ahead = {
+      ...space('s-c', 'South tank', INSP_B),
+      source: { kind: 'flyability', inspectionId: INSP_B, pending: true },
+    };
+    open([ahead], 's-c');
+    expect(byId('import-summary-pending')?.textContent).toBe(
+      'This space is still being imported. What arrived is listed here when its import ends.',
+    );
+    expect(byId('import-summary-unknown')).toBeNull();
+    expect(byId('import-summary')?.textContent).not.toContain('older processing tools');
+    expect(byId('import-summary-row-clouds')).toBeNull();
+  });
+
   it('an old project with no summary says only that nothing was recorded', () => {
     open(two, 's-b');
     expect(byId('import-summary-unknown')?.textContent).toBe(t('fly.summary.unknown'));
+    expect(byId('import-summary-pending')).toBeNull();
     expect(byId('import-summary-row-clouds')).toBeNull();
     expect(byId('import-summary-leftout')).toBeNull();
     expect(byId('import-summary-videos-preparing')).toBeNull();

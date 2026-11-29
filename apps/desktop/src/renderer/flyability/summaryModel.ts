@@ -33,6 +33,11 @@ export interface ArrivedRow {
 export interface SummaryView {
   /** False: the import recorded nothing, so no count is shown. */
   known: boolean;
+  /**
+   * The space was made ahead of its import, which is still queued or running: nothing arrived
+   * yet, and that is not an import on older processing tools.
+   */
+  pending: boolean;
   description: string | null;
   rows: ArrivedRow[];
   /** One line per flight read, with its date and duration when the export has them. */
@@ -102,6 +107,7 @@ export function summaryView(
   if (!s)
     return {
       known: false,
+      pending: space.source?.pending === true,
       description,
       rows: [],
       flights: [],
@@ -172,6 +178,7 @@ export function summaryView(
   const leftOut = leftOutLines(s, t);
   return {
     known: true,
+    pending: false,
     description,
     rows,
     flights: (s.flights ?? []).map((f) => flightLine(f, t)),

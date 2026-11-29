@@ -227,6 +227,8 @@ export const enFlyability = {
   'fly.summary.videosPreparing':
     'The videos are being prepared in the background. Each plays once its copy is made.',
   'fly.summary.noVideos': 'No flight video was brought: imports do not bring videos yet.',
+  'fly.summary.pending':
+    'This space is still being imported. What arrived is listed here when its import ends.',
   'fly.summary.unknown':
     'What this import brought was not recorded: it ran on older processing tools.',
   'fly.display.width': 'Line width',
