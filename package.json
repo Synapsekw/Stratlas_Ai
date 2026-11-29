@@ -35,7 +35,9 @@
     "demo:pano": "node tools/demo/pano-dates-demo.mjs",
     "demo:tower": "node tools/demo/tower-demo.mjs",
     "review": "node tools/review-board/server.mjs",
-    "test-board": "node tools/test-board/build.mjs"
+    "test-board": "node tools/test-board/build.mjs",
+    "test-hub:check": "node tools/test-hub/check.mjs",
+    "test-hub:build": "node tools/test-hub/build.mjs"
   },
   "devDependencies": {
     "@commitlint/cli": "^20.0.0",
