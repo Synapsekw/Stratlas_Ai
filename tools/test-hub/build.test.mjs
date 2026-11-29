@@ -799,6 +799,27 @@ describe('the real page and its modules', () => {
     expect(inlineModules(spelled)).not.toMatch(/<\/script/i);
   });
 
+  it('lets no module open a comment in the script element: "<!--" is written apart', () => {
+    // Inside a script element "<!--" followed by "<script" starts a state in which the next
+    // closing tag does not end the element. A module may spell both, in a text and in a
+    // comment; inlined, neither is left as it was, and the text still reads the same.
+    const opener = '<!' + '--';
+    const tag = '<scr' + 'ipt>';
+    const spelled = [
+      real[0],
+      `// a comment that says ${opener} and then ${tag}\n${real[1]}\nexport const OPENER = '${opener} ${tag}';\n`,
+    ];
+    const script = inlineModules(spelled);
+    expect(script).not.toContain(opener);
+    expect(runInNewContext(`${script}\nOPENER`)).toBe(`${opener} ${tag}`);
+    const { model } = modelOf();
+    const html = fillPage(page, model, spelled);
+    expect(html.slice(html.indexOf(EMBED.modelElementId))).not.toContain(opener);
+    expect(tags(html, /<\/script/gi)).toBe(tags(page, /<\/script/gi));
+    // the same modules without that text need no such escape: the test above is about it alone
+    expect(inlineModules(real)).not.toContain(opener);
+  });
+
   it('holds each mark once and asks no other computer for anything', () => {
     for (const mark of [EMBED.model, EMBED.logic, EMBED.fonts])
       expect(page.split(mark)).toHaveLength(2);

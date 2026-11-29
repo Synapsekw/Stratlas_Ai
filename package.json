@@ -37,7 +37,8 @@
     "review": "node tools/review-board/server.mjs",
     "test-board": "node tools/test-board/build.mjs",
     "test-hub:check": "node tools/test-hub/check.mjs",
-    "test-hub:build": "node tools/test-hub/build.mjs"
+    "test-hub:build": "node tools/test-hub/build.mjs",
+    "test-hub:page": "node tools/test-hub/build.mjs --public && node tools/test-hub/page.check.mjs"
   },
   "devDependencies": {
     "@commitlint/cli": "^20.0.0",
