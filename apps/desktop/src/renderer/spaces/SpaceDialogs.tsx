@@ -3,7 +3,7 @@ import { Dialog, Icon, formatBytes, useT } from '@aio/ui';
 import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import '../builder/builder.css';
 import '../shell/removal.css';
-import { deleteSpace, planSpaceDelete, renameSpace } from './spaceActions';
+import { deleteSpace, planSpaceDelete, renameSpace, windowMeasurementsIn } from './spaceActions';
 import { renameProblem } from './spaceModel';
 
 /*
@@ -35,6 +35,7 @@ export function RenameSpaceDialog({
   const [error, setError] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const formId = useId();
+  const takenId = useId();
   const problem = renameProblem(spaces, space.id, name);
   const cancel = () => {
     if (!busy) onClose();
@@ -106,6 +107,7 @@ export function RenameSpaceDialog({
             value={name}
             maxLength={SPACE_NAME_MAX}
             aria-invalid={problem === 'taken'}
+            {...(problem === 'taken' ? { 'aria-describedby': takenId } : {})}
             data-testid="space-rename-input"
             onChange={(e) => {
               setName(e.target.value);
@@ -113,7 +115,7 @@ export function RenameSpaceDialog({
             }}
           />
           {problem === 'taken' && (
-            <span className="bad" role="alert" data-testid="space-rename-taken">
+            <span id={takenId} className="bad" role="alert" data-testid="space-rename-taken">
               {t('fly.space.rename.taken')}
             </span>
           )}
@@ -131,12 +133,20 @@ export function RenameSpaceDialog({
   );
 }
 
-/** The lines of what goes with a space, as the plan counts them; a count of none has no line. */
-export function spaceDeleteLines(plan: RemovalPlan, t: ReturnType<typeof useT>): string[] {
+/**
+ * The lines of what goes with a space, as the plan counts them; a count of none has no line.
+ * `measurements`: the count the window holds, saved or not, which is what leaves it; without it
+ * the plan's count of the file stands.
+ */
+export function spaceDeleteLines(
+  plan: RemovalPlan,
+  t: ReturnType<typeof useT>,
+  measurements: number | null = null,
+): string[] {
   const counts = [
     ['fly.space.delete.layers', plan.layers.length],
     ['fly.space.delete.findings', plan.touches.issues],
-    ['fly.space.delete.measurements', plan.touches.measurements ?? 0],
+    ['fly.space.delete.measurements', measurements ?? plan.touches.measurements ?? 0],
   ] as const;
   return counts.flatMap(([key, count]) => (count > 0 ? [t(key, { count })] : []));
 }
@@ -153,17 +163,22 @@ export function DeleteSpaceDialog({
 }: SpaceDialogProps): ReactElement {
   const t = useT();
   const [plan, setPlan] = useState<RemovalPlan | null>(null);
+  /** The space's measurements in the window when the plan came, the unsaved ones too. */
+  const [measured, setMeasured] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
   const spaceId = space.id;
   useEffect(() => {
     let live = true;
-    void planSpaceDelete(spaceId).then(
+    void planSpaceDelete(spaceId, projectId).then(
       (r) => {
         if (!live) return;
         if (typeof r === 'string') setError(r);
-        else setPlan(r);
+        else {
+          setMeasured(windowMeasurementsIn(projectId, spaceId));
+          setPlan(r);
+        }
       },
       (e: unknown) => {
         if (live) setError(e instanceof Error ? e.message : '');
@@ -172,7 +187,7 @@ export function DeleteSpaceDialog({
     return () => {
       live = false;
     };
-  }, [spaceId]);
+  }, [spaceId, projectId]);
   const refused = plan?.refused ?? null;
   /** The plan could not be worked out: the error and Close, nothing to confirm. */
   const unplanned = plan === null && error !== null;
@@ -198,7 +213,7 @@ export function DeleteSpaceDialog({
     if (active === null || !root.contains(active) || active.matches(':disabled'))
       cancelRef.current?.focus();
   }, [closeOnly, busy]);
-  const lines = plan && refused === null ? spaceDeleteLines(plan, t) : [];
+  const lines = plan && refused === null ? spaceDeleteLines(plan, t, measured) : [];
   return (
     <Dialog
       open
@@ -268,16 +283,19 @@ export function DeleteSpaceDialog({
       )}
       {plan && refused === null && (
         <>
-          <p id="space-delete-body" className="help" style={{ marginTop: 0 }}>
-            {t('fly.space.delete.body')}
-          </p>
-          {lines.length > 0 && (
-            <ul className="rm-list" data-testid="space-delete-lines">
-              {lines.map((l) => (
-                <li key={l}>{l}</li>
-              ))}
-            </ul>
-          )}
+          {/* the dialog is described by the sentence and by the counts of what goes */}
+          <div id="space-delete-body">
+            <p className="help" style={{ marginTop: 0 }}>
+              {t('fly.space.delete.body')}
+            </p>
+            {lines.length > 0 && (
+              <ul className="rm-list" data-testid="space-delete-lines">
+                {lines.map((l) => (
+                  <li key={l}>{l}</li>
+                ))}
+              </ul>
+            )}
+          </div>
           {plan.files.length > 0 && plan.bytes > 0 && (
             <p className="mono small" data-testid="space-delete-space">
               {t('remove.space', { size: formatBytes(plan.bytes) })}

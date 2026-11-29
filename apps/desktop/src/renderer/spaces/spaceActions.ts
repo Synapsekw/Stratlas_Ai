@@ -1,6 +1,7 @@
-import { issueSaver } from '@aio/annotate';
+import { issueEditor, issueSaver } from '@aio/annotate';
 import {
   spaceOfIssue,
+  type Issue,
   type ProjectManifest,
   type RemovalPlan,
   type RemoveTarget,
@@ -10,7 +11,7 @@ import { workspace } from '@aio/workspace';
 import type { Res } from '../bridge';
 import { bridge } from '../shell';
 import { removal } from '../shell/removal';
-import { dropSpaceMeasurements, writesSettled } from '../survey/measureStore';
+import { dropSpaceMeasurements, measureStore, writesSettled } from '../survey/measureStore';
 import { typedSpaceName } from './spaceModel';
 
 /*
@@ -29,6 +30,8 @@ export interface SpacePorts {
   removeNow: (targets: RemoveTarget[], shown: RemovalPlan) => Promise<string | null>;
   /** Let the window's own writes of issues and measurements land before main rewrites them. */
   settle: (projectId: string) => Promise<void>;
+  /** Undo and Redo of issues forget every step that touches an issue `gone` names. */
+  forget: (gone: (issue: Issue) => boolean) => void;
 }
 
 const appPorts: SpacePorts = {
@@ -39,6 +42,9 @@ const appPorts: SpacePorts = {
   settle: async (projectId) => {
     await issueSaver.flush();
     await writesSettled(projectId);
+  },
+  forget: (gone) => {
+    issueEditor.forget(gone);
   },
 };
 
@@ -75,9 +81,34 @@ export async function renameSpace(
   return null;
 }
 
-/** What would go with a space: the plan (a refused one too), else why none could be made. */
-export function planSpaceDelete(spaceId: string): Promise<RemovalPlan | string> {
+/**
+ * What would go with a space: the plan (a refused one too), else why none could be made. The
+ * window's own writes land first (a finding still inside the saver's wait, a save of measurements
+ * under way), so main counts the files as they are about to be.
+ */
+export async function planSpaceDelete(
+  spaceId: string,
+  projectId: string | null = openProjectId(),
+): Promise<RemovalPlan | string> {
+  if (projectId !== null) {
+    try {
+      await ports.settle(projectId);
+    } catch {
+      // a write that failed has said so where it is shown; the plan counts what is on disk
+    }
+  }
   return ports.planOf([{ space: spaceId }]);
+}
+
+/**
+ * The measurements of a space as the window holds them, saved or not: the ones a delete of the
+ * space takes away (`dropSpaceMeasurements`). null when the window holds another project's, so
+ * the count main made of the file stands.
+ */
+export function windowMeasurementsIn(projectId: string, spaceId: string): number | null {
+  const s = measureStore.getState();
+  if (s.projectId !== projectId) return null;
+  return s.file.measurements.filter((m) => m.space === spaceId).length;
 }
 
 /**
@@ -106,6 +137,11 @@ export async function deleteSpace(
   );
   const failed = await ports.removeNow([{ space: space.id }], shown);
   if (failed !== null) return failed;
+  // Undo and Redo must not bring a finding of the space back (it would be saved again, outside
+  // every space and without its pictures): also one deleted earlier, which is in no list now
+  ports.forget(
+    (i) => gone.has(i.id) || (manifest !== null && spaceOfIssue(manifest, i) === space.id),
+  );
   if (openProjectId() === projectId) {
     const ws = workspace.getState();
     if (gone.size > 0) {

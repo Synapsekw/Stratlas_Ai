@@ -120,6 +120,8 @@ const PLAN: RemovalPlan = {
   bytes: 2048,
   touches: { issues: 2, walkPins: 0, measurements: 1 },
 };
+/** What Undo and Redo were told to forget, as the tests of each delete read it. */
+const forgotten: ((issue: Issue) => boolean)[] = [];
 /** Main, faked: the calls it got, and answers a test can replace. */
 function fakeMain(over: Partial<SpacePorts> = {}) {
   const log: unknown[][] = [];
@@ -153,6 +155,9 @@ function fakeMain(over: Partial<SpacePorts> = {}) {
     settle: (projectId) => {
       log.push(['settle', projectId]);
       return Promise.resolve();
+    },
+    forget: (gone) => {
+      forgotten.push(gone);
     },
     ...over,
   };
@@ -202,6 +207,7 @@ beforeEach(() => {
   document.body.append(host);
   activeSpace().setState({ byProject: {} });
   clearToasts();
+  forgotten.length = 0;
   saver.schedule.mockClear();
   saver.flush.mockClear();
 });
@@ -447,6 +453,21 @@ describe('the crumb: Rename', () => {
     expect(toasts()).toEqual(['Renamed to Boiler 3.']);
   });
 
+  it('the name-taken message describes the field', () => {
+    fakeMain();
+    open(two);
+    render();
+    pick('crumb-space-rename');
+    type(q('space-rename-input'), 'tank S-B');
+    const field = q('space-rename-input');
+    const said = q('space-rename-taken');
+    expect(said?.id).toBeTruthy();
+    expect(field?.getAttribute('aria-describedby')).toBe(said?.id);
+    // gone with the problem
+    type(q('space-rename-input'), 'Another');
+    expect(q('space-rename-input')?.hasAttribute('aria-describedby')).toBe(false);
+  });
+
   it('a name another space has is refused before main is asked', () => {
     const log = fakeMain();
     open(two);
@@ -516,7 +537,11 @@ describe('the crumb: Delete space', () => {
     onB();
     pick('crumb-space-delete');
     await settle();
-    expect(log).toEqual([['plan', [{ space: 's-b' }]]]);
+    // the window's own writes land before main counts the files
+    expect(log).toEqual([
+      ['settle', 'p1'],
+      ['plan', [{ space: 's-b' }]],
+    ]);
     expect(q('space-delete-title')?.textContent).toBe('Delete Tank s-b?');
     expect(q('space-delete-dialog')?.textContent).toContain(
       'The space goes with everything in it. Its files move to the project trash.',
@@ -538,10 +563,15 @@ describe('the crumb: Delete space', () => {
       q('space-delete-confirm')?.click();
     });
     await settle();
-    expect(log.slice(1)).toEqual([
+    expect(log.slice(2)).toEqual([
       ['settle', 'p1'],
       ['remove', [{ space: 's-b' }], PLAN],
     ]);
+    // Undo and Redo forget the findings of the space, and only those
+    expect(forgotten).toHaveLength(1);
+    expect(
+      ['f-a', 'f-b1', 'f-b2'].filter((id) => forgotten[0]?.(issue(id, id === 'f-a' ? 'la' : 'lb'))),
+    ).toEqual(['f-b1', 'f-b2']);
     // one space is left: no dialog, and the crumb shows the space that stays, untouched
     expect(q('space-delete-dialog')).toBeNull();
     expect(q('crumb-space')?.textContent).toContain('Tank s-a');
@@ -551,6 +581,93 @@ describe('the crumb: Delete space', () => {
     expect(saver.schedule).not.toHaveBeenCalled();
     expect(JSON.parse(measureStore.getState().savedText)).toEqual(measureStore.getState().file);
     expect(toasts()).toEqual(['Deleted Tank s-b.']);
+  });
+
+  it('a measurement not saved yet is counted: the dialog lists what leaves the window', async () => {
+    fakeMain();
+    onB();
+    // made in s-b since the last save: the file on disk, which main counts, does not hold it
+    const s = measureStore.getState();
+    measureStore.setState({
+      file: { ...s.file, measurements: [...s.file.measurements, measurement('m-b2', 's-b')] },
+    });
+    pick('crumb-space-delete');
+    await settle();
+    expect(
+      [...(q('space-delete-lines')?.querySelectorAll('li') ?? [])].map((li) => li.textContent),
+    ).toEqual(['1 dataset', '2 findings', '2 measurements']);
+  });
+
+  it('the dialog is described by the sentence and by the counts of what goes', async () => {
+    fakeMain();
+    onB();
+    pick('crumb-space-delete');
+    await settle();
+    const dialog = document.body.querySelector('[role="alertdialog"]');
+    const described = document.getElementById(dialog?.getAttribute('aria-describedby') ?? '');
+    expect(described?.textContent).toContain('The space goes with everything in it.');
+    expect(described?.textContent).toContain('2 findings');
+    expect(described?.textContent).toContain('1 measurement');
+  });
+
+  it('with a tool open Delete says to finish it first and asks nothing', async () => {
+    const log = fakeMain();
+    onB();
+    setSpaceBusyProbe(() => 'measure');
+    pick('crumb-space-delete');
+    await settle();
+    expect(q('space-delete-dialog')).toBeNull();
+    expect(log).toEqual([]);
+    expect(toasts()).toEqual([
+      'A tool is open in this space. Finish or close it, then switch space.',
+    ]);
+    // the tool is closed: Delete asks as before
+    setSpaceBusyProbe(null);
+    pick('crumb-space-delete');
+    await settle();
+    expect(q('space-delete-dialog')).not.toBeNull();
+  });
+
+  it('a finding deleted earlier in the space is forgotten by Undo too', async () => {
+    fakeMain();
+    onB();
+    // f-b2 was deleted in the window before the space goes: it is in no list, only in Undo
+    workspace.setState({ issues: workspace.getState().issues.filter((i) => i.id !== 'f-b2') });
+    pick('crumb-space-delete');
+    await settle();
+    act(() => {
+      q('space-delete-confirm')?.click();
+    });
+    await settle();
+    expect(forgotten[0]?.(issue('f-b2', 'lb'))).toBe(true);
+    expect(forgotten[0]?.(issue('f-a', 'la'))).toBe(false);
+  });
+
+  it('after the only listed space is deleted focus goes to the project crumb, not the page', async () => {
+    fakeMain({
+      removeNow: () => {
+        const m = workspace.getState().project?.manifest;
+        if (m) workspace.getState().replaceManifest({ ...m, layers: [], spaces: [] });
+        return Promise.resolve(null);
+      },
+    });
+    const project = document.createElement('button');
+    project.dataset.testid = 'crumb-project';
+    document.body.append(project);
+    workspace.setState({
+      project: { id: 'p1', root: 'x', manifest: oneListed },
+      issues: [],
+    } as never);
+    render();
+    pick('crumb-space-delete');
+    await settle();
+    act(() => {
+      q('space-delete-confirm')?.click();
+    });
+    await settle();
+    expect(q('space-delete-dialog')).toBeNull();
+    expect(q('crumb-space')).toBeNull();
+    expect(document.activeElement).toBe(project);
   });
 
   it('Cancel deletes nothing', async () => {

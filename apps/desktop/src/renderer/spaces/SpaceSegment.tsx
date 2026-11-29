@@ -14,7 +14,7 @@ import './outsideFeed';
 import './selectionScope';
 import { DeleteSpaceDialog, RenameSpaceDialog } from './SpaceDialogs';
 import { crumbShown, spaceEditable } from './spaceModel';
-import { switchSpace } from './switchGuard';
+import { spaceBusy, switchSpace } from './switchGuard';
 
 /** The name the crumb shows: the space's own, or "Outside the spaces" for the implicit `main`. */
 export function spaceLabel(space: Pick<Space, 'id' | 'name'>): string {
@@ -48,6 +48,10 @@ export function SpaceSegment(): ReactElement | null {
   const closeDialog = () => {
     setDialog(null);
   };
+  // focus goes back to the crumb; when the only listed space was deleted the crumb is gone, and
+  // the project crumb beside it takes focus instead of the page
+  const focusBack = () =>
+    button.current ?? document.querySelector<HTMLElement>('[data-testid="crumb-project"]');
   // a dialog outlives the crumb (deleting the only listed space leaves none, and no crumb), so it
   // is drawn beside the crumb, never inside it
   const asked = dialog?.projectId === projectId ? dialog : null;
@@ -58,14 +62,14 @@ export function SpaceSegment(): ReactElement | null {
         space={asked.space}
         spaces={spaces}
         onClose={closeDialog}
-        returnTo={() => button.current}
+        returnTo={focusBack}
       />
     ) : (
       <DeleteSpaceDialog
         projectId={projectId}
         space={asked.space}
         onClose={closeDialog}
-        returnTo={() => button.current}
+        returnTo={focusBack}
       />
     );
   if (!crumbShown(project.manifest)) return <>{dialogs}</>;
@@ -114,6 +118,12 @@ export function SpaceSegment(): ReactElement | null {
           danger: true,
           testId: 'crumb-space-delete',
           onSelect: () => {
+            // a tool open in this space would go on over another space's frame: it is finished
+            // or closed first, as for a switch
+            if (spaceBusy() !== null) {
+              toast(t('fly.space.busy'), { id: 'space-busy' });
+              return;
+            }
             setDialog({ kind: 'delete', projectId, space });
           },
         },
