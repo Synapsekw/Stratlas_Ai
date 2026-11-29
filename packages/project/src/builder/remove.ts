@@ -1,4 +1,5 @@
 import {
+  MEASUREMENTS_FILE,
   TILESETS_FILE,
   TRASH_SCHEMA,
   WALKS_DIR,
@@ -11,13 +12,15 @@ import { lstat, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { renameWhenFree, type RenameOptions } from '../import/rename';
 import { updateManifestFile } from './manifestFile';
-import { planRemoval, type PlanOptions } from './removePlan';
+import { planRemovalDetailed, type PlanOptions } from './removePlan';
 import { freeTrashEntry, HELD_NOTE, HELD_PREFIX, TRASH_DIR } from './trash';
 
 /*
  * Removing (delete and start over, spec "Removing"): plan again from disk, write `removed.json` and
  * the in-progress note into a `held-` trash entry, move every file into it, rewrite `tilesets.json`
  * (a copy goes first), save the manifest once, drop the note and give the entry its stamped name.
+ * A removed space also takes its findings out of `issues.json` and its saved measurements out of
+ * `survey/measurements.json`, each rewritten like `tilesets.json` with a copy in the entry first.
  * When a move is refused, the moves made come back and nothing changed; when the save fails, the
  * side file and the files come back; when the way back is refused too, the files stay in the held
  * entry with `removed.json` and the error says where.
@@ -104,7 +107,7 @@ export async function removeItems(
   now: () => Date = () => new Date(),
   o: RemoveOptions = {},
 ): Promise<RemoveResult> {
-  const plan = await planRemoval(root, targets, o);
+  const { plan, gone } = await planRemovalDetailed(root, targets, o);
   if (plan.refused !== undefined) throw new Error(plan.refused);
   const first = targets[0];
   if (first === undefined) throw new Error('Nothing to remove.');
@@ -113,7 +116,12 @@ export async function removeItems(
     ...(o.sleep ? { sleep: o.sleep } : {}),
     ...(o.platform ? { platform: o.platform } : {}),
   };
-  const rewrite = plan.tilesets.length > 0;
+  /** The record files a removed space's findings and measurements are taken out of. */
+  const records: { rel: string; key: string; ids: ReadonlySet<string> }[] = [
+    { rel: 'issues.json', key: 'issues', ids: new Set(gone.issues) },
+    { rel: MEASUREMENTS_FILE, key: 'measurements', ids: new Set(gone.measurements) },
+  ].filter((r) => r.ids.size > 0);
+  const rewrite = plan.tilesets.length > 0 || records.length > 0;
   const only = plan.files.length === 1 ? (plan.files[0] ?? '') : '';
   // a walk alone keeps the walk entry layout (`<stamp>-<walk id>/`), whichever channel removes it
   const onlyWalk =
@@ -202,7 +210,7 @@ export async function removeItems(
     }
     // a walk's entry is its folder, moved as one: the record follows it at once
     if (flat && entry !== null && moved.length > 0) await writeRecord(entry);
-    if (rewrite && entry !== null) {
+    if (plan.tilesets.length > 0 && entry !== null) {
       const file = join(root, TILESETS_FILE);
       const text = await readFile(file, 'utf8');
       await writeFile(join(entry, TILESETS_FILE), text);
@@ -214,12 +222,26 @@ export async function removeItems(
       );
       await writeFile(file, `${JSON.stringify({ ...doc, entries }, null, 2)}\n`);
     }
+    if (entry !== null)
+      for (const r of records) {
+        const file = join(root, ...r.rel.split('/'));
+        const text = await readFile(file, 'utf8');
+        const copy = join(entry, ...r.rel.split('/'));
+        await mkdir(dirname(copy), { recursive: true });
+        await writeFile(copy, text);
+        sides.push({ file, text });
+        const doc = JSON.parse(text) as Record<string, unknown>;
+        const list = Array.isArray(doc[r.key]) ? (doc[r.key] as { id?: unknown }[]) : [];
+        const left = list.filter((x) => typeof x.id !== 'string' || !r.ids.has(x.id));
+        await writeFile(file, `${JSON.stringify({ ...doc, [r.key]: left }, null, 2)}\n`);
+      }
   } catch (e) {
     return fail(e);
   }
 
   const layerIds = new Set(plan.layers.map((l) => l.id));
   const captureIds = new Set(plan.captures);
+  const spaceIds = new Set((plan.spaces ?? []).map((sp) => sp.id));
   let manifest: ProjectManifest;
   try {
     const r = await updateManifestFile(root, (m) => ({
@@ -227,6 +249,9 @@ export async function removeItems(
         ...m,
         layers: m.layers.filter((l) => !layerIds.has(l.id)),
         captures: m.captures.filter((c) => !captureIds.has(c.id)),
+        ...(spaceIds.size > 0 && m.spaces
+          ? { spaces: m.spaces.filter((sp) => !spaceIds.has(sp.id)) }
+          : {}),
       },
     }));
     manifest = r.manifest;

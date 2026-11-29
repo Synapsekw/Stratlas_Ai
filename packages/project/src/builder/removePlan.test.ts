@@ -18,6 +18,7 @@ import {
   namesAny,
   ownedPaths,
   planRemoval,
+  planRemovalDetailed,
   valuesUnder,
 } from './removePlan';
 
@@ -392,6 +393,148 @@ describe('planRemoval', () => {
     } finally {
       await rm(outside, { recursive: true, force: true });
     }
+  });
+});
+
+describe('removing a space', () => {
+  /**
+   * Two spaces made by an Inspector import, each with a cloud and its finding photos; three
+   * findings (two of space one, one of them on a layer that is gone already) and one of space two;
+   * a measurement in each space and one outside them.
+   */
+  const twoSpaces = async () => {
+    const m = await readManifestFile(root);
+    const space = (id: string, name: string, inspectionId: string) => ({
+      id,
+      name,
+      crs: { local: 'flyability' },
+      origin: [0, 0, 0] as [number, number, number],
+      source: { kind: 'flyability' as const, inspectionId },
+    });
+    const cloud = (id: string, sp: string): Layer => ({
+      kind: 'pointcloud',
+      id,
+      name: id,
+      visible: true,
+      src: { path: `imports/flyability/${sp}/${id}.copc.laz` },
+      format: 'copc',
+      space: sp,
+    });
+    await writeManifestFile(root, {
+      ...m,
+      spaces: [space('fly-1', 'Tank 1', 'insp-1'), space('fly-2', 'Tank 2', 'insp-2')],
+      layers: [
+        ...m.layers,
+        cloud('cloud-1', 'fly-1'),
+        { ...photos('finds-1', ['imports/flyability/fly-1/photos/a.jpg']), space: 'fly-1' },
+        cloud('cloud-2', 'fly-2'),
+      ],
+    });
+    for (const f of [
+      'imports/flyability/fly-1/cloud-1.copc.laz',
+      'imports/flyability/fly-1/photos/a.jpg',
+      'imports/flyability/fly-2/cloud-2.copc.laz',
+    ])
+      await put(f);
+    await put(
+      'issues.json',
+      JSON.stringify({
+        schema: 'aio.issues/1',
+        issues: [
+          { id: 'i-a', sightings: [{ on: 'image', layer: 'photos-a' }] },
+          { id: 'f-1', sightings: [{ on: 'image', layer: 'finds-1' }] },
+          // its layer was deleted earlier: the space recorded on it keeps it in space one
+          { id: 'f-2', space: 'fly-1', sightings: [{ on: 'image', layer: 'gone' }] },
+          { id: 'f-3', sightings: [{ on: 'scene', layer: 'cloud-2' }] },
+        ],
+      }),
+    );
+    await put(
+      'survey/measurements.json',
+      JSON.stringify({
+        schema: 'aio.measurements/1',
+        measurements: [{ id: 'm-1', space: 'fly-1' }, { id: 'm-2', space: 'fly-2' }, { id: 'm-3' }],
+      }),
+    );
+  };
+
+  it('a space is removed with its layers; its findings are counted', async () => {
+    await twoSpaces();
+    const p = await planRemoval(root, [{ space: 'fly-1' }]);
+    expect(p.refused).toBeUndefined();
+    expect(p.spaces).toEqual([{ id: 'fly-1', name: 'Tank 1' }]);
+    expect(ids(p.layers)).toEqual(['cloud-1', 'finds-1']);
+    expect(p.layers.every((l) => JSON.stringify(l.why) === '{"filedUnder":"fly-1"}')).toBe(true);
+    expect([...p.files].sort()).toEqual([
+      'imports/flyability/fly-1/cloud-1.copc.laz',
+      'imports/flyability/fly-1/photos/a.jpg',
+    ]);
+    // both findings of the space, also the one whose layer went earlier; the measurement made in it
+    expect(p.touches).toEqual({ issues: 2, walkPins: 0, measurements: 1 });
+  });
+
+  it('says which findings and measurements go with the space', async () => {
+    await twoSpaces();
+    const d = await planRemovalDetailed(root, [{ space: 'fly-1' }]);
+    expect(d.gone).toEqual({ issues: ['f-1', 'f-2'], measurements: ['m-1'] });
+    // a layer removed on its own keeps its findings, as before
+    const layer = await planRemovalDetailed(root, [{ layer: 'cloud-2' }]);
+    expect(layer.gone).toEqual({ issues: [], measurements: [] });
+    expect(layer.plan.touches).toEqual({ issues: 1, walkPins: 0 });
+    expect(layer.plan.spaces).toBeUndefined();
+  });
+
+  it('an empty space is removed alone', async () => {
+    await twoSpaces();
+    const m = await readManifestFile(root);
+    await writeManifestFile(root, {
+      ...m,
+      spaces: [
+        ...(m.spaces ?? []),
+        { id: 'fly-3', name: 'Tank 3', crs: { local: 'flyability' }, origin: [0, 0, 0] },
+      ],
+    });
+    const p = await planRemoval(root, [{ space: 'fly-3' }]);
+    expect(p.refused).toBeUndefined();
+    expect(p.spaces).toEqual([{ id: 'fly-3', name: 'Tank 3' }]);
+    expect(p.layers).toEqual([]);
+    expect(p.files).toEqual([]);
+    expect(p.touches).toEqual({ issues: 0, walkPins: 0, measurements: 0 });
+  });
+
+  it('refuses while an Inspector import still fills the space', async () => {
+    await twoSpaces();
+    const job = (params: Record<string, unknown>, status = 'running') => ({
+      id: 'j1',
+      pipeline: 'flyability.import',
+      status,
+      params,
+    });
+    // by the space the job was given, and by the inspection the space was made for
+    for (const params of [
+      { inspections: [{ id: 'other' }], spaces: { other: 'fly-1' } },
+      { inspections: [{ id: 'insp-1' }] },
+    ]) {
+      const p = await planRemoval(root, [{ space: 'fly-1' }], { jobs: [job(params)] });
+      expect(p.refused).toBe(
+        'The Inspector import into "Tank 1" is still running. Cancel it first.',
+      );
+    }
+    // an import of another space, or one that has ended, does not stand in the way
+    expect(
+      (
+        await planRemoval(root, [{ space: 'fly-1' }], {
+          jobs: [job({ inspections: [{ id: 'insp-2' }] })],
+        })
+      ).refused,
+    ).toBeUndefined();
+    expect(
+      (
+        await planRemoval(root, [{ space: 'fly-1' }], {
+          jobs: [job({ inspections: [{ id: 'insp-1' }] }, 'failed')],
+        })
+      ).refused,
+    ).toBeUndefined();
   });
 });
 

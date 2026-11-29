@@ -17,6 +17,7 @@ import {
   type RemovalPlan,
   type RemoveTarget,
   type RemoveWhy,
+  type Space,
 } from '@aio/schema';
 import { createHash } from 'node:crypto';
 import { lstat, readdir, readFile, realpath, stat } from 'node:fs/promises';
@@ -31,6 +32,8 @@ import { walkFolder, walkIdOfRecord } from './walkPaths';
  * `photogrammetry/<run>/run.json`, `change/*.json`, `tilesets.json`, `survey/surfaces/<id>/tiles.json`,
  * `detections/*.json`, `issues.json`, `volumes.json`, `survey/qa/` and `survey/measurements.json`.
  * The set grows to a fixed point; issues, walk pins and measurements are kept and only counted.
+ * A space is the exception (29 Nov 2026): it goes with everything in it, so the findings and the
+ * saved measurements of a removed space go too (`planRemovalDetailed` names them).
  * Pure data: the dialog shows it and `removeItems` plans again from disk before it moves anything.
  */
 
@@ -66,6 +69,7 @@ const JOB_WORDS: Readonly<Record<string, string>> = {
   'change.raster': 'Comparing the imagery',
   'change.surface': 'Comparing the surfaces',
 };
+const INSPECTOR_IMPORT = 'flyability.import';
 /** Never moved, whatever names them. */
 const NEVER = ['manifest.json', TRASH_DIR, 'assets', 'journal'];
 
@@ -286,6 +290,7 @@ interface Project {
   surfaces: { id: string; layer?: string | undefined; of?: string | undefined }[];
   detections: { path: string; layer?: string | undefined }[];
   issues: unknown[];
+  measurements: unknown[];
 }
 
 async function readProject(root: string): Promise<Project> {
@@ -338,7 +343,10 @@ async function readProject(root: string): Promise<Project> {
     detections.push({ path: `detections/${f}`, layer: str(doc?.layer) });
   }
   const issues = asArray(asRecord(await readJson(join(root, 'issues.json')))?.issues);
-  return { runs, changes, tilesets, surfaces, detections, issues };
+  const measurements = asArray(
+    asRecord(await readJson(abs(root, MEASUREMENTS_FILE)))?.measurements,
+  );
+  return { runs, changes, tilesets, surfaces, detections, issues, measurements };
 }
 
 async function captureKeptBy(root: string, id: string): Promise<KeptCapture['by'] | null> {
@@ -363,12 +371,38 @@ async function leadsOutside(root: string, realRoot: string, rel: string): Promis
   return r === '' || r.startsWith('..') || isAbsolute(r);
 }
 
+/** What a removed space takes out of the project's record files, by id. */
+export interface RemovedRecords {
+  /** Issues of a removed space (`issues.json`). */
+  issues: string[];
+  /** Saved measurements made in a removed space (`survey/measurements.json`). */
+  measurements: string[];
+}
+
+export interface DetailedRemovalPlan {
+  plan: RemovalPlan;
+  /** Empty unless the plan removes a space. */
+  gone: RemovedRecords;
+}
+
 export async function planRemoval(
   root: string,
   targets: readonly RemoveTarget[],
   o: PlanOptions = {},
 ): Promise<RemovalPlan> {
-  const refuse = (why: string): RemovalPlan => ({ ...emptyRemovalPlan(), refused: why });
+  return (await planRemovalDetailed(root, targets, o)).plan;
+}
+
+/** `planRemoval`, and the records a removed space takes along (`removeItems` deletes them). */
+export async function planRemovalDetailed(
+  root: string,
+  targets: readonly RemoveTarget[],
+  o: PlanOptions = {},
+): Promise<DetailedRemovalPlan> {
+  const refuse = (why: string): DetailedRemovalPlan => ({
+    plan: { ...emptyRemovalPlan(), refused: why },
+    gone: { issues: [], measurements: [] },
+  });
   if (o.readOnly !== undefined) return refuse(o.readOnly);
   const m = await readManifestFile(root);
   const pf = await readProject(root);
@@ -378,6 +412,8 @@ export async function planRemoval(
   const changeWhy = new Map<string, RemoveWhy>();
   const captures: string[] = [];
   const keptCaptures: KeptCapture[] = [];
+  /** The spaces asked for, in the order asked. */
+  const spaces = new Map<string, Space>();
   const take = (id: string, why: RemoveWhy) => {
     if (!byId.has(id) || layerWhy.has(id)) return false;
     layerWhy.set(id, why);
@@ -396,10 +432,11 @@ export async function planRemoval(
     } else if ('space' in t) {
       if (t.space === DEFAULT_SPACE_ID)
         return refuse("The project's own space cannot be deleted. Delete its datasets instead.");
-      if (!(m.spaces ?? []).some((s) => s.id === t.space))
-        return refuse(`There is no space "${t.space}" in this project.`);
-      // the plan of a listed space (its layers, findings and measurements) is not built yet
-      return refuse('Deleting a space is not part of this build yet.');
+      const space = (m.spaces ?? []).find((s) => s.id === t.space);
+      if (!space) return refuse(`There is no space "${t.space}" in this project.`);
+      spaces.set(space.id, space);
+      // a space goes with everything in it
+      for (const l of m.layers) if (l.space === space.id) take(l.id, { filedUnder: space.id });
     } else {
       if (!m.captures.some((c) => c.id === t.capture))
         return refuse(`There is no survey date "${t.capture}" in this project.`);
@@ -473,6 +510,22 @@ export async function planRemoval(
   }
   for (const j of o.jobs ?? []) {
     if (!LIVE.has(j.status)) continue;
+    // an Inspector import that still fills a space: by the space it was given, or by the
+    // inspection the space was made for
+    if (j.pipeline === INSPECTOR_IMPORT && spaces.size > 0) {
+      const given = new Set(
+        Object.values(asRecord(j.params.spaces) ?? {}).filter((x) => typeof x === 'string'),
+      );
+      const reads = new Set(
+        asArray(j.params.inspections).flatMap((i) => str(asRecord(i)?.id) ?? []),
+      );
+      const hit = [...spaces.values()].find(
+        (s) =>
+          given.has(s.id) || (s.source?.kind === 'flyability' && reads.has(s.source.inspectionId)),
+      );
+      if (hit)
+        return refuse(`The Inspector import into "${hit.name}" is still running. Cancel it first.`);
+    }
     const words = JOB_WORDS[j.pipeline] ?? `The ${j.pipeline} job`;
     const run = str(j.params.run);
     if (run !== undefined && runIds.has(run))
@@ -564,14 +617,35 @@ export async function planRemoval(
         : 0),
     0,
   );
-  const issues = pf.issues.filter((i) =>
-    asArray(asRecord(i)?.sightings).some((s) => {
-      const id = str(asRecord(s)?.layer);
-      return id !== undefined && layerIds.has(id);
-    }),
+  /** The space of an issue as `spaceOfIssue` reads it, on the project as it is before the removal. */
+  const spaceOf = (issue: unknown): string => {
+    const r = asRecord(issue);
+    for (const s of asArray(r?.sightings)) {
+      const layer = byId.get(str(asRecord(s)?.layer) ?? '');
+      if (layer) return layer.space ?? DEFAULT_SPACE_ID;
+    }
+    const kept = str(r?.space);
+    return kept !== undefined && (m.spaces ?? []).some((s) => s.id === kept)
+      ? kept
+      : DEFAULT_SPACE_ID;
+  };
+  const goneIssues = pf.issues.filter((i) => spaces.has(spaceOf(i)));
+  const goneMeasurements = pf.measurements.filter((x) => {
+    const sp = str(asRecord(x)?.space);
+    return sp !== undefined && spaces.has(sp);
+  });
+  // the findings that go with a space, and those kept that were seen on a removed layer
+  const issues = pf.issues.filter(
+    (i) =>
+      goneIssues.includes(i) ||
+      asArray(asRecord(i)?.sightings).some((s) => {
+        const id = str(asRecord(s)?.layer);
+        return id !== undefined && layerIds.has(id);
+      }),
   ).length;
+  const idsOf = (list: unknown[]) => list.flatMap((x) => str(asRecord(x)?.id) ?? []);
   const dateOf = (id?: string) => m.captures.find((c) => c.id === id)?.date ?? id ?? '';
-  return {
+  const plan: RemovalPlan = {
     ...emptyRemovalPlan(),
     layers: removed.map((l) => ({
       id: l.id,
@@ -596,12 +670,20 @@ export async function planRemoval(
     detections,
     jobs: jobs.map((j) => j.id),
     captures,
+    ...(spaces.size > 0
+      ? { spaces: [...spaces.values()].map((s) => ({ id: s.id, name: s.name })) }
+      : {}),
     keptCaptures,
     keptOutside: pf.runs
       .filter((r) => runIds.has(r.id))
       .flatMap((r) => asStrings(r.source?.folders)),
     files,
     bytes,
-    touches: { issues, walkPins },
+    touches: {
+      issues,
+      walkPins,
+      ...(spaces.size > 0 ? { measurements: goneMeasurements.length } : {}),
+    },
   };
+  return { plan, gone: { issues: idsOf(goneIssues), measurements: idsOf(goneMeasurements) } };
 }

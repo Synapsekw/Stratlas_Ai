@@ -429,6 +429,120 @@ describe('removeItems', () => {
   });
 });
 
+describe('removing a space', () => {
+  const readDoc = async (...p: string[]) =>
+    JSON.parse(await readFile(at(...p), 'utf8')) as Record<string, { id: string }[]>;
+  /** Two Inspector spaces with a cloud each, their findings and a measurement in each. */
+  async function twoSpaces(): Promise<void> {
+    const m = await readManifestFile(root);
+    const space = (id: string, name: string) => ({
+      id,
+      name,
+      crs: { local: 'flyability' },
+      origin: [0, 0, 0] as [number, number, number],
+    });
+    const cloud = (id: string, sp: string) => ({
+      kind: 'pointcloud' as const,
+      id,
+      name: id,
+      visible: true,
+      src: { path: `imports/flyability/${sp}/${id}.copc.laz` },
+      format: 'copc' as const,
+      space: sp,
+    });
+    await writeManifestFile(root, {
+      ...m,
+      spaces: [space('fly-1', 'Tank 1'), space('fly-2', 'Tank 2')],
+      layers: [...m.layers, cloud('cloud-1', 'fly-1'), cloud('cloud-2', 'fly-2')],
+    });
+    for (const sp of ['fly-1', 'fly-2']) {
+      await mkdir(at('imports', 'flyability', sp), { recursive: true });
+      await writeFile(at('imports', 'flyability', sp, `cloud-${sp.slice(4)}.copc.laz`), 'x');
+    }
+    await writeFile(
+      at('issues.json'),
+      JSON.stringify({
+        schema: 'aio.issues/1',
+        issues: [
+          { id: 'i-a', sightings: [{ on: 'image', layer: 'photos-a' }] },
+          { id: 'f-1', sightings: [{ on: 'scene', layer: 'cloud-1' }] },
+          { id: 'f-2', space: 'fly-1', sightings: [{ on: 'image', layer: 'gone' }] },
+          { id: 'f-3', sightings: [{ on: 'scene', layer: 'cloud-2' }] },
+        ],
+      }),
+    );
+    await mkdir(at('survey'), { recursive: true });
+    await writeFile(
+      at('survey', 'measurements.json'),
+      JSON.stringify({
+        schema: 'aio.measurements/1',
+        measurements: [{ id: 'm-1', space: 'fly-1' }, { id: 'm-2', space: 'fly-2' }, { id: 'm-3' }],
+      }),
+    );
+  }
+
+  it('takes the space, its layers, its findings and its measurements, and leaves the others', async () => {
+    await twoSpaces();
+    const r = await removeItems(root, [{ space: 'fly-1' }], () => NOW);
+    expect(r.manifest.spaces?.map((s) => s.id)).toEqual(['fly-2']);
+    expect(r.manifest.layers.some((l) => l.space === 'fly-1')).toBe(false);
+    expect(r.manifest.layers.some((l) => l.id === 'cloud-2')).toBe(true);
+    expect(r.plan.spaces).toEqual([{ id: 'fly-1', name: 'Tank 1' }]);
+    expect((await readDoc('issues.json')).issues?.map((i) => i.id)).toEqual(['i-a', 'f-3']);
+    expect((await readDoc('survey', 'measurements.json')).measurements?.map((x) => x.id)).toEqual([
+      'm-2',
+      'm-3',
+    ]);
+    // the files moved, and both record files as they were are in the entry for a restore by hand
+    const entry = r.trash ?? '';
+    expect(entry).toMatch(/space-fly-1$/);
+    expect(await exists(at('imports', 'flyability', 'fly-1', 'cloud-1.copc.laz'))).toBe(false);
+    expect(await exists(at('imports', 'flyability', 'fly-2', 'cloud-2.copc.laz'))).toBe(true);
+    expect((await readDoc('.trash', entry, 'issues.json')).issues).toHaveLength(4);
+    expect(
+      (await readDoc('.trash', entry, 'survey', 'measurements.json')).measurements,
+    ).toHaveLength(3);
+    const rec = TrashRecord.parse(
+      JSON.parse(await readFile(at('.trash', entry, 'removed.json'), 'utf8')),
+    );
+    expect(rec.targets).toEqual([{ space: 'fly-1' }]);
+  });
+
+  it('an empty space leaves the manifest and nothing in the trash', async () => {
+    await twoSpaces();
+    await removeItems(root, [{ space: 'fly-1' }], () => NOW);
+    const m = await readManifestFile(root);
+    await writeManifestFile(root, {
+      ...m,
+      spaces: [
+        ...(m.spaces ?? []),
+        { id: 'fly-9', name: 'Empty', crs: { local: 'flyability' }, origin: [0, 0, 0] },
+      ],
+    });
+    const before = await trashEntries();
+    const r = await removeItems(root, [{ space: 'fly-9' }], () => NOW);
+    expect(r.trash).toBeNull();
+    expect(r.manifest.spaces?.map((s) => s.id)).toEqual(['fly-2']);
+    expect(await trashEntries()).toEqual(before);
+  });
+
+  it('puts the findings and the measurements back when the save fails', async () => {
+    await twoSpaces();
+    const issues = await readFile(at('issues.json'), 'utf8');
+    const measurements = await readFile(at('survey', 'measurements.json'), 'utf8');
+    // a folder where the backup goes: the save refuses before it writes the manifest
+    await rm(at('manifest.json.bak'), { force: true });
+    await mkdir(at('manifest.json.bak'));
+    await expect(removeItems(root, [{ space: 'fly-1' }], () => NOW)).rejects.toThrow(
+      /Nothing was removed\.$/,
+    );
+    expect(await readFile(at('issues.json'), 'utf8')).toBe(issues);
+    expect(await readFile(at('survey', 'measurements.json'), 'utf8')).toBe(measurements);
+    expect(await exists(at('imports', 'flyability', 'fly-1', 'cloud-1.copc.laz'))).toBe(true);
+    expect((await readManifestFile(root)).spaces?.map((s) => s.id)).toEqual(['fly-1', 'fly-2']);
+  });
+});
+
 describe("an area's comparison", () => {
   // what change.raster and change.surface leave for one area compared with volumes: one row,
   // the imagery heat map, that both change sets list (python change/derived.py place_area_layer)
