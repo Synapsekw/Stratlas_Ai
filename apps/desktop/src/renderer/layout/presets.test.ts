@@ -3,6 +3,7 @@ import { ProjectPurpose, type ProjectManifest } from '@aio/schema';
 import { describe, expect, it } from 'vitest';
 import { EMPTY_CTX, islandModes, toolsFor, TOOLS, type ToolCtx } from '../tools/registry';
 import { ALL_SETS } from '../tools/toolSets';
+import { bottomSlot, timelineShown } from '../workspace/timelinePref';
 import { applyPreset, gainedChanges, type LayoutOverrides } from './applyPreset';
 import { PRESETS, presetFor } from './presets';
 import {
@@ -243,6 +244,50 @@ describe('applyPreset', () => {
       expect(applyPreset(preset, data({ video: true }), {}).videoTile).toBe('docked');
       expect(applyPreset(preset, data(), {}).videoTile).toBe('none');
     }
+  });
+
+  describe('a confined-space project (29 Nov 2026)', () => {
+    // what a Flyability Inspector export brings without its videos: clouds, flight lines, photos
+    const inspector = manifest({
+      purpose: 'confined-space',
+      layers: [{ kind: 'pointcloud' }, { kind: 'flightline' }, { kind: 'photos' }] as never,
+    });
+    const stores = { map: false, piles: false, road: false, antennas: false, thermal: false };
+
+    it('without a video opens on View with no strip: nothing of the footage leads', () => {
+      const d = projectData(inspector, stores);
+      const layout = applyPreset(presetFor(inspector), d, {});
+      expect(layout).toMatchObject({
+        rightTab: 'selection',
+        strip: 'dates',
+        islandMode: 'view',
+        stage: '3d',
+        videoTile: 'none',
+      });
+      // the island does not list Video, and no strip opens under the stage by itself
+      expect(islandModes(ctxOf(d)).map((m) => m.id)).not.toContain('video');
+      const shown = timelineShown(undefined, inspector.layers, inspector.captures);
+      expect(shown).toBe(false);
+      expect(
+        bottomSlot({ hasVideo: false, datedCaptures: 0, hasVolumes: false, pref: 'dates', shown }),
+      ).toBe('none');
+      // the Tools tab leads with what the space holds: Video is not listed without a video
+      const groups = toolsFor(ctxOf(d), layout.toolOrder).map((g) => g.group);
+      expect(groups).not.toContain('video');
+      expect(groups.slice(0, 3)).toEqual(['measure', 'annotate', 'pointcloud']);
+    });
+
+    it('keeps the footage and the Video mode for a project that holds a video', () => {
+      const withVideo = manifest({
+        purpose: 'confined-space',
+        layers: [...inspector.layers, { kind: 'video' }] as never,
+      });
+      const d = projectData(withVideo, stores);
+      const layout = applyPreset(presetFor(withVideo), d, {});
+      expect(layout).toMatchObject({ strip: 'footage', islandMode: 'video', videoTile: 'docked' });
+      expect(islandModes(ctxOf(d)).map((m) => m.id)).toContain('video');
+      expect(toolsFor(ctxOf(d), layout.toolOrder).map((g) => g.group)[0]).toBe('video');
+    });
   });
 
   it("the user's changes win", () => {
