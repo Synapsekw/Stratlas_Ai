@@ -25,8 +25,12 @@ import {
 } from '@aio/globe/view';
 import {
   defaultGlobeSettings,
+  isLocalCrs,
+  isLocalSpace,
+  spaceOfIssue,
   type GlobeSettings,
   type GlobeSite,
+  type Issue,
   type MapPackInfo,
   type ProjectManifest,
   type RasterPackInfo,
@@ -123,8 +127,17 @@ function startOf(
 /** How a manifest sits on the Earth, for issue pins and the hand-off (heights as ellipsoidal). */
 export function georefOf(m: Pick<ProjectManifest, 'crs' | 'origin'>): SiteGeoref | null {
   // a project in a local frame has no place on the Earth
-  if ('local' in m.crs) return null;
+  if (isLocalCrs(m.crs)) return null;
   return { crs: m.crs, origin: m.origin, heightOffset: 0 };
+}
+
+/**
+ * The issues the Globe may pin: none of a space with a local frame. Such a finding's place is in
+ * metres of its own space, so drawn from the project's origin it would stand somewhere it is not.
+ * The project keeps its one site pin.
+ */
+export function mappedIssues(issues: readonly Issue[], m: ProjectManifest): Issue[] {
+  return issues.filter((i) => !isLocalSpace(m, spaceOfIssue(m, i)));
 }
 
 interface Loaded {
@@ -288,7 +301,7 @@ export default function GlobeScreen() {
     return {
       projectId: project.id,
       georef,
-      pins: issuePins(issues, project.manifest, (layerId) =>
+      pins: issuePins(mappedIssues(issues, project.manifest), project.manifest, (layerId) =>
         dateShiftOf(project.manifest, layerId),
       ),
     };

@@ -564,6 +564,35 @@ describe('the Globe screen', () => {
     expect(globe.props?.cardPick).toBeNull();
   });
 
+  it('never pins a finding of a local space: its metres are not metres from the site', async () => {
+    const tank = { id: 's-a', name: 'Tank', crs: { local: 'tank' }, origin: [0, 0, 0] };
+    app.project = {
+      id: 'quarry',
+      manifest: {
+        ...QUARRY_PROJECT.manifest,
+        name: 'Hill quarry',
+        spaces: [tank],
+        layers: [
+          { kind: 'mesh', id: 'pit', name: 'Pit' },
+          { kind: 'pointcloud', id: 'tank-cloud', name: 'Tank', space: 's-a' },
+        ],
+      },
+    };
+    const at = (layer: string) => [
+      { on: 'pointcloud', layer, geom: { type: 'point3', p: [1, 2, 3] } },
+    ];
+    app.issues = [
+      { ...LOOSE_ROCK, sightings: [{ ...LOOSE_ROCK.sightings[0], layer: 'pit' }] },
+      // a finding seen on the tank's cloud, and one whose layer is gone but that kept its space
+      { ...LOOSE_ROCK, id: 'f1', code: 'F-1', sightings: at('tank-cloud') },
+      { ...LOOSE_ROCK, id: 'f2', code: 'F-2', space: 's-a', sightings: at('deleted') },
+    ];
+    await mount();
+    // the issue on the map keeps its pin; the project keeps its one site pin (its georef)
+    expect(globe.props?.issuePins?.pins.map((p) => p.id)).toEqual(['i1']);
+    expect(globe.props?.issuePins?.georef).toMatchObject({ crs: { epsg: 4326 } });
+  });
+
   it('never shows an issue with no pin as its site', async () => {
     app.project = QUARRY_PROJECT;
     app.issues = [LOOSE_ROCK];
