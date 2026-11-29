@@ -1,0 +1,582 @@
+{
+  "format": "quadrion-test-page/1",
+  "builtAt": "2026-11-29T12:00:00Z",
+  "private": false,
+  "facts": {
+    "commit": "fbe83c150",
+    "commitDate": "2026-11-29T08:30:00Z",
+    "branch": "main",
+    "app": "0.32.0",
+    "pack": "0.36.0",
+    "unpushed": [
+      {
+        "sha": "fbe83c150",
+        "subject": "docs(plans): a permanent test hub for founder testing"
+      },
+      {
+        "sha": "a41c09e70",
+        "subject": "feat(test-hub): the page"
+      }
+    ],
+    "lastPushed": "3779e46c5"
+  },
+  "sections": [
+    {
+      "id": "sample-yard",
+      "prefix": "sy",
+      "title": "Sample yard",
+      "order": 1,
+      "state": "approved",
+      "plan": "docs/plans/2026-11-29-test-hub.md",
+      "data": {
+        "P": "Your own site with reference figures for its piles."
+      },
+      "groups": [
+        {
+          "id": "setup",
+          "phase": "setup",
+          "title": "Before anything else",
+          "steps": [
+            {
+              "id": "sy-setup-build",
+              "n": 1,
+              "title": "The page and the app are the same build",
+              "kind": "eye",
+              "where": "**Settings** > **About**",
+              "do": "Compare the commit in the top bar of this page with the one the app shows.",
+              "expect": "Both read the same commit.",
+              "needs": [],
+              "after": [],
+              "proof": [
+                {
+                  "type": "eye",
+                  "why": "Only the tester sees the app in front of him."
+                }
+              ],
+              "rev": "ff1f25477b09"
+            },
+            {
+              "id": "sy-setup-pack",
+              "n": 2,
+              "title": "The processing tools are the current ones",
+              "kind": "eye",
+              "where": "**Settings**",
+              "do": "Read the version of the processing tools.",
+              "expect": "The version reads 0.36.0.",
+              "needs": [
+                {
+                  "type": "pack",
+                  "value": "0.36.0",
+                  "text": "Processing tools 0.36.0."
+                }
+              ],
+              "after": ["sy-setup-build"],
+              "proof": [
+                {
+                  "type": "eye",
+                  "why": "Only the tester sees his own two apps."
+                }
+              ],
+              "rev": "2b2f38d3f557"
+            }
+          ]
+        },
+        {
+          "id": "work",
+          "phase": "work",
+          "title": "Measure",
+          "steps": [
+            {
+              "id": "sy-work-pile",
+              "n": 3,
+              "title": "Draw a pile",
+              "kind": "recheck",
+              "where": "**Tools** > **Measure**",
+              "do": "Draw a boundary round one pile of the demo yard.",
+              "expect": "A card shows the volume above the base.",
+              "needs": [
+                {
+                  "type": "demo",
+                  "value": "Demo yard",
+                  "text": "The demo project **Demo yard**."
+                }
+              ],
+              "after": ["sy-setup-pack"],
+              "proof": [
+                {
+                  "type": "e2e",
+                  "spec": "sample-yard.spec.ts",
+                  "test": "a drawn boundary gives a volume"
+                }
+              ],
+              "rev": "611c62dffba3"
+            },
+            {
+              "id": "sy-work-base",
+              "n": 4,
+              "title": "A custom base",
+              "kind": "recheck",
+              "where": "The pile card",
+              "do": "Pick **Custom base** and type a height.",
+              "expect": "The volume changes with the height.",
+              "needs": [],
+              "after": ["sy-work-pile"],
+              "proof": [
+                {
+                  "type": "unit",
+                  "file": "tools/test-hub/schema.test.mjs",
+                  "test": "accepts the valid section fixture"
+                }
+              ],
+              "rev": "9567b9803363"
+            },
+            {
+              "id": "sy-work-chart",
+              "n": 5,
+              "title": "Volume over time",
+              "kind": "eye",
+              "where": "The pile card",
+              "do": "Open the chart of the pile.",
+              "expect": "One point per survey date, in date order.",
+              "needs": [],
+              "after": ["sy-work-pile"],
+              "proof": [
+                {
+                  "type": "eye",
+                  "why": "Whether the chart reads well."
+                }
+              ],
+              "rev": "060fcc0975b0"
+            }
+          ]
+        },
+        {
+          "id": "own-data",
+          "phase": "own-data",
+          "title": "On real data (once)",
+          "steps": [
+            {
+              "id": "sy-real-totals",
+              "n": 6,
+              "title": "Site totals against reference figures",
+              "kind": "data",
+              "where": "Your own project",
+              "do": "Compare the totals of P with the reference figures.",
+              "expect": "Each total is within 1 % of its reference.",
+              "needs": [
+                {
+                  "type": "data",
+                  "value": "P",
+                  "text": "Your own site with reference figures for its piles."
+                }
+              ],
+              "after": ["sy-setup-pack"],
+              "proof": [
+                {
+                  "type": "eye",
+                  "why": "Only the tester has the reference figures."
+                }
+              ],
+              "rev": "f0dd7605f57b"
+            }
+          ]
+        }
+      ],
+      "ledger": {
+        "format": "quadrion-test-ledger/1",
+        "section": "sample-yard",
+        "runs": [
+          {
+            "id": "sample-yard-20261128T090000",
+            "granularity": "section",
+            "scope": "all",
+            "build": "112f7b456",
+            "app": "0.32.0",
+            "pack": "0.36.0",
+            "startedAt": "2026-11-28T09:00:00Z",
+            "recordedAt": "2026-11-29T10:00:00Z",
+            "steps": {}
+          }
+        ],
+        "verdicts": [
+          {
+            "outcome": "approved",
+            "on": "2026-11-28",
+            "via": "backfill",
+            "run": "sample-yard-20261128T090000",
+            "build": "112f7b456",
+            "app": "0.32.0",
+            "pack": "0.36.0",
+            "passed": [
+              "sy-setup-build",
+              "sy-setup-pack",
+              "sy-work-pile",
+              "sy-work-base",
+              "sy-work-chart"
+            ],
+            "skipped": [],
+            "notRun": ["sy-real-totals"]
+          }
+        ],
+        "fixes": []
+      },
+      "retest": [
+        {
+          "step": "sy-work-base",
+          "reasons": [
+            {
+              "reason": "code-changed",
+              "detail": "apps/desktop/src/renderer/volumes/base.ts"
+            }
+          ]
+        },
+        {
+          "step": "sy-real-totals",
+          "reasons": [
+            {
+              "reason": "never-run"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sample-chambers",
+      "prefix": "sc",
+      "title": "Sample chambers",
+      "order": 2,
+      "state": "ready",
+      "data": {
+        "X": "A generated export folder of two rooms.",
+        "R": "Your own export. Pick its top folder."
+      },
+      "groups": [
+        {
+          "id": "setup",
+          "phase": "setup",
+          "title": "Before anything else",
+          "steps": [
+            {
+              "id": "sc-setup-build",
+              "n": 1,
+              "title": "The page and the app are the same build",
+              "kind": "eye",
+              "where": "**Settings** > **About**",
+              "do": "Start the app with `pnpm dev`. Compare the commit in the top bar of this page with the one the app shows.",
+              "expect": "Both read the same commit, and the app version is 0.32.0.",
+              "needs": [],
+              "after": [],
+              "proof": [
+                {
+                  "type": "eye",
+                  "why": "Only the tester sees the app in front of him."
+                }
+              ],
+              "rev": "69b36fe22369"
+            },
+            {
+              "id": "sc-setup-pack",
+              "n": 2,
+              "title": "The processing tools are the current ones",
+              "kind": "eye",
+              "where": "**Settings**",
+              "do": "Read the version of the processing tools. If it is lower than 0.36.0, pick the pack archive of this build.",
+              "expect": "The version reads 0.36.0, in the development app and in the installed one.",
+              "needs": [
+                {
+                  "type": "pack",
+                  "value": "0.36.0",
+                  "text": "Processing tools 0.36.0."
+                }
+              ],
+              "after": ["sc-setup-build"],
+              "proof": [
+                {
+                  "type": "unit",
+                  "file": "tools/test-hub/schema.test.mjs",
+                  "test": "accepts the valid section fixture"
+                },
+                {
+                  "type": "eye",
+                  "why": "Only the tester sees his own two apps."
+                }
+              ],
+              "rev": "3f8b71b3b68b"
+            }
+          ]
+        },
+        {
+          "id": "import",
+          "phase": "import",
+          "title": "Import",
+          "steps": [
+            {
+              "id": "sc-import-one",
+              "n": 3,
+              "title": "Import one export",
+              "kind": "recheck",
+              "where": "Layers header, right-click",
+              "do": "Pick one room of X, then **Import**.",
+              "expect": "The picker says **Reading the export...** first, then lists what will arrive.",
+              "needs": [
+                {
+                  "type": "data",
+                  "value": "X",
+                  "text": "A generated export folder of two rooms."
+                },
+                {
+                  "type": "pack",
+                  "value": "0.36.0",
+                  "text": "Processing tools 0.36.0."
+                }
+              ],
+              "after": ["sc-setup-pack"],
+              "proof": [
+                {
+                  "type": "e2e",
+                  "spec": "sample-import.spec.ts",
+                  "test": "imports a synthetic export as a space with clouds, paths and findings"
+                }
+              ],
+              "rev": "355e890290bf"
+            }
+          ]
+        },
+        {
+          "id": "confirm",
+          "phase": "confirm",
+          "title": "Confirm what arrived",
+          "steps": [
+            {
+              "id": "sc-confirm-summary",
+              "n": 4,
+              "title": "The summary matches what came in",
+              "kind": "eye",
+              "where": "The notice after the import",
+              "do": "Read the summary after the job. Click each of its lines.",
+              "expect": "It lists clouds, flight lines, findings, pictures and videos in the same words and numbers as the picker did.",
+              "needs": [
+                {
+                  "type": "data",
+                  "value": "X",
+                  "text": "A generated export folder of two rooms."
+                }
+              ],
+              "after": ["sc-import-one"],
+              "proof": [
+                {
+                  "type": "e2e",
+                  "spec": "sample-import.spec.ts",
+                  "test": "the summary after an import counts what arrived"
+                },
+                {
+                  "type": "eye",
+                  "why": "Whether the wording reads well."
+                }
+              ],
+              "rev": "e51c55784d14"
+            }
+          ]
+        },
+        {
+          "id": "view",
+          "phase": "view",
+          "title": "View",
+          "steps": [
+            {
+              "id": "sc-view-look",
+              "n": 5,
+              "title": "Look around the room",
+              "kind": "eye",
+              "where": "**Demo chamber** > 3D",
+              "do": "Orbit, then select one flight in the list.",
+              "expect": "The first view frames the room and the flight lines draw inside the cloud.",
+              "needs": [
+                {
+                  "type": "demo",
+                  "value": "Demo chamber",
+                  "text": "The demo project **Demo chamber**."
+                }
+              ],
+              "after": ["sc-confirm-summary"],
+              "proof": [
+                {
+                  "type": "eye",
+                  "why": "How the room and the lines look."
+                }
+              ],
+              "rev": "7f66657713e0"
+            },
+            {
+              "id": "sc-view-switch",
+              "n": 6,
+              "title": "Switch space",
+              "kind": "recheck",
+              "where": "The space crumb",
+              "do": "Pick each space in the crumb.",
+              "expect": "Each shows only its own layers and findings.",
+              "needs": [],
+              "after": ["sc-view-look"],
+              "proof": [
+                {
+                  "type": "e2e",
+                  "spec": "sample-import.spec.ts",
+                  "test": "a second inspection is a second space"
+                }
+              ],
+              "rev": "933cafb769fd"
+            }
+          ]
+        },
+        {
+          "id": "report",
+          "phase": "report",
+          "title": "Report",
+          "steps": [
+            {
+              "id": "sc-report-register",
+              "n": 7,
+              "title": "The issue register for all spaces",
+              "kind": "eye",
+              "where": "**Export**",
+              "do": "Export the issue register for all spaces.",
+              "expect": "One group per space under its name, with local X, Y, Z and no latitude or longitude.",
+              "asks": "Does it read as a hand-over for a customer?",
+              "needs": [],
+              "after": ["sc-view-switch"],
+              "proof": [
+                {
+                  "type": "eye",
+                  "why": "Whether it reads as a hand-over."
+                }
+              ],
+              "rev": "a192365b2597"
+            }
+          ]
+        },
+        {
+          "id": "own-data",
+          "phase": "own-data",
+          "title": "On real data (once)",
+          "steps": [
+            {
+              "id": "sc-real-import",
+              "n": 8,
+              "title": "Your own export imports, and everything is there",
+              "kind": "data",
+              "where": "The first screen of the app",
+              "do": "Drop the top folder of R on the screen, tick every inspection, then **Import**.",
+              "expect": "The numbers in the summary match what the vendor's own tool shows.",
+              "asks": "Which number differs, if one does?",
+              "needs": [
+                {
+                  "type": "data",
+                  "value": "R",
+                  "text": "Your own export. Pick its top folder."
+                },
+                {
+                  "type": "pack",
+                  "value": "0.36.0",
+                  "text": "Processing tools 0.36.0."
+                }
+              ],
+              "after": ["sc-setup-pack"],
+              "proof": [
+                {
+                  "type": "run",
+                  "on": "2026-11-29",
+                  "what": "The import job on a generated export, outside the app."
+                },
+                {
+                  "type": "eye",
+                  "why": "The comparison with the vendor's tool."
+                }
+              ],
+              "rev": "f2ce8865be3c"
+            }
+          ]
+        }
+      ],
+      "ledger": null,
+      "retest": []
+    },
+    {
+      "id": "sample-mast",
+      "prefix": "sx",
+      "title": "Sample mast",
+      "order": 3,
+      "state": "building",
+      "data": {},
+      "groups": [
+        {
+          "id": "setup",
+          "phase": "setup",
+          "title": "Before anything else",
+          "steps": [
+            {
+              "id": "sx-setup-build",
+              "n": 1,
+              "title": "The page and the app are the same build",
+              "kind": "eye",
+              "where": "**Settings** > **About**",
+              "do": "Compare the commit in the top bar of this page with the one the app shows.",
+              "expect": "Both read the same commit.",
+              "needs": [],
+              "after": [],
+              "proof": [
+                {
+                  "type": "planned",
+                  "task": "T2",
+                  "what": "the build line"
+                }
+              ],
+              "rev": "ff1f25477b09"
+            },
+            {
+              "id": "sx-setup-pack",
+              "n": 2,
+              "title": "The processing tools are the current ones",
+              "kind": "eye",
+              "where": "**Settings**",
+              "do": "Read the version of the processing tools.",
+              "expect": "The version reads 0.36.0.",
+              "needs": [
+                {
+                  "type": "pack",
+                  "value": "0.36.0",
+                  "text": "Processing tools 0.36.0."
+                }
+              ],
+              "after": ["sx-setup-build"],
+              "proof": [
+                {
+                  "type": "planned",
+                  "task": "T2",
+                  "what": "the version line"
+                }
+              ],
+              "rev": "2b2f38d3f557"
+            }
+          ]
+        }
+      ],
+      "ledger": null,
+      "retest": []
+    }
+  ],
+  "flaky": [
+    {
+      "spec": "globe.spec.ts",
+      "test": "street packs draw as the street map of the Globe",
+      "seen": "once",
+      "lastSeen": "2026-11-28",
+      "known": "Street tiles not drawn in 60 s on the software renderer of CI."
+    },
+    {
+      "spec": "conflicts.spec.ts",
+      "test": "a shared project shows the other edit",
+      "seen": "twice",
+      "known": "The second window is slow to start on CI."
+    }
+  ]
+}

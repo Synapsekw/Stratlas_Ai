@@ -1,0 +1,2352 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+<title>Quadrion test hub</title>
+<meta name="claude:viewport-fit-sides" content="cover" />
+<link
+  rel="stylesheet"
+  href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@500;600&display=swap"
+/>
+<style>
+  /* Layout: the app's Mission direction, dark first. A chrome bar (views, build under test, save
+     state) over one working area. Overview: one row and one run track per section beside what
+     waits for the tester. Run: the step list beside one step card. The run track (one cell per
+     step in working order) is the page's one signature element.
+     Tokens are those of packages/ui/src/tokens.css: neutrals at hue 250, the mint accent. */
+  :root {
+    color-scheme: dark;
+    --bg-0: oklch(0.145 0.008 250);
+    --bg-1: oklch(0.175 0.009 250);
+    --bg-2: oklch(0.205 0.01 250);
+    --bg-3: oklch(0.24 0.011 250);
+    --bg-chrome: oklch(0.16 0.009 250);
+    --line: oklch(0.275 0.011 250);
+    --line-soft: oklch(0.225 0.01 250);
+    --line-strong: oklch(0.36 0.012 250);
+    --fg-0: oklch(0.945 0.006 250);
+    --fg-1: oklch(0.8 0.01 250);
+    --fg-2: oklch(0.7 0.012 250);
+    --fg-3: oklch(0.62 0.012 250);
+    --fg-4: oklch(0.4 0.012 250);
+    --acc: oklch(0.79 0.115 172);
+    --acc-ink: oklch(0.2 0.03 172);
+    --acc-a12: oklch(0.79 0.115 172 / 0.12);
+    --acc-a40: oklch(0.79 0.115 172 / 0.4);
+    --ok: oklch(0.78 0.11 155);
+    --ok-a: oklch(0.78 0.11 155 / 0.14);
+    --ok-line: oklch(0.78 0.11 155 / 0.5);
+    --danger: oklch(0.66 0.19 25);
+    --danger-ink: oklch(0.8 0.12 25);
+    --danger-a: oklch(0.66 0.19 25 / 0.16);
+    --danger-line: oklch(0.66 0.19 25 / 0.45);
+    --on-danger: oklch(0.99 0.005 25);
+    --warn: oklch(0.84 0.14 92);
+    --warn-ink: oklch(0.84 0.14 92);
+    --warn-a: oklch(0.84 0.14 92 / 0.14);
+    --warn-line: oklch(0.84 0.14 92 / 0.35);
+    --info: oklch(0.74 0.08 235);
+    --info-a: oklch(0.74 0.08 235 / 0.16);
+    --f-ui: 'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif;
+    --f-cond: 'IBM Plex Sans Condensed', 'IBM Plex Sans', 'Segoe UI', sans-serif;
+    --f-mono: 'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
+    --ease: cubic-bezier(0.25, 1, 0.5, 1);
+    --gl: max(16px, env(safe-area-inset-left, 0px));
+    --gr: max(16px, env(safe-area-inset-right, 0px));
+  }
+  @media (prefers-color-scheme: light) {
+    :root:not([data-theme='dark']) {
+      color-scheme: light;
+      --bg-0: oklch(0.93 0.006 250);
+      --bg-1: oklch(0.975 0.004 250);
+      --bg-2: oklch(0.95 0.005 250);
+      --bg-3: oklch(0.91 0.007 250);
+      --bg-chrome: oklch(0.96 0.005 250);
+      --line: oklch(0.86 0.008 250);
+      --line-soft: oklch(0.9 0.006 250);
+      --line-strong: oklch(0.76 0.01 250);
+      --fg-0: oklch(0.2 0.012 250);
+      --fg-1: oklch(0.34 0.012 250);
+      --fg-2: oklch(0.42 0.012 250);
+      --fg-3: oklch(0.49 0.01 250);
+      --fg-4: oklch(0.68 0.008 250);
+      --acc: oklch(0.47 0.11 172);
+      --acc-ink: oklch(0.98 0.01 172);
+      --acc-a12: oklch(0.47 0.11 172 / 0.12);
+      --acc-a40: oklch(0.47 0.11 172 / 0.4);
+      --ok: oklch(0.5 0.12 155);
+      --ok-a: oklch(0.5 0.12 155 / 0.12);
+      --ok-line: oklch(0.5 0.12 155 / 0.5);
+      --danger: oklch(0.58 0.2 25);
+      --danger-ink: oklch(0.5 0.18 25);
+      --danger-a: oklch(0.58 0.2 25 / 0.12);
+      --danger-line: oklch(0.58 0.2 25 / 0.4);
+      --warn: oklch(0.7 0.15 85);
+      --warn-ink: oklch(0.5 0.12 75);
+      --warn-a: oklch(0.7 0.15 85 / 0.16);
+      --warn-line: oklch(0.7 0.15 85 / 0.5);
+      --info: oklch(0.56 0.1 240);
+      --info-a: oklch(0.56 0.1 240 / 0.12);
+    }
+  }
+  :root[data-theme='light'] {
+    color-scheme: light;
+    --bg-0: oklch(0.93 0.006 250);
+    --bg-1: oklch(0.975 0.004 250);
+    --bg-2: oklch(0.95 0.005 250);
+    --bg-3: oklch(0.91 0.007 250);
+    --bg-chrome: oklch(0.96 0.005 250);
+    --line: oklch(0.86 0.008 250);
+    --line-soft: oklch(0.9 0.006 250);
+    --line-strong: oklch(0.76 0.01 250);
+    --fg-0: oklch(0.2 0.012 250);
+    --fg-1: oklch(0.34 0.012 250);
+    --fg-2: oklch(0.42 0.012 250);
+    --fg-3: oklch(0.49 0.01 250);
+    --fg-4: oklch(0.68 0.008 250);
+    --acc: oklch(0.47 0.11 172);
+    --acc-ink: oklch(0.98 0.01 172);
+    --acc-a12: oklch(0.47 0.11 172 / 0.12);
+    --acc-a40: oklch(0.47 0.11 172 / 0.4);
+    --ok: oklch(0.5 0.12 155);
+    --ok-a: oklch(0.5 0.12 155 / 0.12);
+    --ok-line: oklch(0.5 0.12 155 / 0.5);
+    --danger: oklch(0.58 0.2 25);
+    --danger-ink: oklch(0.5 0.18 25);
+    --danger-a: oklch(0.58 0.2 25 / 0.12);
+    --danger-line: oklch(0.58 0.2 25 / 0.4);
+    --warn: oklch(0.7 0.15 85);
+    --warn-ink: oklch(0.5 0.12 75);
+    --warn-a: oklch(0.7 0.15 85 / 0.16);
+    --warn-line: oklch(0.7 0.15 85 / 0.5);
+    --info: oklch(0.56 0.1 240);
+    --info-a: oklch(0.56 0.1 240 / 0.12);
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+  [hidden] {
+    display: none !important;
+  }
+  html,
+  body {
+    height: 100%;
+  }
+  :root {
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  body {
+    margin: 0;
+    background: var(--bg-0);
+    color: var(--fg-1);
+    font: 13px/1.45 var(--f-ui);
+    -webkit-font-smoothing: antialiased;
+  }
+  button,
+  select,
+  input,
+  textarea {
+    font: inherit;
+    color: inherit;
+  }
+  button {
+    background: none;
+    border: 0;
+    padding: 0;
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--acc);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+  b,
+  strong {
+    color: var(--fg-0);
+    font-weight: 600;
+  }
+  code,
+  .mono {
+    font-family: var(--f-mono);
+    font-size: 12px;
+  }
+  kbd {
+    font: 11px var(--f-mono);
+    border: 1px solid var(--line-strong);
+    border-bottom-width: 2px;
+    border-radius: 4px;
+    padding: 0 5px;
+    color: var(--fg-2);
+    background: var(--bg-1);
+  }
+  .app {
+    display: grid;
+    grid-template-rows: auto auto minmax(0, 1fr);
+    height: 100%;
+  }
+
+  /* top bar: the app's title bar height and chrome */
+  .bar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0 16px;
+    min-height: 40px;
+    padding-left: var(--gl);
+    padding-right: var(--gr);
+    background: var(--bg-chrome);
+    border-bottom: 1px solid var(--line);
+  }
+  .mark {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--fg-0);
+    font-weight: 600;
+    font-size: 14px;
+  }
+  .mark i {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    border: 2px solid var(--fg-3);
+    border-right-color: var(--acc);
+    border-top-color: var(--acc);
+  }
+  .tabs {
+    display: flex;
+    gap: 2px;
+    align-self: stretch;
+  }
+  .tabs button {
+    padding: 0 12px;
+    min-height: 40px;
+    color: var(--fg-2);
+    border-bottom: 2px solid transparent;
+    margin-bottom: -1px;
+  }
+  .tabs button:hover {
+    color: var(--fg-0);
+  }
+  .tabs button[aria-selected='true'] {
+    color: var(--fg-0);
+    border-bottom-color: var(--acc);
+  }
+  .tabs .n {
+    font: 11px var(--f-mono);
+    margin-left: 6px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: var(--bg-3);
+    color: var(--fg-1);
+  }
+  .tabs .n.hot {
+    background: var(--warn-a);
+    color: var(--warn-ink);
+  }
+  .grow {
+    flex: 1;
+  }
+  .build {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    font-size: 12px;
+    color: var(--fg-2);
+  }
+  .build .mono {
+    color: var(--fg-0);
+  }
+  .save {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    font-size: 12px;
+    color: var(--fg-3);
+    padding: 6px 0;
+  }
+  .save[data-mode='error'] #save-text {
+    color: var(--danger-ink);
+  }
+  .save[data-mode='online'] #save-text::before,
+  .save[data-mode='error'] #save-text::before {
+    content: '';
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    margin-right: 6px;
+    background: var(--ok);
+    vertical-align: 1px;
+  }
+  .save[data-mode='error'] #save-text::before {
+    background: var(--danger);
+  }
+  .ghost {
+    min-height: 26px;
+    padding: 0 10px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    color: var(--fg-1);
+    background: var(--bg-1);
+    white-space: nowrap;
+  }
+  .ghost:hover {
+    border-color: var(--line-strong);
+    color: var(--fg-0);
+  }
+  .ghost:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+  .notice {
+    padding: 8px var(--gr) 8px var(--gl);
+    background: var(--warn-a);
+    color: var(--warn-ink);
+    border-bottom: 1px solid var(--warn-line);
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  main {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    min-height: 0;
+  }
+  .view {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+    display: flex;
+    flex-direction: column;
+  }
+  .view > * {
+    flex: none;
+  }
+  h1 {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--fg-0);
+    margin: 0;
+    text-wrap: balance;
+  }
+  h2 {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--fg-0);
+    margin: 0 0 8px;
+  }
+  .sub {
+    color: var(--fg-3);
+    font-size: 12px;
+  }
+  .panel {
+    background: var(--bg-1);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+  }
+  .ui {
+    font-weight: 600;
+    color: var(--fg-0);
+    background: var(--bg-2);
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    padding: 0 5px;
+  }
+
+  /* ---- overview ---- */
+  .dash {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 316px;
+    gap: 12px;
+    padding: 12px var(--gr) 24px var(--gl);
+    align-items: start;
+  }
+  .dash > div {
+    min-width: 0;
+  }
+  .under {
+    display: flex;
+    flex-wrap: wrap;
+    margin: 0 0 12px;
+  }
+  .under > div {
+    padding: 10px 16px 10px 12px;
+    border-right: 1px solid var(--line-soft);
+  }
+  .under > div:last-child {
+    border-right: 0;
+  }
+  .under dt {
+    font-size: 11px;
+    color: var(--fg-3);
+  }
+  .under dd {
+    margin: 2px 0 0;
+    color: var(--fg-0);
+    font: 500 13px var(--f-mono);
+    font-variant-numeric: tabular-nums;
+  }
+  .under dd small {
+    font: 12px var(--f-ui);
+    color: var(--fg-2);
+  }
+  .sec {
+    display: grid;
+    grid-template-columns: 190px minmax(0, 1fr) 150px;
+    gap: 14px;
+    align-items: center;
+    padding: 12px;
+    border-bottom: 1px solid var(--line-soft);
+    width: 100%;
+    text-align: left;
+  }
+  button.sec:hover {
+    background: var(--bg-2);
+  }
+  .sec .name {
+    color: var(--fg-0);
+    font-weight: 600;
+    font-size: 14px;
+  }
+  .sec .meta {
+    font-size: 12px;
+    color: var(--fg-3);
+    margin-top: 2px;
+  }
+  .state {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 500;
+    padding: 2px 8px;
+    border-radius: 999px;
+    margin-top: 6px;
+  }
+  .state::before {
+    content: '';
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+  .state.approved {
+    color: var(--ok);
+    background: var(--ok-a);
+  }
+  .state.ready {
+    color: var(--acc);
+    background: var(--acc-a12);
+  }
+  .state.in-test {
+    color: var(--info);
+    background: var(--info-a);
+  }
+  .state.fixes-needed {
+    color: var(--danger-ink);
+    background: var(--danger-a);
+  }
+  .state.not-ready {
+    color: var(--fg-3);
+    background: var(--bg-3);
+  }
+  /* the run track: one cell per step, in working order */
+  .track {
+    display: flex;
+    gap: 2px;
+    height: 18px;
+    align-items: stretch;
+  }
+  .track i {
+    flex: 1;
+    min-width: 3px;
+    max-width: 22px;
+    border-radius: 2px;
+    background: var(--bg-3);
+  }
+  .track i.pass {
+    background: var(--ok);
+  }
+  .track i.fail {
+    background: var(--danger);
+  }
+  .track i.skip {
+    background: var(--fg-4);
+  }
+  .track i.owed,
+  .track i.due {
+    background: transparent;
+    box-shadow: inset 0 0 0 1.5px var(--warn);
+  }
+  .track i.proven {
+    background: var(--ok-a);
+    box-shadow: inset 0 0 0 1px var(--ok-line);
+  }
+  .track i.blocked {
+    background: repeating-linear-gradient(
+      135deg,
+      var(--bg-3) 0 3px,
+      var(--line-strong) 3px 4px
+    );
+  }
+  .track i.gap {
+    flex: 0 0 6px;
+    min-width: 6px;
+    background: none;
+    box-shadow: none;
+  }
+  .track i.cur {
+    outline: 2px solid var(--fg-0);
+    outline-offset: 1px;
+  }
+  .trk-cap {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 12px;
+    color: var(--fg-3);
+    margin-top: 6px;
+  }
+  .trk-cap b {
+    font-weight: 500;
+  }
+  .nums {
+    text-align: right;
+    font-size: 12px;
+    color: var(--fg-2);
+  }
+  .nums .big {
+    font: 600 16px var(--f-mono);
+    color: var(--fg-0);
+    font-variant-numeric: tabular-nums;
+  }
+  .nums .bad {
+    color: var(--danger-ink);
+  }
+  .nums .owe {
+    color: var(--warn-ink);
+  }
+  .side .panel {
+    padding: 12px;
+    margin-bottom: 12px;
+  }
+  .todo {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .todo li {
+    padding: 8px 0;
+    border-top: 1px solid var(--line-soft);
+    display: grid;
+    grid-template-columns: 8px minmax(0, 1fr);
+    gap: 8px;
+  }
+  .todo li:first-child {
+    border-top: 0;
+    padding-top: 0;
+  }
+  .todo li::before {
+    content: '';
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    margin-top: 6px;
+    background: var(--fg-4);
+  }
+  .todo li.f::before {
+    background: var(--danger);
+  }
+  .todo li.o::before {
+    background: var(--warn);
+  }
+  .todo li.q::before {
+    background: var(--info);
+  }
+  .todo button {
+    text-align: left;
+    width: 100%;
+  }
+  .todo button:hover .t {
+    text-decoration: underline;
+  }
+  .todo .t {
+    color: var(--fg-0);
+  }
+  .todo .d {
+    font-size: 12px;
+    color: var(--fg-3);
+    overflow-wrap: anywhere;
+  }
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 14px;
+    font-size: 12px;
+    color: var(--fg-3);
+    padding: 10px 12px;
+  }
+  .legend span {
+    display: inline-flex;
+    gap: 6px;
+    align-items: center;
+  }
+  .legend .track {
+    height: 10px;
+    width: 12px;
+  }
+  .flaky {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+  }
+  .flaky td {
+    padding: 5px 0;
+    border-top: 1px solid var(--line-soft);
+    vertical-align: top;
+    overflow-wrap: anywhere;
+  }
+  .flaky tr:first-child td {
+    border-top: 0;
+  }
+  .flaky td:last-child {
+    text-align: right;
+    color: var(--fg-3);
+    white-space: nowrap;
+    padding-left: 8px;
+  }
+
+  /* ---- run ---- */
+  .run {
+    display: grid;
+    grid-template-columns: 300px minmax(0, 1fr);
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+  .steps {
+    border-right: 1px solid var(--line);
+    background: var(--bg-1);
+    overflow: auto;
+    min-height: 0;
+  }
+  .steps header {
+    padding: 12px 12px 12px var(--gl);
+    border-bottom: 1px solid var(--line-soft);
+    position: sticky;
+    top: 0;
+    background: var(--bg-1);
+    z-index: 1;
+  }
+  .steps select {
+    width: 100%;
+    height: 28px;
+    padding: 0 6px;
+    background: var(--bg-2);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    color: var(--fg-0);
+    font-weight: 600;
+    margin-bottom: 6px;
+  }
+  .seg {
+    display: inline-flex;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    overflow: hidden;
+    margin: 8px 6px 0 0;
+  }
+  .seg button {
+    padding: 2px 9px;
+    font-size: 12px;
+    color: var(--fg-2);
+  }
+  .seg button + button {
+    border-left: 1px solid var(--line);
+  }
+  .seg button[aria-pressed='true'] {
+    background: var(--bg-3);
+    color: var(--fg-0);
+  }
+  .grp {
+    font: 600 12px var(--f-cond);
+    color: var(--fg-3);
+    padding: 10px 12px 4px var(--gl);
+  }
+  .st {
+    display: grid;
+    grid-template-columns: 22px minmax(0, 1fr) auto;
+    gap: 6px;
+    align-items: baseline;
+    width: 100%;
+    text-align: left;
+    padding: 5px 12px 5px var(--gl);
+    color: var(--fg-1);
+  }
+  .st:hover {
+    background: var(--bg-2);
+  }
+  .st[aria-current='true'] {
+    background: var(--bg-3);
+    color: var(--fg-0);
+    box-shadow: inset 2px 0 0 var(--acc);
+  }
+  .st .no {
+    font: 11px var(--f-mono);
+    color: var(--fg-3);
+  }
+  .st.blocked,
+  .st.proven {
+    color: var(--fg-3);
+  }
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    box-shadow: inset 0 0 0 1.5px var(--fg-4);
+    align-self: center;
+  }
+  .dot.pass {
+    background: var(--ok);
+    box-shadow: none;
+  }
+  .dot.fail {
+    background: var(--danger);
+    box-shadow: none;
+  }
+  .dot.skip {
+    background: var(--fg-4);
+    box-shadow: none;
+  }
+  .dot.owed,
+  .dot.due {
+    box-shadow: inset 0 0 0 1.5px var(--warn);
+  }
+  .dot.proven {
+    background: var(--ok-a);
+    box-shadow: inset 0 0 0 1px var(--ok-line);
+  }
+  .dot.blocked {
+    box-shadow: none;
+    background: repeating-linear-gradient(
+      135deg,
+      var(--bg-3) 0 2px,
+      var(--line-strong) 2px 3px
+    );
+  }
+  .stage {
+    overflow: auto;
+    min-height: 0;
+    padding: 16px var(--gr) 24px 20px;
+  }
+  .card {
+    max-width: 760px;
+  }
+  .crumb {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 10px;
+    align-items: center;
+    color: var(--fg-3);
+    font-size: 12px;
+    margin-bottom: 6px;
+  }
+  .card h1 {
+    font-size: 20px;
+    line-height: 1.25;
+    margin-bottom: 10px;
+  }
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 14px;
+  }
+  .chip {
+    font-size: 12px;
+    padding: 2px 8px;
+    border-radius: 4px;
+    background: var(--bg-2);
+    border: 1px solid var(--line);
+    color: var(--fg-1);
+  }
+  .chip.eye {
+    border-color: var(--acc-a40);
+    color: var(--acc);
+    background: var(--acc-a12);
+  }
+  .chip.data {
+    border-color: var(--warn-line);
+    color: var(--warn-ink);
+    background: var(--warn-a);
+  }
+  .rows {
+    display: grid;
+    grid-template-columns: 96px minmax(0, 1fr);
+    gap: 10px 14px;
+    margin: 0 0 16px;
+  }
+  .rows dt {
+    color: var(--fg-3);
+    font-size: 12px;
+    padding-top: 1px;
+  }
+  .rows dd {
+    margin: 0;
+    color: var(--fg-0);
+    font-size: 14px;
+    line-height: 1.5;
+    max-width: 68ch;
+    overflow-wrap: anywhere;
+  }
+  .rows dd.small {
+    font-size: 12px;
+    color: var(--fg-2);
+  }
+  .rows dd.small code {
+    color: var(--fg-1);
+  }
+  .rows dd.small div + div {
+    margin-top: 3px;
+  }
+  .block,
+  .due-note {
+    border: 1px solid var(--warn-line);
+    background: var(--warn-a);
+    color: var(--warn-ink);
+    border-radius: 6px;
+    padding: 8px 10px;
+    margin-bottom: 14px;
+    overflow-wrap: anywhere;
+  }
+  .acts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    margin-bottom: 10px;
+  }
+  .act {
+    height: 36px;
+    padding: 0 14px;
+    border-radius: 6px;
+    border: 1px solid var(--line-strong);
+    background: var(--bg-2);
+    color: var(--fg-0);
+    font-weight: 500;
+    display: inline-flex;
+    gap: 8px;
+    align-items: center;
+    transition: background 120ms var(--ease);
+  }
+  .act:hover {
+    background: var(--bg-3);
+  }
+  .act[aria-pressed='true'].p {
+    background: var(--ok);
+    border-color: var(--ok);
+    color: var(--acc-ink);
+  }
+  .act[aria-pressed='true'].f {
+    background: var(--danger);
+    border-color: var(--danger);
+    color: var(--on-danger);
+  }
+  .act[aria-pressed='true'].s {
+    background: var(--fg-3);
+    border-color: var(--fg-3);
+    color: var(--bg-0);
+  }
+  .act[aria-pressed='true'] kbd {
+    border-color: currentColor;
+    color: inherit;
+    background: none;
+  }
+  .act:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+  textarea,
+  .ask {
+    width: 100%;
+    max-width: 680px;
+    background: var(--bg-2);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    color: var(--fg-0);
+    font: 13px/1.45 var(--f-ui);
+    padding: 8px 10px;
+  }
+  textarea {
+    min-height: 64px;
+    resize: vertical;
+    display: block;
+  }
+  textarea.need {
+    border-color: var(--danger-line);
+  }
+  textarea.drop {
+    border-color: var(--acc);
+  }
+  textarea::placeholder,
+  .ask::placeholder {
+    color: var(--fg-3);
+  }
+  .problem {
+    color: var(--danger-ink);
+    font-size: 12px;
+    margin: 0 0 6px;
+  }
+  .was {
+    font-size: 12px;
+    color: var(--fg-3);
+    margin: 0 0 8px;
+  }
+  .shots {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 8px;
+    align-items: center;
+  }
+  .shot {
+    display: inline-flex;
+    gap: 6px;
+    align-items: center;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 3px 6px 3px 3px;
+    background: var(--bg-1);
+    font-size: 12px;
+  }
+  .shot img {
+    width: 56px;
+    height: 40px;
+    object-fit: cover;
+    border-radius: 4px;
+    display: block;
+    background: var(--bg-3);
+  }
+  .shot button {
+    color: var(--fg-2);
+    text-decoration: underline;
+  }
+  .under-note {
+    display: flex;
+    gap: 6px 12px;
+    align-items: center;
+    margin-top: 8px;
+    font-size: 12px;
+    color: var(--fg-3);
+    flex-wrap: wrap;
+  }
+  .nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 18px;
+    padding-top: 12px;
+    border-top: 1px solid var(--line-soft);
+    align-items: center;
+  }
+  .done {
+    border: 1px solid var(--acc-a40);
+    background: var(--acc-a12);
+    border-radius: 6px;
+    padding: 10px 12px;
+    margin-bottom: 14px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .done > span {
+    flex: 1 1 260px;
+    min-width: 0;
+  }
+  .done.quiet {
+    border-color: var(--line);
+    background: var(--bg-1);
+  }
+  .primary {
+    min-height: 30px;
+    padding: 0 12px;
+    border-radius: 6px;
+    background: var(--acc);
+    color: var(--acc-ink);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .lst {
+    display: grid;
+    grid-template-columns: 26px minmax(0, 1fr) auto;
+    gap: 4px 12px;
+    padding: 10px 0;
+    border-top: 1px solid var(--line-soft);
+    align-items: start;
+  }
+  .lst:first-of-type {
+    border-top: 0;
+  }
+  .lst .no {
+    font: 11px var(--f-mono);
+    color: var(--fg-3);
+    padding-top: 2px;
+  }
+  .lst .t {
+    color: var(--fg-0);
+    font-weight: 600;
+  }
+  .lst .d {
+    font-size: 12px;
+    color: var(--fg-2);
+    margin-top: 2px;
+    overflow-wrap: anywhere;
+  }
+  .lst .side {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .pill {
+    font-size: 12px;
+    padding: 1px 7px;
+    border-radius: 4px;
+    white-space: nowrap;
+    background: var(--bg-3);
+    color: var(--fg-2);
+  }
+  .pill.pass {
+    background: var(--ok-a);
+    color: var(--ok);
+  }
+  .pill.fail {
+    background: var(--danger-a);
+    color: var(--danger-ink);
+  }
+  .pill.owed,
+  .pill.due,
+  .pill.blocked {
+    background: var(--warn-a);
+    color: var(--warn-ink);
+  }
+
+  /* ---- retest and history ---- */
+  .wide {
+    padding: 12px var(--gr) 24px var(--gl);
+    max-width: 1012px;
+  }
+  .scroll {
+    overflow-x: auto;
+  }
+  .tbl {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  .tbl th {
+    text-align: left;
+    font-weight: 500;
+    font-size: 12px;
+    color: var(--fg-3);
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--line);
+    white-space: nowrap;
+  }
+  .tbl td {
+    padding: 9px 12px;
+    border-bottom: 1px solid var(--line-soft);
+    vertical-align: top;
+    font-variant-numeric: tabular-nums;
+  }
+  .tbl tr:last-child td {
+    border-bottom: 0;
+  }
+  .tbl .t {
+    color: var(--fg-0);
+  }
+  .why {
+    display: inline-block;
+    font-size: 12px;
+    padding: 1px 7px;
+    border-radius: 4px;
+    white-space: nowrap;
+    margin: 0 4px 4px 0;
+  }
+  .why.code-changed {
+    background: var(--info-a);
+    color: var(--info);
+  }
+  .why.text-changed {
+    background: var(--warn-a);
+    color: var(--warn-ink);
+  }
+  .why.failed {
+    background: var(--danger-a);
+    color: var(--danger-ink);
+  }
+  .why.fix-landed {
+    background: var(--ok-a);
+    color: var(--ok);
+  }
+  .why.never-run {
+    box-shadow: inset 0 0 0 1px var(--warn-line);
+    color: var(--warn-ink);
+  }
+  .empty {
+    padding: 28px 12px;
+    color: var(--fg-3);
+    text-align: center;
+  }
+  @media (max-width: 980px) {
+    .dash {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .sec {
+      grid-template-columns: 160px minmax(0, 1fr) 110px;
+    }
+    .run {
+      grid-template-columns: 240px minmax(0, 1fr);
+    }
+    .build .opt {
+      display: none;
+    }
+  }
+  @media (max-width: 640px) {
+    .sec {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .nums {
+      text-align: left;
+    }
+    .run {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: minmax(120px, 34%) minmax(0, 1fr);
+    }
+    .steps {
+      border-right: 0;
+      border-bottom: 1px solid var(--line);
+    }
+    .stage {
+      padding-left: var(--gl);
+    }
+    .rows {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 2px;
+    }
+    .rows dd {
+      margin-bottom: 8px;
+    }
+    .build {
+      display: none;
+    }
+    .tabs {
+      order: 3;
+      flex: 1 0 100%;
+      overflow-x: auto;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    * {
+      transition: none !important;
+    }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="bar">
+    <div class="mark"><i></i>Test hub</div>
+    <div class="tabs" role="tablist">
+      <button type="button" role="tab" data-view="overview" aria-selected="true">Overview</button>
+      <button type="button" role="tab" data-view="run" aria-selected="false">Run</button>
+      <button type="button" role="tab" data-view="retest" aria-selected="false">
+        Retest<span class="n" id="n-retest">0</span>
+      </button>
+      <button type="button" role="tab" data-view="history" aria-selected="false">History</button>
+    </div>
+    <div class="grow"></div>
+    <div class="build" id="build"></div>
+    <div class="save" id="save" data-mode="connecting">
+      <span id="save-text" role="status">Starting</span>
+      <button type="button" class="ghost" id="retry" hidden>Try again</button>
+      <button type="button" class="ghost" id="download" hidden>Download results</button>
+      <input type="file" id="file-in" accept=".json,application/json" hidden />
+    </div>
+    <button type="button" class="ghost" id="theme">Light</button>
+  </div>
+  <div class="notice" id="notice" role="alert" hidden>
+    <span id="notice-text"></span>
+    <button type="button" class="ghost" id="notice-close">Close</button>
+  </div>
+  <main>
+    <section class="view" id="overview"></section>
+    <section class="view" id="run" hidden>
+      <div class="run">
+        <nav class="steps" id="run-steps" aria-label="Steps"></nav>
+        <div class="stage" id="run-stage"></div>
+      </div>
+    </section>
+    <section class="view" id="retest" hidden></section>
+    <section class="view" id="history" hidden></section>
+  </main>
+</div>
+
+<script type="application/json" id="test-hub-model">__TEST_HUB_MODEL__</script>
+<script>/*__TEST_HUB_LOGIC__*/</script>
+<script>
+  // The page draws what the inlined logic module returns and keeps the answers: in the Artifact's
+  // store when there is one, and always in this browser, so a failed write never loses an answer.
+  (() => {
+    'use strict';
+    const $ = (id) => document.getElementById(id);
+    const esc = (value) =>
+      String(value).replace(
+        /[&<>"']/g,
+        (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
+      );
+
+    // ---- the build's two inlays ---------------------------------------------------------------
+    let MODEL = null;
+    let modelIssue = 'This copy of the page was not built: it holds no steps.';
+    try {
+      MODEL = JSON.parse($('test-hub-model').textContent);
+    } catch {
+      MODEL = null;
+    }
+    const hasLogic = typeof hubView === 'function' && typeof validatePageModel === 'function';
+    if (MODEL && hasLogic) {
+      const issues = validatePageModel(MODEL);
+      if (issues.length > 0) {
+        modelIssue = `The steps in this page do not hold the contract: ${issues[0].message}`;
+        MODEL = null;
+      }
+    }
+    if (!MODEL || !hasLogic) {
+      $('overview').innerHTML = `<div class="wide"><div class="panel empty">${esc(modelIssue)} Build it with <code>node tools/test-hub/build.mjs</code>.</div></div>`;
+      $('save').hidden = true;
+      return;
+    }
+
+    const marks = (printed) =>
+      markParts(printed)
+        .map((part) =>
+          part.kind === 'bold'
+            ? `<span class="ui">${esc(part.text)}</span>`
+            : part.kind === 'code'
+              ? `<code>${esc(part.text)}</code>`
+              : esc(part.text),
+        )
+        .join('');
+    const short = (commit) => commit.slice(0, 9);
+    const clock = (when) =>
+      when.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+    const dayTime = (stamp) =>
+      new Date(stamp).toLocaleString('en-GB', {
+        day: 'numeric',
+        month: 'short',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+    const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+    const STATUS_LABELS = {
+      pass: 'Works',
+      fail: 'Does not work',
+      skip: 'Skipped',
+      blocked: 'Waits',
+      due: 'Due again',
+      owed: 'Not run yet',
+      proven: 'Proven',
+      todo: 'To do',
+    };
+    const VIEWS = ['overview', 'run', 'retest', 'history'];
+    const COMMIT = MODEL.facts.commit;
+
+    // ---- what this browser keeps --------------------------------------------------------------
+    // Every answer is written here first, under the shapes of the store; `pending` names what the
+    // store has not confirmed. Opened from disk this is the only place, and the results file is
+    // the way out.
+    const LOCAL_KEY = 'quadrion-test-hub/1';
+    const RUNTIME = typeof window.claude?.use === 'function';
+    function readLocal() {
+      try {
+        const kept = JSON.parse(localStorage.getItem(LOCAL_KEY) ?? 'null');
+        if (!kept || typeof kept !== 'object') return {};
+        const listing = Object.entries(kept.runs ?? {}).map(([id, run]) => {
+          const { steps, ...data } = run ?? {};
+          return {
+            id,
+            data,
+            steps: Object.entries(steps ?? {}).map(([step, doc]) => ({ id: step, data: doc })),
+          };
+        });
+        return {
+          runs: soundRuns(listing).runs,
+          pending: Array.isArray(kept.pending) ? kept.pending.filter((k) => typeof k === 'string') : [],
+          ui: kept.ui && typeof kept.ui === 'object' ? kept.ui : {},
+        };
+      } catch {
+        return {};
+      }
+    }
+    const kept = readLocal();
+    const state = {
+      runs: kept.runs ?? {},
+      pending: new Set(kept.pending ?? []),
+      ui: {
+        view: 'overview',
+        section: null,
+        cursor: {},
+        scope: {},
+        mode: 'one',
+        theme: null,
+        drafts: {},
+        ...kept.ui,
+      },
+      store: { mode: RUNTIME ? 'connecting' : 'file', error: '', savedAt: '', saving: false },
+      localBroken: false,
+      confirming: null,
+    };
+    for (const key of ['cursor', 'scope', 'drafts'])
+      if (!state.ui[key] || typeof state.ui[key] !== 'object') state.ui[key] = {};
+
+    function persist() {
+      try {
+        localStorage.setItem(
+          LOCAL_KEY,
+          JSON.stringify({ runs: state.runs, pending: [...state.pending], ui: state.ui }),
+        );
+        state.localBroken = false;
+      } catch {
+        state.localBroken = true;
+      }
+    }
+
+    // ---- the view model -----------------------------------------------------------------------
+    const scopeOf = (sectionId) => {
+      const chosen = state.ui.scope[sectionId];
+      if (RUN_SCOPES.includes(chosen)) return chosen;
+      const active = activeRunId(state.runs, sectionId, COMMIT);
+      return active ? state.runs[active].scope : DEFAULT_SCOPE;
+    };
+    let hub = null;
+    function compute() {
+      const scopes = Object.fromEntries(MODEL.sections.map((s) => [s.id, scopeOf(s.id)]));
+      hub = hubView(MODEL, state.runs, scopes);
+    }
+    function current() {
+      const view = sectionOf(hub, state.ui.section) ?? hub.sections[0] ?? null;
+      if (!view) return { view: null, idx: -1, item: null };
+      const idx = resumeAt(view, state.ui.cursor[view.section.id]);
+      return { view, idx, item: view.steps[idx] ?? null };
+    }
+    const ANSWERS = ['pass', 'fail', 'skip'];
+    /** What the card shows for a step: the unsaved draft, else the answer that counts. */
+    function draftOf(item) {
+      const draft = state.ui.drafts[item.step.id];
+      if (draft) return { s: '', c: '', a: '', assets: [], ...draft };
+      const answer = item.answer;
+      if (!answer) return { s: '', c: '', a: '', assets: [] };
+      if (!ANSWERS.includes(item.status)) return { s: '', c: '', a: answer.a ?? '', assets: [] };
+      return {
+        s: answer.s,
+        c: answer.c ?? '',
+        a: answer.a ?? '',
+        assets: [...(answer.assets ?? [])],
+      };
+    }
+
+    // ---- the store ----------------------------------------------------------------------------
+    let db = null;
+    let assets = null;
+    let downloads = null;
+    const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+    const plain = (value) => JSON.parse(JSON.stringify(value ?? null));
+
+    async function readStore() {
+      const found = await db.collection(STORE.runs).limit(1000).get();
+      const listing = [];
+      for (const runDoc of found.docs) {
+        let steps = [];
+        try {
+          const below = await db.collection(STORE.steps(runDoc.id)).limit(1000).get();
+          steps = below.docs.map((d) => ({ id: d.id, data: plain(d.data()) }));
+        } catch (problem) {
+          // a run id the path rules refuse cannot be one of ours; any other failure ends the read
+          if (!(problem instanceof TypeError)) throw problem;
+        }
+        listing.push({ id: runDoc.id, data: plain(runDoc.data()), steps });
+      }
+      return listing;
+    }
+
+    async function pull() {
+      state.store.mode = 'connecting';
+      state.store.error = '';
+      renderBar();
+      try {
+        const listing = await Promise.race([
+          readStore(),
+          sleep(10000).then(() => Promise.reject(new Error('timeout'))),
+        ]);
+        const made = reconcile(soundRuns(listing).runs, state.runs, [...state.pending]);
+        state.runs = made.runs;
+        state.pending = new Set(made.pending);
+        state.store.mode = 'online';
+        persist();
+        refresh({ keepCard: document.activeElement?.id === 'note' });
+        flush();
+      } catch {
+        state.store.mode = 'offline';
+        state.store.error = 'The store cannot be reached yet. Your answers are kept in this browser.';
+        renderBar();
+      }
+    }
+
+    async function connect() {
+      if (!RUNTIME) return renderBar();
+      const use = (name) =>
+        Promise.resolve()
+          .then(() => window.claude.use(name))
+          .catch(() => null);
+      use('assets').then((found) => {
+        assets = found;
+        if (found) renderStage();
+      });
+      use('downloads').then((found) => {
+        downloads = found;
+        renderBar();
+      });
+      db = await use('db');
+      if (!db) {
+        state.store.mode = 'local';
+        return renderBar();
+      }
+      await pull();
+    }
+
+    const valueOf = (key) => {
+      const [kind, runId, stepId] = key.split('|');
+      const run = state.runs[runId];
+      if (kind === 'r') {
+        if (!run) return undefined;
+        const { steps: _steps, ...data } = run;
+        return data;
+      }
+      return run?.steps?.[stepId];
+    };
+    async function writeKey(key) {
+      const [kind, runId, stepId] = key.split('|');
+      const send = () => {
+        const value = valueOf(key);
+        if (kind === 'r')
+          return value ? db.doc(`${STORE.runs}/${runId}`).set(value) : Promise.resolve();
+        const ref = db.collection(STORE.steps(runId)).doc(stepId);
+        return value ? ref.set(value) : ref.delete();
+      };
+      try {
+        await send();
+      } catch (problem) {
+        if (problem?.code !== 'unavailable') throw problem;
+        await sleep(1200 + Math.random() * 800);
+        await send();
+      }
+    }
+    const STORE_PROBLEMS = {
+      quota_exceeded: 'The store is full.',
+      invalid_argument: 'This view may not write to the store.',
+      resource_exhausted: 'The store is busy.',
+      revoked: 'The store is no longer available in this view.',
+      not_granted: 'The store is no longer available in this view.',
+    };
+    let flushing = false;
+    /** Writes what is pending, one document at a time, the run documents first. */
+    async function flush() {
+      if (!db || state.store.mode !== 'online' || flushing || state.pending.size === 0) return;
+      flushing = true;
+      state.store.saving = true;
+      renderBar();
+      let failed = null;
+      while (state.pending.size > 0 && !failed) {
+        const keys = [...state.pending].sort((a, b) => (a[0] === 'r' ? 0 : 1) - (b[0] === 'r' ? 0 : 1));
+        for (const key of keys) {
+          const sent = JSON.stringify(valueOf(key));
+          try {
+            await writeKey(key);
+          } catch (problem) {
+            failed = problem ?? new Error('unknown');
+            break;
+          }
+          // an answer changed while it was on its way stays pending and goes again
+          if (JSON.stringify(valueOf(key)) === sent) state.pending.delete(key);
+        }
+      }
+      flushing = false;
+      state.store.saving = false;
+      if (failed) {
+        const why = STORE_PROBLEMS[failed.code] ?? 'The store did not take the last answer.';
+        state.store.error = `${why} ${plural(state.pending.size, 'change')} kept in this browser.`;
+      } else {
+        state.store.error = '';
+        state.store.savedAt = clock(new Date());
+      }
+      persist();
+      renderBar();
+    }
+
+    // ---- answering ----------------------------------------------------------------------------
+    function ensureRun(section) {
+      let id = activeRunId(state.runs, section.id, COMMIT);
+      if (id) return id;
+      let now = new Date();
+      id = makeRunId(section, now);
+      while (state.runs[id]) {
+        now = new Date(now.getTime() + 1000);
+        id = makeRunId(section, now);
+      }
+      state.runs[id] = { ...makeRunDoc(section, MODEL.facts, scopeOf(section.id), now), steps: {} };
+      state.pending.add(runKey(id));
+      return id;
+    }
+    const sameDoc = (a, b) =>
+      a.s === b.s &&
+      a.c === b.c &&
+      (a.a ?? '') === (b.a ?? '') &&
+      a.rev === b.rev &&
+      JSON.stringify(a.assets) === JSON.stringify(b.assets);
+
+    /**
+     * Stores the draft of a step when it is a whole answer. False when the run may not move on:
+     * a fail without a note, or a skip without a reason. A note without an answer just waits.
+     */
+    function settle(item) {
+      if (!item) return true;
+      const id = item.step.id;
+      const draft = state.ui.drafts[id];
+      if (!draft) return true;
+      if (!draft.s || answerProblem(draft.s, draft.c)) {
+        persist();
+        return !draft.s;
+      }
+      const runId = ensureRun(item.section);
+      const made = makeStepDoc(draft, item.step, new Date());
+      const old = state.runs[runId].steps[id];
+      if (!old || !sameDoc(old, made)) {
+        state.runs[runId].steps[id] = made;
+        state.pending.add(stepKey(runId, id));
+      }
+      delete state.ui.drafts[id];
+      persist();
+      flush();
+      return true;
+    }
+    const PROBLEM_TEXT = {
+      note: 'A fail needs a note before the run moves on: what did you do, what did you see?',
+      reason: 'A skip needs a reason before the run moves on.',
+    };
+    function refuse(item) {
+      const draft = state.ui.drafts[item.step.id];
+      const lacks = answerProblem(draft.s, draft.c);
+      const key = draft.s === 'fail' ? '2' : '3';
+      notice(`Step ${item.n} is not stored yet. ${PROBLEM_TEXT[lacks]} Press ${key} again to take the answer back.`);
+      renderStage();
+      $('note')?.focus();
+    }
+
+    function press(s) {
+      const { view, idx, item } = current();
+      if (!item || item.blockedBy) return;
+      const id = item.step.id;
+      const shown = draftOf(item);
+      const activeId = activeRunId(state.runs, view.section.id, COMMIT);
+      const stored = activeId ? state.runs[activeId].steps[id] : undefined;
+      const drafted = Boolean(state.ui.drafts[id]?.s);
+      if (shown.s === s && (drafted || stored)) {
+        // the same answer again takes it back; the note stays as a draft
+        if (stored) {
+          delete state.runs[activeId].steps[id];
+          state.pending.add(stepKey(activeId, id));
+        }
+        state.ui.drafts[id] = { ...shown, s: '' };
+        persist();
+        flush();
+        hideNotice();
+        refresh();
+        return;
+      }
+      state.ui.drafts[id] = { ...shown, s };
+      const whole = settle(item);
+      if (whole) hideNotice();
+      if (whole && s === 'pass') {
+        const after = view.steps.findIndex((next, i) => i > idx && next.required);
+        if (after >= 0) state.ui.cursor[view.section.id] = view.steps[after].step.id;
+        persist();
+      }
+      refresh();
+      if (!(whole && s === 'pass')) $('note')?.focus();
+    }
+
+    /** Moves to a step of the section on screen, unless the answer on screen is not whole yet. */
+    function goTo(stepId) {
+      const { view, item } = current();
+      if (!view) return false;
+      if (item && item.step.id !== stepId && !settle(item)) {
+        refuse(item);
+        return false;
+      }
+      state.ui.cursor[view.section.id] = stepId;
+      persist();
+      refresh();
+      return true;
+    }
+    function move(by) {
+      const { view, idx } = current();
+      if (!view) return;
+      const to = Math.min(view.steps.length - 1, Math.max(0, idx + by));
+      if (to !== idx) goTo(view.steps[to].step.id);
+    }
+    function moveToOpen() {
+      const { view, idx } = current();
+      if (!view) return;
+      const to = nextOpen(view, idx);
+      if (to >= 0) goTo(view.steps[to].step.id);
+      else notice('Every step of this run has an answer.');
+    }
+    function openSection(sectionId, stepId) {
+      const { item } = current();
+      if (item && !settle(item) && state.ui.view === 'run') return refuse(item);
+      state.ui.section = sectionId;
+      if (stepId) state.ui.cursor[sectionId] = stepId;
+      persist();
+      refresh();
+      show('run');
+    }
+
+    function setScope(scope) {
+      const { view } = current();
+      if (!view || !RUN_SCOPES.includes(scope)) return;
+      state.ui.scope[view.section.id] = scope;
+      const active = activeRunId(state.runs, view.section.id, COMMIT);
+      if (active && state.runs[active].scope !== scope) {
+        state.runs[active].scope = scope;
+        state.pending.add(runKey(active));
+        flush();
+      }
+      persist();
+      refresh();
+    }
+
+    function approve() {
+      const { view } = current();
+      if (!view || view.approve !== 'offered') return;
+      const id = ensureRun(view.section);
+      const run = state.runs[id];
+      for (const [stepId, made] of Object.entries(carriedDocs(view, id))) {
+        run.steps[stepId] = made;
+        state.pending.add(stepKey(id, stepId));
+      }
+      run.scope = view.scope;
+      run.verdict = 'approved';
+      run.approvedAt = stampOf(new Date());
+      state.pending.add(runKey(id));
+      state.confirming = null;
+      persist();
+      flush();
+      refresh();
+    }
+
+    // ---- screenshots --------------------------------------------------------------------------
+    const ASSET_TYPES = /^(image\/(png|jpeg|gif|webp)|video\/(mp4|webm)|application\/pdf)$/;
+    const ASSET_ID = /^[A-Za-z0-9_-]{8,64}$/;
+    const UPLOAD_PROBLEMS = {
+      too_large: 'That file is over 20 MB.',
+      unsupported_type: 'Only pictures, videos and PDF files can be attached.',
+      quota_or_state: 'The page has no room for more files.',
+      rate_limited: 'Too many uploads at once. Wait a moment, then attach it again.',
+    };
+    async function attach(files) {
+      const { item } = current();
+      if (!assets || !item || files.length === 0) return;
+      const stepId = item.step.id;
+      for (const file of files) {
+        if (!ASSET_TYPES.test(file.type)) {
+          notice(UPLOAD_PROBLEMS.unsupported_type);
+          continue;
+        }
+        try {
+          const made = await assets.upload(file);
+          const now = current().view?.steps.find((i) => i.step.id === stepId);
+          if (!now || !ASSET_ID.test(String(made?.id))) continue;
+          const draft = draftOf(now);
+          state.ui.drafts[stepId] = { ...draft, assets: [...draft.assets, made.id] };
+          settle(now);
+        } catch (problem) {
+          notice(`${UPLOAD_PROBLEMS[problem?.code] ?? 'The file was not stored.'} Your note is kept.`);
+        }
+      }
+      persist();
+      refresh({ keepCard: document.activeElement?.id === 'note' });
+      if (document.activeElement?.id === 'note') renderShots();
+    }
+    function detach(assetId) {
+      const { item } = current();
+      if (!item) return;
+      const draft = draftOf(item);
+      state.ui.drafts[item.step.id] = { ...draft, assets: draft.assets.filter((a) => a !== assetId) };
+      settle(item);
+      persist();
+      refresh();
+    }
+
+    // ---- the results file ---------------------------------------------------------------------
+    async function downloadResults() {
+      const now = new Date();
+      const text = JSON.stringify(toResultsFile(state.runs, now), null, 2);
+      const filename = `test-hub-results-${stampOf(now).slice(0, 10)}.json`;
+      if (RUNTIME) {
+        if (!downloads) return;
+        try {
+          await downloads.save({ filename, data: text });
+        } catch (problem) {
+          if (problem?.code !== 'declined')
+            notice('The results file could not be saved here. Your answers are still on this page.');
+        }
+        return;
+      }
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+      link.download = filename;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(link.href), 4000);
+    }
+    async function loadResults(file) {
+      let read = null;
+      try {
+        read = readResultsFile(JSON.parse(await file.text()));
+      } catch {
+        read = { runs: null, issues: [{ message: 'it is not JSON.' }] };
+      }
+      if (!read.runs)
+        return notice(`That is not a results file of the test hub: ${read.issues[0].message}`);
+      const merged = mergeRuns(state.runs, read.runs);
+      state.runs = merged.runs;
+      for (const key of merged.changed) state.pending.add(key);
+      persist();
+      flush();
+      refresh();
+      const count = Object.keys(read.runs).length;
+      notice(
+        merged.changed.length > 0
+          ? `Loaded ${plural(count, 'run')}. The later answer of each step counts.`
+          : `Nothing new in that file: this page already has its ${plural(count, 'run')}.`,
+      );
+    }
+
+    // ---- the bar ------------------------------------------------------------------------------
+    let noticeTimer = 0;
+    function notice(text) {
+      $('notice-text').textContent = text;
+      $('notice').hidden = false;
+      clearTimeout(noticeTimer);
+      noticeTimer = setTimeout(hideNotice, 20000);
+    }
+    function hideNotice() {
+      clearTimeout(noticeTimer);
+      $('notice').hidden = true;
+    }
+
+    function renderBar() {
+      const facts = MODEL.facts;
+      $('build').innerHTML =
+        `<span class="opt">Build under test</span> <span class="mono">${esc(short(facts.commit))}</span>` +
+        ` <span>tools <span class="mono">${esc(facts.pack)}</span></span>`;
+      const store = state.store;
+      const waiting = state.pending.size;
+      let mode = store.mode;
+      let text = 'Connecting to the store';
+      if (store.error) {
+        mode = 'error';
+        text = store.error;
+      } else if (store.mode === 'online') {
+        if (store.saving) text = 'Storing';
+        else text = waiting > 0 ? `${plural(waiting, 'change')} to store` : `Stored${store.savedAt ? ` ${store.savedAt}` : ''}`;
+      } else if (store.mode === 'local') text = 'No store in this view. Answers are kept in this browser.';
+      else if (store.mode === 'file') text = 'Kept in this browser';
+      if (state.localBroken && store.mode !== 'online') {
+        mode = 'error';
+        text = 'This browser refuses to keep answers. Download the results before you close the page.';
+      }
+      $('save').dataset.mode = mode;
+      $('save-text').textContent = text;
+      $('retry').hidden = !(db && (store.mode === 'offline' || (store.mode === 'online' && store.error)));
+      const canDownload = RUNTIME ? Boolean(downloads) : true;
+      $('download').hidden = !canDownload;
+      const second = $('download-2');
+      if (second) second.hidden = !canDownload;
+      const light = effectiveTheme() === 'light';
+      $('theme').textContent = light ? 'Dark' : 'Light';
+      $('theme').setAttribute('aria-label', light ? 'Switch to the dark theme' : 'Switch to the light theme');
+    }
+    function effectiveTheme() {
+      const set = document.documentElement.dataset.theme;
+      if (set === 'light' || set === 'dark') return set;
+      return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+    }
+
+    // ---- drawing ------------------------------------------------------------------------------
+    function track(steps, currentId) {
+      let out = '';
+      let group = null;
+      for (const item of steps) {
+        if (group !== null && item.group.id !== group) out += '<i class="gap"></i>';
+        group = item.group.id;
+        out += `<i class="${item.status}${item.step.id === currentId ? ' cur' : ''}"></i>`;
+      }
+      return `<div class="track" aria-hidden="true">${out}</div>`;
+    }
+    const legendCell = (status) => `<div class="track" aria-hidden="true"><i class="${status}"></i></div>`;
+    const stateMeta = (view) => {
+      const { counts, approval, state: derived } = view;
+      if (derived === 'approved')
+        return `Approved ${esc(dayText(approval.on))} on ${esc(short(approval.build))}`;
+      if (derived === 'not-ready') return 'Its list is still being written.';
+      if (derived === 'ready') return 'Handed over. Nothing answered yet.';
+      if (derived === 'fixes-needed') return `${plural(counts.fail, 'step')} failed.`;
+      return `${counts.done} of ${counts.required} answered.`;
+    };
+
+    function renderOverview() {
+      const facts = MODEL.facts;
+      const rows = hub.sections
+        .map((view) => {
+          const { section, counts } = view;
+          const phases = [...new Set(view.steps.map((i) => PHASE_LABELS[i.group.phase]))].join(', ');
+          let right = '';
+          if (counts.blocked > 0) right = `<b>${counts.blocked}</b> waiting on a failed step`;
+          else if (view.next >= 0) right = `Next: step ${view.steps[view.next].n}`;
+          const open = counts.owed + counts.due;
+          const mine = [
+            counts.eye ? `${counts.eye} need your eye` : '',
+            counts.data ? `${counts.data} your data` : '',
+          ]
+            .filter(Boolean)
+            .join(', ');
+          return `<button type="button" class="sec" data-section="${esc(section.id)}">
+            <div><div class="name">${esc(section.title)}</div><div class="meta">${stateMeta(view)}</div>
+              <span class="state ${view.state}">${esc(STATE_LABELS[view.state])}</span></div>
+            <div>${track(view.steps)}<div class="trk-cap"><span>${esc(phases)}</span><span>${right}</span></div></div>
+            <div class="nums"><div class="big">${counts.done} / ${counts.required}</div>
+              ${counts.fail ? `<div class="bad">${counts.fail} failed</div>` : ''}
+              ${counts.skip ? `<div>${counts.skip} skipped</div>` : ''}
+              ${open ? `<div class="owe">${open} to run again or not run yet</div>` : ''}
+              ${mine ? `<div>${mine}</div>` : ''}
+              ${counts.proven ? `<div>${counts.proven} proven by agents</div>` : ''}</div>
+          </button>`;
+        })
+        .join('');
+
+      const waiting = waitingList(hub)
+        .map((w) => {
+          const where = `${esc(w.section.title)}, step ${w.n}`;
+          if (w.type === 'fail')
+            return `<li class="f"><button type="button" data-section="${esc(w.section.id)}" data-step="${esc(w.step.id)}"><div class="t">Step ${w.n} failed: ${esc(w.step.title)}</div><div class="d">${w.note ? esc(w.note) : 'The note is with the recorded run.'} ${esc(w.section.title)}, fix item <code>${esc(w.step.id)}</code>.</div></button></li>`;
+          if (w.type === 'ask')
+            return `<li class="q"><button type="button" data-section="${esc(w.section.id)}" data-step="${esc(w.step.id)}"><div class="t">${marks(w.question)}</div><div class="d">${where}. Answer it on the step.</div></button></li>`;
+          return `<li class="o"><button type="button" data-view="retest"><div class="t">${plural(w.steps.length, 'step')} of ${esc(w.section.title)} ${w.steps.length === 1 ? 'was' : 'were'} never run</div><div class="d">Step ${w.steps.join(', ')}. Approved without ${w.steps.length === 1 ? 'it' : 'them'}; listed in Retest.</div></button></li>`;
+        })
+        .join('');
+
+      const changed = changedList(hub)
+        .map((c) => {
+          if (c.first)
+            return `<li><div><div class="t">${esc(c.section.title)}: first hand-over</div><div class="d">${plural(c.count, 'step')}, driven before this build.</div></div></li>`;
+          const why = Object.entries(c.reasons)
+            .map(([reason, n]) => `${n} ${REASON_LABELS[reason].toLowerCase()}`)
+            .join(', ');
+          return `<li><button type="button" data-view="retest"><div class="t">${esc(c.section.title)}: ${plural(c.count, 'step')} to look at again</div><div class="d">${esc(why)}.</div></button></li>`;
+        })
+        .join('');
+
+      const flaky = MODEL.flaky
+        .map(
+          (f) =>
+            `<tr><td><code>${esc(f.spec)}</code> ${esc(f.test)}<div class="sub">${esc(f.known)}</div></td><td>seen ${esc(f.seen)}${f.lastSeen ? `<br />${esc(dayText(f.lastSeen))}` : ''}</td></tr>`,
+        )
+        .join('');
+
+      const unpushed = facts.unpushed.map((c) => `${short(c.sha)} ${c.subject}`).join('\n');
+      $('overview').innerHTML = `<div class="dash"><div>
+        <dl class="panel under">
+          <div><dt>Build under test</dt><dd>${esc(short(facts.commit))} <small>${esc(facts.branch)}, ${esc(dayTime(facts.commitDate))}</small></dd></div>
+          <div><dt>App</dt><dd>${esc(facts.app)}</dd></div>
+          <div><dt>Processing tools</dt><dd>${esc(facts.pack)}</dd></div>
+          <div title="${esc(unpushed)}"><dt>On local main, not pushed</dt><dd>${facts.unpushed.length} <small>${facts.unpushed.length === 1 ? 'commit' : 'commits'}</small></dd></div>
+          <div><dt>Last pushed</dt><dd>${facts.lastPushed ? esc(short(facts.lastPushed)) : '<small>nothing yet</small>'}</dd></div>
+          <div><dt>Page built</dt><dd><small>${esc(dayTime(MODEL.builtAt))}${MODEL.private ? '' : ', generic words for your data'}</small></dd></div>
+        </dl>
+        <div class="panel">${rows || '<div class="empty">No section has steps yet. They arrive with the build of each section.</div>'}
+          <div class="legend"><span>${legendCell('pass')}Passed</span><span>${legendCell('fail')}Failed</span><span>${legendCell('skip')}Skipped</span><span>${legendCell('blocked')}Waits for a failed step</span><span>${legendCell('owed')}Not run yet, or due again</span><span>${legendCell('proven')}Proven by agents</span><span>${legendCell('todo')}To do</span></div>
+        </div></div>
+        <div class="side">
+          <div class="panel"><h2>Waiting for you</h2>${waiting ? `<ul class="todo">${waiting}</ul>` : '<div class="sub">Nothing. No failed step, no open question, no step left out.</div>'}</div>
+          <div class="panel"><h2>What changed since you last tested</h2>${changed ? `<ul class="todo">${changed}</ul>` : '<div class="sub">Nothing is due again.</div>'}</div>
+          <div class="panel"><h2>Known occasional test failures</h2>${flaky ? `<table class="flaky">${flaky}</table><div class="sub" style="margin-top:6px">One rerun is the answer. Anything else red is real.</div>` : '<div class="sub">None on record.</div>'}</div>
+        </div></div>`;
+      const due = retestList(hub).length;
+      $('n-retest').textContent = String(due);
+      $('n-retest').className = due > 0 ? 'n hot' : 'n';
+    }
+
+    function renderSteps() {
+      const { view, item } = current();
+      if (!view) return void ($('run-steps').innerHTML = '');
+      const { counts } = view;
+      const options = hub.sections
+        .map(
+          (v) =>
+            `<option value="${esc(v.section.id)}"${v === view ? ' selected' : ''}>${esc(v.section.title)}</option>`,
+        )
+        .join('');
+      let list = '';
+      let group = null;
+      for (const it of view.steps) {
+        if (it.group.id !== group) {
+          group = it.group.id;
+          list += `<div class="grp">${esc(it.group.title)}</div>`;
+        }
+        list += `<button type="button" class="st ${it.status}" data-step="${esc(it.step.id)}" aria-current="${it === item}" title="${esc(STATUS_LABELS[it.status])}"><span class="no">${String(it.n).padStart(2, '0')}</span><span>${esc(it.step.title)}</span><span class="dot ${it.status}"></span></button>`;
+      }
+      const seg = (name, value, label, on) =>
+        `<button type="button" data-${name}="${value}" aria-pressed="${on}">${label}</button>`;
+      $('run-steps').innerHTML = `<header>
+        <select id="pick-section" aria-label="Section">${options}</select>
+        <div class="sub">${counts.pass} passed, ${counts.fail} failed, ${counts.skip} skipped of ${counts.required}${view.scope === 'mine' && counts.proven ? `, ${counts.proven} proven` : ''}</div>
+        <div style="margin-top:8px">${track(view.steps, item?.step.id)}</div>
+        <div class="seg" role="group" aria-label="Which steps the run walks">${seg('scope', 'mine', 'Your steps', view.scope === 'mine')}${seg('scope', 'all', 'All steps', view.scope === 'all')}</div>
+        <div class="seg" role="group" aria-label="How the steps are shown">${seg('mode', 'one', 'One step', state.ui.mode !== 'list')}${seg('mode', 'list', 'List', state.ui.mode === 'list')}</div>
+      </header>${list}`;
+    }
+
+    function banner(view) {
+      const { section, approval, counts } = view;
+      const build = esc(short(COMMIT));
+      if (view.approve === 'offered') {
+        const skipped = view.steps.filter((i) => i.status === 'skip').map((i) => i.n);
+        const left = view.steps.filter((i) => !ANSWERS.includes(i.status)).map((i) => i.n);
+        const parts = [
+          skipped.length ? `Skipped: step ${skipped.join(', ')}.` : '',
+          left.length
+            ? `Not run by you: step ${left.join(', ')}${view.scope === 'mine' ? ' (proven by agents)' : ''}.`
+            : '',
+        ]
+          .filter(Boolean)
+          .join(' ');
+        const asking = state.confirming === section.id;
+        return `<div class="done"><span><b>Every step of this run has an answer and none failed.</b> Approving records ${esc(section.title)} as approved on build ${build}. ${parts}</span>${
+          asking
+            ? `<span style="flex:0 0 auto;display:flex;gap:8px"><button type="button" class="primary" id="approve-yes">Approve on ${build}</button><button type="button" class="ghost" id="approve-no">Not yet</button></span>`
+            : '<button type="button" class="primary" id="approve">Approve section</button>'
+        }</div>`;
+      }
+      if (view.state === 'approved' && view.approve === 'approved')
+        return `<div class="done"><span><b>${esc(section.title)} approved on ${esc(short(approval.build))}, ${esc(dayText(approval.on))}.</b>${counts.owed ? ` ${plural(counts.owed, 'step')} never run; ${counts.owed === 1 ? 'it is' : 'they are'} in Retest.` : ''}</span></div>`;
+      if (view.approve === 'draft')
+        return `<div class="done quiet"><span><b>This list is a draft.</b> Every step has an answer, but the section can only be approved once it is handed over.</span></div>`;
+      if (section.state === 'building')
+        return `<div class="done quiet"><span><b>This list is a draft.</b> The section is still being built; steps and wording can change.</span></div>`;
+      return '';
+    }
+
+    function wasLine(item) {
+      const answer = item.answer;
+      if (!answer) return '';
+      const label = { pass: 'Passed', fail: 'Failed', skip: 'Skipped' }[answer.s];
+      if (answer.source === 'verdict')
+        return `<p class="was">${label} with the section on build ${esc(short(answer.build))}.</p>`;
+      const where = sameCommit(answer.build, COMMIT) ? 'this build' : `build ${esc(short(answer.build))}`;
+      const again = item.status === 'due' ? ' It is due again.' : '';
+      return `<p class="was">${label} ${esc(dayTime(answer.t))} on ${where}.${again}</p>`;
+    }
+    const REASON_DETAIL = {
+      failed: () => 'It failed last time.',
+      'fix-landed': (r) => `A fix for it landed${r.detail ? ` in ${r.detail}` : ''}.`,
+      'text-changed': () => 'The step reads differently than when you answered it.',
+      'code-changed': (r) => `Code under it changed since your pass${r.detail ? `: ${r.detail}` : ''}.`,
+      'never-run': () => 'It was never recorded as run.',
+    };
+    const reasonText = (reasons) => reasons.map((r) => REASON_DETAIL[r.reason](r)).join(' ');
+
+    function shotsHtml(draft, blocked) {
+      const online = RUNTIME && assets;
+      const items = draft.assets
+        .filter((id) => ASSET_ID.test(id))
+        .map((id, i) =>
+          online
+            ? `<span class="shot"><a href="/_blob/${esc(id)}" target="_blank" rel="noopener"><img src="/_blob/${esc(id)}" alt="Attachment ${i + 1}" /></a><button type="button" data-detach="${esc(id)}">Remove</button></span>`
+            : `<span class="shot">Attachment ${i + 1}</span>`,
+        )
+        .join('');
+      const add =
+        online && !blocked
+          ? '<button type="button" class="ghost" id="attach">Attach a screenshot</button><input type="file" id="attach-in" accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm,application/pdf" multiple hidden />'
+          : '';
+      return items || add ? `${items}${add}` : '';
+    }
+    function renderShots() {
+      const { item } = current();
+      const holder = $('shots');
+      if (!item || !holder) return;
+      const html = shotsHtml(draftOf(item), Boolean(item.blockedBy));
+      holder.innerHTML = html;
+      holder.hidden = !html;
+    }
+
+    function renderStage() {
+      const { view, idx, item } = current();
+      const stage = $('run-stage');
+      if (!view || !item) {
+        stage.innerHTML = '<div class="card"><div class="panel empty">No section has steps yet.</div></div>';
+        return;
+      }
+      if (state.ui.mode === 'list') return renderList(view, item);
+      const step = item.step;
+      const draft = draftOf(item);
+      const lacks = draft.s ? answerProblem(draft.s, draft.c) : null;
+      const by = item.blockedBy;
+      const off = by ? 'disabled' : '';
+      const kind = `<span class="chip ${step.kind === 'recheck' ? '' : step.kind}">${esc(KIND_LABELS[step.kind])}</span>`;
+      const needChip = (need) =>
+        need.type === 'pack'
+          ? `Tools ${esc(need.value)}`
+          : need.type === 'demo'
+            ? `Demo: ${esc(need.value)}`
+            : `Data ${esc(need.value)}`;
+      const dueNote =
+        !by && item.reasons.length > 0 && item.status !== 'fail'
+          ? `<div class="due-note">${esc(reasonText(item.reasons))}</div>`
+          : '';
+      const blockNote = by
+        ? `<div class="block">Waits for step ${by.n}${by.section.id === view.section.id ? '' : ` of ${esc(by.section.title)}`}, "${esc(by.title)}", which failed. It comes back when that step passes.</div>`
+        : '';
+      const placeholder =
+        draft.s === 'fail'
+          ? 'What did you do, what did you see, what did you expect?'
+          : draft.s === 'skip'
+            ? 'Why is it skipped?'
+            : 'Note (optional)';
+      const shots = shotsHtml(draft, Boolean(by));
+      stage.innerHTML = `<div class="card">
+        ${banner(view)}
+        <div class="crumb"><span>${esc(item.group.title)}</span><span>Step ${item.n} of ${view.steps.length}</span><code>${esc(step.id)}</code></div>
+        <h1>${esc(step.title)}</h1>
+        <div class="chips">${kind}${step.needs.map((need) => `<span class="chip">${needChip(need)}</span>`).join('')}</div>
+        ${blockNote}${dueNote}
+        <dl class="rows">
+          <dt>Where</dt><dd>${marks(step.where)}</dd>
+          <dt>Do</dt><dd>${marks(step.do)}</dd>
+          <dt>Should happen</dt><dd>${marks(step.expect)}</dd>
+          ${step.asks ? `<dt><label for="ask">Question</label></dt><dd>${marks(step.asks)}<input class="ask" id="ask" style="margin-top:6px;display:block" placeholder="Your answer" value="${esc(draft.a)}" ${off} /></dd>` : ''}
+          ${step.needs.length ? `<dt>You need</dt><dd class="small">${step.needs.map((need) => `<div>${marks(need.text)}</div>`).join('')}</dd>` : ''}
+          <dt>Driven before hand-over</dt><dd class="small">${step.proof.length ? step.proof.map((p) => `<div>${marks(proofText(p))}</div>`).join('') : 'Nothing on record yet.'}</dd>
+        </dl>
+        ${wasLine(item)}
+        <div class="acts">
+          <button type="button" class="act p" data-set="pass" aria-pressed="${draft.s === 'pass'}" ${off}>Works <kbd>1</kbd></button>
+          <button type="button" class="act f" data-set="fail" aria-pressed="${draft.s === 'fail'}" ${off}>Does not work <kbd>2</kbd></button>
+          <button type="button" class="act s" data-set="skip" aria-pressed="${draft.s === 'skip'}" ${off}>Skip <kbd>3</kbd></button>
+        </div>
+        <p class="problem" id="problem" role="alert" ${lacks ? '' : 'hidden'}>${lacks ? esc(PROBLEM_TEXT[lacks]) : ''}</p>
+        <textarea id="note" aria-label="Note" class="${lacks ? 'need' : ''}" placeholder="${placeholder}" ${off}>${esc(draft.c)}</textarea>
+        <div class="shots" id="shots" ${shots ? '' : 'hidden'}>${shots}</div>
+        <div class="under-note">${RUNTIME && assets ? '<span>Paste a screenshot into the note, or drop a file on it.</span>' : ''}<span><kbd>N</kbd> note</span><span><kbd>J</kbd> <kbd>K</kbd> next and previous</span><span><kbd>U</kbd> next unanswered</span><span><kbd>Ctrl</kbd> <kbd>Enter</kbd> store the note and go on</span></div>
+        <div class="nav"><button type="button" class="ghost" data-go="-1" ${idx === 0 ? 'disabled' : ''}>Previous</button><button type="button" class="ghost" data-go="1" ${idx === view.steps.length - 1 ? 'disabled' : ''}>Next</button><button type="button" class="ghost" id="to-open">Next unanswered</button><span class="grow"></span><button type="button" class="ghost" data-view="overview">Overview</button></div>
+      </div>`;
+    }
+
+    function renderList(view, currentItem) {
+      const rows = view.steps
+        .filter((it) => it.required || ANSWERS.includes(it.status) || it.status === 'due')
+        .map((it) => {
+          const note = state.ui.drafts[it.step.id]?.c ?? it.answer?.c ?? '';
+          const can = !it.blockedBy && it.status !== 'pass';
+          return `<div class="lst"${it === currentItem ? ' aria-current="true"' : ''}>
+            <span class="no">${String(it.n).padStart(2, '0')}</span>
+            <div><div class="t">${esc(it.step.title)}</div>
+              <div class="d">${marks(it.step.do)}</div>
+              <div class="d">Should happen: ${marks(it.step.expect)}</div>
+              ${it.blockedBy ? `<div class="d">Waits for step ${it.blockedBy.n}, which failed.</div>` : ''}
+              ${note ? `<div class="d">Note: ${esc(note)}</div>` : ''}</div>
+            <div class="side"><span class="pill ${it.status}">${esc(STATUS_LABELS[it.status])}</span>
+              ${can ? `<button type="button" class="ghost" data-quick="${esc(it.step.id)}">Works</button>` : ''}
+              <button type="button" class="ghost" data-open-step="${esc(it.step.id)}">Open</button></div>
+          </div>`;
+        })
+        .join('');
+      const hidden = view.steps.length - view.steps.filter((it) => it.required || ANSWERS.includes(it.status) || it.status === 'due').length;
+      $('run-stage').innerHTML = `<div class="card">${banner(view)}
+        <h1 style="font-size:15px;margin-bottom:4px">${esc(view.section.title)}</h1>
+        <p class="sub" style="margin:0 0 8px">${view.scope === 'mine' ? `The steps that need your eye or your data.${hidden ? ` ${plural(hidden, 'step')} proven by agents ${hidden === 1 ? 'is' : 'are'} left out; switch to All steps to walk ${hidden === 1 ? 'it' : 'them'}.` : ''}` : 'Every step of the section.'} A fail or a skip is answered on the step, where the note goes.</p>
+        ${rows}</div>`;
+    }
+
+    function renderRetest() {
+      const all = retestList(hub);
+      const total = hub.sections.reduce((n, view) => n + view.counts.total, 0);
+      const rows = all
+        .map((r) => {
+          const why = r.reasons
+            .map((x) => `<span class="why ${x.reason}">${esc(REASON_LABELS[x.reason])}</span>`)
+            .join('');
+          const note = r.status === 'fail' && r.note ? ` Your note: ${r.note}` : '';
+          return `<tr><td>${esc(r.section.title)}</td><td><div class="t">${r.n}. ${esc(r.step.title)}</div><div class="sub">${esc(reasonText(r.reasons) + note)}</div></td><td>${why}</td><td><button type="button" class="ghost" data-section="${esc(r.section.id)}" data-step="${esc(r.step.id)}">Open</button></td></tr>`;
+        })
+        .join('');
+      $('retest').innerHTML = `<div class="wide"><h1>Retest</h1>
+        <p class="sub" style="margin:4px 0 12px">Only what moved since your last pass, earlier fails, and steps that were never run. ${plural(all.length, 'step')} instead of ${total}.</p>
+        <div class="panel scroll">${
+          rows
+            ? `<table class="tbl"><thead><tr><th>Section</th><th>Step</th><th>Why it is here</th><th></th></tr></thead><tbody>${rows}</tbody></table>`
+            : '<div class="empty">Nothing is due again. A step comes here when it failed, when a fix for it landed, when its wording or the code under it changed, or when its section was approved without it.</div>'
+        }</div></div>`;
+    }
+
+    function renderHistory() {
+      const rows = historyLines(MODEL, state.runs)
+        .map((line) => {
+          const c = line.counts;
+          const result = [
+            `${c.pass} passed`,
+            c.fail ? `${c.fail} failed` : '',
+            c.skip ? `${c.skip} skipped` : '',
+            c.notRun ? `${c.notRun} not run` : '',
+          ]
+            .filter(Boolean)
+            .join(', ');
+          const outcome =
+            line.outcome === 'approved'
+              ? 'Approved'
+              : line.outcome === 'fixes'
+                ? plural(c.fail, 'fix item')
+                : 'No verdict yet';
+          return `<tr><td>${esc(dayTime(line.startedAt))}</td><td class="t">${esc(line.section.title)}</td><td class="mono">${esc(short(line.build))}</td><td class="mono">${esc(line.pack)}</td><td>${result}<div class="sub">${line.scope === 'mine' ? 'Your steps' : 'All steps'}</div></td><td>${outcome}<div class="sub">${line.recorded ? 'In the ledger' : 'On this page, not recorded yet'}</div></td></tr>`;
+        })
+        .join('');
+      $('history').innerHTML = `<div class="wide"><h1>History</h1>
+        <p class="sub" style="margin:4px 0 12px">One line per run, on the build it was made on.</p>
+        <div class="acts"><button type="button" class="ghost" id="download-2" ${(RUNTIME ? Boolean(downloads) : true) ? '' : 'hidden'}>Download results</button><button type="button" class="ghost" id="load">Load results file</button><span class="sub">The results file holds every run of this page with its notes. Loading one adds its runs; the later answer of a step counts.</span></div>
+        <div class="panel scroll">${
+          rows
+            ? `<table class="tbl"><thead><tr><th>Started</th><th>Section</th><th>Build</th><th>Tools</th><th>Result</th><th>Outcome</th></tr></thead><tbody>${rows}</tbody></table>`
+            : '<div class="empty">No run yet. The first answer on a section starts one.</div>'
+        }</div>
+        <p class="sub" style="margin-top:10px">A run recorded with its section only (before the hub) counts its steps as passed with the verdict.</p></div>`;
+    }
+
+    /** Draws everything from the runs as they are. `keepCard` leaves the step card as it is. */
+    function refresh({ keepCard = false } = {}) {
+      compute();
+      if (!sectionOf(hub, state.ui.section)) {
+        const first =
+          hub.sections.find((v) => ['in-test', 'fixes-needed', 'ready'].includes(v.state)) ??
+          hub.sections[0];
+        state.ui.section = first?.section.id ?? null;
+      }
+      renderBar();
+      renderOverview();
+      renderSteps();
+      if (!keepCard) renderStage();
+      renderRetest();
+      renderHistory();
+    }
+    function show(name) {
+      const view = VIEWS.includes(name) ? name : 'overview';
+      state.ui.view = view;
+      for (const id of VIEWS) $(id).hidden = id !== view;
+      document
+        .querySelectorAll('[role=tab]')
+        .forEach((tab) => tab.setAttribute('aria-selected', String(tab.dataset.view === view)));
+      try {
+        if (location.hash.slice(1) !== view) history.replaceState(null, '', `#${view}`);
+      } catch {
+        /* a frame that refuses the address change: the view still shows */
+      }
+      persist();
+    }
+
+    // ---- events -------------------------------------------------------------------------------
+    document.addEventListener('click', (event) => {
+      const button = event.target.closest('button');
+      if (!button) return;
+      const data = button.dataset;
+      if (data.section) openSection(data.section, data.step);
+      else if (data.view) {
+        const { item } = current();
+        settle(item);
+        show(data.view);
+      } else if (data.step) goTo(data.step);
+      else if (data.set) press(data.set);
+      else if (data.go) move(Number(data.go));
+      else if (data.scope) setScope(data.scope);
+      else if (data.mode) {
+        const { item } = current();
+        if (item && !settle(item)) return refuse(item);
+        state.ui.mode = data.mode === 'list' ? 'list' : 'one';
+        persist();
+        refresh();
+      } else if (data.openStep) {
+        state.ui.mode = 'one';
+        goTo(data.openStep);
+      } else if (data.quick) {
+        if (goTo(data.quick)) press('pass');
+      } else if (data.detach) detach(data.detach);
+      else if (button.id === 'to-open') moveToOpen();
+      else if (button.id === 'approve') {
+        state.confirming = current().view?.section.id ?? null;
+        renderStage();
+        $('approve-yes')?.focus();
+      } else if (button.id === 'approve-no') {
+        state.confirming = null;
+        renderStage();
+      } else if (button.id === 'approve-yes') approve();
+      else if (button.id === 'attach') $('attach-in')?.click();
+      else if (button.id === 'retry') {
+        if (state.store.mode === 'offline') pull();
+        else {
+          state.store.error = '';
+          flush();
+        }
+      } else if (button.id === 'download' || button.id === 'download-2') downloadResults();
+      else if (button.id === 'load') $('file-in').click();
+      else if (button.id === 'notice-close') hideNotice();
+      else if (button.id === 'theme') {
+        const next = effectiveTheme() === 'light' ? 'dark' : 'light';
+        document.documentElement.dataset.theme = next;
+        state.ui.theme = next;
+        persist();
+        renderBar();
+      }
+    });
+
+    let noteTimer = 0;
+    document.addEventListener('input', (event) => {
+      const target = event.target;
+      if (target.id !== 'note' && target.id !== 'ask') return;
+      const { item } = current();
+      if (!item) return;
+      const draft = draftOf(item);
+      if (target.id === 'note') draft.c = target.value;
+      else draft.a = target.value;
+      state.ui.drafts[item.step.id] = draft;
+      const lacks = draft.s ? answerProblem(draft.s, draft.c) : null;
+      $('note').classList.toggle('need', Boolean(lacks));
+      $('problem').hidden = !lacks;
+      if (lacks) $('problem').textContent = PROBLEM_TEXT[lacks];
+      clearTimeout(noteTimer);
+      // one write per pause, not one per key
+      noteTimer = setTimeout(() => {
+        const now = current().item;
+        if (!now || now.step.id !== item.step.id) return;
+        settle(now);
+        refresh({ keepCard: true });
+      }, 1200);
+    });
+    document.addEventListener('change', (event) => {
+      const target = event.target;
+      if (target.id === 'note' || target.id === 'ask') {
+        clearTimeout(noteTimer);
+        const { item } = current();
+        if (item && settle(item)) hideNotice();
+        refresh({ keepCard: true });
+      } else if (target.id === 'pick-section') openSection(target.value);
+      else if (target.id === 'attach-in') {
+        attach([...target.files]);
+        target.value = '';
+      } else if (target.id === 'file-in') {
+        if (target.files[0]) loadResults(target.files[0]);
+        target.value = '';
+      }
+    });
+    document.addEventListener('paste', (event) => {
+      if (event.target.id !== 'note' || !assets) return;
+      const files = [...(event.clipboardData?.files ?? [])];
+      if (files.length === 0) return;
+      event.preventDefault();
+      attach(files);
+    });
+    document.addEventListener('dragover', (event) => {
+      if (event.target.id !== 'note' || !assets) return;
+      event.preventDefault();
+      event.target.classList.add('drop');
+    });
+    document.addEventListener('dragleave', (event) => {
+      if (event.target.id === 'note') event.target.classList.remove('drop');
+    });
+    document.addEventListener('drop', (event) => {
+      if (event.target.id !== 'note' || !assets) return;
+      event.preventDefault();
+      event.target.classList.remove('drop');
+      attach([...(event.dataTransfer?.files ?? [])]);
+    });
+
+    document.addEventListener('keydown', (event) => {
+      const target = event.target;
+      const typing = ['TEXTAREA', 'INPUT', 'SELECT'].includes(target.tagName);
+      if (typing) {
+        if (event.key === 'Escape') target.blur();
+        else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && target.id === 'note') {
+          event.preventDefault();
+          clearTimeout(noteTimer);
+          const { view, idx, item } = current();
+          if (!settle(item)) return refuse(item);
+          hideNotice();
+          target.blur();
+          const after = view.steps.findIndex((next, i) => i > idx && next.required);
+          if (after >= 0) goTo(view.steps[after].step.id);
+          else refresh();
+        }
+        return;
+      }
+      if (event.ctrlKey || event.metaKey || event.altKey || state.ui.view !== 'run') return;
+      if (state.ui.mode === 'list') return;
+      const key = event.key.toLowerCase();
+      // an answer key moves the focus into the note: keep the digit out of it
+      if (['1', '2', '3', 'n'].includes(key)) event.preventDefault();
+      if (key === '1') press('pass');
+      else if (key === '2') press('fail');
+      else if (key === '3') press('skip');
+      else if (key === 'j' || key === 'arrowdown' || key === 'arrowright') move(1);
+      else if (key === 'k' || key === 'arrowup' || key === 'arrowleft') move(-1);
+      else if (key === 'u') moveToOpen();
+      else if (key === 'n') $('note')?.focus();
+    });
+    window.addEventListener('hashchange', () => {
+      const name = location.hash.slice(1);
+      if (VIEWS.includes(name) && name !== state.ui.view) show(name);
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'hidden') return;
+      settle(current().item);
+      persist();
+    });
+
+    // ---- start --------------------------------------------------------------------------------
+    if (state.ui.theme === 'light' || state.ui.theme === 'dark')
+      document.documentElement.dataset.theme = state.ui.theme;
+    refresh();
+    const asked = location.hash.slice(1);
+    show(VIEWS.includes(asked) ? asked : state.ui.view);
+    connect();
+  })();
+</script>
+</body>
+</html>
