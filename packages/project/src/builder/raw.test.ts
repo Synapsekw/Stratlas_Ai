@@ -27,6 +27,7 @@ import {
 import {
   BENTLEY_NO_FOLDER,
   INSPECTOR_CHOOSE,
+  inspectorSameExport,
   INSPECTOR_WAITING,
   NO_PIPELINE,
   UNSUPPORTED_XML,
@@ -2077,6 +2078,68 @@ describe('GLB georeference on import (engineering model 5.6)', () => {
       inspector: { inspections: [{ id: ids.inspectionId }] },
     });
     expect(started.map((p) => p.src)).toEqual([await realpath(exp)]);
+  });
+
+  it('an import that fails after it held its spaces made ahead lets go of them', async () => {
+    const root = await project();
+    const exp = join(dir, 'export');
+    const ids = await writeInspectorFixture(exp);
+    const jobs: PipelineJobs = {
+      available: () => Promise.resolve(true),
+      start: () => Promise.resolve({ jobId: 'job-f' }),
+    };
+    const held: string[] = [];
+    const holdInspections = () => {
+      held.push('hold');
+      return Promise.resolve(() => {
+        held.push('release');
+      });
+    };
+    await expect(
+      importRawFiles(root, [exp], {
+        ...deps({ jobs }),
+        inspector: { inspections: [{ id: ids.inspectionId, space: 'Tank 1' }] },
+        holdInspections,
+        // the window went away while the import ran: reporting its progress throws
+        onProgress: () => {
+          throw new Error('The window is gone.');
+        },
+      }),
+    ).rejects.toThrow('The window is gone.');
+    // held, then let go: the space made ahead can be tidied or deleted again
+    expect(held[0]).toBe('hold');
+    expect(held).toContain('release');
+  });
+
+  it('two dropped folders of one export plan one job, and the second says so', async () => {
+    const root = await project();
+    const exp = join(dir, 'export');
+    const ids = await writeInspectorFixture(exp);
+    const started: Record<string, unknown>[] = [];
+    const jobs: PipelineJobs = {
+      available: () => Promise.resolve(true),
+      start: (_m, params) => {
+        started.push(params);
+        return Promise.resolve({ jobId: `job-${String(started.length)}` });
+      },
+    };
+    // the export folder and a folder inside it, which is taken as that export
+    const r = await importRawFiles(root, [exp, join(exp, 'inspections')], {
+      ...deps({ jobs }),
+      inspector: { inspections: [{ id: ids.inspectionId, space: 'Tank 1' }] },
+    });
+    // one import of the inspection, not two jobs writing into one space
+    expect(started.map((p) => p.src)).toEqual([await realpath(exp)]);
+    expect(r.items).toEqual([
+      expect.objectContaining({ kind: 'flyability', status: 'queued', jobId: 'job-1' }),
+      expect.objectContaining({
+        file: 'inspections',
+        kind: 'flyability',
+        status: 'skipped',
+        message: inspectorSameExport('export'),
+      }),
+    ]);
+    expect((await readManifestFile(root)).spaces?.map((s) => s.name)).toEqual(['Tank 1']);
   });
 
   describe('the space on screen', () => {

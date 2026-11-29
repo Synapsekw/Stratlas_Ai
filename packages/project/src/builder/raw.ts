@@ -271,6 +271,9 @@ const THUMB_PX = 480;
 export const INSPECTOR_CHOOSE = 'Choose the inspections to import.';
 /** A folder none of whose exports holds a chosen inspection. */
 export const INSPECTOR_NONE_CHOSEN = 'None of the chosen inspections is in this folder.';
+/** A dropped folder of an export another dropped folder already brings (`name`): one import. */
+export const inspectorSameExport = (name: string): string =>
+  `The same export as ${name}: it is imported once.`;
 /** An Inspector import that starts when the one before it has ended. */
 export const INSPECTOR_WAITING = 'Waits for the import before it, then converts.';
 
@@ -415,8 +418,10 @@ async function planInspectorJobs(
   inspectorRoots: ReadonlyMap<string, readonly string[]>,
   selection: InspectorSelection,
   out: Map<string, PlannedInspectorJob[]>,
-  hold?: ImportDeps['holdInspections'],
-): Promise<(() => void) | undefined> {
+  hold: ImportDeps['holdInspections'] | undefined,
+  held: InspectorHold,
+  same: Map<string, string>,
+): Promise<void> {
   const wanted = new Map(selection.inspections.map((i) => [i.id, i]));
   const named = new Map<string, string>();
   /** The asset name each named inspection's export carries, as the job writes it. */
@@ -424,12 +429,24 @@ async function planInspectorJobs(
   /** The export folder's name of each named inspection: what tells two spaces of one name apart. */
   const folders = new Map<string, string>();
   const planned: { path: string; root: string; ids: string[] }[] = [];
+  /** The exports planned so far, by real folder (case ignored on Windows): each is imported once. */
+  const seen = new Map<string, string>();
   for (const path of paths) {
     for (const exp of inspectorRoots.get(path) ?? []) {
       const ids = (await inspectionIdsOf(exp)).filter((id) => wanted.has(id));
       if (ids.length === 0) continue;
       // the job reads the export by its real folder: through a junction it found no clouds
-      planned.push({ path, root: await realpath(exp).catch(() => exp), ids });
+      const real = await realpath(exp).catch(() => exp);
+      // two dropped folders can be one export (the export and a folder inside it, which is taken
+      // as that export): one job, or two would write into one space at once
+      const key = process.platform === 'win32' ? real.toLowerCase() : real;
+      const first = seen.get(key);
+      if (first !== undefined) {
+        if (first !== path && !same.has(path)) same.set(path, first);
+        continue;
+      }
+      seen.set(key, path);
+      planned.push({ path, root: real, ids });
       let asset: string | null | undefined;
       for (const id of ids) {
         const name = wanted.get(id)?.space?.trim() ?? '';
@@ -444,7 +461,8 @@ async function planInspectorJobs(
   const spaceOf = new Map<string, string>();
   // held before the spaces are saved: no tidy of this project removes them before their jobs
   // are in the app's line
-  const release =
+  // kept on `held` at once: the import lets go of it also when it fails further on
+  held.release =
     named.size > 0 ? await hold?.(root, [...named.keys()]).catch(() => undefined) : undefined;
   if (named.size > 0) {
     // a failed write leaves the naming to the job (the inspection's own name)
@@ -507,13 +525,36 @@ async function planInspectorJobs(
     });
     out.set(p.path, list);
   }
-  return release;
+}
+
+/**
+ * The hold an import has on the spaces it made ahead for its Inspector jobs
+ * (`ImportDeps.holdInspections`): `release` lets the app tidy them again.
+ */
+interface InspectorHold {
+  release?: (() => void) | undefined;
 }
 
 export async function importRawFiles(
   root: string,
   paths: readonly string[],
   deps: ImportDeps,
+): Promise<ImportResult> {
+  const held: InspectorHold = {};
+  try {
+    return await importRaw(root, paths, deps, held);
+  } finally {
+    // also when the import failed after it held them: a hold never let go keeps the spaces from
+    // every tidy and from Delete space until the app is started again. Letting go twice is fine.
+    held.release?.();
+  }
+}
+
+async function importRaw(
+  root: string,
+  paths: readonly string[],
+  deps: ImportDeps,
+  held: InspectorHold,
 ): Promise<ImportResult> {
   // the manifest as it was read, left untouched: what `m` holds beyond it is what this import added
   const atStart = await readManifestFile(root);
@@ -732,10 +773,10 @@ export async function importRawFiles(
       if (found.length > 0) inspectorRoots.set(p, found);
     }),
   );
-  /** Lets the app tidy this drop's new chamber spaces again once its jobs are in its line. */
-  let releaseInspectors: (() => void) | undefined;
   /** Each chosen export with its own inspections and the space each one goes into. */
   const inspectorJobs = new Map<string, PlannedInspectorJob[]>();
+  /** A dropped folder of an export another dropped folder brings: the path of that other one. */
+  const sameExport = new Map<string, string>();
   // processing tools too old for the import: refused before any space is made
   const inspectorRefusal =
     deps.inspector && pipeline && inspectorRoots.size > 0
@@ -748,13 +789,16 @@ export async function importRawFiles(
     !deps.signal?.aborted &&
     inspectorRoots.size > 0
   )
-    releaseInspectors = await planInspectorJobs(
+    // `held.release` lets the app tidy this drop's new spaces again once its jobs are in its line
+    await planInspectorJobs(
       root,
       paths,
       inspectorRoots,
       deps.inspector,
       inspectorJobs,
       deps.holdInspections,
+      held,
+      sameExport,
     );
 
   for (const file of paths) {
@@ -796,12 +840,16 @@ export async function importRawFiles(
           const planned = pipeline
             ? (inspectorJobs.get(file) ?? [])
             : [{ root: exportRoots[0] ?? file, params: {}, ids: [] as string[] }];
+          const sameAs = sameExport.get(file);
           if (planned.length === 0)
             items.push({
               file: name,
               kind: 'flyability',
               status: 'skipped',
-              message: INSPECTOR_NONE_CHOSEN,
+              message:
+                sameAs === undefined
+                  ? INSPECTOR_NONE_CHOSEN
+                  : inspectorSameExport(basename(sameAs)),
             });
           // one job per chamber, in folder order; the app runs them one at a time
           for (const p of planned)
@@ -1300,7 +1348,8 @@ export async function importRawFiles(
     }
   }
   // every chamber's job is started or in the app's line now, which holds its space from here
-  releaseInspectors?.();
+  held.release?.();
+  held.release = undefined;
   // one import is one survey date: the day most files carry; every layer it made is filed under it
   const day = importDay(days);
   /** The date this import added to its copy, if it added one. */
