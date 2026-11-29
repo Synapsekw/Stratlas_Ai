@@ -1,0 +1,54 @@
+{
+  "format": "quadrion-test-section/1",
+  "id": "vertical-asset-inspection",
+  "prefix": "vai",
+  "title": "Vertical asset inspection",
+  "order": 4,
+  "state": "building",
+  "groups": [
+    {
+      "id": "setup",
+      "phase": "setup",
+      "title": "Before anything else",
+      "steps": [
+        {
+          "id": "vai-setup-build",
+          "title": "The page and the app are the same build",
+          "kind": "eye",
+          "where": "{{nav.settings}} > {{settings.page.about}}",
+          "do": "Compare the commit in the top bar of this page with the commit in the Build line of the app.",
+          "expect": "Both read the same commit, and the app version is {{app}}.",
+          "needs": [],
+          "after": [],
+          "proof": [
+            {
+              "type": "e2e",
+              "spec": "platform.spec.ts",
+              "test": "about lists the version, folders and licences, and refuses an unsigned installer"
+            },
+            { "type": "eye", "why": "Only the tester sees the app in front of him." }
+          ]
+        },
+        {
+          "id": "vai-setup-pack",
+          "title": "The processing tools are the current ones",
+          "kind": "eye",
+          "where": "{{nav.settings}} > {{settings.page.tools}}",
+          "do": "Read {{tools.version}}. If it is lower than {{pack}}, click {{tools.choose}} and pick the processing tools archive of this build.",
+          "expect": "{{tools.version}} reads {{pack}}.",
+          "needs": [{ "pack": "current" }],
+          "after": ["vai-setup-build"],
+          "proof": [
+            {
+              "type": "e2e",
+              "spec": "processing-tools.spec.ts",
+              "test": "the start notice leads to Settings, where a pack file installs and processing follows"
+            },
+            { "type": "eye", "why": "Only the tester sees which tools his own app has." }
+          ]
+        }
+      ]
+    }
+  ],
+  "retired": []
+}

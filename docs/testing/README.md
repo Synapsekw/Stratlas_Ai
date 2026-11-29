@@ -49,6 +49,8 @@ node tools/test-hub/record.mjs <export.json> --private <folder>
 node tools/test-hub/record.mjs --approve <id> --build <sha> [--not-run <ids>]
 ```
 
+`pnpm test-hub:check` and `pnpm test-hub:build` are the first and the third of these as scripts; what follows the script name is passed on (`pnpm test-hub:check --ready <id>`).
+
 `build.mjs` also takes `--out <folder>` and `--name <file>` (the page is `test-hub.html` unless named). `sections.test.mjs` runs the check over the real files in `pnpm check`.
 
 `page.check.mjs` starts a browser, so it is no part of `pnpm check` and no Vitest file: run it by hand after a build, as one heavy run. It drives the built page (`--page <file>`, default the generic build) at 1100 x 720 through every view, an answer by click and by key, a fail that blocks its chain, a skip, a reload, the approval and its refusal on a draft, the results file out and in, `record.mjs` on a scratch copy of the ledgers, History, light and dark, 640 and 400 wide, and the store through a stand-in for the Artifact runtime. After each answer it compares the page with what `logic.mjs` says. Screenshots go to `--shots <folder>` (default `page-check` beside the page).
@@ -106,7 +108,7 @@ Removing a step: delete it and add its id to `retired`. Rewording a step keeps i
 
 ### Demo projects
 
-A step that needs a demo project names it in `needs` (`{ "demo": "Demo tower" }`), and the section says once, in `demos`, which commit introduced that demo: `"demos": { "Demo tower": "a2a59e64a" }`. The page prints the build beside the demo. On a build that does not hold that commit the step waits ("Waits for a later build") and takes no answer, so a demo that is not there yet is never recorded as a failure of the step. A demo without an entry in `demos` is taken as present.
+A step that needs a demo project names it in `needs` (`{ "demo": "Demo tower" }`), and the section says once, in `demos`, which commit introduced that demo: `"demos": { "Demo tower": "a2a59e64a" }`. The page prints the build beside the demo. On a build that does not hold that commit the step waits ("Waits for a later build") and takes no answer, so a demo that is not there yet is never recorded as a failure of the step. A demo without an entry in `demos` is taken as present. The check asks git for each commit named there: one git does not have is an error from `ready` and a warning on a draft, since its steps would wait on every build. Where git cannot say (a shallow clone, as on CI) the commits are skipped with one warning.
 
 ### Labels
 
@@ -138,6 +140,8 @@ Every step says what drove it. A `recheck` step has an `e2e`, `unit` or `run` pr
 
 "In test" and "fixes needed" are written nowhere; the page derives them from the results.
 
+A section that comes next and has no list yet is a stub: `building`, with its `setup` group only (the build and the processing tools step every section starts with). The overview then shows it as "Not ready", and its session writes the rest.
+
 ### Earlier testing
 
 An `archived` section is a record, not a list to keep. The check looks at its shape and ids and nothing else (no order, proof or label rules), nothing in it is ever due for a retest, `record.mjs` refuses a run or a verdict for it, and the page shows it only under History, "Earlier testing", read-only: never in Run, Retest or "Waiting for you".
@@ -162,6 +166,8 @@ A fix item is closed only by a pass on a later build than the one the step faile
 
 A run id is `<section id>-<UTC start time>`, for example `telecom-20261128T090000`. Times are UTC (`2026-11-29T10:15:00Z`), commits are 7 to 40 hex digits, versions are `0.36.0`.
 
+A verdict waits for the fix items. The page offers no approval while one is open, and `record.mjs --approve` refuses the same way: a step that failed and has passed only on the build it failed on stands in the way until it passes on a later build, or is named in `--not-run`.
+
 A commit that fixes a failed step names it in its body: `Test-step: cs-import-one`. The fixer never closes the item; the founder's pass on a later build does.
 
 ## The store, the results file and the page model
@@ -171,7 +177,7 @@ These are for the modules of `tools/test-hub`, not for section writers.
 - **Store** (the published page's `db`): `runs/<run id>` holds `{ section, build, app, pack, startedAt, scope, verdict, approvedAt }`; `runs/<run id>/steps/<step id>` holds `{ s, c, a, t, rev, assets }`. `c` is the note (required for a fail, a reason required for a skip), `a` the answer to the step's `asks`. Both are private.
 - **Listing**: what a session saves from the store, `{ "format": "artifact-db-export", "collections": { "<collection>": [{ "id", "data" }] } }`.
 - **Results file** (`quadrion-test-hub-results/1`): what **Save results file** writes and what a listing becomes: `savedAt`, `source` (`page` or `store`), and `runs`, each a run document with its `id` and its `steps`.
-- **Page model** (`quadrion-test-page/1`): what the build embeds: `builtAt`, `private`, `facts` (commit, branch, versions, the commits not pushed, the last pushed commit), `sections` (every label printed, each step with its number `n` and its text hash `rev`, needs as `{ type, value, text }` and for a demo with a known build `since` and `missing`, the ledger, the retest list, the `note` of an archived one) and `flaky`.
+- **Page model** (`quadrion-test-page/1`): what the build embeds: `builtAt`, `private`, `facts` (commit, branch, versions, the commits not on the pushed `main`, the last pushed commit; `buildStanding` in `logic.mjs` turns them into what the overview says the build is: a branch by its name, "On local main, not pushed" only for `main` ahead of the pushed `main`, "On origin main" when they are the same commit), `sections` (every label printed, each step with its number `n` and its text hash `rev`, needs as `{ type, value, text }` and for a demo with a known build `since` and `missing`, the ledger, the retest list, the `note` of an archived one) and `flaky`.
 - **The page file**: one self-contained document. The build writes the model, the two modules `schema.mjs` and `logic.mjs` and the app's fonts (as data) into `page.html` at its three marks, and makes every inlined text safe inside a script element. The page loads nothing from another computer and uses three capabilities of the Artifact runtime, each optional: `db` (the answers), `assets` (screenshots) and `downloads` (the results file).
 
 The text hash `rev` is 12 hex digits: the start of the SHA-256 of the printed `title`, `where`, `do`, `expect` and `asks` joined by line breaks. It changes when the step reads differently and not when it moves.
