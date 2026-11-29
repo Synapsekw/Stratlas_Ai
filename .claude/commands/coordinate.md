@@ -26,6 +26,8 @@ For each handed-over branch, one at a time:
 3. **Order.** Branches that touch many files land last in the batch.
 4. **Land it:** `node tools/agent/merge-coordinator.mjs land <branch>` from the main checkout. It checks the lock, that the branch sits on top of the local `main`, and the branch's docs for client and site names, then fast-forwards `main`. If the branch is behind, ask its session to `git rebase main` and send the new SHA.
 5. **Announce:** SendMessage every active session the line `land` prints (`main moved to <sha> ...`).
+6. **Test hub:** rebuild the test hub page from the local `main` and republish it to the same link, never a new one, before you tell the founder a section is ready (`node tools/test-hub/build.mjs --check` says when a built page is out of date). The build command, the link and the publish settings are in `README.txt` of the private folder (`E:\Stratlas Data\test-hub\`).
+7. **Record what the founder answered:** list the page's store with `ArtifactData`, save the listing in the private folder, and run `node tools/test-hub/record.mjs <listing.json> --private <folder>` in a worktree, before the next rebuild. The ledger change rides on a housekeeping or fix branch through the queue, and each fix item it prints goes to the session that owns the step.
 
 Keep a batch to a few branches (about 3 to 6, or a working day) so a red run stays easy to trace. The founder tests the combined app on the local `main` (`pnpm dev`).
 

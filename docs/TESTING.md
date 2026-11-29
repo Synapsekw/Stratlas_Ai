@@ -2,6 +2,8 @@
 
 Only what still needs testing. Each stage lists what to click and what you should see, and each line describes current behaviour. Stages you pass are removed; new stages are added when they are built. Things that work differently on purpose are in [KNOWN-LIMITS.md](KNOWN-LIMITS.md).
 
+Since 29 Nov 2026 the sections that are finalized one at a time (volumetrics, telecom, confined spaces and the ones after them) are tested from the test hub page, not from this document. Its steps are the files under `docs/testing/sections/`; [testing/README.md](testing/README.md) says how they are written and how results come back. The stages below stay as they are; a stage moves to the test hub when its section comes into focus.
+
 ## How to use this document
 
 ### Install

@@ -46,6 +46,7 @@ Invoke `superpowers:verification-before-completion`. In the worktree:
 - `pnpm check` green.
 - Every e2e spec added or changed, run the way CI runs it (CONTRIBUTING.md, "End to end the way CI runs it"): `pnpm demo:build --quick`, then from `apps/desktop` with `QUADRION_WINDOW_SIZE=1100x720`, `QUADRION_E2E_SCALE=1` and `QUADRION_E2E_SWGL=warp`, `--workers=1`. `@realdata` specs too when the work touches them.
 - Pipeline or installer work: `uv sync --frozen` in `python/` first.
+- Work the founder will test: write or update the section file `docs/testing/sections/<id>.json` in this branch (CLAUDE.md, "Founder testing goes through the test hub"; `docs/testing/README.md`), with a proof on every step, and pass the gate `node tools/test-hub/check.mjs --ready <id>` before the section's `state` goes to `ready`.
 
 A red result goes back to step 4. Never hand off a red branch.
 
@@ -55,7 +56,7 @@ Do step 7 first, so the `/wrapup` commit is on the branch. Then run `node tools/
 
 ### 7. How to test, and wrap up
 
-Give the founder a numbered "How to test" walkthrough (where in the app, what to click, what should happen), or the one line for work with nothing user-facing. Then run `/wrapup` on this same branch, before you hand off or ask for the merge: its note and the north-star refresh are committed here and ride in the same PR, not in a separate docs PR. Once the Orchestrator confirms the merge, clean up with `node tools/agent/finish-task.mjs --cleanup <branch>` from the main checkout.
+Give the founder a numbered "How to test" walkthrough (where in the app, what to click, what should happen), or the one line for work with nothing user-facing. For work that belongs to a section of the test hub, the walkthrough is that section's steps: name the section and the step ids you added or changed instead of repeating them. Then run `/wrapup` on this same branch, before you hand off or ask for the merge: its note and the north-star refresh are committed here and ride in the same PR, not in a separate docs PR. Once the Orchestrator confirms the merge, clean up with `node tools/agent/finish-task.mjs --cleanup <branch>` from the main checkout.
 
 ## Discipline
 

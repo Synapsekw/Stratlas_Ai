@@ -57,6 +57,17 @@ Working agreements for sessions doing non-trivial work (a typo or one-liner can 
 
 The SessionStart hook (`tools/agent/session-context.mjs`) prints the branch, worktrees and north-star section 3 at the start of every session; the Stop hook (`tools/agent/north-star-check.mjs`) warns when a plan or ADR changed but `docs/NORTH-STAR.md` did not.
 
+## Founder testing goes through the test hub
+
+Since 29 Nov 2026 the founder tests from one page, the test hub page, built from files in this repository. `docs/testing/README.md` says how to write them; the design is `docs/plans/2026-11-29-test-hub-design.md`.
+
+- **Each section has `docs/testing/sections/<id>.json`**, changed in the same branch as the code it tests. Its steps stand in the nine-phase working order (`setup`, `import`, `confirm`, `view`, `work`, `tools`, `report`, `edge`, `own-data`).
+- **Every step has a proof before the hand-over**: the e2e or unit test that drives it, or a real run with its date. A step nobody drove does not reach the founder.
+- **The gate:** `node tools/test-hub/check.mjs --ready <id>` must pass before a section is handed to the founder; only then does its `state` go from `building` to `ready`, in that branch. `pnpm check` runs the same check over every section.
+- **Results come back through the page**: its store, or the results file it saves. They are recorded with `node tools/test-hub/record.mjs <export.json> --private <folder>`, and a verdict given in chat with `record.mjs --approve <id> --build <sha>`. A commit that fixes a failed step carries `Test-step: <step id>` in its body; only the founder's pass on a later build closes the item.
+- **The coordinator rebuilds and republishes the page** after each landing on the local `main` (`/coordinate`), to the same link, never a new one.
+- **Private content stays in the private folder** outside the repository (`E:\Stratlas Data\test-hub\`): the link of the page, what each data letter means on this PC, the founder's notes and the private build. Nothing under `docs/testing/` names a client, a site, a tester or a person.
+
 ## Other rules
 
 The stash is shared by every worktree, so never run a bare `git stash` / `git stash pop`; park work in a WIP commit on your branch instead. Never force-push `main`, never merge a branch whose checks are red, and never create GitHub Releases or `v*` tags (internal testing only until the founder says otherwise). Prefer ready-made packages over building dependencies from source; licences do not block a choice (founder, 8 Oct 2026), but keep the third-party notices generated.

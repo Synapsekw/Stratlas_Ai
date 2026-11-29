@@ -40,6 +40,7 @@ This creates `<type>/<name>` in `.claude/worktrees/<name>` and runs `pnpm instal
 
 - Unit: Vitest, next to the code as `*.test.ts`.
 - End to end: Playwright with Electron in `apps/desktop/e2e/`, including the zero-network test.
+- Founder testing: the steps of each section are data in `docs/testing/sections/`, each with the test or run that proved it, and `pnpm check` checks them. [docs/testing/README.md](docs/testing/README.md) says how to write a section and how results come back.
 
 ### End to end the way CI runs it
 

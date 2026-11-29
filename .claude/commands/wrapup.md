@@ -12,7 +12,7 @@ Write a session note `docs/sessions/YYYY-MM-DD-HHmm-<slug>.md`, overwrite sectio
 
 3. **Slug and title.** 3 to 6 kebab-case words for the most prominent work (`globe-street-map`, `survey-engine-restart`, `agent-workflow-setup`) and a short headline to match.
 
-4. **Write the note** with the template in `docs/sessions/README.md`. "How to test" holds numbered steps for the founder (where in the app, what to click, what should happen), or the one line for work with nothing user-facing. Keep the note under about 30 lines; anything bigger belongs in a plan or an ADR.
+4. **Write the note** with the template in `docs/sessions/README.md`. "How to test" holds numbered steps for the founder (where in the app, what to click, what should happen), or the one line for work with nothing user-facing. When the work belongs to a section of the test hub (`docs/testing/sections/<id>.json`), "How to test" points at that section and the step ids added or changed instead of repeating the steps, and the steps a verdict left out are read from the ledger (`notRun` in `docs/testing/results/<id>.json`), not written from memory. Keep the note under about 30 lines; anything bigger belongs in a plan or an ADR.
 
 5. **Overwrite the north star.** Read `docs/NORTH-STAR.md` with the Read tool first (it has almost certainly changed since you last saw it; never edit it from memory). Then:
    - Replace the section 3 bullets (Phase, Branch, In flight, Next, Owed) with this block's end state. Delete stale bullets; never add a dated "Latest" line. The note is the history.
