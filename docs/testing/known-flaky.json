@@ -1,0 +1,67 @@
+{
+  "format": "quadrion-test-flaky/1",
+  "items": [
+    {
+      "spec": "globe.spec.ts",
+      "test": "street packs draw as the street map of the Globe, offline under the app CSP",
+      "seen": "once",
+      "lastSeen": "2026-10-18",
+      "known": "Street tiles not drawn in 60 s on the software renderer of CI."
+    },
+    {
+      "spec": "globe.spec.ts",
+      "test": "every library project is a site; packs draw with their credits",
+      "seen": "once",
+      "known": "The run was 2 to 10 times slower than normal; cause not found. The saved trace of a failing run is the thing to read."
+    },
+    {
+      "spec": "globe.spec.ts",
+      "test": "the view buttons zoom and show every site again",
+      "seen": "once",
+      "lastSeen": "2026-10-14",
+      "known": "A 5 s wait for a visible element ran out in one CI shard; it passed on a rerun of the failed job."
+    },
+    {
+      "spec": "platform.spec.ts",
+      "test": "about lists the version, folders and licences, and refuses an unsigned installer",
+      "seen": "once",
+      "lastSeen": "2026-10-15",
+      "known": "Windows took over 30 s to answer the signature check of the unsigned installer. The test now waits longer and says which step failed."
+    },
+    {
+      "spec": "conflicts.spec.ts",
+      "test": "one field changed on both copies: a conflict on both, Keep mine settles it everywhere",
+      "seen": "once",
+      "lastSeen": "2026-11-28",
+      "known": "Line 127, the team hub share: the sync chip stayed off for 30 s in one CI shard. It had passed in the run before on the same app code and passed on one rerun of the failed job; cause not found."
+    },
+    {
+      "spec": "panels.spec.ts",
+      "test": "a click anywhere on the 3D view goes to the view, never to a handle",
+      "seen": "once",
+      "lastSeen": "2026-10-17",
+      "known": "Clicks at the right edge of the view missed it in one CI shard; it passed on a rerun of the failed job."
+    },
+    {
+      "spec": "panels.spec.ts",
+      "test": "the context and the agent keep their sizes until the divider between them is moved",
+      "seen": "once",
+      "lastSeen": "2026-10-18",
+      "known": "Recorded with the 0.21.0 release; the cause was not written down."
+    },
+    {
+      "spec": "perf.spec.ts",
+      "test": "the recorded path holds p95 under ${String(LOW_P95_MS)} ms within the Low tier limits, and a lost context recovers",
+      "seen": "once",
+      "lastSeen": "2026-10-15",
+      "known": "On the Low tier, after the lost context, the click on Dismiss ran out of time: the main process stalled on CI. The title is written as in the spec, which fills in the number."
+    },
+    {
+      "spec": "compare.spec.ts",
+      "test": "both sides of a comparison draw the saved measurements of the site and of their own date",
+      "seen": "at least once",
+      "lastSeen": "2026-10-15",
+      "known": "The project card of the test project was not shown within 30 s; it passed on one rerun of the failed job. Named again as an occasional failure on 1 Nov 2026."
+    }
+  ]
+}

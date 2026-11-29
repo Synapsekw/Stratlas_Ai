@@ -1,0 +1,59 @@
+{
+  "format": "quadrion-test-ledger/1",
+  "section": "telecom",
+  "runs": [
+    {
+      "id": "telecom-20261128T000000",
+      "granularity": "section",
+      "scope": "all",
+      "build": "112f7b456",
+      "app": "0.32.0",
+      "pack": "0.36.0",
+      "startedAt": "2026-11-28T00:00:00Z",
+      "recordedAt": "2026-11-29T12:00:00Z",
+      "steps": {}
+    }
+  ],
+  "verdicts": [
+    {
+      "outcome": "approved",
+      "on": "2026-11-28",
+      "via": "backfill",
+      "run": "telecom-20261128T000000",
+      "build": "112f7b456",
+      "app": "0.32.0",
+      "pack": "0.36.0",
+      "passed": [
+        "tel-setup-build",
+        "tel-setup-pack",
+        "tel-setup-demo",
+        "tel-new-project",
+        "tel-detect-empty",
+        "tel-read-unit",
+        "tel-labels-hide",
+        "tel-review-rule",
+        "tel-correct-value",
+        "tel-drag-face",
+        "tel-flag-missed",
+        "tel-redraw-kind",
+        "tel-coverage-open",
+        "tel-coverage-plan",
+        "tel-sector-rename",
+        "tel-coverage-run",
+        "tel-plan-changed",
+        "tel-delete-undo",
+        "tel-hand-tools",
+        "tel-export-csv",
+        "tel-figures-demo",
+        "tel-coverage-export",
+        "tel-delete-refused",
+        "tel-cell-export",
+        "tel-survey-project-antennas",
+        "tel-looks"
+      ],
+      "skipped": [],
+      "notRun": ["tel-label-ai", "tel-coverage-gis", "tel-real-tower"]
+    }
+  ],
+  "fixes": []
+}
