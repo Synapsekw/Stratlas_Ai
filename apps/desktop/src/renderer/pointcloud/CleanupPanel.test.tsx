@@ -12,6 +12,7 @@ import { CleanupHost } from './CleanupHost';
 import { CleanupPanel } from './CleanupPanel';
 import type * as Jobs from './cleanupJobs';
 import { runNoise } from './cleanupJobs';
+import { activeSpace } from '../spaces/activeSpace';
 import { cleanup, followProjectForCleanup } from './cleanupStore';
 
 vi.mock('../shell', () => ({
@@ -101,6 +102,7 @@ afterEach(() => {
   act(() => root?.unmount());
   root = undefined;
   host.remove();
+  activeSpace().setState({ byProject: {} });
 });
 const render = () => {
   root = createRoot(host);
@@ -207,15 +209,48 @@ describe('CleanupPanel on a cloud in a local frame', () => {
   };
   const tank = { id: 's-a', name: 'Tank', crs: { local: 'tank' }, origin: [0, 0, 0] };
 
-  it('lists the cloud like any other, beside one on the map', () => {
-    open([inSpace('a'), inSpace('t', 's-a')], { spaces: [tank] });
+  const picked = () =>
+    [...((q('cleanup-layer') as HTMLSelectElement | null)?.options ?? [])]
+      .filter((o) => o.value !== '')
+      .map((o) => [o.value, o.disabled, o.textContent]);
+
+  it('lists the clouds of the space on screen, like any other cloud, and no cloud of another space', () => {
+    // one space on screen means one space everywhere: the picker too
+    open([inSpace('a'), inSpace('t', 's-a'), inSpace('u', 's-a'), inSpace('v', 's-b')], {
+      spaces: [tank, { ...tank, id: 's-b', name: 'Tank B' }],
+    });
+    activeSpace().getState().set('p', 's-a');
     render();
-    const pick = q('cleanup-layer') as HTMLSelectElement;
-    const options = [...pick.options].filter((o) => o.value !== '');
-    expect(options.map((o) => [o.value, o.disabled, o.textContent])).toEqual([
-      ['a', false, 'Scan a'],
+    expect(picked()).toEqual([
       ['t', false, 'Scan t'],
+      ['u', false, 'Scan u'],
     ]);
+  });
+
+  it('with one cloud in the space on screen it is the one acted on, whatever the others hold', () => {
+    open([inSpace('a'), inSpace('t', 's-a'), inSpace('v', 's-b'), inSpace('w', 's-b')], {
+      spaces: [tank, { ...tank, id: 's-b', name: 'Tank B' }],
+    });
+    activeSpace().getState().set('p', 's-a');
+    render();
+    expect(q('cleanup-layer')).toBeNull();
+    expect((q('cleanup-save-name') as HTMLInputElement).value).toBe('Scan t');
+    // outside the spaces: the cloud that names none
+    act(() => {
+      activeSpace().getState().set('p', 'main');
+    });
+    expect((q('cleanup-save-name') as HTMLInputElement).value).toBe('Scan a');
+  });
+
+  it('a cloud of another space that was picked before is not acted on', () => {
+    open([inSpace('t', 's-a'), inSpace('u', 's-a'), inSpace('v', 's-b')], {
+      spaces: [tank, { ...tank, id: 's-b', name: 'Tank B' }],
+    });
+    activeSpace().getState().set('p', 's-a');
+    cleanup.store.setState({ active: 'v' });
+    render();
+    expect(picked().map((o) => o[0])).toEqual(['t', 'u']);
+    expect((q('cleanup-layer') as HTMLSelectElement).value).toBe('');
   });
 
   it('cleans the cloud of a space: no reason shown, every tool on', () => {

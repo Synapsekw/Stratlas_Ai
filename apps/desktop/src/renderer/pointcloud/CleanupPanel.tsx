@@ -32,6 +32,8 @@ import {
 import { boxToLocal, fitBox } from './cleanupFrame';
 import { addons, installedOf, useAddons } from '../addons';
 import { defaultJobsDeps, noiseShare, runNoise, saveCleaned, withGround } from './cleanupJobs';
+import { useActiveSpace } from '../spaces/activeSpace';
+import { scopedManifest } from '../spaces/spaceModel';
 import { cleanup, isCleanable, useCleanup } from './cleanupStore';
 import './cleanup.css';
 
@@ -41,15 +43,19 @@ type CloudLayer = Extract<Layer, { kind: 'pointcloud' }>;
 const NEAR_REGIONS = 180;
 
 /**
- * The cloud the panel acts on: the store's, else the selected cloud, else the only one. A cloud
- * of a space with its own frame is cleaned like any other: the tools work in the layer's own
- * frame, and the cleaned copy stays in the source's space.
+ * The cloud the panel acts on: the store's, else the selected cloud, else the only one, among the
+ * clouds of the space on screen (one space on screen means one space everywhere: a cloud of
+ * another space is neither listed nor acted on; with one space nothing is left out). A cloud of a
+ * space with its own frame is cleaned like any other: the tools work in the layer's own frame,
+ * and the cleaned copy stays in the source's space.
  */
 export function useCleanupLayer(): { layer: CloudLayer | null; clouds: CloudLayer[] } {
-  const layers = useWorkspace((s) => s.project?.manifest.layers);
+  const manifest = useWorkspace((s) => s.project?.manifest);
+  const { spaceId } = useActiveSpace();
   const selected = useWorkspace((s) => (s.selection?.kind === 'layer' ? s.selection.id : null));
   const active = useCleanup((s) => s.active);
-  const clouds = (layers ?? []).filter((l): l is CloudLayer => l.kind === 'pointcloud');
+  const layers = manifest ? scopedManifest(manifest, spaceId).layers : [];
+  const clouds = layers.filter((l): l is CloudLayer => l.kind === 'pointcloud');
   const layer =
     clouds.find((l) => l.id === active) ??
     clouds.find((l) => l.id === selected) ??
