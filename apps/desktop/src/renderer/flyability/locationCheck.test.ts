@@ -84,4 +84,10 @@ describe('locationLine', () => {
     expect(locationLine(ext({ wallDistanceM: null }), metres).text).toBe('fly.check.unchecked');
     expect(locationLine(ext({ locationCheck: 'moved' }), metres).text).toBe('fly.check.moved');
   });
+
+  it('"no reading" is said only when the drone recorded no wall distance', () => {
+    // a reading without a point on the cloud is not "no reading": the cloud was not found there
+    const line = locationLine(ext({ locationCheck: 'unchecked', hitDistanceM: null }), metres);
+    expect(line).toEqual({ text: 'fly.check.noHit', vars: {}, tone: 'warn' });
+  });
 });

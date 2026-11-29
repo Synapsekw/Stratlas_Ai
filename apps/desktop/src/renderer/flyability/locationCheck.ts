@@ -27,9 +27,13 @@ export function locationLine(ext: ExternalFinding, length: (m: number) => string
   if (ext.locationCheck === 'no-hit') return { text: 'fly.check.noHit', vars: {}, tone: 'warn' };
   if (ext.locationCheck === 'moved') return { text: 'fly.check.moved', vars: {}, tone: 'plain' };
   if (wall === null || hit === null) {
-    return ext.locationCheck === 'disagrees'
-      ? { text: 'fly.check.disagrees', vars: {}, tone: 'warn' }
-      : { text: 'fly.check.unchecked', vars: {}, tone: 'plain' };
+    if (ext.locationCheck === 'disagrees')
+      return { text: 'fly.check.disagrees', vars: {}, tone: 'warn' };
+    // `fly.check.unchecked` says the drone recorded no wall distance, so it is only for that case;
+    // a reading with no point on the cloud is the "no point cloud here" line
+    return wall === null
+      ? { text: 'fly.check.unchecked', vars: {}, tone: 'plain' }
+      : { text: 'fly.check.noHit', vars: {}, tone: 'warn' };
   }
   const vars = { wall: length(wall), hit: length(hit) };
   if (ext.locationCheck === 'agrees') return { text: 'fly.check.distances', vars, tone: 'plain' };
