@@ -20,6 +20,7 @@ import {
   type PipelineName,
 } from '@aio/schema';
 import { t } from '@aio/ui';
+import { inLocalFrame, noMapToolsReason } from '../../tools/localFrame';
 import { meshChangeProducer } from './mesh';
 
 type CloudLayer = Extract<Layer, { kind: 'pointcloud' }>;
@@ -74,11 +75,18 @@ const isCloud = (l: Layer): l is CloudLayer =>
  */
 const COMPARABLE: readonly string[] = ['copc', 'png-packed'];
 
-/** The clouds of the two dates to compare, or what is missing. */
+/**
+ * The clouds of the two dates to compare, or what is missing. A cloud in a local frame is never
+ * one of the pair: the change is written in the project's map grid, so a date that has only such
+ * clouds is greyed with that reason (the producer's `available`) and no job starts on it.
+ */
 export function cloudPair(ctx: ChangePairContext): { from: CloudLayer; to: CloudLayer } | string {
-  const a = ctx.layersFrom.filter(isCloud);
-  const b = ctx.layersTo.filter(isCloud);
-  if (!a.length || !b.length) return 'Each date needs a point cloud of its own.';
+  const allA = ctx.layersFrom.filter(isCloud);
+  const allB = ctx.layersTo.filter(isCloud);
+  if (!allA.length || !allB.length) return 'Each date needs a point cloud of its own.';
+  const a = allA.filter((l) => !inLocalFrame(ctx.manifest, l));
+  const b = allB.filter((l) => !inLocalFrame(ctx.manifest, l));
+  if (!a.length || !b.length) return noMapToolsReason();
   const okA = a.filter((l) => COMPARABLE.includes(l.format));
   const okB = b.filter((l) => COMPARABLE.includes(l.format));
   if (!okA.length || !okB.length)

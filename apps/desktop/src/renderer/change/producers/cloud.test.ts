@@ -103,6 +103,63 @@ describe('the cloud pair of two dates', () => {
   });
 });
 
+describe('clouds in a local frame', () => {
+  const REASON = 'Needs map coordinates. This space has its own frame.';
+  const tank = { id: 's-a', name: 'Tank', crs: { local: 'tank' }, origin: [0, 0, 0] };
+  const framed = (
+    layersFrom: Layer[],
+    layersTo: Layer[],
+    frame: Partial<ProjectManifest>,
+  ): ChangePairContext => ({
+    ...ctx(layersFrom, layersTo),
+    manifest: {
+      id: 'p',
+      name: 'P',
+      origin: [0, 0, 0],
+      layers: [...layersFrom, ...layersTo],
+      ...frame,
+    } as unknown as ProjectManifest,
+  });
+  const wizard = { crs: { epsg: 32636 }, spaces: [tank] } as unknown as Partial<ProjectManifest>;
+  const dropped = { crs: { local: 'tank' } } as unknown as Partial<ProjectManifest>;
+  const deps = {
+    projectRoot: () => 'E:/projects/p',
+    thresholds: () => DEFAULT_CHANGE_THRESHOLDS,
+    start: vi.fn(() => Promise.resolve({ jobId: 'job-1' })),
+  };
+
+  it('are greyed with the reason in a project that holds local spaces, and no job starts', async () => {
+    const a = cloud('a', 'Tank 1 Nov', { space: 's-a' });
+    const b = cloud('b', 'Tank 2 Nov', { space: 's-a' });
+    const c = framed([a], [b], wizard);
+    expect(cloudPair(c)).toBe(REASON);
+    expect(cloudChangeProducer(deps).available(c)).toBe(REASON);
+    expect(volumeJob(c, 'E:/projects/p')).toBe(REASON);
+    expect(await cloudChangeProducer(deps).run(c)).toEqual({ ok: false, error: REASON });
+    expect(deps.start).not.toHaveBeenCalled();
+  });
+
+  it('are greyed in a project whose own frame is local too', () => {
+    const c = framed([cloud('a', 'Tank 1 Nov')], [cloud('b', 'Tank 2 Nov')], dropped);
+    expect(cloudChangeProducer(deps).available(c)).toBe(REASON);
+  });
+
+  it('are never paired with a cloud on the map', () => {
+    const local = cloud('t', 'Scan 1 Nov', { space: 's-a' });
+    const a = cloud('a', 'Scan 1 Nov');
+    const b = cloud('b', 'Scan 2 Nov');
+    expect(cloudPair(framed([local, a], [b], wizard))).toMatchObject({
+      from: { id: 'a' },
+      to: { id: 'b' },
+    });
+  });
+
+  it('leave a georeferenced project as it was', () => {
+    const c = framed([cloud('a', 'A')], [cloud('b', 'B')], { crs: { epsg: 32636 } });
+    expect(cloudChangeProducer(deps).available(c)).toBe(true);
+  });
+});
+
 describe('the cloud change job', () => {
   it('fills the founder thresholds and the date pair, and passes the contract', () => {
     const job = cloudJob(
