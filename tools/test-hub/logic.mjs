@@ -737,14 +737,29 @@ export function mergeRuns(base, incoming) {
  * answer older than the store's is dropped, a pending removal removes, and anything this browser
  * holds that is neither pending nor in the store was removed elsewhere and goes. Returns the
  * runs and the keys still to store.
+ *
+ * An approval in the store is final for this browser, which may be a tab left open or a second
+ * device that still holds the run as open:
+ *   - its run document is never replaced, neither by an open one nor by another approval;
+ *   - an answer given after that approval goes to a new run of the section, started at the time
+ *     of the answer, on the build this browser answered on (`moved` lists each one);
+ *   - an answer given before it is still stored into the run, and nothing is taken back out of it.
+ *
+ * `keep` names the stored documents that did not hold the contract (`soundRuns`): the copy this
+ * browser holds of such a run or answer stays as it is, and nothing is written over the stored
+ * one.
  * @param {Runs} storeRuns
  * @param {Runs} localRuns
  * @param {string[]} pending
+ * @param {{ keep?: { runs: string[], steps: string[] } }} [options]
+ * @returns {{ runs: Runs, pending: string[],
+ *   moved: { from: string, to: string, step: string }[] }}
  */
-export function reconcile(storeRuns, localRuns, pending) {
+export function reconcile(storeRuns, localRuns, pending, { keep } = {}) {
   const runs = copyOf(storeRuns);
   for (const run of Object.values(runs)) run.steps ??= {};
   const still = new Set();
+  const moved = [];
   const ensureRun = (id) => {
     if (runs[id]) return true;
     if (!localRuns[id]) return false;
@@ -752,24 +767,60 @@ export function reconcile(storeRuns, localRuns, pending) {
     still.add(runKey(id));
     return true;
   };
-  for (const key of pending) {
+  const approvedAt = (id) =>
+    storeRuns[id]?.verdict === 'approved' ? millis(storeRuns[id].approvedAt) : null;
+  /** The new run that takes the answers given after the stored approval of `id`. */
+  const successors = new Map();
+  const successorOf = (id, firstAnswer) => {
+    if (successors.has(id)) return successors.get(id);
+    const local = localRuns[id];
+    let start = new Date(millis(firstAnswer.t));
+    let fresh = newRunId(local.section, start);
+    while (runs[fresh] || localRuns[fresh] || storeRuns[fresh]) {
+      start = new Date(start.getTime() + 1000);
+      fresh = newRunId(local.section, start);
+    }
+    runs[fresh] = {
+      ...copyOf(runFields(local)),
+      startedAt: stampOf(start),
+      verdict: null,
+      approvedAt: null,
+      steps: {},
+    };
+    still.add(runKey(fresh));
+    successors.set(id, fresh);
+    return fresh;
+  };
+  // the answers in the order they were given, so a new run starts with its first one
+  const timeOf = (key) => {
+    const { kind, run: id, step } = readKey(key);
+    return kind === 's' ? millis(localRuns[id]?.steps?.[step]?.t ?? '') || 0 : 0;
+  };
+  const ordered = [...pending].sort(
+    (a, b) => timeOf(a) - timeOf(b) || (a < b ? -1 : a > b ? 1 : 0),
+  );
+  for (const key of ordered) {
     const { kind, run: id, step } = readKey(key);
     const local = localRuns[id];
+    const approval = approvedAt(id);
     if (kind === 'r') {
-      if (!local) continue;
-      const stored = storeRuns[id];
-      if (stored?.verdict === 'approved' && local.verdict !== 'approved') continue;
+      if (!local || approval !== null) continue;
       runs[id] = { ...copyOf(runFields(local)), steps: runs[id]?.steps ?? {} };
       still.add(key);
     } else if (kind === 's') {
       const doc = local?.steps?.[step];
       const stored = storeRuns[id]?.steps?.[step];
       if (!doc) {
-        if (!stored) continue;
+        if (!stored || approval !== null) continue;
         runs[id].steps = Object.fromEntries(
           Object.entries(runs[id].steps).filter(([key]) => key !== step),
         );
         still.add(key);
+      } else if (approval !== null && millis(doc.t) > approval) {
+        const fresh = successorOf(id, doc);
+        runs[fresh].steps[step] = copyOf(doc);
+        still.add(stepKey(fresh, step));
+        moved.push({ from: id, to: fresh, step });
       } else if (!stored || millis(doc.t) >= millis(stored.t)) {
         if (!ensureRun(id)) continue;
         runs[id].steps[step] = copyOf(doc);
@@ -777,17 +828,73 @@ export function reconcile(storeRuns, localRuns, pending) {
       }
     }
   }
-  return { runs, pending: [...still] };
+  for (const id of keep?.runs ?? [])
+    if (localRuns[id] && !runs[id])
+      runs[id] = { ...copyOf(runFields(localRuns[id])), steps: copyOf(localRuns[id].steps ?? {}) };
+  for (const key of keep?.steps ?? []) {
+    const { run: id, step } = readKey(key);
+    const doc = localRuns[id]?.steps?.[step];
+    if (doc && runs[id] && !runs[id].steps[step]) runs[id].steps[step] = copyOf(doc);
+  }
+  return { runs, pending: [...still], moved };
+}
+
+/**
+ * Asked before anything is written, with the run documents as the store holds them now: true
+ * when the store moved on and a pending change of this browser would write into an approval it
+ * does not know (an open run document over an approved one, an answer given after that approval,
+ * or a taking back). The page then reads the store again (`reconcile`) instead of writing.
+ * @param {Record<string, RunDoc>} storedDocs the documents of `runs`, by run id
+ * @param {Runs} localRuns
+ * @param {string[]} pending
+ */
+export function staleAgainst(storedDocs, localRuns, pending) {
+  return pending.some((key) => {
+    const { kind, run: id, step } = readKey(key);
+    const stored = storedDocs[id];
+    if (stored?.verdict !== 'approved') return false;
+    const local = localRuns[id];
+    if (kind === 'r')
+      return (
+        Boolean(local) && JSON.stringify(runFields(local)) !== JSON.stringify(runFields(stored))
+      );
+    const doc = local?.steps?.[step];
+    return !doc || millis(doc.t) > millis(stored.approvedAt);
+  });
+}
+
+/**
+ * What the step card shows before an answer is given: the unsaved draft, else the answer that
+ * counts, when it stands and was given on the build of this page. An answer of another build
+ * is history: the card starts empty (the step list still shows its result), so a note typed
+ * under an old fail is a note without an answer, never a new fail of this build. The answer to
+ * the step's question is carried in every case.
+ * @param {{ status: string, answer: Answer | null }} item a step of `hubView`
+ * @param {{ s?: string, c?: string, a?: string, assets?: string[] } | undefined} draft
+ * @param {string} commit the build of the page
+ * @returns {{ s: string, c: string, a: string, assets: string[] }}
+ */
+export function draftFor(item, draft, commit) {
+  const empty = { s: '', c: '', a: '', assets: [] };
+  if (draft) return { ...empty, ...draft };
+  const answer = item.answer;
+  if (!answer) return empty;
+  const stands = ['pass', 'fail', 'skip'].includes(item.status) && sameCommit(answer.build, commit);
+  if (!stands) return { ...empty, a: answer.a ?? '' };
+  return { s: answer.s, c: answer.c ?? '', a: answer.a ?? '', assets: [...(answer.assets ?? [])] };
 }
 
 /**
  * Documents as they came from the store, checked: a run or an answer that does not hold the
- * contract is left out and counted, since stored data is never trusted.
+ * contract is left out and counted, since stored data is never trusted. `unsound` names what
+ * was left out (run ids, and answers as `stepKey`), so the copy this browser holds of it can be
+ * kept (`reconcile`) and the page can say how many there were.
  * @param {{ id: string, data: unknown, steps: { id: string, data: unknown }[] }[]} listing
- * @returns {{ runs: Runs, dropped: number }}
+ * @returns {{ runs: Runs, dropped: number, unsound: { runs: string[], steps: string[] } }}
  */
 export function soundRuns(listing) {
   const runs = {};
+  const unsound = { runs: [], steps: [] };
   let dropped = 0;
   for (const entry of listing) {
     const probe = {
@@ -798,17 +905,21 @@ export function soundRuns(listing) {
     };
     if (validateRunDoc(entry.data).length > 0 || validateResultsFile(probe).length > 0) {
       dropped += 1 + entry.steps.length;
+      unsound.runs.push(entry.id);
       continue;
     }
     const steps = {};
     for (const item of entry.steps) {
       if (STEP_KEY.test(item.id) && validateStepDoc(item.data).length === 0)
         steps[item.id] = copyOf(item.data);
-      else dropped++;
+      else {
+        dropped++;
+        unsound.steps.push(stepKey(entry.id, item.id));
+      }
     }
     runs[entry.id] = { ...copyOf(entry.data), steps };
   }
-  return { runs, dropped };
+  return { runs, dropped, unsound };
 }
 
 /** The results file of these runs (`quadrion-test-hub-results/1`), runs in id order. */

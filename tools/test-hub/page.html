@@ -1366,8 +1366,10 @@
             steps: Object.entries(steps ?? {}).map(([step, doc]) => ({ id: step, data: doc })),
           };
         });
+        const sound = soundRuns(listing);
         return {
-          runs: soundRuns(listing).runs,
+          runs: sound.runs,
+          leftOut: sound.dropped,
           pending: Array.isArray(kept.pending) ? kept.pending.filter((k) => typeof k === 'string') : [],
           ui: kept.ui && typeof kept.ui === 'object' ? kept.ui : {},
         };
@@ -1392,6 +1394,8 @@
       store: { mode: RUNTIME ? 'connecting' : 'file', error: '', savedAt: '', saving: false },
       localBroken: false,
       confirming: null,
+      // how many documents did not hold the contract: of this browser, and of the store
+      leftOut: { local: kept.leftOut ?? 0, store: 0 },
     };
     for (const key of ['cursor', 'scope', 'drafts'])
       if (!state.ui[key] || typeof state.ui[key] !== 'object') state.ui[key] = {};
@@ -1427,20 +1431,8 @@
       return { view, idx, item: view.steps[idx] ?? null };
     }
     const ANSWERS = ['pass', 'fail', 'skip'];
-    /** What the card shows for a step: the unsaved draft, else the answer that counts. */
-    function draftOf(item) {
-      const draft = state.ui.drafts[item.step.id];
-      if (draft) return { s: '', c: '', a: '', assets: [], ...draft };
-      const answer = item.answer;
-      if (!answer) return { s: '', c: '', a: '', assets: [] };
-      if (!ANSWERS.includes(item.status)) return { s: '', c: '', a: answer.a ?? '', assets: [] };
-      return {
-        s: answer.s,
-        c: answer.c ?? '',
-        a: answer.a ?? '',
-        assets: [...(answer.assets ?? [])],
-      };
-    }
+    /** What the card shows for a step: the unsaved draft, else the answer of this build. */
+    const draftOf = (item) => draftFor(item, state.ui.drafts[item.step.id], COMMIT);
 
     // ---- the store ----------------------------------------------------------------------------
     let db = null;
@@ -1466,7 +1458,33 @@
       return listing;
     }
 
-    async function pull() {
+    /** Tells him, once per count, that documents were left out, and that nothing of his is lost. */
+    let leftOutSaid = '';
+    function sayLeftOut() {
+      const { local, store } = state.leftOut;
+      const key = `${local}|${store}`;
+      if (local + store === 0 || key === leftOutSaid) return;
+      leftOutSaid = key;
+      const parts = [
+        store ? `${plural(store, 'stored document')} of the store` : '',
+        local ? `${plural(local, 'kept document')} of this browser` : '',
+      ].filter(Boolean);
+      notice(
+        `${parts.join(' and ')} did not hold the contract and ${local + store === 1 ? 'was' : 'were'} left out. ` +
+          (store ? 'What this browser holds of them is kept. ' : '') +
+          'Tell the session: it can read the store.',
+      );
+    }
+
+    let pulling = null;
+    /** Reads the store and lays what this browser has not stored yet over it. One read at a time. */
+    function pull() {
+      pulling ??= readAndReconcile().finally(() => {
+        pulling = null;
+      });
+      return pulling;
+    }
+    async function readAndReconcile() {
       state.store.mode = 'connecting';
       state.store.error = '';
       renderBar();
@@ -1475,12 +1493,20 @@
           readStore(),
           sleep(10000).then(() => Promise.reject(new Error('timeout'))),
         ]);
-        const made = reconcile(soundRuns(listing).runs, state.runs, [...state.pending]);
+        const sound = soundRuns(listing);
+        // never drop this browser's own copy of a run because the stored one is unsound
+        const made = reconcile(sound.runs, state.runs, [...state.pending], { keep: sound.unsound });
         state.runs = made.runs;
         state.pending = new Set(made.pending);
+        state.leftOut.store = sound.dropped;
         state.store.mode = 'online';
         persist();
         refresh({ keepCard: document.activeElement?.id === 'note' });
+        if (made.moved.length > 0)
+          notice(
+            `This section was approved from another window meanwhile. ${plural(made.moved.length, 'answer')} given here since then ${made.moved.length === 1 ? 'starts' : 'start'} a new run; the approval stands.`,
+          );
+        else sayLeftOut();
         flush();
       } catch {
         state.store.mode = 'offline';
@@ -1545,14 +1571,36 @@
       revoked: 'The store is no longer available in this view.',
       not_granted: 'The store is no longer available in this view.',
     };
+    /** The run documents as the store holds them now, by run id. */
+    async function storedRunDocs() {
+      const found = await db.collection(STORE.runs).limit(1000).get();
+      return Object.fromEntries(found.docs.map((d) => [d.id, plain(d.data())]));
+    }
     let flushing = false;
-    /** Writes what is pending, one document at a time, the run documents first. */
+    /**
+     * Writes what is pending, one document at a time, the run documents first. Before anything
+     * is written the run documents are read: when another window approved a run meanwhile, this
+     * one reads the store again instead (an approval is never written over, and an answer given
+     * after it starts a new run), and writes what is left after that.
+     */
     async function flush() {
       if (!db || state.store.mode !== 'online' || flushing || state.pending.size === 0) return;
       flushing = true;
       state.store.saving = true;
       renderBar();
       let failed = null;
+      let movedOn = false;
+      try {
+        movedOn = staleAgainst(await storedRunDocs(), state.runs, [...state.pending]);
+      } catch (problem) {
+        failed = problem ?? new Error('unknown');
+      }
+      if (movedOn) {
+        flushing = false;
+        state.store.saving = false;
+        await pull();
+        return;
+      }
       while (state.pending.size > 0 && !failed) {
         const keys = [...state.pending].sort((a, b) => (a[0] === 'r' ? 0 : 1) - (b[0] === 'r' ? 0 : 1));
         for (const key of keys) {
@@ -1579,6 +1627,11 @@
       persist();
       renderBar();
     }
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && db && !flushing && state.store.mode !== 'connecting')
+        pull();
+    });
 
     // ---- answering ----------------------------------------------------------------------------
     function ensureRun(section) {
@@ -2479,6 +2532,7 @@
     refresh();
     const asked = location.hash.slice(1);
     show(VIEWS.includes(asked) ? asked : state.ui.view);
+    sayLeftOut();
     connect();
   })();
 </script>

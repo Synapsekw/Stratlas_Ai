@@ -251,7 +251,11 @@ describe('a run of the page, recorded', () => {
       data,
       steps: Object.entries(steps).map(([step, doc]) => ({ id: step, data: doc })),
     }));
-    expect(soundRuns(stored)).toEqual({ runs: second.runs, dropped: 0 });
+    expect(soundRuns(stored)).toEqual({
+      runs: second.runs,
+      dropped: 0,
+      unsound: { runs: [], steps: [] },
+    });
 
     const ledgers = {};
     for (const [kind, { root, privateDir }] of Object.entries(places)) {

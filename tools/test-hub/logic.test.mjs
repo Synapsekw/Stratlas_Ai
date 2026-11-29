@@ -28,6 +28,8 @@ import {
   resumeAt,
   retestList,
   SAME_BUILD_PASS,
+  draftFor,
+  staleAgainst,
   earlierTesting,
   missingDemo,
   runKey,
@@ -895,7 +897,7 @@ describe('reading the store over what this browser holds', () => {
 
   it('drops what this browser holds that is neither pending nor in the store', () => {
     const local = { [RUN]: run('sample-chambers', { 'sc-setup-build': early }) };
-    expect(reconcile({}, local, [])).toEqual({ runs: {}, pending: [] });
+    expect(reconcile({}, local, [])).toEqual({ runs: {}, pending: [], moved: [] });
   });
 
   it('a pending approval reaches the store, and an approval there is never undone', () => {
@@ -909,6 +911,242 @@ describe('reading the store over what this browser holds', () => {
     const down = reconcile(done, open, [runKey(RUN)]);
     expect(down.runs[RUN].verdict).toBe('approved');
     expect(down.pending).toEqual([]);
+  });
+});
+
+describe('a stale tab or a second device against an approved run', () => {
+  const early = doc('sc-setup-build', 'pass', { t: '2026-11-30T09:00:00Z' });
+  const approved = { verdict: 'approved', approvedAt: '2026-11-30T12:00:00Z' };
+  const afterwards = (stepId, s = 'pass', t = '2026-11-30T13:00:00Z') => doc(stepId, s, { t });
+  const NEW = 'sample-chambers-20261130T130000';
+  /** A run without its answers: the document of `runs/<run id>`. */
+  const docOf = (entry) =>
+    Object.fromEntries(Object.entries(entry).filter(([key]) => key !== 'steps'));
+  /** The store holds the run approved; this browser still holds it open. */
+  const store = () => ({ [RUN]: run('sample-chambers', { 'sc-setup-build': early }, approved) });
+
+  it('never replaces a stored approval with an unapproved run document', () => {
+    const local = { [RUN]: run('sample-chambers', { 'sc-setup-build': early }, { scope: 'all' }) };
+    const made = reconcile(store(), local, [runKey(RUN)]);
+    expect(made.runs[RUN]).toMatchObject({ ...approved, scope: 'mine' });
+    expect(made.pending).toEqual([]);
+    expect(made.moved).toEqual([]);
+    // nor with another approval: the first one stands
+    const twice = {
+      [RUN]: run(
+        'sample-chambers',
+        {},
+        { verdict: 'approved', approvedAt: '2026-11-30T14:00:00Z' },
+      ),
+    };
+    const kept = reconcile(store(), twice, [runKey(RUN)]);
+    expect(kept.runs[RUN].approvedAt).toBe('2026-11-30T12:00:00Z');
+    expect(kept.pending).toEqual([]);
+  });
+
+  it('starts a new run for an answer given after the stored approval', () => {
+    const local = {
+      [RUN]: run('sample-chambers', {
+        'sc-setup-build': early,
+        'sc-view-look': afterwards('sc-view-look', 'fail'),
+      }),
+    };
+    const pending = [runKey(RUN), stepKey(RUN, 'sc-view-look')];
+    const made = reconcile(store(), local, pending);
+    // the approved run is as the store has it
+    expect(made.runs[RUN]).toEqual(store()[RUN]);
+    // the answer went to a run of its own, open, on the same build, started when it was given
+    expect(Object.keys(made.runs).sort()).toEqual([RUN, NEW].sort());
+    expect(made.runs[NEW]).toMatchObject({
+      section: 'sample-chambers',
+      build: COMMIT,
+      startedAt: '2026-11-30T13:00:00Z',
+      verdict: null,
+      approvedAt: null,
+    });
+    expect(Object.keys(made.runs[NEW].steps)).toEqual(['sc-view-look']);
+    expect(made.runs[NEW].steps['sc-view-look'].s).toBe('fail');
+    expect(validateRunDoc(docOf(made.runs[NEW]))).toEqual([]);
+    expect(made.pending.sort()).toEqual([runKey(NEW), stepKey(NEW, 'sc-view-look')].sort());
+    expect(made.moved).toEqual([{ from: RUN, to: NEW, step: 'sc-view-look' }]);
+    // the page then answers into the new run, and the section asks for fixes again
+    expect(activeRunId(made.runs, 'sample-chambers', COMMIT)).toBe(NEW);
+    expect(sectionOf(hubView(MODEL, made.runs), 'sample-chambers').state).toBe('fixes-needed');
+    // read again, nothing moves twice
+    const again = reconcile({ ...store(), [NEW]: made.runs[NEW] }, made.runs, made.pending);
+    expect(again.moved).toEqual([]);
+    expect(Object.keys(again.runs).sort()).toEqual([RUN, NEW].sort());
+  });
+
+  it('puts every such answer of a run into one new run, whose id is free', () => {
+    const local = {
+      [RUN]: run('sample-chambers', {
+        'sc-view-look': afterwards('sc-view-look', 'pass', '2026-11-30T13:00:00Z'),
+        'sc-real-import': afterwards('sc-real-import', 'pass', '2026-11-30T13:05:00Z'),
+      }),
+      // a run that already has the id the new one would get
+      [NEW]: run('sample-chambers', {}, { startedAt: '2026-11-30T13:00:00Z', build: 'bbbbbbb02' }),
+    };
+    const stored = { ...store(), [NEW]: local[NEW] };
+    const made = reconcile(stored, local, [
+      stepKey(RUN, 'sc-real-import'),
+      stepKey(RUN, 'sc-view-look'),
+    ]);
+    const fresh = Object.keys(made.runs).filter((id) => id !== RUN && id !== NEW);
+    expect(fresh).toEqual(['sample-chambers-20261130T130001']);
+    expect(Object.keys(made.runs[fresh[0]].steps).sort()).toEqual([
+      'sc-real-import',
+      'sc-view-look',
+    ]);
+    expect(made.runs[NEW].steps).toEqual({});
+    expect(made.moved.map((item) => item.to)).toEqual([fresh[0], fresh[0]]);
+  });
+
+  it('still stores an answer that was given before the approval', () => {
+    const before = doc('sc-view-look', 'pass', { t: '2026-11-30T11:00:00Z' });
+    const local = { [RUN]: run('sample-chambers', { 'sc-view-look': before }) };
+    const made = reconcile(store(), local, [stepKey(RUN, 'sc-view-look')]);
+    expect(made.runs[RUN].steps['sc-view-look']).toEqual(before);
+    expect(made.runs[RUN].verdict).toBe('approved');
+    expect(made.pending).toEqual([stepKey(RUN, 'sc-view-look')]);
+    expect(made.moved).toEqual([]);
+  });
+
+  it('takes no answer back out of an approved run', () => {
+    const local = { [RUN]: run('sample-chambers', {}) };
+    const made = reconcile(store(), local, [stepKey(RUN, 'sc-setup-build')]);
+    expect(made.runs[RUN].steps['sc-setup-build']).toEqual(early);
+    expect(made.pending).toEqual([]);
+  });
+
+  it('says before a write whether the store moved on: the run documents are read first', () => {
+    const docs = (runs) =>
+      Object.fromEntries(Object.entries(runs).map(([id, entry]) => [id, docOf(entry)]));
+    const open = { [RUN]: run('sample-chambers', { 'sc-setup-build': early }) };
+    const answered = {
+      [RUN]: run('sample-chambers', {
+        'sc-setup-build': early,
+        'sc-view-look': afterwards('sc-view-look'),
+      }),
+    };
+    // nothing in the store yet, or the same open run: write
+    expect(staleAgainst({}, open, [runKey(RUN), stepKey(RUN, 'sc-setup-build')])).toBe(false);
+    expect(staleAgainst(docs(open), answered, [stepKey(RUN, 'sc-view-look')])).toBe(false);
+    // approved in the store meanwhile: an open run document, a new answer or a taking back
+    expect(staleAgainst(docs(store()), open, [runKey(RUN)])).toBe(true);
+    expect(staleAgainst(docs(store()), answered, [stepKey(RUN, 'sc-view-look')])).toBe(true);
+    expect(
+      staleAgainst(docs(store()), { [RUN]: run('sample-chambers', {}) }, [
+        stepKey(RUN, 'sc-setup-build'),
+      ]),
+    ).toBe(true);
+    // the browser that approved it writes the rest of its own approval
+    const mine = { [RUN]: run('sample-chambers', { 'sc-setup-build': early }, approved) };
+    expect(staleAgainst(docs(store()), mine, [runKey(RUN), stepKey(RUN, 'sc-setup-build')])).toBe(
+      false,
+    );
+    // and after the store was read again, nothing is stale
+    const made = reconcile(store(), answered, [runKey(RUN), stepKey(RUN, 'sc-view-look')]);
+    expect(staleAgainst(docs(store()), made.runs, made.pending)).toBe(false);
+  });
+});
+
+describe('stored documents that do not hold the contract', () => {
+  const good = run('sample-chambers', { 'sc-setup-build': 'pass', 'sc-setup-pack': 'pass' });
+  const { steps, ...data } = good;
+  const OTHER = 'sample-chambers-20261129T080000';
+
+  it('names what was left out, so the copy of this browser can be kept', () => {
+    const made = soundRuns([
+      {
+        id: RUN,
+        data,
+        steps: [
+          { id: 'sc-setup-build', data: steps['sc-setup-build'] },
+          { id: 'sc-setup-pack', data: { s: 'fail', c: '', t: 'x', rev: 'y', assets: [] } },
+        ],
+      },
+      { id: OTHER, data: { ...data, build: 'not a commit' }, steps: [{ id: 'sc-setup-build' }] },
+    ]);
+    expect(made.dropped).toBe(3);
+    expect(made.unsound).toEqual({ runs: [OTHER], steps: [stepKey(RUN, 'sc-setup-pack')] });
+    expect(soundRuns([{ id: RUN, data, steps: [] }]).unsound).toEqual({ runs: [], steps: [] });
+  });
+
+  it('keeps the run and the answer this browser holds when the stored one is unsound', () => {
+    const local = { [RUN]: good, [OTHER]: run('sample-chambers', { 'sc-view-look': 'pass' }) };
+    const store = { [RUN]: { ...data, steps: { 'sc-setup-build': steps['sc-setup-build'] } } };
+    // without the names, what the store does not hold was removed elsewhere and goes
+    const plain = reconcile(store, local, []);
+    expect(Object.keys(plain.runs)).toEqual([RUN]);
+    expect(Object.keys(plain.runs[RUN].steps)).toEqual(['sc-setup-build']);
+    // with them, this browser's copy stays, and nothing is written over the stored document
+    const keep = { runs: [OTHER], steps: [stepKey(RUN, 'sc-setup-pack')] };
+    const made = reconcile(store, local, [], { keep });
+    expect(made.runs[OTHER]).toEqual(local[OTHER]);
+    expect(made.runs[RUN].steps['sc-setup-pack']).toEqual(steps['sc-setup-pack']);
+    expect(made.pending).toEqual([]);
+    // a name with no copy here keeps nothing
+    expect(reconcile(store, {}, [], { keep }).runs).toEqual(reconcile(store, {}, []).runs);
+  });
+});
+
+describe('what the card shows before an answer is given', () => {
+  const view = (runs, model = MODEL) => sectionOf(hubView(model, runs), 'sample-chambers');
+  const itemOf = (v, id) => v.steps.find((item) => item.step.id === id);
+  const EMPTY = { s: '', c: '', a: '', assets: [] };
+
+  it('shows the answer of this build, with its note', () => {
+    const fail = doc('sc-view-look', 'fail', { c: 'The view is empty.', assets: ['asset-1'] });
+    const item = itemOf(
+      view({ [RUN]: run('sample-chambers', { 'sc-view-look': fail }) }),
+      'sc-view-look',
+    );
+    expect(draftFor(item, undefined, COMMIT)).toEqual({
+      s: 'fail',
+      c: 'The view is empty.',
+      a: '',
+      assets: ['asset-1'],
+    });
+    expect(draftFor(itemOf(view({}), 'sc-view-look'), undefined, COMMIT)).toEqual(EMPTY);
+  });
+
+  it('shows nothing of a fail from an older build: a note typed now is no fail of this build', () => {
+    const fail = doc('sc-view-look', 'fail', { c: 'The view is empty.', a: 'The second one.' });
+    const older = {
+      [RUN]: run('sample-chambers', { 'sc-view-look': fail }, { build: 'bbbbbbb02' }),
+    };
+    const item = itemOf(view(older), 'sc-view-look');
+    expect(item.status).toBe('fail');
+    // the card starts empty; only the answer to the step's question is carried
+    expect(draftFor(item, undefined, COMMIT)).toEqual({ ...EMPTY, a: 'The second one.' });
+    // so a note typed there is a note without an answer, which the page never stores
+    const typed = { ...draftFor(item, undefined, COMMIT), c: 'Still empty today?' };
+    expect(typed.s).toBe('');
+    // the same for a pass or a skip given on another build
+    for (const s of ['pass', 'skip']) {
+      const other = {
+        [RUN]: run('sample-chambers', { 'sc-view-look': s }, { build: 'bbbbbbb02' }),
+      };
+      expect(draftFor(itemOf(view(other), 'sc-view-look'), undefined, COMMIT).s).toBe('');
+    }
+  });
+
+  it('shows the unsaved draft over everything, and nothing of an answer that no longer stands', () => {
+    const fail = doc('sc-view-look', 'fail', { c: 'The view is empty.' });
+    const item = itemOf(
+      view({ [RUN]: run('sample-chambers', { 'sc-view-look': fail }) }),
+      'sc-view-look',
+    );
+    expect(draftFor(item, { s: 'pass' }, COMMIT)).toEqual({ ...EMPTY, s: 'pass' });
+    // an answer of this build to another wording is due again: the card does not repeat it
+    const reworded = doc('sc-view-look', 'pass', { rev: '000000000000', a: 'Yes.' });
+    const due = itemOf(
+      view({ [RUN]: run('sample-chambers', { 'sc-view-look': reworded }) }),
+      'sc-view-look',
+    );
+    expect(due.status).toBe('due');
+    expect(draftFor(due, undefined, COMMIT)).toEqual({ ...EMPTY, a: 'Yes.' });
   });
 });
 

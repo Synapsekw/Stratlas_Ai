@@ -23,6 +23,11 @@
 //   A2 the same page with one section turned to `ready` (a first hand-over): the approve flow.
 //   B  inside a stand-in for the Artifact runtime (`window.claude`): the store, a failed write,
 //      screenshots, downloads, and record.mjs on the documents of that store.
+//   B3 two windows on one store: a run approved elsewhere is never written over and an answer
+//      given after it starts a new run; the store is read again when the window comes back;
+//      stored documents that do not hold the contract are counted and said.
+//   A3 a fail from an older build takes no note as a new fail; markup in a title, a note and a
+//      results file shows as text.
 //   C  the page as it lies in the repository, not built: it says so.
 // After every answer the statuses on screen are compared with what logic.mjs works out from the
 // same model and runs, so the page cannot draw anything the rules do not say. The page may ask
@@ -972,6 +977,293 @@ console.log('B2. a runtime without assets or downloads, and one whose store cann
   assert.match(await none.page.locator('#save-text').innerText(), /No store in this view/);
   await none.context.close();
   log('controls hidden without the capabilities; an unreachable store keeps answers pending');
+}
+
+// ---- B3. two windows on one store: an approval elsewhere, unsound documents ---------------------
+console.log('B3. a window left open while the run was approved elsewhere');
+{
+  const [one, two, three] = stepsOf(DRAFT);
+  const { context, page } = await open(pathToFileURL(PAGE).href, {
+    init: withRuntime({ assets: true, downloads: true }),
+  });
+  await online(page);
+  await rowOf(page, DRAFT).click();
+  await goToStep(page, one.id);
+  await page.keyboard.press('1');
+  await stored(page);
+  const [runId] = Object.keys((await kept(page)).runs);
+  const runPath = `${STORE.runs}/${runId}`;
+  const setDoc = (path, change) =>
+    page.evaluate(
+      ([key, patch]) => {
+        const all = JSON.parse(localStorage.getItem('fake-db'));
+        all[key] = { ...(all[key] ?? {}), ...patch };
+        localStorage.setItem('fake-db', JSON.stringify(all));
+      },
+      [path, change],
+    );
+  const justNow = () => new Date(Date.now() - 2000).toISOString().replace(/\.\d+Z$/, 'Z');
+  const noticeText = () => page.locator('#notice-text').innerText();
+
+  // another window approves the run; this one still holds it as open and takes an answer
+  const approvedAt = justNow();
+  await setDoc(runPath, { verdict: 'approved', approvedAt });
+  assert.equal((await kept(page)).runs[runId].verdict, null, 'this window does not know yet');
+  await goToStep(page, two.id);
+  await page.keyboard.press('1');
+  await page.waitForFunction(
+    ([id, step]) =>
+      Object.keys(JSON.parse(localStorage.getItem('fake-db') ?? '{}')).some(
+        (key) => !key.startsWith(`runs/${id}`) && key.endsWith(`/steps/${step}`),
+      ),
+    [runId, two.id],
+  );
+  let docs = await fakeDb(page);
+  assert.deepEqual(
+    { verdict: docs[runPath].verdict, approvedAt: docs[runPath].approvedAt },
+    { verdict: 'approved', approvedAt },
+    'the stored approval was not written over',
+  );
+  assert.equal(
+    `${STORE.steps(runId)}/${two.id}` in docs,
+    false,
+    'no answer went into the approved run',
+  );
+  const newRunId = Object.keys(docs)
+    .filter((key) => key.split('/').length === 2 && key !== runPath)
+    .map((key) => key.split('/')[1])[0];
+  assert.ok(newRunId, 'the answer started a new run');
+  assert.deepEqual(validateRunDoc(docs[`${STORE.runs}/${newRunId}`]), []);
+  assert.equal(docs[`${STORE.runs}/${newRunId}`].verdict, null);
+  assert.equal(docs[`${STORE.steps(newRunId)}/${two.id}`].s, 'pass');
+  let local = await kept(page);
+  assert.equal(local.runs[runId].verdict, 'approved', 'this window took the approval over');
+  assert.deepEqual(Object.keys(local.runs[newRunId].steps), [two.id]);
+  assert.equal(activeRunId(local.runs, DRAFT.id, MODEL.facts.commit), newRunId);
+  assert.match(await noticeText(), /approved from another window meanwhile\. 1 answer/);
+  await sameAsRules(page, MODEL, DRAFT, 'after the approval elsewhere');
+  await page.screenshot({ path: shot('24-approved-elsewhere-dark.png') });
+  log('an answer against a run approved elsewhere started a new run; the approval stands');
+
+  // the same for a run document: the scope switch of a stale window does not undo an approval
+  const secondAt = justNow();
+  await setDoc(`${STORE.runs}/${newRunId}`, { verdict: 'approved', approvedAt: secondAt });
+  const scopeBefore = (await fakeDb(page))[`${STORE.runs}/${newRunId}`].scope;
+  await page.locator(`[data-scope="${scopeBefore === 'mine' ? 'all' : 'mine'}"]`).click();
+  await page.waitForFunction(
+    ([key, id]) => JSON.parse(localStorage.getItem(key)).runs[id].verdict === 'approved',
+    [LOCAL_KEY, newRunId],
+  );
+  docs = await fakeDb(page);
+  assert.deepEqual(
+    (({ verdict, approvedAt: at, scope }) => ({ verdict, at, scope }))(
+      docs[`${STORE.runs}/${newRunId}`],
+    ),
+    { verdict: 'approved', at: secondAt, scope: scopeBefore },
+    'an open run document was not written over the stored approval',
+  );
+  assert.equal((await kept(page)).pending.length, 0);
+  log('a run document of a stale window never replaces a stored approval');
+
+  // coming back to the window reads the store again: an answer given elsewhere shows at once
+  const thirdRun = `${DRAFT.id}-20300101T000000`;
+  await setDoc(`${STORE.runs}/${thirdRun}`, {
+    ...docs[`${STORE.runs}/${newRunId}`],
+    startedAt: '2030-01-01T00:00:00Z',
+    verdict: null,
+    approvedAt: null,
+  });
+  await setDoc(`${STORE.steps(thirdRun)}/${three.id}`, {
+    s: 'skip',
+    c: 'Answered in the other window.',
+    t: '2030-01-01T00:01:00Z',
+    rev: three.rev,
+    assets: [],
+  });
+  assert.doesNotMatch(await statusOf(page, three.id), /skip/);
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await page.waitForFunction(
+    (id) => /skip/.test(document.querySelector(`.st[data-step="${id}"]`)?.className ?? ''),
+    three.id,
+  );
+  log('the store is read again when the window comes back to the front');
+
+  // a stored document that does not hold the contract: counted, said, and this browser's copy kept
+  await page.locator('#notice-close').click();
+  await setDoc(runPath, { build: 'not a commit' });
+  await setDoc(`${STORE.steps(thirdRun)}/${three.id}`, { s: 'fail', c: '' });
+  local = await kept(page);
+  const before = { run: local.runs[runId], answer: local.runs[thirdRun].steps[three.id] };
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await page.waitForFunction(() =>
+    /did not hold the contract/.test(document.getElementById('notice-text').textContent),
+  );
+  assert.match(await noticeText(), /^3 stored documents of the store did not hold the contract/);
+  local = await kept(page);
+  assert.deepEqual(local.runs[runId], before.run, "this browser's copy of the unsound run is kept");
+  assert.deepEqual(local.runs[thirdRun].steps[three.id], before.answer);
+  assert.equal((await fakeDb(page))[runPath].build, 'not a commit', 'nothing was written over it');
+  await page.screenshot({ path: shot('25-unsound-documents-dark.png') });
+  log('3 stored documents left out with a notice; what this browser held of them is kept');
+  await context.close();
+}
+
+// ---- A3. an answer from an older build ----------------------------------------------------------
+console.log('A3. a fail from an older build, and markup in a title, a note and a results file');
+{
+  const [one, two] = stepsOf(DRAFT);
+  const OLD = `${DRAFT.id}-20260101T000000`;
+  const seeded = {
+    runs: {
+      [OLD]: {
+        section: DRAFT.id,
+        build: 'aaaaaaa01',
+        app: MODEL.facts.app,
+        pack: MODEL.facts.pack,
+        startedAt: '2026-01-01T00:00:00Z',
+        scope: 'mine',
+        verdict: null,
+        approvedAt: null,
+        steps: {
+          [one.id]: {
+            s: 'fail',
+            c: 'It failed on the old build.',
+            t: '2026-01-01T00:05:00Z',
+            rev: one.rev,
+            assets: [],
+          },
+        },
+      },
+    },
+    pending: [],
+    ui: {},
+  };
+  const seed = `if (!localStorage.getItem(${JSON.stringify(LOCAL_KEY)})) localStorage.setItem(${JSON.stringify(LOCAL_KEY)}, ${JSON.stringify(JSON.stringify(seeded))});`;
+  const { context, page } = await open(pathToFileURL(PAGE).href, { init: seed });
+  await rowOf(page, DRAFT).click();
+  await goToStep(page, one.id);
+  assert.match(await statusOf(page, one.id), /fail/, 'the list still shows the old result');
+  assert.equal(await page.locator('#note').inputValue(), '', 'the card starts empty');
+  await page.locator('#note').fill('Is it still like that?');
+  await goToStep(page, two.id);
+  let local = await kept(page);
+  assert.deepEqual(Object.keys(local.runs), [OLD], 'a note alone recorded nothing on this build');
+  assert.equal(local.runs[OLD].steps[one.id].c, 'It failed on the old build.');
+  // the note waits as a draft; with an answer it is an answer of this build, in a run of its own
+  await goToStep(page, one.id);
+  assert.equal(await page.locator('#note').inputValue(), 'Is it still like that?');
+  await page.locator('.card h1').click();
+  await page.keyboard.press('2');
+  await goToStep(page, two.id);
+  local = await kept(page);
+  const fresh = Object.keys(local.runs).find((id) => id !== OLD);
+  assert.ok(fresh, 'the answer started a run on this build');
+  assert.equal(local.runs[fresh].build, MODEL.facts.commit);
+  assert.deepEqual((({ s, c }) => ({ s, c }))(local.runs[fresh].steps[one.id]), {
+    s: 'fail',
+    c: 'Is it still like that?',
+  });
+  await sameAsRules(page, MODEL, DRAFT, 'after the answer on this build');
+  await context.close();
+  log('a note typed under a fail of an older build records nothing; an answer starts a new run');
+
+  // markup in a title, in a note and in a results file is text, never an element
+  const HOSTILE = '<img src=x onerror="window.__ran = 1"><b>bold</b>';
+  const model = structuredClone(MODEL);
+  const section = model.sections.find((entry) => entry.id === DRAFT.id);
+  const [first, second, third] = allSteps(section).map((entry) => entry.step);
+  first.title = `${HOSTILE} in a title`;
+  section.title = `${section.title} ${HOSTILE}`;
+  const mark = `id="${'test-hub-model'}">`;
+  const from = HTML.indexOf(mark) + mark.length;
+  const variant = join(scratch, 'markup.html');
+  writeFileSync(
+    variant,
+    HTML.slice(0, from) + scriptJson(model) + HTML.slice(HTML.indexOf('</script>', from)),
+  );
+  assert.deepEqual(readModel(readFileSync(variant, 'utf8')), model);
+  const hostile = await open(pathToFileURL(variant).href);
+  const plainText = async (what) => {
+    assert.equal(await hostile.page.evaluate(() => window.__ran), undefined, `${what}: it ran`);
+    const made = await hostile.page.evaluate(
+      () =>
+        document.querySelectorAll('img, [onerror]').length +
+        [...document.querySelectorAll('b')].filter((node) => node.textContent === 'bold').length,
+    );
+    assert.equal(made, 0, `${what}: markup became an element`);
+  };
+  await plainText('the overview');
+  assert.match(await hostile.page.locator('#overview').innerText(), /<img src=x onerror=/);
+  await rowOf(hostile.page, section).click();
+  await goToStep(hostile.page, first.id);
+  assert.match(
+    await hostile.page.locator('.card h1').innerText(),
+    /<img src=x onerror=.* in a title/,
+  );
+  await plainText('the card');
+  // a note, on a fail, shows on the overview and in Retest
+  await hostile.page.keyboard.press('2');
+  await hostile.page.locator('#note').fill(`${HOSTILE} in a note`);
+  await goToStep(hostile.page, second.id);
+  for (const view of ['overview', 'retest', 'history', 'run']) {
+    await tab(hostile.page, view);
+    await plainText(`a note, ${view}`);
+  }
+  await tab(hostile.page, 'overview');
+  assert.match(await hostile.page.locator('#overview').innerText(), /<b>bold<\/b> in a note/);
+  // a results file from somewhere else, with markup in the note and in the answer
+  const fileRun = `${section.id}-20300101T000000`;
+  const results = {
+    format: 'quadrion-test-hub-results/1',
+    savedAt: '2030-01-01T01:00:00Z',
+    source: 'page',
+    runs: [
+      {
+        id: fileRun,
+        section: section.id,
+        build: model.facts.commit,
+        app: model.facts.app,
+        pack: model.facts.pack,
+        startedAt: '2030-01-01T00:00:00Z',
+        scope: 'mine',
+        verdict: null,
+        approvedAt: null,
+        steps: {
+          [third.id]: {
+            s: 'fail',
+            c: `${HOSTILE} in a results file`,
+            a: `${HOSTILE} as an answer`,
+            t: '2030-01-01T00:10:00Z',
+            rev: third.rev,
+            assets: [],
+          },
+        },
+      },
+    ],
+  };
+  assert.deepEqual(validateResultsFile(results), []);
+  await tab(hostile.page, 'history');
+  await hostile.page.locator('#file-in').setInputFiles({
+    name: 'results.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(results)),
+  });
+  await hostile.page.waitForFunction(() =>
+    /Loaded 1 run/.test(document.getElementById('notice-text').textContent),
+  );
+  for (const view of ['overview', 'retest', 'history']) {
+    await tab(hostile.page, view);
+    await plainText(`a results file, ${view}`);
+  }
+  await tab(hostile.page, 'retest');
+  assert.match(await hostile.page.locator('#retest').innerText(), /<b>bold<\/b> in a results file/);
+  await openSection(hostile.page, section);
+  await goToStep(hostile.page, third.id);
+  assert.match(await hostile.page.locator('#note').inputValue(), /in a results file$/);
+  await plainText('the card of a loaded answer');
+  await hostile.page.screenshot({ path: shot('26-markup-is-text-dark.png') });
+  await hostile.context.close();
+  log('markup in a title, a note and a results file shows as text and runs nothing');
 }
 
 // ---- C. the page as it lies in the repository, not built ----------------------------------------
