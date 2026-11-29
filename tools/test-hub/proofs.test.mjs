@@ -84,6 +84,50 @@ describe('testTitles', () => {
     expect(named('a test in a group that is switched off')).toMatchObject([{ skipped: true }]);
   });
 
+  it('marks every test of a vitest group that is switched off: describe.skip and describe.todo', () => {
+    const source = [
+      "import { describe, expect, it, suite, test } from 'vitest';",
+      "describe('a live group', () => {",
+      "  it('runs', () => { expect(1).toBe(1); });",
+      "  describe.skip('a group that is off', () => {",
+      "    it('sleeps in a skipped group', () => {});",
+      "    describe('and a group inside it', () => {",
+      "      test('sleeps two groups down', () => {});",
+      '    });',
+      '  });',
+      "  describe.skipIf(process.platform === 'win32')('a group for one platform', () => {",
+      "    it('runs where the platform allows', () => {});",
+      '  });',
+      "  it('runs after the skipped group', () => {});",
+      '});',
+      "describe.todo('a group still to write', () => {",
+      "  it('waits in a todo group', () => {});",
+      '});',
+      "suite.skip('a suite that is off', () => {",
+      "  it('sleeps in a skipped suite', () => {});",
+      '});',
+      "describe.each([1, 2])('a group per case %d', () => {",
+      "  it('runs in every case', () => {});",
+      '});',
+      "describe.concurrent('a group that only runs at once', () => {",
+      "  it('runs at once', () => {});",
+      '});',
+    ].join('\n');
+    const found = testTitles(source, 'groups.test.ts');
+    expect(found.map((t) => `${t.title}${t.skipped ? ' (off)' : ''}`)).toEqual([
+      'runs',
+      'sleeps in a skipped group (off)',
+      'sleeps two groups down (off)',
+      'runs where the platform allows',
+      'runs after the skipped group',
+      'waits in a todo group (off)',
+      'sleeps in a skipped suite (off)',
+      'runs in every case',
+      'runs at once',
+    ]);
+    // (the list is whole: no group or suite title was taken for a test)
+  });
+
   it('matches a title with a computed part by its fixed words', () => {
     const [real] = titles.filter((t) => t.dynamic);
     expect(real.matches('@realdata imports the real export')).toBe(true);
@@ -197,6 +241,26 @@ describe('resolveProof', () => {
     expect(code(unitProof('test_runs_on_the_gpu', 'python/tests/test_rooms.py'))).toBe(
       'proof-test-skipped',
     );
+  });
+
+  it('reports a test whose vitest group is switched off', () => {
+    put(
+      'packages/sample/src/groups.test.ts',
+      [
+        "import { describe, it } from 'vitest';",
+        "describe.skip('a group that is off', () => {",
+        "  it('counts the chambers of a group that is off', () => {});",
+        '});',
+        "describe('a live group', () => {",
+        "  it('counts the chambers of a live group', () => {});",
+        '});',
+      ].join('\n'),
+    );
+    const proof = (test) => ({ type: 'unit', file: 'packages/sample/src/groups.test.ts', test });
+    expect(resolveProof(proof('counts the chambers of a live group'), { root })).toBeNull();
+    expect(
+      resolveProof(proof('counts the chambers of a group that is off'), { root }),
+    ).toMatchObject({ code: 'proof-test-skipped' });
   });
 
   it('reads a file once when it is given a cache', () => {

@@ -1,6 +1,7 @@
 // Resolves the proofs of a step against the repository: an `e2e` or `unit` proof names a file
 // that exists and a test title that is really declared in it. This is what keeps a step from
-// reaching the founder on the word of a test that was renamed, removed or switched off.
+// reaching the founder on the word of a test that was renamed, removed or switched off, itself or
+// by a group around it (`test.describe.skip`, `describe.skip`, `describe.todo`).
 //
 // TypeScript and JavaScript files are read with the TypeScript parser, so a title in a comment or
 // inside a text is not taken for a test. Python files are read by their `def test_...` lines.
@@ -21,6 +22,8 @@ export const E2E_FOLDER = 'apps/desktop/e2e';
 
 /** A runner: `test`, `it`, or one made by extending them (`engTest`). */
 const RUNNER = /^(?:test|it|specify)$|Test$/;
+/** A group called by its own name, as Vitest has it: `describe.skip(...)`, `suite.todo(...)`. */
+const GROUP = /^(?:describe|suite|context)$/;
 /** What may stand between the runner and its call without changing what it declares. */
 const MODIFIERS = new Set([
   ...['only', 'skip', 'fixme', 'todo', 'fail', 'fails', 'slow', 'concurrent', 'sequential'],
@@ -119,8 +122,8 @@ function scriptTitles(source, fileName) {
     if (ts.isCallExpression(node)) {
       const chain = chainOf(node.expression);
       const [first] = node.arguments;
-      if (chain && RUNNER.test(chain.root) && first) {
-        const isGroup = chain.members.includes('describe');
+      if (chain && (RUNNER.test(chain.root) || GROUP.test(chain.root)) && first) {
+        const isGroup = GROUP.test(chain.root) || chain.members.includes('describe');
         const members = chain.members.filter((member) => member !== 'describe');
         const plain = members.every((member) => MODIFIERS.has(member));
         const switchedOff = members.some((member) => OFF.has(member));
