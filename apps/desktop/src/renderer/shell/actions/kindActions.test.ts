@@ -426,3 +426,58 @@ describe('actions on a cloud in a local frame', () => {
       expect(item(on('tank'), id, georeferenced)?.disabled, id).toBeFalsy();
   });
 });
+
+describe('the video tools on a flight video of a space with its own frame', () => {
+  const LISTED = 'This space has its own frame';
+  const tank = { id: 's-a', name: 'Tank', crs: { local: 'flyability' }, origin: [0, 0, 0] };
+  const framed = { name: 'P', crs: { epsg: 32636 }, origin: [0, 0, 0] };
+  const flightVideo = L({
+    kind: 'video',
+    id: 'tank-clip',
+    name: 'Flight 1',
+    offsetMs: 0,
+    flight: { src: { path: 'spaces/s-a/flights/f1.json' }, startUtcMs: 1 },
+    space: 's-a',
+  });
+  /** A map project with a drone clip on the map and a flight video in a tank. */
+  const wizard = makeActionCtx({
+    manifest: {
+      ...manifest,
+      ...framed,
+      spaces: [tank],
+      layers: [...manifest.layers, flightVideo],
+    } as unknown as ProjectManifest,
+  });
+  /** Made by a drop: the project's own frame is local, its space too. */
+  const dropped = makeActionCtx({
+    manifest: {
+      ...manifest,
+      ...framed,
+      crs: { local: 'flyability' },
+      spaces: [tank],
+      layers: [flightVideo],
+    } as unknown as ProjectManifest,
+  });
+  const TOOLS = ['video.calibrate', 'video.alignCamera'];
+
+  it('lists Calibrate and Align camera greyed, with the reason as the text', () => {
+    for (const c of [wizard, dropped])
+      for (const id of TOOLS) {
+        expect(item(on('tank-clip'), id, c), id).toBeDefined();
+        expect(item(on('tank-clip'), id, c)?.disabled, id).toBe(LISTED);
+      }
+  });
+
+  it('leaves them on a drone clip on the map, in the same project', () => {
+    for (const id of TOOLS) expect(item(on('clip'), id, wizard)?.disabled, id).toBeFalsy();
+  });
+
+  it('a package says it is read-only first', () => {
+    const pkg = makeActionCtx({ manifest: wizard.manifest, pkg: true });
+    for (const id of TOOLS) {
+      const why = item(on('tank-clip'), id, pkg)?.disabled;
+      expect(why, id).toBeTruthy();
+      expect(why, id).not.toBe(LISTED);
+    }
+  });
+});

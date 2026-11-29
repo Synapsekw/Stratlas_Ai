@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   boxPoints,
   contentFloor,
+  flightsOnMap,
   groundLevel,
   landscapeOn,
   photoPlaces,
@@ -118,6 +119,29 @@ describe('site street map', () => {
     expect(e.maxX).toBeGreaterThan(100);
     expect(e.minZ).toBeLessThan(-100);
     expect(e.maxZ).toBeGreaterThan(100);
+  });
+
+  it('leaves out the flights and photos of a space with its own frame: they are not site metres', () => {
+    const tank = { id: 'tank', name: 'Tank', crs: { local: 'flyability' }, origin: [0, 0, 0] };
+    const inTank = { ...video, id: 'clip-tank', space: 'tank' } as Layer;
+    const shots = (id: string, space?: string) =>
+      ({
+        kind: 'photos',
+        id,
+        name: id,
+        visible: true,
+        items: [{ id: `${id}-1`, src: { path: `photos/${id}.jpg` }, pos: [5, 2, 5] }],
+        ...(space ? { space } : {}),
+      }) as Layer;
+    const m = {
+      ...manifest([video, inTank, shots('site'), shots('poi', 'tank')]),
+      name: 'Site',
+      spaces: [tank],
+    } as ProjectManifest;
+    expect(flightsOnMap(m).map((l) => l.id)).toEqual(['clip-1']);
+    expect(photoPlaces(m)).toHaveLength(1);
+    // a project with no space of its own frame keeps every flight
+    expect(flightsOnMap(manifest([video, { ...video, id: 'b' }]))).toHaveLength(2);
   });
 
   it('measures a model or a cloud by the corners of its box', () => {

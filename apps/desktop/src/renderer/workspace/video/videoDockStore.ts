@@ -4,10 +4,12 @@
  * kept per project, the floating window's place and size once for this user. No video, no tile:
  * the mode reads closed whatever was chosen, and the choice waits for the next clip.
  */
-import { useWorkspace } from '@aio/workspace';
+import { useWorkspace, workspace } from '@aio/workspace';
 import { useStore } from 'zustand';
 import { createStore, type StoreApi } from 'zustand/vanilla';
+import { activeSpaceNow, useActiveSpace } from '../../spaces/activeSpace';
 import { parseVideoRect, type VideoRect } from '../videoWindow';
+import { layersOnScreen } from './videoScope';
 
 export type VideoDockMode = 'docked' | 'floating' | 'closed';
 
@@ -133,19 +135,36 @@ export interface DockClipSource {
 }
 
 /**
- * The clip the tile and the window show: the active one, else the project's first video. The one
- * source for "is there a video to show" (the W key, the island's Video tile, the coverage legend).
+ * The clip the tile and the window show: the active one, else the first video. The one source
+ * for "is there a video to show" (the W key, the island's Video tile, the coverage legend).
+ * `onScreen`: the layers of the space on screen (`layersOnScreen`), so the tile never shows a
+ * video of another space; left out, every layer of the project counts.
  */
-export function dockClipOf(s: DockClipSource): string | null {
-  const layers = s.project?.manifest.layers ?? [];
+export function dockClipOf(
+  s: DockClipSource,
+  onScreen?: readonly { id: string; kind: string }[],
+): string | null {
+  const layers = onScreen ?? s.project?.manifest.layers ?? [];
   const v =
     layers.find((l) => l.id === s.activeClip && l.kind === 'video') ??
     layers.find((l) => l.kind === 'video');
   return v?.id ?? null;
 }
 
+/** The clip to show now, of the space on screen (for a key handler). */
+export function dockClipNow(): string | null {
+  const s = workspace.getState();
+  const space = activeSpaceNow();
+  if (!s.project || space === null) return null;
+  return dockClipOf(s, layersOnScreen(s.project.manifest, space));
+}
+
+/** The clip the tile and the window show, of the space on screen. */
 export function useDockClip(): string | null {
-  return useWorkspace(dockClipOf);
+  const { spaceId } = useActiveSpace();
+  return useWorkspace((s) =>
+    s.project ? dockClipOf(s, layersOnScreen(s.project.manifest, spaceId)) : null,
+  );
 }
 
 export interface VideoDockView {

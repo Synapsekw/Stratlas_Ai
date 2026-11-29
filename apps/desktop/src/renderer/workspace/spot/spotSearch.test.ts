@@ -197,3 +197,57 @@ describe('historyFor', () => {
     ).toBe(false);
   });
 });
+
+describe('the spot search stays inside one space', () => {
+  // the same numbers in two frames: metres of the tank, and metres of the site
+  const index = { captures: [{ id: 'd1' }, { id: 'd2' }] } as unknown as Parameters<
+    typeof historyFor
+  >[2];
+  const clipOf = (layer: string, capture: string): SpotEntry => ({
+    kind: 'video',
+    layer,
+    capture,
+    samples: overflight(),
+  });
+  const entries = [clipOf('tank-1', 'd1'), clipOf('tank-2', 'd2'), clipOf('site-1', 'd2')];
+  const video = (id: string, space?: string) => ({ id, ...(space ? { space } : {}) });
+  const project = {
+    layers: [video('tank-1', 'tank'), video('tank-2', 'tank'), video('site-1')],
+    spaces: [{ id: 'tank' }],
+  };
+  const from = (layer: string): SpotOpen => ({ item: { kind: 'video', layer, t: 5 } });
+  const found = (layer: string, capture: string, scope?: typeof project) => {
+    const r = historyFor(from(layer), entries, index, capture, scope);
+    if (!('history' in r)) throw new Error('no history');
+    return r.history.dates.flatMap((d) => d.matches.map((m) => m.item.layer));
+  };
+
+  it('a clip of a space is compared with the clips of that space only', () => {
+    expect(found('tank-1', 'd1', project)).toEqual(['tank-1', 'tank-2']);
+  });
+
+  it('a clip on the map is never matched with the flight of a space', () => {
+    expect(found('site-1', 'd2', project)).toEqual(['site-1']);
+  });
+
+  it('counts nothing of another space as left out', () => {
+    const unread: SpotEntry[] = [
+      ...entries,
+      { kind: 'video', layer: 'site-2', capture: 'd2', samples: null },
+    ];
+    const scope = { ...project, layers: [...project.layers, video('site-2')] };
+    const r = historyFor(from('tank-1'), unread, index, 'd1', scope);
+    expect('history' in r && r.history.dates[1]?.skipped).toBe(0);
+  });
+
+  it('a layer of a space the project no longer lists is outside the spaces, with the map clips', () => {
+    const scope = { ...project, layers: [...project.layers, video('site-2', 'gone')] };
+    const more = [...entries, clipOf('site-2', 'd1')];
+    const r = historyFor(from('site-1'), more, index, 'd2', scope);
+    if (!('history' in r)) throw new Error('no history');
+    expect(r.history.dates.flatMap((d) => d.matches.map((m) => m.item.layer))).toEqual([
+      'site-2',
+      'site-1',
+    ]);
+  });
+});

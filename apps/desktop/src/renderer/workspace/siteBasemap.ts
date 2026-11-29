@@ -17,7 +17,14 @@ import {
   type GroundRingsHandle,
 } from '@aio/maps';
 import { cloudLowHeight } from '@aio/pointcloud';
-import type { AioBridge, Layer, MapPackInfo, ProjectManifest, Vec3 } from '@aio/schema';
+import {
+  isLocalFrame,
+  type AioBridge,
+  type Layer,
+  type MapPackInfo,
+  type ProjectManifest,
+  type Vec3,
+} from '@aio/schema';
 import type { MessageKey } from '@aio/ui';
 import { loadFlight } from '@aio/video';
 import { assetUrl, type Workspace } from '@aio/workspace';
@@ -267,19 +274,30 @@ export function streetMapTool(
 export function photoPlaces(manifest: ProjectManifest): Vec3[] {
   const points: Vec3[] = [];
   for (const l of manifest.layers) {
-    if (l.kind !== 'photos') continue;
+    // photos of a space with its own frame hold metres of that space, not of the site
+    if (l.kind !== 'photos' || isLocalFrame(manifest, l)) continue;
     for (const p of l.items)
       if (p.pos && Math.hypot(p.pos[0], p.pos[2]) <= FAR_M) points.push(p.pos);
   }
   return points;
 }
 
+/**
+ * The video layers whose flight is in the project's map frame. The flight of a space with its
+ * own frame (a confined-space flight video) is metres of that space: read as site metres it
+ * would pull the street map off the site.
+ */
+export function flightsOnMap(manifest: ProjectManifest): Extract<Layer, { kind: 'video' }>[] {
+  return manifest.layers.filter(
+    (l): l is Extract<Layer, { kind: 'video' }> => l.kind === 'video' && !isLocalFrame(manifest, l),
+  );
+}
+
 /** Every tenth flight pose and the photo places near the origin (`photoPlaces`). */
 async function contentPoints(projectId: string, manifest: ProjectManifest): Promise<Vec3[]> {
   const points = photoPlaces(manifest);
-  const videos = manifest.layers.filter((l) => l.kind === 'video');
   await Promise.all(
-    videos.map(async (l) => {
+    flightsOnMap(manifest).map(async (l) => {
       try {
         const flight = await loadFlight(assetUrl(projectId, l.flight.src));
         flight.samples.forEach((s, i) => {

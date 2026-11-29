@@ -7,6 +7,7 @@ import { dateShiftOf, nowOf, useWorkspace, workspace } from '@aio/workspace';
 import { useCallback, useEffect, useState } from 'react';
 import { getMedia, loadFlight } from '../media';
 import { useShell } from '../shell';
+import { inLocalFrame, localReason, noMapToolsReason } from '../tools/localFrame';
 import { alignCamera, useAlign } from './alignSession';
 import { claimEvent, clipAtFlightTime, nearestSampleMs, rigHit } from './droneHits';
 import { useScene, useMap } from './activeViews';
@@ -55,6 +56,8 @@ function positionText(layerId: string): string | null {
   const clip = videos().find((c) => c.id === layerId);
   const samples = getMedia().flights[layerId];
   if (!project || !clip || !samples?.length || !('epsg' in project.manifest.crs)) return null;
+  // the flight of a space with its own frame has no latitude and longitude
+  if (inLocalFrame(project.manifest, clip)) return null;
   // the drone as drawn: its date's shift after the stored flight and keyframes
   const p = shiftLocal(
     clipPoseAt(
@@ -202,6 +205,10 @@ export function DroneMenu() {
   const aligning = session?.layerId === clip.id;
   const droneEye = scene ? videoRig(scene).cameraMode === 'drone' : false;
   const readOnly = !!pkg;
+  // the flight video of a space with its own frame: nothing to align to and no map position.
+  // The items stay listed, greyed, with the reason as a second line under the label.
+  const local = inLocalFrame(project.manifest, clip);
+  const noMap = (reason: string) => (local ? { disabledReason: reason, note: reason } : {});
   const close = () => {
     setMenu(null);
   };
@@ -211,7 +218,7 @@ export function DroneMenu() {
     icon: IconName,
     label: string,
     run: () => void,
-    o: { disabledReason?: string; keepOpen?: boolean } = {},
+    o: { disabledReason?: string; keepOpen?: boolean; note?: string } = {},
   ): MenuItem => ({
     id,
     icon,
@@ -219,6 +226,7 @@ export function DroneMenu() {
     testId: `drone-menu-${id}`,
     onSelect: run,
     ...(o.disabledReason !== undefined ? { disabledReason: o.disabledReason } : {}),
+    ...(o.note !== undefined ? { note: o.note } : {}),
     ...(o.keepOpen ? { keepOpen: true } : {}),
   });
   const items: MenuItem[] = [];
@@ -231,10 +239,14 @@ export function DroneMenu() {
         () => {
           alignCamera.getState().start(clip.id);
         },
-        aligning ? { disabledReason: t('align.droneMenu.aligning') } : {},
+        local
+          ? noMap(localReason())
+          : aligning
+            ? { disabledReason: t('align.droneMenu.aligning') }
+            : {},
       ),
     );
-  if (!readOnly && (aligning || keys.length > 0))
+  if (!readOnly && !local && (aligning || keys.length > 0))
     items.push(
       item('set-key', 'point', t('align.droneMenu.setKey'), () => {
         alignCamera.getState().start(clip.id);
@@ -294,10 +306,16 @@ export function DroneMenu() {
       ),
     );
   items.push(
-    item('copy', 'copy', t('align.droneMenu.copy'), () => {
-      const text = positionText(clip.id);
-      if (text) void copyText(text);
-    }),
+    item(
+      'copy',
+      'copy',
+      t('align.droneMenu.copy'),
+      () => {
+        const text = positionText(clip.id);
+        if (text) void copyText(text);
+      },
+      noMap(noMapToolsReason()),
+    ),
   );
   return (
     <MenuAt

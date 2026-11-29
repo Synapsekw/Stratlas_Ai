@@ -1,3 +1,4 @@
+import { spaceOfLayer, type Layer } from '@aio/schema';
 import type { CaptureIndex } from '@aio/workspace';
 import { matchEntry } from './spotMatchers';
 import { nearestSample, spotOf } from './spotOrigin';
@@ -114,16 +115,44 @@ export function searchSpot(input: SearchInput): SpotHistory {
 
 export type HistoryResult = { history: SpotHistory } | { error: 'noPosition' };
 
+/** What the search reads of the project to keep to one space: each layer's space, and the listed ones. */
+export interface SpotScope {
+  layers: readonly Pick<Layer, 'id' | 'space'>[];
+  spaces?: readonly { id: string }[] | undefined;
+}
+
+/**
+ * The entries that can be compared with the clicked item: those of its own space
+ * (`spaceOfLayer`: a layer that names no space, or one the project no longer lists, is outside
+ * the spaces with the rest of the map data). Positions are metres of the frame of their space, so
+ * the track of a confined-space flight and a drone clip on the map, or the flights of two
+ * spaces, say nothing about each other even where the numbers meet. An item whose layer the
+ * project does not hold is compared with everything, as before.
+ */
+export function entriesOfSpace(
+  item: SpotItem,
+  entries: readonly SpotEntry[],
+  scope: SpotScope,
+): readonly SpotEntry[] {
+  const spaces = new Map(scope.layers.map((l) => [l.id, spaceOfLayer(l, scope)]));
+  const own = spaces.get(item.layer);
+  if (own === undefined) return entries;
+  return entries.filter((e) => spaces.get(e.layer) === own);
+}
+
 /**
  * The history of a clicked item, or why there is none. `capture`: the item's own date, from its
- * layer (`originCapture`), so a clip or walk still being read keeps it.
+ * layer (`originCapture`), so a clip or walk still being read keeps it. `scope`: the project, so
+ * only the entries of the item's own space take part (`entriesOfSpace`).
  */
 export function historyFor(
   open: SpotOpen,
-  entries: readonly SpotEntry[],
+  all: readonly SpotEntry[],
   index: Pick<CaptureIndex, 'captures'>,
   capture: string | undefined,
+  scope?: SpotScope,
 ): HistoryResult {
+  const entries = scope ? entriesOfSpace(open.item, all, scope) : all;
   const spot = spotOf(open, entries);
   if (!spot) return { error: 'noPosition' };
   return {

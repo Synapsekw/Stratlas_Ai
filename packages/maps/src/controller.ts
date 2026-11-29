@@ -4,6 +4,7 @@
 import { getActiveScene, onActiveScene, reducedMotion, type SceneHandle } from '@aio/engine';
 import { clipCamera, clipKeys, clipPoseAt, normaliseSamples } from '@aio/geo';
 import {
+  isLocalFrame,
   shiftCorners,
   shiftedDirectionKeys,
   shiftLocal,
@@ -1390,7 +1391,12 @@ export function createMapController(
     });
     const layers = project.manifest.layers;
     const rasters = layers.filter((l): l is RasterLayer => l.kind === 'raster');
-    const videos = layers.filter((l): l is VideoLayer => l.kind === 'video');
+    // a flight of a space with its own frame is metres of that space (a confined-space flight
+    // video): read with the project's projection it would land far from the site, draw a line
+    // there and stretch the box the map frames. The map has no place for it (`isLocalFrame`).
+    const videos = layers.filter(
+      (l): l is VideoLayer => l.kind === 'video' && !isLocalFrame(project.manifest, l),
+    );
     const [rasterPts, flightPts] = await Promise.all([
       loadRasters(rasters, proj, id),
       loadFlights(videos, proj, id),

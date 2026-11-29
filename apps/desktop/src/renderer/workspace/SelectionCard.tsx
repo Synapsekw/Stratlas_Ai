@@ -2,7 +2,9 @@ import { shiftOfManifest, useAnnotateReadOnly, type ShiftOf } from '@aio/annotat
 import type { ComponentDimension, ComponentInfo } from '@aio/engine';
 import { clipKeys, correctedPhoto, looksEstimated, photoCorrection } from '@aio/geo';
 import {
+  isLocalFrame,
   shiftLocal,
+  spaceOfLayer,
   type Issue,
   type Layer,
   type OrientationFile,
@@ -49,12 +51,29 @@ type VideoLayer = Extract<Layer, { kind: 'video' }>;
 const ESTIMATED_HINT =
   'Camera direction estimated from the flight path (no gimbal data in this SRT). Fix it with Align camera to map, or right-click the drone.';
 
-/** The clip's camera row: where its direction comes from, and the way to set it. */
-function cameraRow(
+/**
+ * The name of the frame a layer's positions are in when it is a frame of its own (the space the
+ * layer is filed in, or the project when its own frame is local), else null: the project's map
+ * grid. A card prints such a position as metres of that frame and never as map coordinates.
+ */
+export function ownFrameOf(m: ProjectManifest, layer: Pick<Layer, 'space'>): string | null {
+  if (!isLocalFrame(m, layer)) return null;
+  const id = spaceOfLayer(layer, m);
+  return (m.spaces ?? []).find((s) => s.id === id)?.name ?? m.name;
+}
+
+/**
+ * The clip's camera row: where its direction comes from, and the way to set it. None for the
+ * flight video of a space with its own frame (`local`): Align camera to map has no map there,
+ * and its direction is the flight's own, not one estimated from an SRT.
+ */
+export function cameraRow(
   v: VideoLayer,
   estimated: boolean,
   orientation: OrientationFile | null,
+  local: boolean,
 ): [string, ReactNode][] {
+  if (local) return [];
   const keys = clipKeys(orientation, v.id)?.length ?? 0;
   if (!keys && !estimated) return [];
   return [
@@ -114,6 +133,8 @@ interface CardModel {
   title: string;
   subtitle: string;
   position?: Vec3 | undefined;
+  /** The frame of its own `position` is in (`ownFrameOf`); absent: the project's map grid. */
+  ownFrame?: string | undefined;
   rows: [string, ReactNode][];
   chips?: ReactNode;
 }
@@ -198,11 +219,17 @@ function describe(
       title: v.name,
       subtitle: `${v.lens.model === 'ftheta' ? 'f-theta' : 'pinhole'} ${String(v.lens.hfovDeg)}° lens`,
       position: pose ? shiftLocal(pose.pos, dateShiftOf(m, v.id)) : undefined,
+      ownFrame: ownFrameOf(m, v) ?? undefined,
       rows: [
         ['Starts', `${formatDate(new Date(start).toISOString())} · ${formatClock(start)} UTC`],
         ['Length', dur !== undefined ? formatDuration(dur) : 'Reading video'],
         ['Drone', pose ? 'Position at the playhead' : 'No flight log loaded'],
-        ...cameraRow(v, !!samples && !v.orientation && isEstimated(samples), orientation),
+        ...cameraRow(
+          v,
+          !!samples && !v.orientation && isEstimated(samples),
+          orientation,
+          isLocalFrame(m, v),
+        ),
       ],
     };
   }
@@ -672,7 +699,15 @@ export function SelectionCard() {
             </div>
           </div>
           <dl className="kv">
-            {card.position && project3 ? (
+            {card.position && card.ownFrame !== undefined ? (
+              // metres of a frame of its own: no map coordinates to print beside them
+              <>
+                <dt>{t('fly.local.frameOf', { space: card.ownFrame })}</dt>
+                <dd className="mono" data-testid="card-own-frame">
+                  {formatLocal(card.position)}
+                </dd>
+              </>
+            ) : card.position && project3 ? (
               <>
                 <dt>Site frame</dt>
                 <dd className="mono">{formatLocal(card.position)}</dd>

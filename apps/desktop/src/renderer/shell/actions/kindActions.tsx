@@ -67,8 +67,10 @@ const walkPlaced = (w: Walk): boolean =>
 
 /**
  * Why an action is greyed on a layer in a local frame, or false: its result would be written in
- * the project's own frame (an engineering model), where that layer's metres are not. Clean up is
- * not one: its cleaned copy stays in the source's space.
+ * the project's own frame (an engineering model), where that layer's metres are not, or it fits
+ * the layer to the map and the model there (Calibrate and Align camera on the video of a
+ * confined-space flight, whose track is metres of its space). Clean up is not one: its cleaned
+ * copy stays in the source's space.
  */
 const localBlocked = (tg: MenuTarget, ctx: ActionCtx): string | false =>
   targetLayers(tg, ctx).some((l) => inLocalFrame(ctx.manifest, l)) && localReason();
@@ -444,7 +446,7 @@ const actions: readonly Action[] = [
     section: 'edit',
     targets: ['layers'],
     appliesTo: (tg, ctx) => oneOf(tg, ctx, 'video') !== null,
-    disabled: (_tg, ctx) => editBlocked(ctx),
+    disabled: (tg, ctx) => editBlocked(ctx) || localBlocked(tg, ctx),
     run: (tg, ctx) => {
       const l = only(tg, ctx);
       if (l) builder.getState().startAlign({ kind: 'video', layerId: l.id });
@@ -456,7 +458,7 @@ const actions: readonly Action[] = [
     section: 'edit',
     targets: ['layers'],
     appliesTo: (tg, ctx) => oneOf(tg, ctx, 'video') !== null,
-    disabled: (_tg, ctx) => editBlocked(ctx),
+    disabled: (tg, ctx) => editBlocked(ctx) || localBlocked(tg, ctx),
     run: (tg, ctx) => {
       const l = only(tg, ctx);
       if (l) alignCamera.getState().start(l.id);

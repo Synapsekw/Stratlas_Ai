@@ -37,7 +37,7 @@ vi.mock('@aio/engine', async (importOriginal) => ({
   getActiveStage: () => stage,
 }));
 
-const { SelectionCard, firstPoint } = await import('./SelectionCard');
+const { SelectionCard, cameraRow, firstPoint, ownFrameOf } = await import('./SelectionCard');
 
 const I = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 const manifest = (georef?: unknown) =>
@@ -277,5 +277,47 @@ describe('firstPoint', () => {
     } as unknown as Issue;
     expect(firstPoint(issue)).toEqual([10, 4, 20]);
     expect(firstPoint(issue, () => ({ eastM: 2, northM: 1 }))).toEqual([12, 4, 19]);
+  });
+});
+
+describe('the camera row of a clip card', () => {
+  const clip = {
+    kind: 'video',
+    id: 'clip',
+    name: 'Clip',
+    visible: true,
+    src: { path: 'video/clip.mp4' },
+    flight: { src: { path: 'flights/clip.json' }, startUtcMs: 0 },
+    lens: { model: 'pinhole', hfovDeg: 80, aspect: 1.7778 },
+    offsetMs: 0,
+  } as Parameters<typeof cameraRow>[0];
+
+  it('offers Align camera to map for a drone clip whose direction was estimated', () => {
+    expect(cameraRow(clip, true, null, false)).toHaveLength(1);
+  });
+
+  it('offers nothing for the flight video of a space with its own frame: it has no map', () => {
+    expect(cameraRow(clip, true, null, true)).toEqual([]);
+  });
+});
+
+describe('the frame a card prints a position in', () => {
+  const tank = { id: 's-a', name: 'Tank 4', crs: { local: 'flyability' }, origin: [0, 0, 0] };
+  const yard = { id: 's-y', name: 'Yard', crs: { epsg: 32640 }, origin: [10, 20, 0] };
+  const m = { ...manifest(), spaces: [tank, yard] } as ProjectManifest;
+
+  it('is the space of a flight video filed in a space with its own frame', () => {
+    expect(ownFrameOf(m, { space: 's-a' })).toBe('Tank 4');
+  });
+
+  it('is the project grid for a layer on the map, in a map space or in one no longer listed', () => {
+    expect(ownFrameOf(m, {})).toBeNull();
+    expect(ownFrameOf(m, { space: 's-y' })).toBeNull();
+    expect(ownFrameOf(m, { space: 'gone' })).toBeNull();
+  });
+
+  it('is the project itself when its own frame is local', () => {
+    const dropped = { ...manifest(), crs: { local: 'flyability' } } as unknown as ProjectManifest;
+    expect(ownFrameOf(dropped, {})).toBe('P');
   });
 });

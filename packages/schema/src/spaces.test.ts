@@ -424,37 +424,70 @@ describe('where a new layer goes while a space is on screen', () => {
 
   test('photos with a GPS position, clouds, rasters and drawings carry map coordinates', () => {
     const gps = { id: 'p', src, pos: [1, 2, 3] };
-    expect(carriesGeoreference(layer({ kind: 'photos', items: [{ id: 'q', src }, gps] }))).toBe(
+    expect(carriesGeoreference(layer({ kind: 'photos', items: [{ id: 'q', src }, gps] }), m)).toBe(
       true,
     );
-    expect(carriesGeoreference(layer({ kind: 'pointcloud', src, format: 'copc' }))).toBe(true);
-    expect(carriesGeoreference(layer({ kind: 'raster', src, role: 'ortho', format: 'cog' }))).toBe(
-      true,
-    );
-    expect(carriesGeoreference(layer({ kind: 'vector', src, format: 'geojson' }))).toBe(true);
+    expect(carriesGeoreference(layer({ kind: 'pointcloud', src, format: 'copc' }), m)).toBe(true);
+    expect(
+      carriesGeoreference(layer({ kind: 'raster', src, role: 'ortho', format: 'cog' }), m),
+    ).toBe(true);
+    expect(carriesGeoreference(layer({ kind: 'vector', src, format: 'geojson' }), m)).toBe(true);
     const pinned = { id: 'p', src, pin: { ground: [0, 0, 0], eyeM: 1.6, gps: { pos: [1, 2, 3] } } };
-    expect(carriesGeoreference(layer({ kind: 'photos', items: [pinned] }))).toBe(true);
+    expect(carriesGeoreference(layer({ kind: 'photos', items: [pinned] }), m)).toBe(true);
   });
 
   test('photos without GPS, a 360 walk without a track and an unplaced model carry none', () => {
-    expect(carriesGeoreference(layer({ kind: 'photos', items: [{ id: 'q', src }] }))).toBe(false);
-    expect(carriesGeoreference(layer({ kind: 'panoramas', items: [{ id: 'q', src }] }))).toBe(
+    expect(carriesGeoreference(layer({ kind: 'photos', items: [{ id: 'q', src }] }), m)).toBe(
       false,
     );
-    expect(carriesGeoreference(layer({ kind: 'walk', record: src, src, durationS: 3 }))).toBe(
+    expect(carriesGeoreference(layer({ kind: 'panoramas', items: [{ id: 'q', src }] }), m)).toBe(
       false,
     );
-    expect(carriesGeoreference(layer({ kind: 'mesh', src, transform: I }))).toBe(false);
+    expect(carriesGeoreference(layer({ kind: 'walk', record: src, src, durationS: 3 }), m)).toBe(
+      false,
+    );
+    expect(carriesGeoreference(layer({ kind: 'mesh', src, transform: I }), m)).toBe(false);
   });
 
   test('a placed model and a video with a flight track carry map coordinates', () => {
     const moved = [...I];
     moved[12] = 40;
-    expect(carriesGeoreference(layer({ kind: 'mesh', src, transform: moved }))).toBe(true);
+    expect(carriesGeoreference(layer({ kind: 'mesh', src, transform: moved }), m)).toBe(true);
     const flight = { src, startUtcMs: 0 };
     expect(
-      carriesGeoreference(layer({ kind: 'walk', record: src, src, durationS: 3, flight })),
+      carriesGeoreference(layer({ kind: 'walk', record: src, src, durationS: 3, flight }), m),
     ).toBe(true);
+  });
+
+  test('a video of a flight in a space with its own frame carries no map coordinates', () => {
+    const flight = { src, startUtcMs: 0 };
+    const lens = { model: 'pinhole', hfovDeg: 80, aspect: 1.7778 };
+    const clip = (space?: string) =>
+      layer({ kind: 'video', src, flight, lens, offsetMs: 0, ...(space ? { space } : {}) });
+    // filed in the tank by the Inspector import: its track is metres of the tank
+    expect(carriesGeoreference(clip('tank'), m)).toBe(false);
+    // a drone video with a GPS track: in no space, in a map space, or in one no longer listed
+    expect(carriesGeoreference(clip(), m)).toBe(true);
+    expect(carriesGeoreference(clip('yard'), m)).toBe(true);
+    expect(carriesGeoreference(clip('gone'), m)).toBe(true);
+    // every kind the same: what is filed in the tank was written in its frame
+    expect(
+      carriesGeoreference(layer({ kind: 'pointcloud', src, format: 'copc', space: 'tank' }), m),
+    ).toBe(false);
+    expect(
+      carriesGeoreference(
+        layer({ kind: 'walk', record: src, src, durationS: 3, flight, space: 'tank' }),
+        m,
+      ),
+    ).toBe(false);
+  });
+
+  test('a dropped drone video still stays outside a space with its own frame', () => {
+    const flight = { src, startUtcMs: 0 };
+    const lens = { model: 'pinhole', hfovDeg: 80, aspect: 1.7778 };
+    const dropped = layer({ kind: 'video', src, flight, lens, offsetMs: 0 });
+    expect(spaceForNewLayer(m, 'tank', dropped)).toBeUndefined();
+    expect(spaceForNewLayer(m, 'yard', dropped)).toBe('yard');
   });
 
   test('a layer with map coordinates stays outside a space with its own frame', () => {

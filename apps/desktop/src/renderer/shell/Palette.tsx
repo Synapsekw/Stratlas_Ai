@@ -33,6 +33,9 @@ import { favouritesAndRecent, useFavourites } from '../survey/measureCatalogue';
 import { islandModes, measureToolId, openMode, stageModeAvailable } from '../tools/registry';
 import { chooseStage, resetLayout } from '../layout/useApplyPreset';
 import { useToolCtx } from '../tools/useToolCtx';
+import { inLocalFrame, noMapToolsReason } from '../tools/localFrame';
+import { useActiveSpace } from '../spaces/activeSpace';
+import { clipOnScreen } from '../workspace/video/videoScope';
 import { GROUP_TAB } from '../workspace/island/islandBench';
 import { showBench } from '../workspace/workbench/followTool';
 import { useWorkbenchView } from '../workspace/workbench/view';
@@ -218,6 +221,8 @@ export function Palette() {
   const hasProject = project !== null;
   // the same context the island and the tool list read: what the stage views can show here
   const toolCtx = useToolCtx();
+  // the video tools act on a clip of the space on screen
+  const { spaceId } = useActiveSpace();
   const indexed = useIndexedCommands();
   useEffect(() => {
     if (open && hasProject) rasterPacks.getState().refresh();
@@ -761,10 +766,14 @@ export function Palette() {
             },
           });
         }
-        const clip =
-          layers.find((l) => l.kind === 'video' && l.id === ws.activeClip) ??
-          layers.find((l) => l.kind === 'video');
+        // the clip of the space on screen: the active one while it is there, else its first
+        const clip = clipOnScreen(project.manifest, spaceId, ws.activeClip);
         if (clip) {
+          // a flight video of a space with its own frame has no map or model to be fitted to:
+          // both stay listed with the reason and do nothing when run
+          const off = inLocalFrame(project.manifest, clip)
+            ? { hint: noMapToolsReason(), disabled: true }
+            : null;
           list.push({
             id: 'builder:calibrate-video',
             title: 'Calibrate video: time offset and field of view',
@@ -772,8 +781,9 @@ export function Palette() {
             icon: 'droneeye',
             keywords: ['align', 'lens', 'fov', 'offset', 'sync', 'calibration'],
             run: () => {
-              builder.getState().startAlign({ kind: 'video', layerId: clip.id });
+              if (!off) builder.getState().startAlign({ kind: 'video', layerId: clip.id });
             },
+            ...off,
           });
           list.push({
             id: 'builder:align-camera',
@@ -782,8 +792,9 @@ export function Palette() {
             icon: 'droneeye',
             keywords: ['camera direction', 'heading', 'yaw', 'keyframe', 'gimbal', 'orientation'],
             run: () => {
-              alignCamera.getState().start(clip.id);
+              if (!off) alignCamera.getState().start(clip.id);
             },
+            ...off,
           });
         }
       }
@@ -862,6 +873,7 @@ export function Palette() {
     coverageShown,
     canAutoplan,
     toolCtx,
+    spaceId,
   ]);
 
   if (!open) return null;

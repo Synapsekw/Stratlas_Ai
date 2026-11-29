@@ -6,11 +6,14 @@ import {
 } from '@aio/engine';
 import { clipCamera, clipKeys, clipPoseAt } from '@aio/geo';
 import {
+  layerFrame,
   shiftedDirectionKeys,
   shiftLocal,
   type CameraOrientation,
   type DateShift,
+  type Layer,
   type LensModel,
+  type ProjectManifest,
   type Quat,
   type Vec3,
 } from '@aio/schema';
@@ -166,9 +169,20 @@ function frustumRays(lens: LensModel): Vector3[] {
   return border.map(([x, y]) => new Vector3(...imageToRay(lens, x, y)));
 }
 
-/** Project height of the local y = 0 (manifest origin height; 0 without a project). */
-function originHeight(origin: readonly number[] | undefined): number {
-  return origin?.[2] ?? 0;
+/**
+ * Height of the local y = 0 of a clip's flight, for the elevation the telemetry reads: the origin
+ * of the frame the flight is written in (`layerFrame`). That is the project's origin for a drone
+ * video on the map, and the origin of its space for a flight of a space with its own frame (a
+ * confined-space flight), whose metres the project origin says nothing about. 0 without a
+ * project, or for a manifest that carries no frame.
+ */
+export function traceOriginHeight(
+  manifest: ProjectManifest | undefined,
+  layer: Pick<Layer, 'space'>,
+): number {
+  const framed = manifest as Partial<Pick<ProjectManifest, 'crs' | 'origin'>> | undefined;
+  if (!manifest || framed?.origin === undefined) return 0;
+  return layerFrame(manifest, layer).origin[2];
 }
 
 /** Steepest view counted as looking at the ground (about 14 degrees below the horizon). */
@@ -763,7 +777,7 @@ export class VideoRig {
         orientation: this.orientationOverride ?? entry.layer.orientation ?? null,
         q: p.q,
         pos: this.pose.pos,
-        originH: originHeight(s.project?.manifest.origin),
+        originH: traceOriginHeight(s.project?.manifest, entry.layer),
         droneEye: drone,
       });
     } else this.trace.update(null);

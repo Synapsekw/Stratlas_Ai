@@ -29,6 +29,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useStore } from 'zustand';
 import { dropEvidence } from '../issueCard/evidence';
 import { shell } from '../shell';
+import { useActiveSpace } from '../spaces/activeSpace';
 import { captureLabel, useCaptureIndex } from './compare';
 import {
   frameTime,
@@ -47,6 +48,7 @@ import { SpotHistoryButton } from './spot/SpotHistoryEntry';
 import type { SpotOpen } from './spot/spotTypes';
 import { paneOptions, resolveSplit } from './splitModel';
 import { stagePrefs } from './stagePrefs';
+import { layersOnScreen } from './video/videoScope';
 
 /**
  * The Frames pane (M8 C4, FUS-4): the frame of the playing clip, or a photo, of one survey date
@@ -154,7 +156,13 @@ export function FramesPane() {
   const nowMs = useWorkspace((s) => s.nowMs);
   const index = useCaptureIndex();
   const prefs = useStore(framesState);
-  const layers = useMemo(() => project?.manifest.layers ?? [], [project]);
+  // the views of the space on screen only: the pane pairs views by where their cameras stood,
+  // and the metres of one space say nothing about another (`layersOnScreen`)
+  const { spaceId } = useActiveSpace();
+  const layers = useMemo(
+    () => (project ? layersOnScreen(project.manifest, spaceId) : []),
+    [project, spaceId],
+  );
   const chosen = prefs.source;
   const other = prefs.other;
 

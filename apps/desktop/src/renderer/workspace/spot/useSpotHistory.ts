@@ -26,15 +26,20 @@ export interface SpotHistoryView {
 export function useSpotHistory(open: SpotOpen | null, active: boolean): SpotHistoryView {
   const index = useCaptureIndex();
   const layers = useWorkspace((s) => s.project?.manifest.layers);
+  const spaces = useWorkspace((s) => s.project?.manifest.spaces);
   const { entries, reading } = useSpotEntries(active);
   // from the layer, not the entries: a clip or walk still being read keeps its date
   const origin = useMemo(
     () => (open && index && layers ? originCapture(open.item, layers, index) : undefined),
     [open, index, layers],
   );
+  // only the clicked item's own space takes part: another space's metres are another frame's
   const result = useMemo(
-    () => (open && index ? historyFor(open, entries, index, origin) : null),
-    [open, entries, index, origin],
+    () =>
+      open && index
+        ? historyFor(open, entries, index, origin, layers ? { layers, spaces } : undefined)
+        : null,
+    [open, entries, index, origin, layers, spaces],
   );
   const tags = useMemo(() => (index ? dateTags(index.captures) : {}), [index]);
   return { entries, reading, index, tags, result, origin };

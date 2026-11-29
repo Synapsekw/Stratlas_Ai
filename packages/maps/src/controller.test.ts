@@ -1181,3 +1181,74 @@ describe('raster blend (the timelapse crossfade between two dated orthos)', () =
     ctl.dispose();
   });
 });
+
+describe('the flight of a space with its own frame (a confined-space flight video)', () => {
+  // metres of each frame: the tank's track is nowhere near the site's when read as site metres
+  const siteTrack = [0, 1000, 2000].map((t) => ({ t, pos: [t / 100, 30, 0], q: [0, 0, 0, 1] }));
+  const tankTrack = [0, 1000, 2000].map((t) => ({ t, pos: [9000 + t, 2, 9000], q: [0, 0, 0, 1] }));
+  const video = (id: string, space?: string) => ({
+    ...VIDEO,
+    id,
+    name: id,
+    flight: { src: { path: `${id}.json` }, startUtcMs: 0 },
+    ...(space ? { space } : {}),
+  });
+  const openWith = async (layers: unknown[]) => {
+    const fetched: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string) => {
+        fetched.push(url);
+        const samples = url.includes('tank') ? tankTrack : siteTrack;
+        return Promise.resolve({ ok: true, json: () => Promise.resolve({ samples }) });
+      }),
+    );
+    const started = start();
+    Object.defineProperty(started.map.canvas, 'clientWidth', { value: 800, configurable: true });
+    Object.defineProperty(started.map.canvas, 'clientHeight', { value: 600, configurable: true });
+    started.store.setState({
+      project: {
+        id: 'p1',
+        manifest: {
+          name: 'Site',
+          crs: { epsg: 32633 },
+          origin: [500_000, 4_000_000, 0],
+          captures: [],
+          layers,
+          spaces: [
+            { id: 'tank', name: 'Tank', crs: { local: 'flyability' }, origin: [0, 0, 0] },
+            { id: 'yard', name: 'Yard', crs: { epsg: 32633 }, origin: [500_000, 4_000_000, 0] },
+          ],
+        },
+      } as unknown as ReturnType<typeof started.store.getState>['project'],
+    });
+    for (let i = 0; i < 5; i++) await flushTask();
+    return { ...started, fetched };
+  };
+  const lines = (map: FakeMap) =>
+    (map.specs.get('aio-flights')?.data as GeoJSON.FeatureCollection).features.map((f) => f.id);
+
+  it('is not drawn on the map and its track is not read as map coordinates', async () => {
+    const { map, fetched, ctl } = await openWith([video('site'), video('tank', 'tank')]);
+    expect(lines(map)).toEqual(['site']);
+    expect(fetched.some((u) => u.includes('tank'))).toBe(false);
+    ctl.dispose();
+  });
+
+  it('does not widen the project box the map frames', async () => {
+    const alone = await openWith([video('site')]);
+    const home = { zoom: alone.map.getZoom(), center: alone.map.getCenter() };
+    alone.ctl.dispose();
+    const both = await openWith([video('site'), video('tank', 'tank')]);
+    expect(both.map.getZoom()).toBeCloseTo(home.zoom, 6);
+    expect(both.map.getCenter().lng).toBeCloseTo(home.center.lng, 9);
+    expect(both.map.getCenter().lat).toBeCloseTo(home.center.lat, 9);
+    both.ctl.dispose();
+  });
+
+  it('a flight in a space that has a map is drawn as before', async () => {
+    const started = await openWith([video('site'), video('yard', 'yard')]);
+    expect(lines(started.map)).toEqual(['site', 'yard']);
+    started.ctl.dispose();
+  });
+});

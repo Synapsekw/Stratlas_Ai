@@ -17,6 +17,7 @@ import {
   setDroneTelemetry,
   setFlightPaths,
   setFrustumOn,
+  traceOriginHeight,
   VideoRig,
   videoRig,
 } from './rig';
@@ -530,5 +531,33 @@ describe('VideoRig drone-eye', () => {
     for (const f of frames) f();
     expect(rig.currentPose()?.pos.toArray()).toEqual([3, 10, -1]);
     rig.dispose();
+  });
+});
+
+describe('the height the telemetry trace reads its elevation from', () => {
+  const site = {
+    name: 'Site',
+    crs: { epsg: 32633 },
+    origin: [500_000, 4_000_000, 62],
+    layers: [],
+    spaces: [
+      { id: 'tank', name: 'Tank', crs: { local: 'flyability' }, origin: [0, 0, 0] },
+      { id: 'yard', name: 'Yard', crs: { epsg: 32633 }, origin: [500_100, 4_000_100, 48] },
+    ],
+  } as unknown as ProjectManifest;
+
+  it('is the project origin for a drone video on the map', () => {
+    expect(traceOriginHeight(site, clip(0, 'flights/a.json'))).toBe(62);
+  });
+
+  it('is the origin of the space for a flight of a space with its own frame, never the project one', () => {
+    expect(traceOriginHeight(site, { ...clip(0, 'flights/a.json'), space: 'tank' })).toBe(0);
+    expect(traceOriginHeight(site, { ...clip(0, 'flights/a.json'), space: 'yard' })).toBe(48);
+  });
+
+  it('is zero without a project, and the project origin for a manifest of layers alone', () => {
+    expect(traceOriginHeight(undefined, clip(0, 'flights/a.json'))).toBe(0);
+    const bare = { layers: [], origin: [0, 0, 7] } as unknown as ProjectManifest;
+    expect(traceOriginHeight(bare, clip(0, 'flights/a.json'))).toBe(7);
   });
 });

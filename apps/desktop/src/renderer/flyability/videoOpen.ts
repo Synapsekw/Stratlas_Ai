@@ -1,4 +1,4 @@
-import { DEFAULT_SPACE_ID } from '@aio/schema';
+import { spaceOfLayer } from '@aio/schema';
 import { t as translate, toast } from '@aio/ui';
 import { workspace } from '@aio/workspace';
 import { shell } from '../shell';
@@ -22,7 +22,8 @@ export function openVideoAt(layer: VideoLayer, t: number): boolean {
   const project = workspace.getState().project;
   if (!project) return false;
   const shown = activeSpaceOf(project.manifest, activeSpace().getState().byProject[project.id]);
-  const space = layer.space ?? DEFAULT_SPACE_ID;
+  // read against the project: a video whose space is no longer listed is outside the spaces
+  const space = spaceOfLayer(layer, project.manifest);
   if (shown !== space && !switchSpace(project.id, space)) {
     toast(translate('fly.space.busy'), {
       tone: 'warn',

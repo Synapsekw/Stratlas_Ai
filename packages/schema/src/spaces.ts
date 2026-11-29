@@ -164,8 +164,18 @@ const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
  * from GPS (a photo or panorama with a position, a video or walk with a flight track). A layer
  * that has none (photos without GPS, a 360 walk without a track, a model not placed yet) is
  * drawn wherever its space puts it.
+ *
+ * Read against the project (`m`), by what the layer holds and never by its kind alone: a layer
+ * filed in a listed space with its own frame was written in that space's metres, whatever its
+ * kind, so it carries no map coordinates. That is the video of a confined-space flight (its
+ * pose file is the flight's track in the space) and every other layer of an Inspector import. A
+ * drone video with a GPS track names no such space (a new layer names none yet, and
+ * `spaceForNewLayer` keeps it outside a local space), so it still answers by its kind. A layer
+ * in `main` answers by its kind as well, also in a project whose own frame is a local grid.
  */
-export function carriesGeoreference(l: Layer): boolean {
+export function carriesGeoreference(l: Layer, m: ProjectManifest): boolean {
+  const space = spaceOfLayer(l, m);
+  if (space !== DEFAULT_SPACE_ID && isLocalSpace(m, space)) return false;
   switch (l.kind) {
     case 'photos':
     case 'panoramas':
@@ -198,7 +208,7 @@ export function spaceForNewLayer(
 ): string | undefined {
   if (space === undefined || space === DEFAULT_SPACE_ID) return undefined;
   if (!(m.spaces ?? []).some((s) => s.id === space)) return undefined;
-  return isLocalSpace(m, space) && carriesGeoreference(l) ? undefined : space;
+  return isLocalSpace(m, space) && carriesGeoreference(l, m) ? undefined : space;
 }
 
 const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
