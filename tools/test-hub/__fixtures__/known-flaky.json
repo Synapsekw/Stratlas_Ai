@@ -1,0 +1,12 @@
+{
+  "format": "quadrion-test-flaky/1",
+  "items": [
+    {
+      "spec": "globe.spec.ts",
+      "test": "street packs draw as the street map of the Globe",
+      "seen": "once",
+      "lastSeen": "2026-11-28",
+      "known": "Street tiles not drawn in 60 s on the software renderer of CI."
+    }
+  ]
+}

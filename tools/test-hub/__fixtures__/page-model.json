@@ -1,0 +1,312 @@
+{
+  "format": "quadrion-test-page/1",
+  "builtAt": "2026-11-29T12:00:00Z",
+  "private": false,
+  "facts": {
+    "commit": "fbe83c150",
+    "commitDate": "2026-11-29T08:30:00Z",
+    "branch": "main",
+    "app": "0.32.0",
+    "pack": "0.36.0",
+    "unpushed": [
+      {
+        "sha": "fbe83c150",
+        "subject": "docs(plans): a permanent test hub for founder testing"
+      }
+    ],
+    "lastPushed": "3779e46c5"
+  },
+  "sections": [
+    {
+      "id": "sample-rooms",
+      "prefix": "sr",
+      "title": "Sample rooms",
+      "order": 90,
+      "state": "building",
+      "plan": "docs/plans/2026-11-29-test-hub.md",
+      "data": {
+        "X": "A generated export folder of two rooms.",
+        "R": "Your own export. Pick its top folder."
+      },
+      "groups": [
+        {
+          "id": "setup",
+          "phase": "setup",
+          "title": "Before anything else",
+          "steps": [
+            {
+              "id": "sr-setup-build",
+              "n": 1,
+              "title": "The page and the app are the same build",
+              "kind": "eye",
+              "where": "**Settings** > **About**",
+              "do": "Compare the commit in the top bar of this page with the one the app shows.",
+              "expect": "Both read the same commit, and the app version is 0.32.0.",
+              "needs": [],
+              "after": [],
+              "proof": [
+                {
+                  "type": "eye",
+                  "why": "Only the tester sees the app in front of him."
+                }
+              ],
+              "rev": "74f07e0451f3"
+            },
+            {
+              "id": "sr-setup-pack",
+              "n": 2,
+              "title": "The processing tools are the current ones",
+              "kind": "eye",
+              "where": "**Settings**",
+              "do": "Open the page and read the version of the processing tools.",
+              "expect": "The version reads 0.36.0.",
+              "needs": [
+                {
+                  "type": "pack",
+                  "value": "0.36.0",
+                  "text": "Processing tools 0.36.0."
+                }
+              ],
+              "after": ["sr-setup-build"],
+              "proof": [
+                {
+                  "type": "unit",
+                  "file": "tools/test-hub/schema.test.mjs",
+                  "test": "accepts the valid section fixture"
+                },
+                {
+                  "type": "eye",
+                  "why": "Only the tester sees his own two apps."
+                }
+              ],
+              "rev": "12b52d2f4d9e"
+            }
+          ]
+        },
+        {
+          "id": "import",
+          "phase": "import",
+          "title": "Import",
+          "steps": [
+            {
+              "id": "sr-import-one",
+              "n": 3,
+              "title": "Import one export",
+              "kind": "recheck",
+              "where": "Layers header, right-click",
+              "do": "Pick one room of X, then **Import**.",
+              "expect": "The picker says **Reading the export...** first, then lists what will arrive.",
+              "needs": [
+                {
+                  "type": "data",
+                  "value": "X",
+                  "text": "A generated export folder of two rooms."
+                },
+                {
+                  "type": "pack",
+                  "value": "0.36.0",
+                  "text": "Processing tools 0.36.0."
+                },
+                {
+                  "type": "demo",
+                  "value": "Demo tower",
+                  "text": "The demo project **Demo tower**."
+                }
+              ],
+              "after": ["sr-setup-pack"],
+              "proof": [
+                {
+                  "type": "e2e",
+                  "spec": "flyability-import.spec.ts",
+                  "test": "imports a synthetic export as a space with clouds, paths and findings"
+                },
+                {
+                  "type": "planned",
+                  "task": "T5",
+                  "what": "the reading state of the picker"
+                }
+              ],
+              "rev": "355e890290bf"
+            },
+            {
+              "id": "sr-import-again",
+              "n": 4,
+              "title": "Import again",
+              "kind": "recheck",
+              "where": "Layers header, right-click",
+              "do": "Import the same room again with `Ctrl+I`.",
+              "expect": "The picker marks it **Already imported, will merge**. Nothing is doubled.",
+              "needs": [
+                {
+                  "type": "data",
+                  "value": "X",
+                  "text": "A generated export folder of two rooms."
+                }
+              ],
+              "after": ["sr-import-one"],
+              "proof": [
+                {
+                  "type": "run",
+                  "on": "2026-11-29",
+                  "what": "The import job twice on the generated export, outside the app."
+                }
+              ],
+              "rev": "8937518b0bd8"
+            }
+          ]
+        },
+        {
+          "id": "own-data",
+          "phase": "own-data",
+          "title": "On real data (once)",
+          "steps": [
+            {
+              "id": "sr-real-import",
+              "n": 5,
+              "title": "Your own export imports, and everything is there",
+              "kind": "data",
+              "where": "The first screen of the app",
+              "do": "Drop the top folder of R on the screen, tick every inspection, then **Import**.",
+              "expect": "The numbers in the summary match what the vendor's own tool shows.",
+              "asks": "Which number differs, if one does?",
+              "needs": [
+                {
+                  "type": "data",
+                  "value": "R",
+                  "text": "Your own export. Pick its top folder."
+                },
+                {
+                  "type": "pack",
+                  "value": "0.36.0",
+                  "text": "Processing tools 0.36.0."
+                }
+              ],
+              "after": ["sr-setup-pack"],
+              "proof": [
+                {
+                  "type": "eye",
+                  "why": "The comparison with the vendor's tool."
+                }
+              ],
+              "rev": "f2ce8865be3c"
+            }
+          ]
+        }
+      ],
+      "ledger": {
+        "format": "quadrion-test-ledger/1",
+        "section": "sample-rooms",
+        "runs": [
+          {
+            "id": "sample-rooms-20261128T090000",
+            "granularity": "section",
+            "scope": "all",
+            "build": "112f7b456",
+            "app": "0.32.0",
+            "pack": "0.36.0",
+            "startedAt": "2026-11-28T09:00:00Z",
+            "recordedAt": "2026-11-29T10:00:00Z",
+            "steps": {}
+          },
+          {
+            "id": "sample-rooms-20261129T101500",
+            "granularity": "step",
+            "scope": "mine",
+            "build": "fbe83c150",
+            "app": "0.32.0",
+            "pack": "0.36.0",
+            "startedAt": "2026-11-29T10:15:00Z",
+            "recordedAt": "2026-11-29T11:00:00Z",
+            "steps": {
+              "sr-setup-build": {
+                "s": "pass",
+                "t": "2026-11-29T10:16:00Z",
+                "rev": "0123456789ab"
+              },
+              "sr-setup-pack": {
+                "s": "pass",
+                "t": "2026-11-29T10:17:00Z",
+                "rev": "123456789abc"
+              },
+              "sr-import-one": {
+                "s": "fail",
+                "t": "2026-11-29T10:20:00Z",
+                "rev": "23456789abcd"
+              },
+              "sr-import-again": {
+                "s": "skip",
+                "t": "2026-11-29T10:21:00Z",
+                "rev": "3456789abcde"
+              }
+            }
+          }
+        ],
+        "verdicts": [
+          {
+            "outcome": "approved",
+            "on": "2026-11-28",
+            "via": "backfill",
+            "run": "sample-rooms-20261128T090000",
+            "build": "112f7b456",
+            "app": "0.32.0",
+            "pack": "0.36.0",
+            "passed": ["sr-setup-build", "sr-setup-pack", "sr-import-one", "sr-import-again"],
+            "skipped": [],
+            "notRun": ["sr-real-import"]
+          }
+        ],
+        "fixes": [
+          {
+            "step": "sr-import-one",
+            "openedOn": "2026-11-29",
+            "build": "fbe83c150",
+            "run": "sample-rooms-20261129T101500",
+            "fixedIn": null,
+            "closedOn": null,
+            "closedBy": null
+          }
+        ]
+      },
+      "retest": [
+        {
+          "step": "sr-import-one",
+          "reasons": [
+            {
+              "reason": "failed"
+            },
+            {
+              "reason": "fix-landed",
+              "detail": "abc1234"
+            }
+          ]
+        },
+        {
+          "step": "sr-import-again",
+          "reasons": [
+            {
+              "reason": "code-changed",
+              "detail": "apps/desktop/src/main/jobsStart.ts"
+            }
+          ]
+        },
+        {
+          "step": "sr-real-import",
+          "reasons": [
+            {
+              "reason": "never-run"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "flaky": [
+    {
+      "spec": "globe.spec.ts",
+      "test": "street packs draw as the street map of the Globe",
+      "seen": "once",
+      "lastSeen": "2026-11-28",
+      "known": "Street tiles not drawn in 60 s on the software renderer of CI."
+    }
+  ]
+}

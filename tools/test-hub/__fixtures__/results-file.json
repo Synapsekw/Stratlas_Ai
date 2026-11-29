@@ -1,0 +1,56 @@
+{
+  "format": "quadrion-test-hub-results/1",
+  "savedAt": "2026-11-29T11:00:00Z",
+  "source": "page",
+  "runs": [
+    {
+      "id": "sample-rooms-20261129T101500",
+      "section": "sample-rooms",
+      "build": "fbe83c150",
+      "app": "0.32.0",
+      "pack": "0.36.0",
+      "startedAt": "2026-11-29T10:15:00Z",
+      "scope": "mine",
+      "verdict": null,
+      "approvedAt": null,
+      "steps": {
+        "sr-setup-build": {
+          "s": "pass",
+          "c": "",
+          "t": "2026-11-29T10:16:00Z",
+          "rev": "0123456789ab",
+          "assets": []
+        },
+        "sr-setup-pack": {
+          "s": "pass",
+          "c": "",
+          "t": "2026-11-29T10:17:00Z",
+          "rev": "123456789abc",
+          "assets": []
+        },
+        "sr-import-one": {
+          "s": "fail",
+          "c": "The picker stayed empty after the reading line.",
+          "t": "2026-11-29T10:20:00Z",
+          "rev": "23456789abcd",
+          "assets": ["asset-1"]
+        },
+        "sr-import-again": {
+          "s": "skip",
+          "c": "Waits for the step before it.",
+          "t": "2026-11-29T10:21:00Z",
+          "rev": "3456789abcde",
+          "assets": []
+        },
+        "sr-real-import": {
+          "s": "pass",
+          "c": "",
+          "a": "None differs.",
+          "t": "2026-11-29T10:30:00Z",
+          "rev": "456789abcdef",
+          "assets": []
+        }
+      }
+    }
+  ]
+}

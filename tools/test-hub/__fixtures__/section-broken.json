@@ -1,0 +1,90 @@
+{
+  "format": "quadrion-test-section/0",
+  "id": "Broken Section",
+  "prefix": "bk",
+  "title": "",
+  "order": 0,
+  "state": "in-test",
+  "plan": 7,
+  "covers": "apps/**",
+  "data": { "x": "A lower-case letter.", "Y": "" },
+  "surprise": true,
+  "groups": [
+    {
+      "id": "setup",
+      "phase": "setup",
+      "title": "Setup",
+      "steps": [
+        {
+          "id": "bk-one",
+          "title": "A step with every field wrong",
+          "kind": "auto",
+          "where": "",
+          "do": 3,
+          "expect": "An unclosed label {{fly.picker.import.",
+          "asks": "",
+          "names": "Settings",
+          "needs": [
+            { "data": "x" },
+            { "pack": "newest" },
+            { "demo": "" },
+            { "data": "X", "pack": "current" },
+            {}
+          ],
+          "after": ["Not An Id"],
+          "covers": [""],
+          "extra": 1,
+          "proof": [
+            { "type": "e2e", "spec": "a.spec.ts" },
+            { "type": "unit", "file": "", "test": "t" },
+            { "type": "run", "on": "29 Nov", "what": "A run." },
+            { "type": "eye" },
+            { "type": "planned", "task": "T1", "what": "x", "more": 1 },
+            { "type": "hope" },
+            "none"
+          ]
+        },
+        {
+          "id": "bk-one",
+          "title": "The same id again",
+          "kind": "eye",
+          "where": "Here",
+          "do": "This.",
+          "expect": "That.",
+          "needs": [],
+          "after": [],
+          "proof": []
+        },
+        {
+          "id": "bk-gone",
+          "title": "A retired id used again",
+          "kind": "eye",
+          "where": "Here",
+          "do": "This.",
+          "expect": "That.",
+          "needs": [],
+          "after": [],
+          "proof": []
+        },
+        {
+          "id": "zz-other",
+          "title": "An id without the prefix of the section",
+          "kind": "eye",
+          "where": "Here",
+          "do": "This.",
+          "expect": "That.",
+          "needs": [],
+          "after": []
+        }
+      ]
+    },
+    {
+      "id": "setup",
+      "phase": "cleanup",
+      "title": "A group id used twice, with a phase that does not exist",
+      "steps": []
+    },
+    "not a group"
+  ],
+  "retired": ["bk-gone", "bk-gone", "Bad Id"]
+}

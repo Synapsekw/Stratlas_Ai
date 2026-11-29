@@ -1,0 +1,118 @@
+{
+  "format": "quadrion-test-section/1",
+  "id": "sample-rooms",
+  "prefix": "sr",
+  "title": "Sample rooms",
+  "order": 90,
+  "state": "building",
+  "plan": "docs/plans/2026-11-29-test-hub.md",
+  "covers": ["apps/desktop/src/renderer/flyability/**"],
+  "data": {
+    "X": "A generated export folder of two rooms.",
+    "R": "Your own export. Pick its top folder."
+  },
+  "groups": [
+    {
+      "id": "setup",
+      "phase": "setup",
+      "title": "Before anything else",
+      "steps": [
+        {
+          "id": "sr-setup-build",
+          "title": "The page and the app are the same build",
+          "kind": "eye",
+          "where": "**Settings** > **About**",
+          "do": "Compare the commit in the top bar of this page with the one the app shows.",
+          "expect": "Both read the same commit, and the app version is {{app}}.",
+          "names": ["Settings", "About"],
+          "needs": [],
+          "after": [],
+          "proof": [{ "type": "eye", "why": "Only the tester sees the app in front of him." }]
+        },
+        {
+          "id": "sr-setup-pack",
+          "title": "The processing tools are the current ones",
+          "kind": "eye",
+          "where": "**Settings**",
+          "do": "Open the page and read the version of the processing tools.",
+          "expect": "The version reads {{pack}}.",
+          "names": ["Settings"],
+          "needs": [{ "pack": "current" }],
+          "after": ["sr-setup-build"],
+          "proof": [
+            {
+              "type": "unit",
+              "file": "tools/test-hub/schema.test.mjs",
+              "test": "accepts the valid section fixture"
+            },
+            { "type": "eye", "why": "Only the tester sees his own two apps." }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "import",
+      "phase": "import",
+      "title": "Import",
+      "covers": ["packages/project/src/builder/flyability/**"],
+      "steps": [
+        {
+          "id": "sr-import-one",
+          "title": "Import one export",
+          "kind": "recheck",
+          "where": "Layers header, right-click",
+          "do": "Pick one room of X, then {{fly.picker.import}}.",
+          "expect": "The picker says {{fly.picker.scanning}} first, then lists what will arrive.",
+          "needs": [{ "data": "X" }, { "pack": "current" }, { "demo": "Demo tower" }],
+          "after": ["sr-setup-pack"],
+          "proof": [
+            {
+              "type": "e2e",
+              "spec": "flyability-import.spec.ts",
+              "test": "imports a synthetic export as a space with clouds, paths and findings"
+            },
+            { "type": "planned", "task": "T5", "what": "the reading state of the picker" }
+          ]
+        },
+        {
+          "id": "sr-import-again",
+          "title": "Import again",
+          "kind": "recheck",
+          "where": "Layers header, right-click",
+          "do": "Import the same room again with `Ctrl+I`.",
+          "expect": "The picker marks it {{fly.picker.imported}}. Nothing is doubled.",
+          "needs": [{ "data": "X" }],
+          "after": ["sr-import-one"],
+          "covers": ["apps/desktop/src/main/jobsStart.ts"],
+          "proof": [
+            {
+              "type": "run",
+              "on": "2026-11-29",
+              "what": "The import job twice on the generated export, outside the app."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "own-data",
+      "phase": "own-data",
+      "title": "On real data (once)",
+      "steps": [
+        {
+          "id": "sr-real-import",
+          "title": "Your own export imports, and everything is there",
+          "kind": "data",
+          "where": "The first screen of the app",
+          "do": "Drop the top folder of R on the screen, tick every inspection, then {{fly.picker.import}}.",
+          "expect": "The numbers in the summary match what the vendor's own tool shows.",
+          "asks": "Which number differs, if one does?",
+          "needs": [{ "data": "R" }, { "pack": "0.36.0" }],
+          "after": ["sr-setup-pack"],
+          "proof": [{ "type": "eye", "why": "The comparison with the vendor's tool." }]
+        }
+      ]
+    }
+  ],
+  "retired": ["sr-import-legacy"]
+}

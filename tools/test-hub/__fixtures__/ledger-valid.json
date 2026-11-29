@@ -1,0 +1,58 @@
+{
+  "format": "quadrion-test-ledger/1",
+  "section": "sample-rooms",
+  "runs": [
+    {
+      "id": "sample-rooms-20261128T090000",
+      "granularity": "section",
+      "scope": "all",
+      "build": "112f7b456",
+      "app": "0.32.0",
+      "pack": "0.36.0",
+      "startedAt": "2026-11-28T09:00:00Z",
+      "recordedAt": "2026-11-29T10:00:00Z",
+      "steps": {}
+    },
+    {
+      "id": "sample-rooms-20261129T101500",
+      "granularity": "step",
+      "scope": "mine",
+      "build": "fbe83c150",
+      "app": "0.32.0",
+      "pack": "0.36.0",
+      "startedAt": "2026-11-29T10:15:00Z",
+      "recordedAt": "2026-11-29T11:00:00Z",
+      "steps": {
+        "sr-setup-build": { "s": "pass", "t": "2026-11-29T10:16:00Z", "rev": "0123456789ab" },
+        "sr-setup-pack": { "s": "pass", "t": "2026-11-29T10:17:00Z", "rev": "123456789abc" },
+        "sr-import-one": { "s": "fail", "t": "2026-11-29T10:20:00Z", "rev": "23456789abcd" },
+        "sr-import-again": { "s": "skip", "t": "2026-11-29T10:21:00Z", "rev": "3456789abcde" }
+      }
+    }
+  ],
+  "verdicts": [
+    {
+      "outcome": "approved",
+      "on": "2026-11-28",
+      "via": "backfill",
+      "run": "sample-rooms-20261128T090000",
+      "build": "112f7b456",
+      "app": "0.32.0",
+      "pack": "0.36.0",
+      "passed": ["sr-setup-build", "sr-setup-pack", "sr-import-one", "sr-import-again"],
+      "skipped": [],
+      "notRun": ["sr-real-import"]
+    }
+  ],
+  "fixes": [
+    {
+      "step": "sr-import-one",
+      "openedOn": "2026-11-29",
+      "build": "fbe83c150",
+      "run": "sample-rooms-20261129T101500",
+      "fixedIn": null,
+      "closedOn": null,
+      "closedBy": null
+    }
+  ]
+}
