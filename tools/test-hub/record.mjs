@@ -23,7 +23,9 @@
 //   --root <folder>   work on another checkout (the tests use a temporary copy)
 //
 // Recording the same export twice changes nothing. A fix item is never closed here by hand: only
-// a later pass of the step on the page closes it. Exit 1 when something was refused or left out.
+// a later pass of the step on the page closes it, and only on a build that holds the failing one
+// and at least one commit more. An archived section is history: a run of one is left out. Exit 1
+// when something was refused or left out.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -50,11 +52,13 @@ import {
   openFixes,
 } from './ledger.mjs';
 import {
+  ARCHIVED,
   FIX_TRAILER,
   FORMATS,
   STORE,
   allSteps,
   fixTrailerSteps,
+  sameCommit,
   validateLedger,
   validateResultsFile,
 } from './schema.mjs';
@@ -154,6 +158,24 @@ export function commitsSince(root, build) {
     .map(([sha, message]) => ({ sha, message }));
 }
 
+/**
+ * Whether a pass on one build can close a fix item of another: the passing build is another
+ * commit, and it holds the failing one. Where git cannot say (the folder is no checkout, or it
+ * does not have one of the two commits), another commit is enough.
+ * @returns {import('./ledger.mjs').Later}
+ */
+export function laterBuild(root) {
+  return (failBuild, passBuild) => {
+    if (sameCommit(failBuild, passBuild)) return false;
+    const git = spawnSync(
+      'git',
+      ['-C', root, 'merge-base', '--is-ancestor', failBuild, passBuild],
+      { encoding: 'utf8' },
+    );
+    return git.status !== 1;
+  };
+}
+
 /** Sets `fixedIn` on the open items whose step a commit after the failing build names. */
 function noteFixCommits(ledger, commits) {
   let next = ledger;
@@ -230,9 +252,17 @@ export function fixItemText({ item, section, answer }) {
  * absolute paths), what was refused or left out (`problems`), the verdicts recorded and the open
  * fix items of the sections the export touches, each with its text.
  * @param {{ exported: unknown, privateDir: string | null, root?: string, now?: Date,
- *   commits?: (build: string) => { sha: string, message: string }[] }} options
+ *   commits?: (build: string) => { sha: string, message: string }[],
+ *   later?: import('./ledger.mjs').Later }} options
  */
-export async function record({ exported, privateDir, root = repoRoot, now = new Date(), commits }) {
+export async function record({
+  exported,
+  privateDir,
+  root = repoRoot,
+  now = new Date(),
+  commits,
+  later = laterBuild(root),
+}) {
   if (!privateDir)
     throw new Error(
       'record.mjs needs the private folder for the notes: --private <folder>, or QUADRION_TEST_HUB_PRIVATE.',
@@ -267,6 +297,10 @@ export async function record({ exported, privateDir, root = repoRoot, now = new 
       problems.push(`${name} is of the section ${run.section}, which has no file; left out.`);
       continue;
     }
+    if (section.state === ARCHIVED) {
+      problems.push(`${name} is of ${section.id}, which is archived history; left out.`);
+      continue;
+    }
     if (!new RegExp(`^${section.id}-\\d{8}T\\d{6}$`).test(run.id)) {
       problems.push(`${name} is not a run id of the section ${section.id}; left out.`);
       continue;
@@ -294,6 +328,7 @@ export async function record({ exported, privateDir, root = repoRoot, now = new 
       addRun(
         ledger,
         ledgerRun(run, recordedAt, (id) => known.has(id)),
+        later,
       ),
     );
     if (run.verdict === 'approved') approvedRuns.push(run);
@@ -391,6 +426,8 @@ export async function approve(options) {
     (entry) => entry.section?.id === options.section,
   )?.section;
   if (!section) throw new Error(`There is no section file for "${options.section}".`);
+  if (section.state === ARCHIVED)
+    throw new Error(`${section.id} is archived history; it takes no new verdict.`);
   if (section.state === 'building')
     throw new Error(
       `${section.id} is still "building". Hand it over first (state "ready"), then approve it.`,

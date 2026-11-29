@@ -5,6 +5,7 @@ import {
   accountFor,
   addRun,
   addVerdict,
+  anotherBuild,
   closeFix,
   latestAnswers,
   ledgerRun,
@@ -196,16 +197,43 @@ describe('fix items', () => {
     expect(record(ledger, first())).toEqual(ledger);
   });
 
-  it('closes the item by its own run when the founder corrected his answer there', () => {
+  it('keeps the item open when the step passes on the build it failed on', () => {
     const once = record(empty(), first());
+    // the same run, corrected: the fix cannot be in the build he is looking at
     const corrected = run('2026-11-29T10:15:00Z', {
       'sr-import-one': ['pass', '2026-11-29T10:50:00Z'],
     });
-    const ledger = sound(record(once, corrected));
-    expect(ledger.fixes[0]).toMatchObject({
-      closedOn: '2026-11-29',
-      closedBy: 'sample-rooms-20261129T101500',
+    const same = sound(record(once, corrected));
+    expect(same.runs[0].steps['sr-import-one'].s).toBe('pass');
+    expect(openFixes(same).map((item) => item.step)).toEqual(['sr-import-one']);
+    // another run on that build does not close it either
+    const again = run('2026-11-29T15:00:00Z', {
+      'sr-import-one': ['pass', '2026-11-29T15:05:00Z'],
     });
+    expect(openFixes(sound(record(same, again)))).toHaveLength(1);
+    // the pass on a build with a later commit does
+    const closed = sound(record(record(same, again), later()));
+    expect(closed.fixes).toEqual([
+      expect.objectContaining({
+        build: 'fbe83c150',
+        closedOn: '2026-11-30',
+        closedBy: 'sample-rooms-20261130T090000',
+      }),
+    ]);
+  });
+
+  it('asks the caller which build is later, when the caller can ask git', () => {
+    const once = record(empty(), first());
+    const sideways = (ledger) => addRun(ledger, ledgerRun(later(), 'x'), () => false);
+    expect(openFixes(sideways(once))).toHaveLength(1);
+    const asked = [];
+    addRun(once, ledgerRun(later(), '2026-11-30T12:00:00Z'), (failed, passed) => {
+      asked.push([failed, passed]);
+      return true;
+    });
+    expect(asked).toEqual([['fbe83c150', '0a1b2c3d4']]);
+    expect(anotherBuild('fbe83c150', 'fbe83c1')).toBe(false);
+    expect(anotherBuild('fbe83c150', '0a1b2c3d4')).toBe(true);
   });
 
   it('notes the fixing commit on the open item only, and a later run keeps it', () => {
@@ -220,7 +248,7 @@ describe('fix items', () => {
   it('never closes without a later passing run: the fixer cannot close his own item', () => {
     const ledger = markFixed(record(empty(), first()), 'sr-import-one', '9f8e7d6c5');
     expect(() => closeFix(ledger, 'sr-import-one', 'sample-rooms-20261129T101500')).toThrow(
-      /no later pass/,
+      /no pass of sr-import-one on a later build/,
     );
     expect(() => closeFix(ledger, 'sr-import-one', 'sample-rooms-20261130T090000')).toThrow(
       /no run/,

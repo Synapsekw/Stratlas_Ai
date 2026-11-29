@@ -8,13 +8,24 @@
 //
 // Fix items follow the answers, in the order the founder gave them:
 //   a fail opens one item for the step, unless one is open already;
-//   a later pass of that step closes it, and names the run that passed;
+//   a later pass of that step on another build closes it, and names the run that passed (a
+//   pass on the build it failed on cannot have seen the fix, so the item stays open);
 //   nothing else closes it. The session that fixes the step only notes its commit (`fixedIn`).
 
 /** @typedef {import('./schema.mjs').Ledger} Ledger */
 /** @typedef {import('./schema.mjs').LedgerRun} LedgerRun */
 /** @typedef {import('./schema.mjs').Verdict} Verdict */
 /** @typedef {import('./schema.mjs').FixItem} FixItem */
+import { sameCommit } from './schema.mjs';
+
+/**
+ * Whether a pass on `passBuild` can close an item that failed on `failBuild`. Without git this
+ * says: any other build. record.mjs asks git as well, so the passing build has to hold the
+ * failing one and at least one commit more.
+ * @typedef {(failBuild: string, passBuild: string) => boolean} Later
+ * @type {Later}
+ */
+export const anotherBuild = (failBuild, passBuild) => !sameCommit(failBuild, passBuild);
 
 const day = (time) => time.slice(0, 10);
 const ms = (time) => Date.parse(time);
@@ -74,9 +85,10 @@ export function ledgerRun(run, recordedAt, keep = () => true) {
  * Recording a run again with nothing new in it changes nothing, its `recordedAt` included.
  * @param {Ledger} ledger
  * @param {LedgerRun} run
+ * @param {Later} [later]
  * @returns {Ledger}
  */
-export function addRun(ledger, run) {
+export function addRun(ledger, run, later = anotherBuild) {
   const known = ledger.runs.find((entry) => entry.id === run.id);
   let next = run;
   if (known) {
@@ -87,7 +99,7 @@ export function addRun(ledger, run) {
   const runs = [...ledger.runs.filter((entry) => entry.id !== run.id), next].sort(
     (a, b) => ms(a.startedAt) - ms(b.startedAt) || byText(a.id, b.id),
   );
-  return settleFixes({ ...ledger, runs });
+  return settleFixes({ ...ledger, runs }, later);
 }
 
 /** Every answer of the step-by-step runs, in the order the answers were given. */
@@ -103,12 +115,14 @@ function answersInOrder(ledger) {
 
 /**
  * The fix items the answers of the ledger call for. Items already recorded are kept: a closed one
- * stays as it was closed, an open one keeps its `fixedIn`. Run it after any change to `runs`
+ * stays as it was closed, an open one keeps its `fixedIn`. A pass closes an open item only when
+ * it was given on a later build than the fail (`later`). Run it after any change to `runs`
  * (`addRun` does).
  * @param {Ledger} ledger
+ * @param {Later} [later]
  * @returns {Ledger}
  */
-export function settleFixes(ledger) {
+export function settleFixes(ledger, later = anotherBuild) {
   const events = answersInOrder(ledger);
   const failed = new Set(events.filter((e) => e.s === 'fail').map((e) => key(e.step, e.run.id)));
   const recorded = new Map(ledger.fixes.map((item) => [key(item.step, item.run), item]));
@@ -134,7 +148,7 @@ export function settleFixes(ledger) {
   const open = new Map();
   for (const event of events) {
     const current = open.get(event.step);
-    if (event.s === 'pass' && current) {
+    if (event.s === 'pass' && current && later(current.build, event.run.build)) {
       current.closedOn = day(event.t);
       current.closedBy = event.run.id;
       open.delete(event.step);
@@ -197,23 +211,28 @@ export function openFix(ledger, step, runId) {
 }
 
 /**
- * Closes the open fix item of a step by a run of the ledger that passed the step after it failed.
- * There is no other way to close one: a fix is confirmed by the founder's pass, never by the
- * session that made it.
+ * Closes the open fix item of a step by a run of the ledger that passed the step after it failed,
+ * on a later build. There is no other way to close one: a fix is confirmed by the founder's pass
+ * on a build that has it, never by the session that made it.
+ * @param {Later} [later]
  * @returns {Ledger}
  */
-export function closeFix(ledger, step, runId) {
+export function closeFix(ledger, step, runId, later = anotherBuild) {
   const item = openFixes(ledger).find((entry) => entry.step === step);
   if (!item) throw new Error(`${step} has no open fix item.`);
   const run = stepRun(ledger, runId);
   const answer = run.steps[step];
   const failedAt = ledger.runs.find((entry) => entry.id === item.run)?.steps[step];
-  const later =
+  const passedLater =
     answer?.s === 'pass' &&
-    (failedAt ? runId === item.run || ms(answer.t) > ms(failedAt.t) : true) &&
-    (runId === item.run || ms(run.startedAt) >= ms(stepRun(ledger, item.run).startedAt));
-  if (!later)
-    throw new Error(`The run ${runId} holds no later pass of ${step}; the item stays open.`);
+    runId !== item.run &&
+    later(item.build, run.build) &&
+    (failedAt ? ms(answer.t) > ms(failedAt.t) : true) &&
+    ms(run.startedAt) >= ms(stepRun(ledger, item.run).startedAt);
+  if (!passedLater)
+    throw new Error(
+      `The run ${runId} holds no pass of ${step} on a later build; the item stays open.`,
+    );
   const closed = { ...item, closedOn: day(answer.t), closedBy: runId };
   return { ...ledger, fixes: ledger.fixes.map((entry) => (entry === item ? closed : entry)) };
 }
