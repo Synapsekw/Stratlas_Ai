@@ -86,6 +86,8 @@ export const enFlyability = {
   'fly.queue.failedToast_one': 'A waiting import did not start.',
   'fly.queue.failedToast_other': '{count} waiting imports did not start.',
   'fly.addData': 'Flyability Inspector export...',
+  // the first "Add first" line of a new confined space project
+  'fly.starter.export': 'The Flyability Inspector export of the inspection: drop its folder here',
   'fly.library.tip': 'Add a project folder, or a Flyability Inspector export to import.',
   'fly.space.all': 'All spaces',
   'fly.space.crumb': 'Space: {name}. Choose a space.',

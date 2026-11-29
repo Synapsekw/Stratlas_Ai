@@ -90,7 +90,7 @@ export async function deleteSpace(
   space: { id: string; name: string },
   shown: RemovalPlan,
 ): Promise<string | null> {
-  if (openProjectId() !== projectId) return 'The project changed.';
+  if (openProjectId() !== projectId) return t('remove.projectChanged');
   try {
     await ports.settle(projectId);
   } catch {

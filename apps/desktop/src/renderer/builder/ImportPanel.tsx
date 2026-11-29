@@ -411,7 +411,7 @@ function ArrivedCard({ arrived }: { arrived: readonly ArrivedSpace[] }) {
             dismissArrivals();
           }}
         >
-          Close
+          {t('dialog.close')}
         </button>
       </header>
       <ul>

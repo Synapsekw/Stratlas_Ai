@@ -177,6 +177,10 @@ export const enLibrary = {
   'remove.loading': 'Working out what goes with it',
   'remove.refusedTitle': 'This cannot be deleted now',
   'remove.failed': 'Delete did not go through.',
+  // why a removal could not be planned or made, when main gave no reason of its own
+  'remove.noProject': 'No project is open.',
+  'remove.projectChanged': 'The project changed.',
+  'remove.unknown': 'Failed.',
   'remove.cancel': 'Cancel',
   'remove.confirm': 'Delete',
   'remove.busy': 'Deleting',

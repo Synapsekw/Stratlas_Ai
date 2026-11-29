@@ -1,4 +1,5 @@
 import type { ProjectManifest, RemovalPlan, RemoveTarget } from '@aio/schema';
+import { t } from '@aio/ui';
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import type { Bridge, Res } from '../bridge';
 
@@ -56,7 +57,7 @@ export interface RemovalUi {
 }
 
 const errorOf = <T extends { ok: boolean; error?: string }>(r: Res<T>): string | null =>
-  !r.ok ? r.error : r.value.ok ? null : (r.value.error ?? 'Failed.');
+  !r.ok ? r.error : r.value.ok ? null : (r.value.error ?? t('remove.unknown'));
 
 /** Everything `now` takes along was in `shown` (the plan the person saw). */
 function within(now: RemovalPlan, shown: RemovalPlan): boolean {
@@ -83,8 +84,8 @@ export function createRemovalStore(p: RemovalPorts): StoreApi<RemovalUi> {
       plan: RemovalPlan | null,
       projectId: string | null,
     ): Promise<string | null> => {
-      if (projectId === null) return 'No project is open.';
-      if (p.projectId() !== projectId) return 'The project changed.';
+      if (projectId === null) return t('remove.noProject');
+      if (p.projectId() !== projectId) return t('remove.projectChanged');
       if (plan?.refused !== undefined) return plan.refused;
       const layerIds = plan
         ? plan.layers.map((l) => l.id)
@@ -94,7 +95,7 @@ export function createRemovalStore(p: RemovalPorts): StoreApi<RemovalUi> {
       try {
         putBack = await p.release(layerIds);
         // another project may have been opened while the viewers let go
-        if (p.projectId() !== projectId) return 'The project changed.';
+        if (p.projectId() !== projectId) return t('remove.projectChanged');
         const r = await p.bridge.call('builder:remove', { projectId, targets });
         const back = putBack;
         putBack = null;
@@ -102,7 +103,7 @@ export function createRemovalStore(p: RemovalPorts): StoreApi<RemovalUi> {
         const same = p.projectId() === projectId;
         if (!r.ok || !r.value.ok) {
           if (same) back();
-          return errorOf(r) ?? 'Failed.';
+          return errorOf(r) ?? t('remove.unknown');
         }
         if (same) {
           p.applyManifest(r.value.manifest);
@@ -113,7 +114,7 @@ export function createRemovalStore(p: RemovalPorts): StoreApi<RemovalUi> {
         return null;
       } catch (e) {
         if (putBack && p.projectId() === projectId) putBack();
-        return e instanceof Error ? e.message : 'Failed.';
+        return e instanceof Error ? e.message : t('remove.unknown');
       }
     };
     /** The plan to remove by: the one shown, if nothing more would go now; else why not. */
@@ -123,9 +124,9 @@ export function createRemovalStore(p: RemovalPorts): StoreApi<RemovalUi> {
       projectId: string | null,
     ): Promise<RemovalPlan | string> => {
       if (shown.refused !== undefined) return shown.refused;
-      if (projectId === null) return 'No project is open.';
+      if (projectId === null) return t('remove.noProject');
       const r = await p.bridge.call('builder:removePlan', { projectId, targets });
-      if (!r.ok || !r.value.ok) return errorOf(r) ?? 'Failed.';
+      if (!r.ok || !r.value.ok) return errorOf(r) ?? t('remove.unknown');
       const now = r.value.plan;
       if (now.refused !== undefined) return now.refused;
       return within(now, shown)
@@ -146,13 +147,13 @@ export function createRemovalStore(p: RemovalPorts): StoreApi<RemovalUi> {
         askedIn = projectId;
         set({ targets, plan: null, busy: false, error: null });
         if (projectId === null) {
-          set({ error: 'No project is open.' });
+          set({ error: t('remove.noProject') });
           return;
         }
         const r = await p.bridge.call('builder:removePlan', { projectId, targets });
         if (get().targets !== targets) return; // closed or asked again meanwhile
         if (r.ok && r.value.ok) set({ plan: r.value.plan });
-        else set({ error: errorOf(r) ?? 'Failed.' });
+        else set({ error: errorOf(r) ?? t('remove.unknown') });
       },
       cancel: () => {
         if (!get().busy) set({ targets: null, plan: null, error: null });
@@ -178,16 +179,16 @@ export function createRemovalStore(p: RemovalPorts): StoreApi<RemovalUi> {
           if (typeof plan === 'string') return plan;
           return await run(targets, plan, projectId);
         } catch (e) {
-          return e instanceof Error ? e.message : 'Failed.';
+          return e instanceof Error ? e.message : t('remove.unknown');
         } finally {
           set({ busy: false });
         }
       },
       planOf: async (targets) => {
         const projectId = p.projectId();
-        if (projectId === null) return 'No project is open.';
+        if (projectId === null) return t('remove.noProject');
         const r = await p.bridge.call('builder:removePlan', { projectId, targets });
-        if (!r.ok || !r.value.ok) return errorOf(r) ?? 'Failed.';
+        if (!r.ok || !r.value.ok) return errorOf(r) ?? t('remove.unknown');
         return r.value.plan;
       },
       readTrash: async (projectId) => {
@@ -201,9 +202,9 @@ export function createRemovalStore(p: RemovalPorts): StoreApi<RemovalUi> {
         if (trash && projectId === p.projectId()) set({ trash });
       },
       emptyTrash: async (projectId = p.projectId() ?? undefined) => {
-        if (projectId === undefined) return 'No project is open.';
+        if (projectId === undefined) return t('remove.noProject');
         const r = await p.bridge.call('builder:emptyTrash', { projectId });
-        if (!r.ok || !r.value.ok) return errorOf(r) ?? 'Failed.';
+        if (!r.ok || !r.value.ok) return errorOf(r) ?? t('remove.unknown');
         if (projectId === p.projectId()) set({ held: r.value.held });
         await get().loadTrash(projectId);
         return null;
