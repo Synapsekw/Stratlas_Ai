@@ -15,6 +15,7 @@ from aio_pipelines.pointcloud_cleanup import pipeline as pcc_pipeline
 from aio_pipelines.pointcloud_cleanup.evaluate import evaluate, kept_for_save
 from aio_pipelines.pointcloud_cleanup.pipeline import PointcloudClean
 from aio_pipelines.runtime import Cancelled, JobError
+from aio_pipelines.spaces import is_local_frame, layer_frame
 from conftest import run_job
 from pccleanup_synth import E0, EPSG, N0, cloud_project, copc_to_las, planted_cloud
 
@@ -201,3 +202,30 @@ def test_cleaned_copy_keeps_the_source_offset(tmp_path):
     original, copy = json.loads(mpath.read_text("utf-8"))["layers"]
     assert original["heightOffsetM"] == -31.2
     assert copy["heightOffsetM"] == -31.2
+
+
+def test_cleaned_copy_stays_in_the_space_of_its_source(tmp_path):
+    """A cloud of a space with its own frame is cleaned like any other: the copy names the same
+    space, so it is read in that space's frame (its crs and origin) and shows in that space."""
+    xyz, cls, _ = planted_cloud()
+    root = cloud_project(tmp_path, xyz, cls)
+    mpath = root / "manifest.json"
+    manifest = json.loads(mpath.read_text("utf-8"))
+    manifest["spaces"] = [{"id": "s-tank", "name": "Tank", "crs": {"local": "tank"}, "origin": [0, 0, 0]}]
+    manifest["layers"][0]["space"] = "s-tank"
+    mpath.write_text(json.dumps(manifest), "utf-8")
+    save(root, recipe(hiddenClasses=[1]))
+    after = json.loads(mpath.read_text("utf-8"))
+    original, copy = after["layers"]
+    assert original["space"] == "s-tank"
+    assert copy["space"] == "s-tank"
+    assert is_local_frame(after, copy)
+    assert layer_frame(after, copy) == layer_frame(after, original)
+
+
+def test_cleaned_copy_of_a_cloud_in_no_space_names_none(tmp_path):
+    xyz, cls, _ = planted_cloud()
+    root = cloud_project(tmp_path, xyz, cls)
+    save(root, recipe(hiddenClasses=[1]))
+    _, copy = json.loads((root / "manifest.json").read_text("utf-8"))["layers"]
+    assert "space" not in copy

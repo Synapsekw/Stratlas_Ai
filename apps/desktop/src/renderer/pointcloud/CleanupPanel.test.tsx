@@ -181,7 +181,6 @@ describe('CleanupHost', () => {
 });
 
 describe('CleanupPanel on a cloud in a local frame', () => {
-  const LISTED = 'This space has its own frame';
   const inSpace = (id: string, space?: string): Layer => ({
     ...copc(id),
     ...(space ? { space } : {}),
@@ -208,31 +207,30 @@ describe('CleanupPanel on a cloud in a local frame', () => {
   };
   const tank = { id: 's-a', name: 'Tank', crs: { local: 'tank' }, origin: [0, 0, 0] };
 
-  it('lists the cloud greyed with the reason beside one it can clean', () => {
+  it('lists the cloud like any other, beside one on the map', () => {
     open([inSpace('a'), inSpace('t', 's-a')], { spaces: [tank] });
     render();
     const pick = q('cleanup-layer') as HTMLSelectElement;
     const options = [...pick.options].filter((o) => o.value !== '');
     expect(options.map((o) => [o.value, o.disabled, o.textContent])).toEqual([
       ['a', false, 'Scan a'],
-      ['t', true, `Scan t (${LISTED})`],
+      ['t', false, 'Scan t'],
     ]);
   });
 
-  it('says why and keeps every tool off when the cloud on screen is in a local frame', () => {
+  it('cleans the cloud of a space: no reason shown, every tool on', () => {
     open([inSpace('t', 's-a')], { spaces: [tank] });
     render();
-    expect(q('cleanup-hint')?.textContent).toBe(LISTED);
-    expect((q('cleanup-noise-run') as HTMLButtonElement).disabled).toBe(true);
-    expect((q('cleanup-select-box') as HTMLButtonElement).disabled).toBe(true);
-    expect((q('cleanup-save') as HTMLButtonElement).disabled).toBe(true);
+    expect(q('cleanup-hint')).toBeNull();
+    expect((q('cleanup-noise-run') as HTMLButtonElement).disabled).toBe(false);
+    expect((q('cleanup-save-name') as HTMLInputElement).value).toBe('Scan t');
   });
 
   it('does the same in a project whose own frame is local', () => {
     open([inSpace('t')], { crs: { local: 'tank' }, origin: [0, 0, 0] });
     render();
-    expect(q('cleanup-hint')?.textContent).toBe(LISTED);
-    expect((q('cleanup-noise-run') as HTMLButtonElement).disabled).toBe(true);
+    expect(q('cleanup-hint')).toBeNull();
+    expect((q('cleanup-noise-run') as HTMLButtonElement).disabled).toBe(false);
   });
 });
 

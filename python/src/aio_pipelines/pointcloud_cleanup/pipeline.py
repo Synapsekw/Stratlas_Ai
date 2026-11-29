@@ -552,6 +552,8 @@ class PointcloudClean:
                         "visible": True,
                         **({"capture": source["capture"]} if source.get("capture") else {}),
                         **({"heightOffsetM": source["heightOffsetM"]} if height_offset_m(source) else {}),
+                        # the copy stays in the source's space: its points are in that space's frame
+                        **({"space": source["space"]} if source.get("space") else {}),
                         "src": {"path": rel},
                         "format": "copc",
                         "pointCount": points,

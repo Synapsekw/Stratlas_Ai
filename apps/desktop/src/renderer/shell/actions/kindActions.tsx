@@ -67,8 +67,8 @@ const walkPlaced = (w: Walk): boolean =>
 
 /**
  * Why an action is greyed on a layer in a local frame, or false: its result would be written in
- * the project's own frame (a cleaned copy, an engineering model), where that layer's metres are
- * not.
+ * the project's own frame (an engineering model), where that layer's metres are not. Clean up is
+ * not one: its cleaned copy stays in the source's space.
  */
 const localBlocked = (tg: MenuTarget, ctx: ActionCtx): string | false =>
   targetLayers(tg, ctx).some((l) => inLocalFrame(ctx.manifest, l)) && localReason();
@@ -187,8 +187,7 @@ const actions: readonly Action[] = [
         const l = only(tg, ctx);
         return l !== null && isCleanable(l);
       },
-      disabled: (tg, ctx) =>
-        (c.section === undefined ? false : editBlocked(ctx)) || localBlocked(tg, ctx),
+      disabled: (_tg, ctx) => (c.section === undefined ? false : editBlocked(ctx)),
       run: (tg, ctx) => {
         const l = only(tg, ctx);
         if (l) cleanupActionContext.openPanel(l.id, c.section);

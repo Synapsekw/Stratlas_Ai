@@ -405,17 +405,19 @@ describe('actions on a cloud in a local frame', () => {
     expect(ids(on('site'), wizard)).toContain('layer.dropToGround');
   });
 
-  it('greys the clean up actions and Create engineering model with the reason', () => {
+  it('greys Create engineering model with the reason', () => {
     for (const c of [wizard, dropped])
-      for (const id of [
-        'pointcloud.cleanup',
-        'pointcloud.removeNoise',
-        'pointcloud.saveCleaned',
-        'engineering.create',
-      ])
-        expect(item(on('tank'), id, c)?.disabled, id).toBe(LISTED);
-    expect(item(on('site'), 'pointcloud.removeNoise', wizard)?.disabled).toBeFalsy();
+      expect(item(on('tank'), 'engineering.create', c)?.disabled).toBe(LISTED);
     expect(item(on('site'), 'engineering.create', wizard)?.disabled).toBeFalsy();
+  });
+
+  it('offers the clean up actions as on any cloud: a cleaned copy stays in its space', () => {
+    for (const c of [wizard, dropped])
+      for (const id of ['pointcloud.cleanup', 'pointcloud.removeNoise', 'pointcloud.saveCleaned']) {
+        expect(item(on('tank'), id, c), id).toBeDefined();
+        expect(item(on('tank'), id, c)?.disabled, id).toBeFalsy();
+      }
+    expect(item(on('site'), 'pointcloud.removeNoise', wizard)?.disabled).toBeFalsy();
   });
 
   it('leaves a georeferenced project as it was', () => {

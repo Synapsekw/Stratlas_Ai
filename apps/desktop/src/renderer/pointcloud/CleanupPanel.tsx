@@ -31,7 +31,6 @@ import {
 } from 'react';
 import { boxToLocal, fitBox } from './cleanupFrame';
 import { addons, installedOf, useAddons } from '../addons';
-import { inLocalFrame, localReason } from '../tools/localFrame';
 import { defaultJobsDeps, noiseShare, runNoise, saveCleaned, withGround } from './cleanupJobs';
 import { cleanup, isCleanable, useCleanup } from './cleanupStore';
 import './cleanup.css';
@@ -42,25 +41,20 @@ type CloudLayer = Extract<Layer, { kind: 'pointcloud' }>;
 const NEAR_REGIONS = 180;
 
 /**
- * The cloud the panel acts on: the store's, else the selected cloud, else the only one. `local`
- * holds the clouds in a local frame: listed greyed with the reason, never cleaned (a cleaned copy
- * is written as a layer of the project's own space).
+ * The cloud the panel acts on: the store's, else the selected cloud, else the only one. A cloud
+ * of a space with its own frame is cleaned like any other: the tools work in the layer's own
+ * frame, and the cleaned copy stays in the source's space.
  */
-export function useCleanupLayer(): {
-  layer: CloudLayer | null;
-  clouds: CloudLayer[];
-  local: ReadonlySet<string>;
-} {
-  const manifest = useWorkspace((s) => s.project?.manifest);
+export function useCleanupLayer(): { layer: CloudLayer | null; clouds: CloudLayer[] } {
+  const layers = useWorkspace((s) => s.project?.manifest.layers);
   const selected = useWorkspace((s) => (s.selection?.kind === 'layer' ? s.selection.id : null));
   const active = useCleanup((s) => s.active);
-  const clouds = (manifest?.layers ?? []).filter((l): l is CloudLayer => l.kind === 'pointcloud');
+  const clouds = (layers ?? []).filter((l): l is CloudLayer => l.kind === 'pointcloud');
   const layer =
     clouds.find((l) => l.id === active) ??
     clouds.find((l) => l.id === selected) ??
     (clouds.length === 1 ? (clouds[0] ?? null) : null);
-  const local = new Set(clouds.filter((l) => inLocalFrame(manifest, l)).map((l) => l.id));
-  return { layer, clouds, local };
+  return { layer, clouds };
 }
 
 /** Re-render when the stage's tool changes. */
@@ -134,10 +128,8 @@ export function CleanupPanel({
   // chunks arriving re-render the panel, so the layer's bounds show once its header has loaded
   usePointcloudCounts(stage);
   const origin = useWorkspace((s) => s.project?.manifest.origin ?? null);
-  const { layer, clouds, local } = useCleanupLayer();
+  const { layer, clouds } = useCleanupLayer();
   const id = layer?.id ?? null;
-  // a cloud in a local frame is shown, never cleaned
-  const localFrame = id !== null && local.has(id);
   const history = useCleanup((s) => (id ? s.layers[id] : undefined));
   const readOnly = useCleanup((s) => s.readOnly);
   // a look-only reviewer sees the cleanup but cannot change it (the store refuses it too)
@@ -147,7 +139,7 @@ export function CleanupPanel({
   const section = useCleanup((s) => s.section);
   const recipe = history?.present ?? null;
   const copc = layer ? isCleanable(layer) : false;
-  const can = copc && !readOnly && !lookOnly && !localFrame;
+  const can = copc && !readOnly && !lookOnly;
   const [error, setError] = useState<string | null>(null);
 
   // keep the store's active layer in step with what the panel shows
@@ -461,9 +453,8 @@ export function CleanupPanel({
           >
             {!id && <option value="">{t('cleanup.layer')}</option>}
             {clouds.map((c) => (
-              // the cloud on screen stays picked, greyed, with the hint below saying why
-              <option key={c.id} value={c.id} disabled={local.has(c.id) && c.id !== id}>
-                {local.has(c.id) ? `${c.name} (${localReason()})` : c.name}
+              <option key={c.id} value={c.id}>
+                {c.name}
               </option>
             ))}
           </select>
@@ -473,10 +464,6 @@ export function CleanupPanel({
       {!layer ? (
         <p className="pop-note" data-testid="cleanup-hint">
           {t('cleanup.none')}
-        </p>
-      ) : localFrame ? (
-        <p className="pop-note" data-testid="cleanup-hint">
-          {t('fly.local.reason')}
         </p>
       ) : !copc ? (
         <p className="pop-note" data-testid="cleanup-hint">
