@@ -84,6 +84,11 @@
           "after": ["vol-setup-build"],
           "proof": [
             {
+              "type": "e2e",
+              "spec": "first-start.spec.ts",
+              "test": "a clean first start explains what is missing and opens the demo project"
+            },
+            {
               "type": "eye",
               "why": "The first test round named generated demos that were not on his Projects screen. Which projects his app lists depends on how it was started, and only he sees that."
             }
@@ -280,7 +285,14 @@
           "asks": "Should all labels show without hovering?",
           "needs": [{ "data": "Q" }],
           "after": ["vol-pile-look"],
-          "proof": [{ "type": "eye", "why": "Only a person can judge how these look." }]
+          "proof": [
+            {
+              "type": "e2e",
+              "spec": "pile-panel.spec.ts",
+              "test": "an opened pile shows as its glass box, framed, Solid or Height, and Edit boundary from its menu"
+            },
+            { "type": "eye", "why": "Only a person can judge how these look." }
+          ]
         }
       ]
     },

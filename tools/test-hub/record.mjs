@@ -229,7 +229,7 @@ const proofText = (proof) =>
   ({
     e2e: `e2e ${proof.spec}, "${proof.test}"`,
     unit: `unit ${proof.file}, "${proof.test}"`,
-    run: `a real run on ${proof.on}: ${proof.what}`,
+    run: `a real run on ${proof.on}${proof.build ? `, build ${proof.build}` : ''}: ${proof.what}`,
     eye: `by eye: ${proof.why}`,
     planned: `planned in ${proof.task}: ${proof.what}`,
   })[proof.type];

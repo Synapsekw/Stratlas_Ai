@@ -755,6 +755,11 @@
           "after": ["tel-detect-empty"],
           "proof": [
             {
+              "type": "unit",
+              "file": "apps/desktop/src/renderer/survey/DetectAntennas.test.tsx",
+              "test": "needs the photo consent for a cloud request and passes it on"
+            },
+            {
               "type": "eye",
               "why": "Not driven before the hand-over: the build PC has no AI provider with a vision model. It needs his own provider and the photo consent of the project."
             }

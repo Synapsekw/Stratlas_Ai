@@ -24,7 +24,14 @@
           "expect": "Both read the same commit, and the app version is {{app}}.",
           "needs": [],
           "after": [],
-          "proof": [{ "type": "eye", "why": "Only the tester sees the app in front of him." }]
+          "proof": [
+            {
+              "type": "unit",
+              "file": "packages/sample/src/rooms.test.ts",
+              "test": "reads a value of any type"
+            },
+            { "type": "eye", "why": "Only the tester sees the app in front of him." }
+          ]
         },
         {
           "id": "ck-setup-pack",
@@ -86,7 +93,8 @@
             {
               "type": "run",
               "on": "2026-11-29",
-              "what": "The import job twice on the generated export, outside the app."
+              "what": "The import job twice on the generated export, outside the app.",
+              "build": "fbe83c150"
             }
           ]
         }
@@ -107,7 +115,10 @@
           "names": ["Two rooms"],
           "needs": [{ "demo": "Two rooms" }],
           "after": ["ck-import-one"],
-          "proof": [{ "type": "eye", "why": "How it looks is judged by a person." }]
+          "proof": [
+            { "type": "e2e", "spec": "check-flow.spec.ts", "test": "a title in backticks" },
+            { "type": "eye", "why": "How it looks is judged by a person." }
+          ]
         }
       ]
     },
@@ -127,7 +138,12 @@
           "needs": [{ "data": "R" }],
           "after": ["ck-setup-pack"],
           "proof": [
-            { "type": "run", "on": "2026-11-29", "what": "The import job on R outside the app." },
+            {
+              "type": "run",
+              "on": "2026-11-29",
+              "what": "The import job on R outside the app.",
+              "build": "fbe83c150"
+            },
             { "type": "eye", "why": "The comparison with the vendor's tool." }
           ]
         }

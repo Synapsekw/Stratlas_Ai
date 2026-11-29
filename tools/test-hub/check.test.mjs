@@ -378,6 +378,65 @@ describe('proofs: a warning while building, an error from ready', () => {
     ]);
   });
 
+  it('reports an eye and a data step that nothing drove: the eye sentence is not a proof', async () => {
+    const { table, handed } = await bothStates((s) => {
+      step(s, 'ck-view-room').proof.shift();
+      step(s, 'ck-real-import').proof.shift();
+    });
+    expect(table).toEqual([
+      'warning groups[2].steps[0].proof proof-driven',
+      'warning groups[3].steps[0].proof proof-driven',
+    ]);
+    expect(handed.errors[0].message).toContain('an "e2e", "unit" or "run" proof beside');
+    // a planned proof drives nothing yet
+    const planned = await bothStates((s) => {
+      step(s, 'ck-view-room').proof[0] = { type: 'planned', task: 'T5', what: 'The view.' };
+    });
+    expect(planned.table).toEqual([
+      'warning groups[2].steps[0].proof proof-driven',
+      'warning groups[2].steps[0].proof[0] proof-planned',
+    ]);
+  });
+
+  it('reports a real run that does not name the build it ran on', async () => {
+    const { table, handed } = await bothStates((s) => {
+      delete step(s, 'ck-import-again').proof[1].build;
+      delete step(s, 'ck-real-import').proof[0].build;
+    });
+    expect(table).toEqual([
+      'warning groups[1].steps[1].proof[1] proof-run-build',
+      'warning groups[3].steps[0].proof[0] proof-run-build',
+    ]);
+    expect(handed.errors[0].message).toContain('2026-11-29');
+  });
+
+  it('only warns about those two on a section that is approved already', async () => {
+    const section = changed((s) => {
+      s.state = 'approved';
+      step(s, 'ck-view-room').proof.shift();
+      delete step(s, 'ck-real-import').proof[0].build;
+      // what was an error before the rule stays one
+      step(s, 'ck-import-one').proof = [{ type: 'eye', why: 'It looks right.' }];
+    });
+    const result = await check([section], { 'check-rooms': baseLedger });
+    expect(lines(result)).toEqual([
+      'error groups[1].steps[0].proof proof-recheck',
+      'warning groups[2].steps[0].proof proof-driven',
+      'warning groups[3].steps[0].proof[0] proof-run-build',
+    ]);
+    // at the gate of a draft both are errors
+    const gated = await check(
+      [changed((s) => Object.assign(s, { ...section, state: 'building' }))],
+      {},
+      { ready: ['check-rooms'] },
+    );
+    expect(gated.errors.map((f) => f.code).sort()).toEqual([
+      'proof-driven',
+      'proof-recheck',
+      'proof-run-build',
+    ]);
+  });
+
   it('reports a planned proof, also next to a real one', async () => {
     const { table, draft } = await bothStates((s) => {
       step(s, 'ck-import-one').proof.push({ type: 'planned', task: 'T5', what: 'The list.' });

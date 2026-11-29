@@ -24,6 +24,9 @@
 //   - a `{{key}}` is in the catalogue; bold text equals a catalogue text or is in `names`;
 //   - every step has a proof; a `recheck` step an `e2e`, `unit` or `run` one; no `planned` left;
 //   - an `eye` or `data` step says why in an `eye` proof.
+// The same, but only a warning for a section that is approved already (the rule is younger):
+//   - an `eye` or `data` step has an `e2e`, `unit` or `run` proof beside its `eye` sentence;
+//   - a `run` proof names the build it ran on.
 //   - a commit in `demos` is in the history of the build (existing in git is not enough). Where
 //     git cannot say (a shallow clone, as on CI, or a folder that is no checkout) the commits
 //     are skipped with one warning.
@@ -158,17 +161,23 @@ export function orderIssues(section, { steps, retired }) {
   return out;
 }
 
+/** The proofs that say an agent drove the step. */
+const DRIVEN = ['e2e', 'unit', 'run'];
+
 /**
- * The rules that only warn while a section is `building`: proofs and labels. The section must
+ * The rules that only warn while a section is `building`: proofs and labels. An issue marked
+ * `sinceGate` belongs to a rule that came after the first approvals: it is an error at the gate
+ * and for a section that is handed over, and a warning for one that is approved already. The section must
  * have passed `validateSection`.
  * @param {import('./schema.mjs').Section} section
  * @param {Pick<Context, 'catalogue' | 'texts' | 'root' | 'cache'>} context
- * @returns {{ path: string, step: string, code: string, text: string }[]}
+ * @returns {{ path: string, step: string, code: string, text: string, sinceGate: boolean }[]}
  */
 export function proofAndLabelIssues(section, { catalogue, texts, root, cache }) {
   const out = [];
   for (const { step, path } of allSteps(section)) {
-    const add = (where, code, text) => out.push({ path: where, step: step.id, code, text });
+    const add = (where, code, text, sinceGate = false) =>
+      out.push({ path: where, step: step.id, code, text, sinceGate });
     const types = new Set(step.proof.map((proof) => proof.type));
 
     if (!step.proof.length)
@@ -185,6 +194,16 @@ export function proofAndLabelIssues(section, { catalogue, texts, root, cache }) 
         'proof-eye',
         `a step of kind "${step.kind}" says in an "eye" proof why no test can decide it.`,
       );
+    // Every step is driven before the hand-over, the ones a person judges too: the sentence
+    // that says why he has to look is no proof that the route works.
+    if (step.proof.length && step.kind !== 'recheck' && !DRIVEN.some((type) => types.has(type)))
+      add(
+        `${path}.proof`,
+        'proof-driven',
+        `a step of kind "${step.kind}" has an "e2e", "unit" or "run" proof beside its "eye" ` +
+          'sentence: an agent drove the route before the hand-over, he judges the result.',
+        true,
+      );
 
     step.proof.forEach((proof, k) => {
       const here = `${path}.proof[${k}]`;
@@ -193,6 +212,13 @@ export function proofAndLabelIssues(section, { catalogue, texts, root, cache }) 
           here,
           'proof-planned',
           `still planned (task ${proof.task}): a section that is handed over has no planned proof.`,
+        );
+      if (proof.type === 'run' && !proof.build)
+        add(
+          here,
+          'proof-run-build',
+          `the real run of ${proof.on} names the build it ran on: "build": "<commit>".`,
+          true,
         );
       const issue = resolveProof(proof, { root, cache });
       if (issue) add(here, issue.code, issue.message);
@@ -456,8 +482,10 @@ export async function checkRepo({
       });
     if (!archived) {
       for (const issue of orderIssues(value, context)) add('error', file, id, issue);
-      for (const issue of proofAndLabelIssues(value, context))
-        add(strict ? 'error' : 'warning', file, id, issue);
+      for (const issue of proofAndLabelIssues(value, context)) {
+        const eased = issue.sinceGate && state === 'approved' && !ready.includes(id);
+        add(strict && !eased ? 'error' : 'warning', file, id, issue);
+      }
       for (const issue of demoIssues(value, commitState))
         add(DEMO_LEVELS[issue.code](strict), file, id, issue);
     }

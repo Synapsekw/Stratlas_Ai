@@ -896,7 +896,8 @@ export function proofText(item) {
   const file = (path) => path.split('/').at(-1);
   if (item.type === 'e2e') return `\`${item.spec}\`, "${item.test}"`;
   if (item.type === 'unit') return `\`${file(item.file)}\`, "${item.test}"`;
-  if (item.type === 'run') return `Real run on ${dayText(item.on)}: ${item.what}`;
+  if (item.type === 'run')
+    return `Real run on ${dayText(item.on)}${item.build ? `, build ${item.build}` : ''}: ${item.what}`;
   if (item.type === 'eye') return `Needs your eye: ${item.why}`;
   return `Not driven yet, planned in ${item.task}: ${item.what}`;
 }

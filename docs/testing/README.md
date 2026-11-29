@@ -123,20 +123,20 @@ In `where`, `do`, `expect` and `asks`:
 
 ### Proof
 
-Every step says what drove it. A `recheck` step has an `e2e`, `unit` or `run` proof; an `eye` or `data` step says why in an `eye` proof.
+Every step says what drove it, and every step is driven: each has an `e2e`, `unit` or `run` proof. An `eye` or `data` step also says in an `eye` proof why a person has to judge it; that sentence alone is no proof, since it does not show that the route works. A `run` proof names the build it ran on. At the gate and in a section that is handed over the two rules are errors; in a section that was approved before them they are warnings, to be cleared when the step is next touched.
 
-| `type`    | Fields         | Meaning                                                                          |
-| --------- | -------------- | -------------------------------------------------------------------------------- |
-| `e2e`     | `spec`, `test` | The spec file name under `apps/desktop/e2e` and the exact test title             |
-| `unit`    | `file`, `test` | The test file path from the repository root and the exact test title             |
-| `run`     | `on`, `what`   | A real run outside a test: the date (`YYYY-MM-DD`) and what was run              |
-| `eye`     | `why`          | Why no test can decide it                                                        |
-| `planned` | `task`, `what` | The task that will add the proof. Not allowed once the section leaves `building` |
+| `type`    | Fields                | Meaning                                                                                    |
+| --------- | --------------------- | ------------------------------------------------------------------------------------------ |
+| `e2e`     | `spec`, `test`        | The spec file name under `apps/desktop/e2e` and the exact test title                       |
+| `unit`    | `file`, `test`        | The test file path from the repository root and the exact test title                       |
+| `run`     | `on`, `what`, `build` | A real run outside a test: the date (`YYYY-MM-DD`), what was run, and the commit it ran on |
+| `eye`     | `why`                 | Why no test can decide it                                                                  |
+| `planned` | `task`, `what`        | The task that will add the proof. Not allowed once the section leaves `building`           |
 
 ### States
 
 - `building`: the list is a draft. The check only warns, so a draft cannot break a branch.
-- `ready`: handed over. The check is strict: every proof names a test that exists, every label is in the catalogue, no `planned` proof is left.
+- `ready`: handed over. The check is strict: every step is driven by a test or a dated run on a named build, every proof names a test that exists and is not switched off, every label is in the catalogue, no `planned` proof is left.
 - `approved`: strict, and the ledger holds a verdict that accounts for every current step.
 - `archived`: testing that predates the hub, kept as history. See Earlier testing.
 

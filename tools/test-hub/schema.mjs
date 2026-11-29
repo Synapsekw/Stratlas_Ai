@@ -21,7 +21,7 @@
 /**
  * @typedef {{ type: 'e2e', spec: string, test: string }
  *   | { type: 'unit', file: string, test: string }
- *   | { type: 'run', on: string, what: string }
+ *   | { type: 'run', on: string, what: string, build?: string }
  *   | { type: 'eye', why: string }
  *   | { type: 'planned', task: string, what: string }} Proof
  * @typedef {{ data: string } | { demo: string } | { pack: string }} Need
@@ -371,7 +371,7 @@ const printedText = (value, path, add) => {
 const PROOF_SHAPES = {
   e2e: shape({ type: literal('e2e'), spec: text, test: text }),
   unit: shape({ type: literal('unit'), file: text, test: text }),
-  run: shape({ type: literal('run'), on: date, what: text }),
+  run: shape({ type: literal('run'), on: date, what: text }, { build: sha }),
   eye: shape({ type: literal('eye'), why: text }),
   planned: shape({ type: literal('planned'), task: text, what: text }),
 };
