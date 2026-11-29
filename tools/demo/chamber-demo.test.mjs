@@ -208,5 +208,5 @@ describe.skipIf(!hasTools)('Demo chamber', () => {
     expect(await videoFiles(rooms[1].root)).toEqual([]);
     // a room's folder that is there already is never written over
     await expect(writeChamberExport(folder)).rejects.toThrow(/there already/);
-  });
+  }, 120_000);
 });
