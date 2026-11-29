@@ -64,9 +64,9 @@ Since 29 Nov 2026 the founder tests from one page, the test hub page, built from
 - **Each section has `docs/testing/sections/<id>.json`**, changed in the same branch as the code it tests. Its steps stand in the nine-phase working order (`setup`, `import`, `confirm`, `view`, `work`, `tools`, `report`, `edge`, `own-data`).
 - **Every step has a proof before the hand-over**: the e2e or unit test that drives it, or a real run with its date. A step nobody drove does not reach the founder.
 - **The gate:** `node tools/test-hub/check.mjs --ready <id>` must pass before a section is handed to the founder; only then does its `state` go from `building` to `ready`, in that branch. `pnpm check` runs the same check over every section.
-- **Results come back through the page**: its store, or the results file it saves. They are recorded with `node tools/test-hub/record.mjs <export.json> --private <folder>`, and a verdict given in chat with `record.mjs --approve <id> --build <sha>`. A commit that fixes a failed step carries `Test-step: <step id>` in its body; only the founder's pass on a later build closes the item.
-- **The coordinator rebuilds and republishes the page** after each landing on the local `main` (`/coordinate`), to the same link, never a new one.
-- **Private content stays in the private folder** outside the repository (`E:\Stratlas Data\test-hub\`): the link of the page, what each data letter means on this PC, the founder's notes and the private build. Nothing under `docs/testing/` names a client, a site, a tester or a person.
+- **Results come back through the page**: its store, or the results file it saves. They are recorded with `node tools/test-hub/record.mjs <export.json> --private <folder>`, and a verdict given in chat with `record.mjs --approve <id> --build <sha>`. A commit that fixes a failed step carries `Test-step: <step id>` in its body; only the founder's pass on a build that holds the fix closes the item.
+- **One order after each landing on the local `main`** (`/coordinate`): the coordinator records the results on a docs branch, lands that branch through the queue, and only then rebuilds the page and republishes it to the same link, never a new one.
+- **Private content stays in the private folder** outside the repository (the folder `QUADRION_TEST_HUB_PRIVATE` names): the link of the page, what each data letter means on this PC, the founder's notes and the private build. Nothing under `docs/testing/` names a client, a site, a tester or a person.
 
 ## Other rules
 
