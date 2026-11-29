@@ -1,5 +1,5 @@
 import type { ProjectManifest } from '@aio/schema';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -140,6 +140,121 @@ describe('scanInspectorExport', () => {
       'z0',
       'fl-no-id',
     ]);
+  });
+});
+
+describe('scanInspectorExport, what will arrive', () => {
+  /** Give a fixture snapshot its picture files, as an export holds them. */
+  async function pictures(
+    root: string,
+    id: string,
+    files: readonly string[],
+    picture: Record<string, unknown>,
+  ): Promise<void> {
+    const folder = join(root, 'snapshots', id);
+    const path = join(folder, 'snapshot.json');
+    const data = JSON.parse(await readFile(path, 'utf8')) as Record<string, unknown>;
+    await writeFile(path, JSON.stringify({ ...data, picture }));
+    for (const f of files) await writeFile(join(folder, f), 'x');
+  }
+
+  it('counts the pictures an import brings, by kind, not one per snapshot', async () => {
+    const ids = await writeInspectorFixture(dir);
+    const [s0 = '', s1 = '', s2 = '', s3 = ''] = ids.snapshotIds;
+    // the original and the annotated one, with what an import never brings beside them
+    for (const s of [s0, s1])
+      await pictures(
+        dir,
+        s,
+        [`${s}_rgb.jpg`, 'result_annotated.jpg', 'result.jpg', 'thumbnail.jpg', '001_0001.JPG'],
+        { original_rbg: `${s}_rgb.jpg`, result_annotated: 'result_annotated.jpg' },
+      );
+    // a thermal original as a third picture, named by its key or only by its file name
+    await pictures(dir, s2, [`${s2}_rgb.jpg`, 'result_annotated.jpg', 'th.jpg'], {
+      original_rbg: `${s2}_rgb.jpg`,
+      result_annotated: 'result_annotated.jpg',
+      original_thermal: 'th.jpg',
+    });
+    // a picture the record names but the folder does not hold is not counted; nor is a file
+    // the import does not take as a picture
+    await pictures(dir, s3, [`${s3}_thermal.JPG`, 'result_annotated.tiff'], {
+      original_rbg: `${s3}_rgb.jpg`,
+      result_annotated: 'result_annotated.tiff',
+    });
+    const insp = (await scanInspectorExport(dir, null)).inspections[0];
+    expect(insp?.photos).toBe(4);
+    expect(insp?.pictures).toEqual({ original: 3, annotated: 3, thermal: 2 });
+  });
+
+  it('an export without picture files brings no picture', async () => {
+    await writeInspectorFixture(dir);
+    const insp = (await scanInspectorExport(dir, null)).inspections[0];
+    expect(insp?.pictures).toEqual({ original: 0, annotated: 0, thermal: 0 });
+  });
+
+  it('counts the flight videos and their size, main camera and thermal apart', async () => {
+    const ids = await writeInspectorFixture(dir);
+    const [a = '', b = ''] = ids.flightIds;
+    // flight A: a main camera video in two files and a thermal one; flight B: none
+    await writeFile(join(dir, 'flights', a, '000_0001.MOV'), 'x'.repeat(1000));
+    await writeFile(join(dir, 'flights', a, '000_0002.MOV'), 'x'.repeat(500));
+    await writeFile(join(dir, 'flights', a, 'SYNTH_1_thermal.mp4'), 'x'.repeat(200));
+    await writeFile(join(dir, 'flights', a, 'SYNTH_1_thermal.stn'), 'x'.repeat(4000));
+    await writeFile(join(dir, 'flights', b, 'notes.txt'), 'x');
+    const insp = (await scanInspectorExport(dir, null)).inspections[0];
+    expect(insp?.videos).toEqual({ main: 1, thermal: 1, bytes: 1700 });
+    expect(insp?.flights.find((f) => f.id === a)?.videos).toBe(2);
+    expect(insp?.flights.find((f) => f.id === b)?.videos).toBe(0);
+  });
+
+  it('reads the description, and when a flight started and how long it lasted', async () => {
+    const ids = await writeInspectorFixture(dir);
+    const ipath = join(dir, 'inspections', ids.inspectionId, 'inspection.json');
+    const insp0 = JSON.parse(await readFile(ipath, 'utf8')) as Record<string, unknown>;
+    await writeFile(ipath, JSON.stringify({ ...insp0, description: '  box room  ' }));
+    const [a = ''] = ids.flightIds;
+    const fpath = join(dir, 'flights', a, 'flight.json');
+    const f0 = JSON.parse(await readFile(fpath, 'utf8')) as Record<string, unknown>;
+    await writeFile(
+      fpath,
+      JSON.stringify({ ...f0, datetime_utc: 1732684613, duration: 61_500_000 }),
+    );
+    const insp = (await scanInspectorExport(dir, null)).inspections[0];
+    expect(insp?.description).toBe('box room');
+    const fa = insp?.flights.find((f) => f.id === a);
+    expect(fa?.startedAt).toBe('2024-11-27T05:16:53.000Z');
+    expect(fa?.durationS).toBe(61.5);
+    // a flight that records neither says neither
+    const fb = insp?.flights.find((f) => f.id !== a);
+    expect(fb && 'startedAt' in fb).toBe(false);
+    expect(fb && 'durationS' in fb).toBe(false);
+  });
+
+  it('an inspection without a description has none', async () => {
+    await writeInspectorFixture(dir);
+    const insp = (await scanInspectorExport(dir, null)).inspections[0];
+    expect(insp && 'description' in insp).toBe(false);
+  });
+
+  it('counts the points of interest no snapshot names', async () => {
+    const ids = await writeInspectorFixture(dir);
+    for (const id of ['poi-lone-1', 'poi-lone-2']) {
+      await mkdir(join(dir, 'pois', id), { recursive: true });
+      await writeFile(join(dir, 'pois', id, 'poi.json'), JSON.stringify({ id, name: id }));
+    }
+    const scan = await scanInspectorExport(dir, null);
+    expect(scan.inspections[0]?.poisWithoutSnapshot).toBe(2);
+    // the three of the fixture are each named by a snapshot
+    expect(scan.inspections[0]?.findings).toBe(3);
+    expect(ids.poiIds).toHaveLength(3);
+  });
+
+  it('the scan passes the contract', async () => {
+    const ids = await writeInspectorFixture(dir);
+    await writeFile(join(dir, 'flights', ids.flightIds[0] ?? '', '000_0001.MOV'), 'x');
+    const { InspectorScan } = await import('@aio/schema');
+    const scan = await scanInspectorExport(dir, null);
+    expect(InspectorScan.parse(scan)).toEqual(scan);
   });
 });
 

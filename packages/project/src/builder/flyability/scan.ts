@@ -1,6 +1,8 @@
 // Detect and scan a Flyability Inspector export folder for the inspection picker. Reads only the
-// small JSON files (inspection, flight, map, poi, snapshot, asset); never opens a cloud, log or
-// video, and never copies the operator e-mail or a flight's launch location into the result.
+// small JSON files (inspection, flight, map, poi, snapshot, asset) and lists the snapshot and
+// flight folders (names and sizes) to count the pictures and videos an import brings; never opens
+// a cloud, log, picture or video, and never copies the operator e-mail or a flight's launch
+// location into the result.
 import { spacesOf, type InspectorScan, type ProjectManifest } from '@aio/schema';
 import { readFile, readdir, stat } from 'node:fs/promises';
 import { basename, join } from 'node:path';
@@ -90,6 +92,86 @@ export function byCodePoint(a: string, b: string): number {
   return (i < a.length ? 1 : 0) - (j < b.length ? 1 : 0);
 }
 
+/** The picture files the import takes (python flyability/pipeline.py, `PHOTO_SUFFIXES`). */
+const PICTURE = /.(jpe?g|png)$/i;
+/** A snapshot's thermal original when its record does not name it: `<id>_thermal.jpg`. */
+const THERMAL_PICTURE = /_thermal.(jpe?g|png)$/i;
+/** The video files of a flight folder; one whose name says thermal is the thermal camera's. */
+const VIDEO = /.(mov|mp4|m4v|avi|mkv)$/i;
+const THERMAL_VIDEO = /thermal/i;
+
+/** The file names in a folder, lower case (a missing folder holds none). */
+async function fileNames(dir: string): Promise<Set<string>> {
+  try {
+    const entries = await readdir(dir, { withFileTypes: true });
+    return new Set(entries.filter((e) => e.isFile()).map((e) => e.name.toLowerCase()));
+  } catch {
+    return new Set();
+  }
+}
+
+/**
+ * Which pictures of a snapshot an import brings: the original and the annotated one (the keys
+ * `original_rbg` and `result_annotated` of its `picture`, as python flyability/export.py reads
+ * them) and the thermal original (`original_thermal`, else a file `*_thermal.jpg`). Each counts
+ * only when its file is in the snapshot's folder and is a picture the import takes. The adjusted
+ * picture, the thumbnail and the extra camera frame are never brought.
+ */
+async function picturesOf(s: Rec): Promise<{ original: 0 | 1; annotated: 0 | 1; thermal: 0 | 1 }> {
+  const pic = s.data.picture;
+  const keys = pic && typeof pic === 'object' && !Array.isArray(pic) ? (pic as Json) : {};
+  const names = await fileNames(s.dir);
+  const has = (key: string): boolean => {
+    const name = str(keys[key])?.toLowerCase() ?? '';
+    return name !== '' && PICTURE.test(name) && names.has(name);
+  };
+  const thermal = has('original_thermal') || [...names].some((n) => THERMAL_PICTURE.test(n));
+  return {
+    original: has('original_rbg') ? 1 : 0,
+    annotated: has('result_annotated') ? 1 : 0,
+    thermal: thermal ? 1 : 0,
+  };
+}
+
+/** The video files of a flight: how many of the main camera, whether a thermal one, their size. */
+async function videosOf(dir: string): Promise<{ main: number; thermal: number; bytes: number }> {
+  let names: string[] = [];
+  try {
+    names = (await readdir(dir)).filter((n) => VIDEO.test(n));
+  } catch {
+    /* no folder */
+  }
+  const out = { main: 0, thermal: 0, bytes: 0 };
+  for (const n of names) {
+    let size: number;
+    try {
+      const st = await stat(join(dir, n));
+      if (!st.isFile()) continue;
+      size = st.size;
+    } catch {
+      continue;
+    }
+    if (THERMAL_VIDEO.test(n)) out.thermal++;
+    else out.main++;
+    out.bytes += size;
+  }
+  return out;
+}
+
+const finite = (v: unknown): number | null =>
+  typeof v === 'number' && Number.isFinite(v) ? v : null;
+
+/** When a flight started (`datetime_utc`, seconds) and how long it lasted (`duration`, µs). */
+function flightTimes(f: Json): { startedAt?: string; durationS?: number } {
+  const at = finite(f.datetime_utc);
+  const us = finite(f.duration);
+  const started = at !== null && at > 0 ? new Date(Math.trunc(at) * 1000) : null;
+  return {
+    ...(started && !Number.isNaN(started.getTime()) ? { startedAt: started.toISOString() } : {}),
+    ...(us !== null && us > 0 ? { durationS: us / 1_000_000 } : {}),
+  };
+}
+
 function alignment(f: Json): 'relocalised' | 'transform' | 'reference' {
   if (f.relocalized === true) return 'relocalised';
   return f.transform != null ? 'transform' : 'reference';
@@ -122,7 +204,11 @@ export async function scanInspectorExport(
   // inspection, else it is skipped; its key is its POI when that is known, else its own.
   const findings = new Map<string, Set<string>>(inspIds.map((i) => [i, new Set<string>()]));
   const photos = new Map<string, number>();
+  const pictures = new Map<string, { original: number; annotated: number; thermal: number }>();
+  /** Points of interest a snapshot names, in any inspection. */
+  const namedPois = new Set<string>();
   for (const s of snapshots) {
+    namedPois.add(str(s.data.poi_id) ?? '');
     let iid = flightInsp.get(str(s.data.flight_id) ?? '');
     if (iid === undefined || !findings.has(iid)) {
       if (inspIds.length !== 1) continue;
@@ -130,6 +216,12 @@ export async function scanInspectorExport(
     }
     const poi = str(s.data.poi_id) ?? '';
     photos.set(iid ?? '', (photos.get(iid ?? '') ?? 0) + 1);
+    const sum = pictures.get(iid ?? '') ?? { original: 0, annotated: 0, thermal: 0 };
+    const mine = await picturesOf(s);
+    sum.original += mine.original;
+    sum.annotated += mine.annotated;
+    sum.thermal += mine.thermal;
+    pictures.set(iid ?? '', sum);
     findings.get(iid ?? '')?.add(poiIds.has(poi) ? poi : 'orphan:' + idOf(s));
   }
 
@@ -142,8 +234,12 @@ export async function scanInspectorExport(
       ? Math.trunc(f.data.datetime_utc)
       : 0;
 
+  // A point of interest names its asset, not an inspection: those no snapshot names are left out
+  // by the import, and are counted on the export's first inspection (the picker sums an export).
+  const lonePois = pois.filter((p) => !namedPois.has(idOf(p))).length;
+
   const out: InspectorScan['inspections'] = [];
-  for (const insp of inspections) {
+  for (const [index, insp] of inspections.entries()) {
     const inspId = idOf(insp);
     const own = flights
       .filter((f) => flightInsp.get(idOf(f)) === inspId)
@@ -160,6 +256,9 @@ export async function scanInspectorExport(
         break;
       }
     }
+    const films = new Map<string, { main: number; thermal: number; bytes: number }>();
+    for (const f of own) films.set(idOf(f), await videosOf(f.dir));
+    const description = (str(insp.data.description) ?? '').trim().slice(0, 4000);
     out.push({
       id: inspId,
       name: str(insp.data.name) ?? inspId,
@@ -179,9 +278,20 @@ export async function scanInspectorExport(
             cloud: map ? await hasListed(map, 'point_clouds') : false,
             path: map ? await hasListed(map, 'trajectories') : false,
             aligned: alignment(f.data),
+            ...flightTimes(f.data),
+            videos: films.get(fid)?.main ?? 0,
           };
         }),
       ),
+      ...(description !== '' ? { description } : {}),
+      pictures: pictures.get(inspId) ?? { original: 0, annotated: 0, thermal: 0 },
+      // one footage item per flight and camera, whatever the number of files it is split in
+      videos: {
+        main: [...films.values()].filter((v) => v.main > 0).length,
+        thermal: [...films.values()].filter((v) => v.thermal > 0).length,
+        bytes: [...films.values()].reduce((n, v) => n + v.bytes, 0),
+      },
+      poisWithoutSnapshot: index === 0 ? lonePois : 0,
     });
   }
 
