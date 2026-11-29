@@ -1,0 +1,267 @@
+import { ProjectManifest, type InspectorImportSummary, type Space } from '@aio/schema';
+import { t } from '@aio/ui';
+import { describe, expect, it } from 'vitest';
+import {
+  arrivalState,
+  countsList,
+  hasImportSummary,
+  spacesOfImport,
+  splitCount,
+  summaryView,
+  sumSummaries,
+} from './summaryModel';
+
+const INSP_A = 'aaaaaaaa-0000-4000-8000-000000000001';
+const INSP_B = 'bbbbbbbb-0000-4000-8000-000000000002';
+
+const summary: InspectorImportSummary = {
+  at: '2026-11-29T10:00:00Z',
+  clouds: { flights: 6, merged: 1 },
+  flightLines: 6,
+  flights: [
+    { id: 'f-1', name: 'Flight 1', startedAt: '2026-11-20T08:00:00Z', durationS: 512 },
+    { id: 'f-2', name: 'Flight 2' },
+    { id: 'f-3', name: 'Flight 3', startedAt: '2026-11-20T09:30:00Z' },
+  ],
+  findings: { total: 95, unrated: 95, unplaced: 4, differ: 30 },
+  pictures: { original: 95, annotated: 95, thermal: 93 },
+  videos: { main: 9, thermal: 6, bytes: 3 * 1024 ** 3, missing: 1 },
+  leftOut: {
+    poisWithoutSnapshot: 13,
+    adjustedPictures: 95,
+    cameraFrames: 60,
+    thumbnails: 95,
+    invalidPoses: 1,
+  },
+};
+
+const space = (id: string, inspectionId: string, s?: InspectorImportSummary): Space => ({
+  id,
+  name: `Space ${id}`,
+  crs: { local: 'flyability' },
+  origin: [0, 0, 0],
+  source: { kind: 'flyability', inspectionId, ...(s ? { summary: s } : {}) },
+});
+
+const nothing = {
+  poisWithoutSnapshot: 0,
+  adjustedPictures: 0,
+  cameraFrames: 0,
+  thumbnails: 0,
+  invalidPoses: 0,
+};
+
+describe('summaryView', () => {
+  it('the summary of a job’s result lists clouds, flight lines, findings, pictures and videos per space', () => {
+    const v = summaryView({ ...space('s-a', INSP_A, summary), description: 'North tank' }, t);
+    expect(v.known).toBe(true);
+    expect(v.rows.map((r) => [r.kind, r.count, r.label])).toEqual([
+      ['clouds', 7, '7 point clouds'],
+      ['flightLines', 6, '6 flight lines'],
+      ['findings', 95, '95 findings'],
+      ['pictures', 283, '283 pictures'],
+      ['videos', 15, '15 videos'],
+    ]);
+    const by = Object.fromEntries(v.rows.map((r) => [r.kind, r]));
+    expect(by.pictures?.detail).toBe('95 original, 95 annotated, 93 thermal');
+    expect(by.videos?.detail).toBe('9 main camera, 6 thermal, 3.0 GB');
+    expect(by.clouds?.where).toBe(t('fly.summary.where.clouds'));
+    expect(by.findings?.where).toBe(t('fly.summary.where.findings'));
+    expect(v.description).toBe('North tank');
+  });
+
+  it('findings without a rating, without a point and at another distance are counted with where to set each', () => {
+    const v = summaryView(space('s-a', INSP_A, summary), t);
+    const findings = v.rows.find((r) => r.kind === 'findings');
+    expect(findings?.notes).toEqual([
+      t('fly.summary.unrated', { count: 95 }),
+      t('fly.summary.unplaced', { count: 4 }),
+      t('fly.summary.differ', { count: 30 }),
+    ]);
+    const clean = summaryView(
+      space('s-a', INSP_A, {
+        ...summary,
+        findings: { total: 3, unrated: 0, unplaced: 0, differ: 0 },
+      }),
+      t,
+    );
+    expect(clean.rows.find((r) => r.kind === 'findings')?.notes).toEqual([]);
+  });
+
+  it('what was left out is named with its count', () => {
+    const v = summaryView(space('s-a', INSP_A, summary), t);
+    expect(v.leftOut).toEqual([
+      '13 points of interest without a snapshot',
+      '95 adjusted pictures: they repeat the originals',
+      '60 camera frames: they repeat the originals',
+      '95 thumbnails',
+      '1 snapshot without a usable position: its finding has no place',
+      'No video was found for 1 flight',
+    ]);
+    expect(v.nothingLeftOut).toBe(false);
+  });
+
+  it('an import that brought no video says so, and has no videos line', () => {
+    const v = summaryView(space('s-a', INSP_A, { ...summary, videos: undefined }), t);
+    expect(v.rows.map((r) => r.kind)).not.toContain('videos');
+    expect(v.leftOut).toContain(t('fly.summary.noVideos'));
+  });
+
+  it('says that nothing was left out only when every count is zero and the videos came', () => {
+    const all = {
+      ...summary,
+      leftOut: nothing,
+      videos: { main: 2, thermal: 0, bytes: 10, missing: 0 },
+    };
+    expect(summaryView(space('s-a', INSP_A, all), t).nothingLeftOut).toBe(true);
+    expect(summaryView(space('s-a', INSP_A, all), t).leftOut).toEqual([]);
+    const noVideo = { ...all, videos: undefined };
+    expect(summaryView(space('s-a', INSP_A, noVideo), t).nothingLeftOut).toBe(false);
+  });
+
+  it('lists the flights with the date and duration the export has', () => {
+    const v = summaryView(space('s-a', INSP_A, summary), t);
+    expect(v.flights).toEqual(['Flight 1, 20 Nov 2026, 8:32', 'Flight 2', 'Flight 3, 20 Nov 2026']);
+    const none = summaryView(space('s-a', INSP_A, { ...summary, flights: undefined }), t);
+    expect(none.flights).toEqual([]);
+  });
+
+  it('the place of the point clouds does not name a merged one that did not arrive', () => {
+    const v = summaryView(
+      space('s-a', INSP_A, { ...summary, clouds: { flights: 2, merged: 0 } }),
+      t,
+    );
+    const clouds = v.rows.find((r) => r.kind === 'clouds');
+    expect(clouds?.count).toBe(2);
+    expect(clouds?.where).toBeNull();
+  });
+
+  it('the videos read as being prepared only while fewer of them are in the space than were brought', () => {
+    const s = space('s-a', INSP_A, summary);
+    expect(summaryView(s, t, { videoLayers: 3 }).videosPreparing).toBe(true);
+    expect(summaryView(s, t, { videoLayers: 15 }).videosPreparing).toBe(false);
+    // not counted: nothing is claimed
+    expect(summaryView(s, t).videosPreparing).toBe(false);
+    const noVideo = space('s-a', INSP_A, { ...summary, videos: undefined });
+    expect(summaryView(noVideo, t, { videoLayers: 0 }).videosPreparing).toBe(false);
+  });
+
+  it('an old project with no summary says only that nothing was recorded', () => {
+    const v = summaryView(space('s-a', INSP_A), t);
+    expect(v.known).toBe(false);
+    expect(v.rows).toEqual([]);
+    expect(v.leftOut).toEqual([]);
+    expect(v.flights).toEqual([]);
+    expect(v.nothingLeftOut).toBe(false);
+    expect(v.videosPreparing).toBe(false);
+  });
+
+  it('a summary this build cannot read counts as absent', () => {
+    const m = ProjectManifest.parse({
+      schema: 'aio.project/1',
+      id: 'p1',
+      name: 'Tank survey',
+      crs: { epsg: 32640 },
+      origin: [0, 0, 0],
+      captures: [],
+      severityModels: [],
+      classCatalogues: [],
+      layers: [],
+      spaces: [
+        {
+          ...space('s-a', INSP_A),
+          source: { kind: 'flyability', inspectionId: INSP_A, summary: { at: 'yesterday' } },
+        },
+      ],
+    });
+    const read = m.spaces?.[0];
+    if (!read) throw new Error('fixture');
+    expect(summaryView(read, t).known).toBe(false);
+    expect(hasImportSummary(read)).toBe(true);
+  });
+});
+
+describe('hasImportSummary', () => {
+  it('only a space that came from an Inspector import can have one', () => {
+    expect(hasImportSummary(space('s-a', INSP_A))).toBe(true);
+    // the project's own space has no source
+    expect(hasImportSummary({})).toBe(false);
+  });
+});
+
+describe('countsList', () => {
+  it('names what arrived in one line, leaving out what did not', () => {
+    expect(countsList(summary, t)).toBe(
+      '7 point clouds, 6 flight lines, 95 findings, 283 pictures, 15 videos',
+    );
+    const few: InspectorImportSummary = {
+      ...summary,
+      clouds: { flights: 0, merged: 1 },
+      flightLines: 0,
+      findings: { total: 1, unrated: 0, unplaced: 0, differ: 0 },
+      pictures: { original: 0, annotated: 0, thermal: 0 },
+      videos: undefined,
+    };
+    expect(countsList(few, t)).toBe('1 point cloud, 1 finding');
+  });
+
+  it('adds up the spaces of one export', () => {
+    const sum = sumSummaries([summary, { ...summary, videos: undefined }]);
+    expect(sum && countsList(sum, t)).toBe(
+      '14 point clouds, 12 flight lines, 190 findings, 566 pictures, 15 videos',
+    );
+    expect(sumSummaries([])).toBeNull();
+  });
+});
+
+describe('splitCount', () => {
+  it('parts the number from its words so the numbers can sit in one column', () => {
+    expect(splitCount('7 point clouds', 7)).toEqual({ number: '7', words: 'point clouds' });
+    // a language that does not lead with the number keeps its sentence whole
+    expect(splitCount('Nuages : 7', 7)).toEqual({ number: '', words: 'Nuages : 7' });
+  });
+});
+
+describe('spacesOfImport', () => {
+  const m = ProjectManifest.parse({
+    schema: 'aio.project/1',
+    id: 'p1',
+    name: 'Tank survey',
+    crs: { epsg: 32640 },
+    origin: [0, 0, 0],
+    captures: [],
+    severityModels: [],
+    classCatalogues: [],
+    layers: [],
+    spaces: [space('s-a', INSP_A), space('s-b', INSP_B), space('s-c', INSP_A)],
+  });
+
+  it('finds each inspection’s space: the one it was sent to, else the one that came from it', () => {
+    expect(spacesOfImport(m, { inspections: [{ id: INSP_A }, { id: INSP_B }] })).toEqual([
+      's-a',
+      's-b',
+    ]);
+    expect(
+      spacesOfImport(m, { inspections: [{ id: INSP_A }], spaces: { [INSP_A]: 's-c' } }),
+    ).toEqual(['s-c']);
+    expect(spacesOfImport(m, { inspections: [{ id: 'gone' }] })).toEqual([]);
+    expect(spacesOfImport(m, {})).toEqual([]);
+  });
+});
+
+describe('arrivalState', () => {
+  const started = '2026-11-29T09:55:00Z';
+  it('the counts of an import are its own: a summary older than the job is not shown as new', () => {
+    const fresh = space('s-a', INSP_A, summary);
+    expect(arrivalState(fresh, started, false)).toBe('fresh');
+    const old = space('s-a', INSP_A, { ...summary, at: '2026-11-01T10:00:00Z' });
+    // the manifest is still the one from before the import ended: wait for it
+    expect(arrivalState(old, started, false)).toBe('waiting');
+    expect(arrivalState(space('s-a', INSP_A), started, false)).toBe('waiting');
+    // read again and still none of this import: it ran on tools that record none
+    expect(arrivalState(space('s-a', INSP_A), started, true)).toBe('unknown');
+    expect(arrivalState(old, started, true)).toBe('unknown');
+    // a job without a start time: the summary on the space is taken
+    expect(arrivalState(fresh, undefined, false)).toBe('fresh');
+  });
+});
