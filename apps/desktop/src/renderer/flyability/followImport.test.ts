@@ -15,8 +15,12 @@ vi.mock('../builder/state', () => ({
   },
 }));
 
+// the stores that say a tool is open are most of the app: each test says what is open instead
+vi.mock('../spaces/spaceWork', () => ({ connectSpaceWork: () => () => undefined }));
+
 import { activeSpace, setActiveSpace } from '../spaces/activeSpace';
 import { activeSpaceOf, scopedManifest } from '../spaces/spaceModel';
+import { setSpaceBusyProbe } from '../spaces/switchGuard';
 import {
   connectFollowImport,
   followImport,
@@ -123,6 +127,7 @@ const flush = () => new Promise((r) => setTimeout(r, 0));
 beforeEach(() => {
   clearToasts();
   resetFollow();
+  setSpaceBusyProbe(null);
   h.state.importResult = null;
   jobs.setState({ jobs: [] });
   open(onlyA);
@@ -219,6 +224,184 @@ describe('after an Inspector import', () => {
     jobsChange([job('j-a', INSP_A, 'done')], onlyA);
     expect(shown().id).toBe(A.id);
     expect(notices()).toEqual([]);
+  });
+});
+
+describe('while a tool is open', () => {
+  const offer = () => toastQueue().find((x) => x.id === 'fly-import-space');
+
+  it('with a measuring tool open the space stays and the notice offers Show it', () => {
+    setSpaceBusyProbe(() => 'measure');
+    jobsChange([job('j-b', INSP_B, 'running')]);
+    jobsChange([job('j-b', INSP_B, 'done')], withB);
+    expect(shown()).toEqual({ id: A.id, layers: ['a1'] });
+    expect(notices()).toEqual(['Imported Space B.']);
+    expect(offer()?.action?.label).toBe('Show it');
+    // the offer waits for the person, who is at work
+    expect(offer()?.ttlMs).toBe(0);
+    offer()?.action?.run();
+    expect(shown()).toEqual({ id: B.id, layers: ['b1', 'b2'] });
+  });
+
+  it('every kind of open tool keeps the space', () => {
+    for (const busy of [
+      'annotate',
+      'move-point',
+      'position-edit',
+      'line-up',
+      'clean-up',
+    ] as const) {
+      clearToasts();
+      setSpaceBusyProbe(() => busy);
+      jobsChange([job(`j-${busy}`, INSP_B, 'running')]);
+      jobsChange([job(`j-${busy}`, INSP_B, 'done')], withB);
+      expect(shown().id).toBe(A.id);
+      expect(notices()).toEqual(['Imported Space B.']);
+    }
+  });
+
+  it('the offer is made once: a later follow says nothing more', () => {
+    setSpaceBusyProbe(() => 'measure');
+    jobsChange([job('j-b', INSP_B, 'running')]);
+    jobsChange([job('j-b', INSP_B, 'done')], withB);
+    clearToasts();
+    setSpaceBusyProbe(null);
+    followImport();
+    expect(shown().id).toBe(A.id);
+    expect(notices()).toEqual([]);
+  });
+
+  it('an import into the space on screen switches nothing and says so as before', () => {
+    workspace.getState().replaceManifest(withB);
+    setSpaceBusyProbe(() => 'measure');
+    jobsChange([job('j-a', INSP_A, 'running')]);
+    jobsChange([job('j-a', INSP_A, 'done')], withB);
+    expect(shown().id).toBe(A.id);
+    expect(notices()).toEqual(['Imported: now showing Space A. Switch spaces in the title bar.']);
+    expect(offer()?.action).toBeUndefined();
+  });
+
+  it('Show it does nothing once the space is gone or another project is open', () => {
+    setSpaceBusyProbe(() => 'measure');
+    jobsChange([job('j-b', INSP_B, 'running')]);
+    jobsChange([job('j-b', INSP_B, 'done')], withB);
+    const run = offer()?.action?.run;
+    workspace.getState().replaceManifest(onlyA);
+    run?.();
+    expect(activeSpace().getState().byProject.p1).toBe(A.id);
+    workspace.getState().replaceManifest(withB);
+    open(manifest([A, B], [cloud('a1', A.id), cloud('b1', B.id)], 'p-other'), 'E:/q');
+    run?.();
+    expect(activeSpace().getState().byProject.p1).toBe(A.id);
+    expect(activeSpace().getState().byProject['p-other']).toBeUndefined();
+  });
+});
+
+describe('the line main keeps', () => {
+  const line = (left: number, project = ROOT) => {
+    onLaneNotice({ project, state: 'line', left });
+  };
+
+  it('imports are left while main says its line holds one', () => {
+    expect(importsLeft(withB, [], ROOT, [], 1)).toBe(true);
+    expect(importsLeft(withB, [], ROOT, [], 0)).toBe(false);
+  });
+
+  it('a resume that waits switches once', () => {
+    // B converts; the stopped import of C was resumed in Processing and waits behind it. It has
+    // no row on the import card, and its job has ended once already
+    const start = manifest([A, pendB, pendC], [cloud('a1', A.id)]);
+    const first = manifest([A, B, pendC], [cloud('a1', A.id), cloud('b1', B.id)]);
+    const both = manifest([A, B, C], [cloud('a1', A.id), cloud('b1', B.id), cloud('c1', C.id)]);
+    const waitsC = job('j-c', INSP_C, 'interrupted');
+    workspace.getState().replaceManifest(start);
+    jobsChange([job('j-b', INSP_B, 'running'), waitsC]);
+    line(2);
+    jobsChange([job('j-b', INSP_B, 'done'), waitsC], first);
+    line(1);
+    expect(shown().id).toBe(A.id);
+    expect(notices()).toEqual([]);
+    jobsChange([job('j-b', INSP_B, 'done'), job('j-c', INSP_C, 'running')]);
+    jobsChange([job('j-b', INSP_B, 'done'), job('j-c', INSP_C, 'done')], both);
+    line(0);
+    expect(shown()).toEqual({ id: C.id, layers: ['c1'] });
+    expect(notices()).toEqual(['Imported: now showing Space C. Switch spaces in the title bar.']);
+  });
+
+  it('a line whose import card was closed switches once', () => {
+    // a folder of exports imported again: no space is made ahead, and the card's rows are gone
+    workspace.getState().replaceManifest(withB);
+    setActiveSpace('p1', B.id);
+    line(2);
+    jobsChange([job('j-b', INSP_B, 'running')]);
+    jobsChange([job('j-b', INSP_B, 'done')], withB);
+    line(1);
+    expect(notices()).toEqual([]);
+    jobsChange([job('j-a', INSP_A, 'running'), job('j-b', INSP_B, 'done')]);
+    jobsChange([job('j-a', INSP_A, 'done'), job('j-b', INSP_B, 'done')], withB);
+    expect(notices()).toEqual([]);
+    line(0);
+    expect(shown().id).toBe(A.id);
+    expect(notices()).toEqual(['Imported: now showing Space A. Switch spaces in the title bar.']);
+    // the end of the line is said once, and a second word of it shows nothing more
+    clearToasts();
+    line(0);
+    expect(notices()).toEqual([]);
+  });
+
+  it('the end of the line said before the job list changes loses nothing', () => {
+    line(1);
+    jobsChange([job('j-b', INSP_B, 'running')]);
+    line(0);
+    expect(shown().id).toBe(A.id);
+    jobsChange([job('j-b', INSP_B, 'done')], withB);
+    expect(shown().id).toBe(B.id);
+    expect(notices()).toEqual([NOTICE_B]);
+  });
+
+  it('the end of the line waits for the manifest to be read again', () => {
+    // the space was made ahead, so it is in the manifest before its layers are
+    workspace.getState().replaceManifest(manifest([A, pendB], [cloud('a1', A.id)]));
+    line(1);
+    jobsChange([job('j-b', INSP_B, 'running')]);
+    jobsChange([job('j-b', INSP_B, 'done')]);
+    line(0);
+    expect(shown().id).toBe(A.id);
+    expect(notices()).toEqual([]);
+    workspace.getState().replaceManifest(withB);
+    followImport();
+    expect(shown()).toEqual({ id: B.id, layers: ['b1', 'b2'] });
+    expect(notices()).toEqual([NOTICE_B]);
+  });
+
+  it('when the last import of the line fails, the last one imported shows at the end', () => {
+    workspace.getState().replaceManifest(withB);
+    line(2);
+    jobsChange([job('j-b', INSP_B, 'running')]);
+    jobsChange([job('j-b', INSP_B, 'done')], withB);
+    line(1);
+    jobsChange([job('j-a', INSP_A, 'running'), job('j-b', INSP_B, 'done')]);
+    jobsChange([job('j-a', INSP_A, 'failed'), job('j-b', INSP_B, 'done')]);
+    expect(shown().id).toBe(A.id);
+    line(0);
+    expect(shown().id).toBe(B.id);
+    expect(notices()).toEqual([NOTICE_B]);
+  });
+
+  it('the line of another project holds nothing back', () => {
+    line(3, 'E:/other');
+    jobsChange([job('j-b', INSP_B, 'running')]);
+    jobsChange([job('j-b', INSP_B, 'done')], withB);
+    expect(shown().id).toBe(B.id);
+  });
+
+  it('the line is kept by folder, whatever the slashes and the case', () => {
+    onLaneNotice({ project: 'e:\\P\\', state: 'line', left: 1 });
+    jobsChange([job('j-b', INSP_B, 'running')]);
+    jobsChange([job('j-b', INSP_B, 'done')], withB);
+    expect(shown().id).toBe(A.id);
+    line(0);
+    expect(shown().id).toBe(B.id);
   });
 });
 

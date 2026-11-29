@@ -2,7 +2,7 @@ import type { AioBridge, ImportItem, IpcEvent, JobRecord } from '@aio/schema';
 import { t, toast } from '@aio/ui';
 import { workspace } from '@aio/workspace';
 import { builder } from '../builder/state';
-import { followImport } from './followImport';
+import { followImport, lineEnded, noteLine } from './followImport';
 
 type LaneNotice = IpcEvent<'builder:inspectorQueue'>;
 type ChamberNotice = Exclude<LaneNotice, { state: 'tidied' | 'line' }>;
@@ -74,11 +74,17 @@ export function setSpacesReload(fn: (projectId: string) => Promise<void>): void 
 
 /** A notice from main: the open project's import card and spaces follow it. */
 export function onLaneNotice(n: LaneNotice): void {
-  // how many imports main's line still holds: no row changes with it (the follow reads it, T3)
-  if (n.state === 'line') return;
+  // how many imports main's line still holds, kept for whichever project it is: the follow reads
+  // it when that project is the open one. No row of the import card changes with it
+  if (n.state === 'line') noteLine(n.project, n.left);
   if (n.state === 'failed') sayFailed(n);
   const project = workspace.getState().project;
   if (!project || folderKey(project.root) !== folderKey(n.project)) return;
+  if (n.state === 'line') {
+    // the line has ended: the last import that finished shows now, once
+    if (n.left === 0) lineEnded();
+    return;
+  }
   if (n.state === 'tidied') {
     void reloadSpaces(project.id)
       // the empty space of a chamber that will not run is gone: the line may have ended with it
