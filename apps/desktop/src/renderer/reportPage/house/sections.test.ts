@@ -35,7 +35,7 @@ const manifest = ProjectManifest.parse({
   id: 'tower',
   name: 'Tower',
   customer: 'Client Co',
-  site: 'Dubai',
+  site: 'North yard',
   crs: { epsg: 32640 },
   origin: [0, 0, 0],
   captures: [{ id: 'c1', label: 'Survey', date: '2024-06-05' }],

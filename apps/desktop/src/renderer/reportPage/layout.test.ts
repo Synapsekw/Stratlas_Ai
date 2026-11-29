@@ -113,7 +113,7 @@ const row = (code: string): ReportRow => ({
 const model = (branding = resolveReportBranding(undefined, 'Quadrion AI')): ReportModel => ({
   title: 'Tower',
   customer: 'ACME',
-  site: 'Dubai',
+  site: 'North yard',
   branding,
   date: '2026-10-04',
   crs: 'EPSG:32640',
