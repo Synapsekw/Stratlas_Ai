@@ -120,16 +120,19 @@ export function ExportDialog() {
   const selected = useMeasure((s) => s.selected);
   const screenSpace = useMeasure((s) => s.space);
   const spaceScoped = useMeasure((s) => s.spaceScoped);
+  const spacesListed = useMeasure((s) => s.spacesListed);
   // one space on screen means one space here too: the measurements of the other spaces are theirs
   const mfile = useMemo(
     () =>
       spaceScoped && screenSpace !== null
         ? {
             ...whole,
-            measurements: whole.measurements.filter((m) => spaceOfMeasurement(m) === screenSpace),
+            measurements: whole.measurements.filter(
+              (m) => spaceOfMeasurement(m, spacesListed ?? undefined) === screenSpace,
+            ),
           }
         : whole,
-    [whole, spaceScoped, screenSpace],
+    [whole, spaceScoped, screenSpace, spacesListed],
   );
   const manifest = project?.manifest ?? null;
   // a space with its own frame exports its measurements only: the dialog opens on them

@@ -1130,10 +1130,11 @@ export async function buildSurveyData(
       })),
       outline: drawn.points.map((p) => [p[0], p[1]]),
       // made in a space with its own frame: its rows name that frame, not the project's CRS
-      ...(isLocalSpace(manifest, spaceOfMeasurement(m))
+      ...(isLocalSpace(manifest, spaceOfMeasurement(m, manifest))
         ? {
             frame: localFrameName(
-              spacesOf(manifest).find((s) => s.id === spaceOfMeasurement(m))?.name ?? manifest.name,
+              spacesOf(manifest).find((s) => s.id === spaceOfMeasurement(m, manifest))?.name ??
+                manifest.name,
             ),
           }
         : {}),

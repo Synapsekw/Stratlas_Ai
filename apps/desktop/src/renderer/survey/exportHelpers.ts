@@ -178,14 +178,14 @@ export function localExport(
   const named = (space: string): string =>
     spacesOf(manifest).find((s) => s.id === space)?.name ?? manifest.name;
   if ((c.what === 'measurements' || c.what === 'section') && c.measurements.length > 0) {
-    const spaces = [...new Set(c.measurements.map(spaceOfMeasurement))];
+    const spaces = [...new Set(c.measurements.map((m) => spaceOfMeasurement(m, manifest)))];
     const local = spaces.find((s) => isLocalSpace(manifest, s));
     return local === undefined ? null : { space: named(local), mixed: spaces.length > 1 };
   }
   if (c.layer !== undefined) {
     const layer = manifest.layers.find((l) => l.id === c.layer);
     return layer && isLocalFrame(manifest, layer)
-      ? { space: named(spaceOfLayer(layer)), mixed: false }
+      ? { space: named(spaceOfLayer(layer, manifest)), mixed: false }
       : null;
   }
   return c.screenSpace !== null && isLocalSpace(manifest, c.screenSpace)
