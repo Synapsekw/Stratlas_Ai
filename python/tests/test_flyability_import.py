@@ -364,6 +364,20 @@ def test_the_summary_counts_a_differing_finding_by_the_test_of_the_card():
     assert not _disagrees({})
 
 
+def test_a_flight_start_is_listed_only_when_the_export_has_one():
+    from aio_pipelines.flyability.pipeline import _started_at
+
+    assert _started_at(1732600000) == "2024-11-26T05:46:40Z"
+    # none is 0 in some exports: no start, as the picker reads it (scan.ts, `flightTimes`)
+    assert _started_at(0) is None
+    assert _started_at(None) is None
+    assert _started_at(-5) is None
+    # a number no calendar holds does not stop the import
+    assert _started_at(10**18) is None
+    assert _started_at(float("nan")) is None
+    assert _started_at(float("inf")) is None
+
+
 def test_reimport_keeps_unchanged_clouds(tmp_path, exports, monkeypatch):
     syn = exports()
     root = _project(tmp_path)

@@ -249,6 +249,21 @@ def new_space_name(manifest: dict[str, Any], name: str, folder: str | None) -> s
     return unique_space_name(name, space_names(manifest), folder)
 
 
+def _started_at(seconds: float | None) -> str | None:
+    """When a flight started, as the summary lists it, or None when the export has no start: the
+    rule of the picker (``flightTimes`` in packages/project/src/builder/flyability/scan.ts), which
+    takes a time above zero only (some exports write 0 for none). A number no calendar holds is no
+    start either, and never stops the import."""
+    from datetime import UTC, datetime
+
+    if seconds is None or not seconds > 0:
+        return None
+    try:
+        return datetime.fromtimestamp(int(seconds), UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    except (OverflowError, OSError, ValueError):
+        return None
+
+
 def _thermal_id(snapshot_id: str) -> str:
     return cap_id(f"{snapshot_id}-thermal")
 
@@ -292,14 +307,13 @@ def _summary(
     ``findings.differ`` counts the findings whose check says "disagrees": the point cloud lies
     nearer than the drone's distance reading. Most findings are "unchecked" (a shorter or missing
     reading proves nothing), so a zero here does not say the others were checked and agree."""
-    from datetime import UTC, datetime
-
     listed = []
     for f in flights[:1000]:
         entry: dict[str, Any] = {"id": f.id, "name": f.name}
-        if f.datetime_utc is not None:
-            entry["startedAt"] = datetime.fromtimestamp(f.datetime_utc, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-        if f.duration_s is not None:
+        started = _started_at(f.datetime_utc)
+        if started is not None:
+            entry["startedAt"] = started
+        if f.duration_s is not None and f.duration_s > 0:
             entry["durationS"] = f.duration_s
         listed.append(entry)
     snaps = [s for poi in insp.pois for s in poi.snapshots]
