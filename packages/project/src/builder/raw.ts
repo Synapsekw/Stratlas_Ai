@@ -21,6 +21,7 @@ import type {
   ProjectManifest,
   Vec3,
 } from '@aio/schema';
+import { DEFAULT_SPACE_ID, uniqueSpaceName } from '@aio/schema';
 import { open, copyFile, mkdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, join } from 'node:path';
 import { encodePng } from '../import/png';
@@ -194,6 +195,13 @@ export interface ImportDeps {
   holdInspections?: (root: string, inspections: readonly string[]) => Promise<() => void>;
   /** Why the installed processing tools cannot run `flyability.import` (too old), or null. */
   inspectorRefusal?: () => Promise<string | null>;
+  /**
+   * The space on screen (29 Nov 2026): every layer this import adds is put in it. Absent, `main`
+   * or a space the project does not list: the layers name no space. An Inspector export ignores
+   * it (each inspection has its own space); the layers its other queued jobs add are the app's to
+   * file (it knows when a job ends).
+   */
+  space?: string;
   /**
    * The survey day Add data chose for a cloud (absolute path to `YYYY-MM-DD`, null = not dated).
    * A chosen day goes to the conversion as `surveyDate`; the job files the layer under it.
@@ -394,8 +402,10 @@ interface PlannedInspectorJob {
 /**
  * The `flyability.import` jobs of the chosen inspections: one per export that holds any, each with
  * its own inspections (the selection's space names left out) and, for an inspection that has no
- * space yet but a name for one, the space made for it now under that name. The new spaces are
- * saved in one write before the first job starts, so no job is writing the manifest then.
+ * space yet but a name for one, the space made for it now under that name. A name another space
+ * of the project has is made distinct by the one rule (`uniqueSpaceName`: the export folder's
+ * name in brackets, then a number). The new spaces are saved in one write before the first job
+ * starts, so no job is writing the manifest then.
  */
 async function planInspectorJobs(
   root: string,
@@ -409,6 +419,8 @@ async function planInspectorJobs(
   const named = new Map<string, string>();
   /** The asset name each named inspection's export carries, as the job writes it. */
   const assets = new Map<string, string>();
+  /** The export folder's name of each named inspection: what tells two spaces of one name apart. */
+  const folders = new Map<string, string>();
   const planned: { path: string; root: string; ids: string[] }[] = [];
   for (const path of paths) {
     for (const exp of inspectorRoots.get(path) ?? []) {
@@ -421,6 +433,7 @@ async function planInspectorJobs(
         const name = wanted.get(id)?.space?.trim() ?? '';
         if (name === '') continue;
         named.set(id, name);
+        folders.set(id, basename(exp));
         asset ??= await assetNameOf(exp);
         if (asset) assets.set(id, asset);
       }
@@ -436,6 +449,7 @@ async function planInspectorJobs(
     const saved = await updateManifestFile(root, (fresh) => {
       const spaces = [...(fresh.spaces ?? [])];
       const taken = new Set([...spaces.map((s) => s.id), ...fresh.layers.map((l) => l.id)]);
+      const names = spaces.map((s) => s.name);
       let added = false;
       for (const [id, name] of named) {
         if (spaces.some((s) => s.source?.kind === 'flyability' && s.source.inspectionId === id))
@@ -443,9 +457,11 @@ async function planInspectorJobs(
         const sid = uniqueId(`fly-${id.slice(0, 8)}`, (x) => taken.has(x));
         const asset = assets.get(id);
         taken.add(sid);
+        const unique = uniqueSpaceName(name, names, folders.get(id));
+        names.push(unique);
         spaces.push({
           id: sid,
-          name,
+          name: unique,
           crs: { local: 'flyability' },
           origin: [0, 0, 0],
           source: {
@@ -467,7 +483,12 @@ async function planInspectorJobs(
   for (const p of planned) {
     const inspections = p.ids.map((id) => {
       const pick = wanted.get(id);
-      return pick?.flights ? { id, flights: pick.flights } : { id };
+      return {
+        id,
+        ...(pick?.flights ? { flights: pick.flights } : {}),
+        // the videos are brought unless the person left them out
+        ...(pick?.videos === false ? { videos: false } : {}),
+      };
     });
     const spaces = Object.fromEntries(
       p.ids.flatMap((id) => {
@@ -494,6 +515,13 @@ export async function importRawFiles(
   // the manifest as it was read, left untouched: what `m` holds beyond it is what this import added
   const atStart = await readManifestFile(root);
   const m = structuredClone(atStart);
+  /** The space on screen, when the project lists it: every layer this import adds goes into it. */
+  const space =
+    deps.space !== undefined &&
+    deps.space !== DEFAULT_SPACE_ID &&
+    (atStart.spaces ?? []).some((sp) => sp.id === deps.space)
+      ? deps.space
+      : undefined;
   // no EPSG code (a local Flyability Inspector frame, or a WKT crs): only an export comes in
   const local = !('epsg' in m.crs);
   const epsg = 'epsg' in m.crs ? m.crs.epsg : 0;
@@ -634,7 +662,11 @@ export async function importRawFiles(
           // the walk becomes a layer at once, in its own turn (the stitch took minutes)
           try {
             const filed = await updateManifestFile(root, (fresh) => {
-              const added = missingWalkLayers([r.walk], fresh, () => NO_WALK_FILES);
+              const added = missingWalkLayers([r.walk], fresh, () => NO_WALK_FILES).map((l) =>
+                space !== undefined && (fresh.spaces ?? []).some((sp) => sp.id === space)
+                  ? { ...l, space }
+                  : l,
+              );
               return {
                 manifest:
                   added.length > 0 ? { ...fresh, layers: [...fresh.layers, ...added] } : null,
@@ -1296,6 +1328,10 @@ export async function importRawFiles(
     });
     for (const r of photoRows) r.layerId = id;
     photosLayerId = id;
+  }
+  if (space !== undefined) {
+    const had = new Set(atStart.layers.map((l) => l.id));
+    m.layers = m.layers.map((l) => (had.has(l.id) || l.space !== undefined ? l : { ...l, space }));
   }
   const placed = items.filter((i) => i.status === 'imported' && i.heightSource);
   // a datum the person set at this import becomes the project's, so later imports agree

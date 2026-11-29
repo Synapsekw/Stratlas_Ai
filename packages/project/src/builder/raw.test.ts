@@ -1906,6 +1906,172 @@ describe('GLB georeference on import (engineering model 5.6)', () => {
     expect(started.map((p) => p.src)).toEqual([await realpath(real)]);
   });
 
+  it('a second space of the same name gets a distinct name', async () => {
+    const root = await project();
+    const m = await readManifestFile(root);
+    // the project already holds a space of that name, made for another inspection
+    await writeManifestFile(root, {
+      ...m,
+      spaces: [
+        {
+          id: 'fly-old',
+          name: 'Tank 1',
+          crs: { local: 'flyability' },
+          origin: [0, 0, 0],
+          source: { kind: 'flyability', inspectionId: 'another-inspection' },
+        },
+      ],
+    });
+    const b = await writeInspectorFixture(join(dir, 'export-b'));
+    const c = await writeInspectorFixture(join(dir, 'Tank 1'), { seed: 1 });
+    const d = await writeInspectorFixture(join(dir, 'export-d'), { seed: 2 });
+    const jobs: PipelineJobs = {
+      available: () => Promise.resolve(true),
+      start: () => Promise.resolve({ waiting: true }),
+    };
+    await importRawFiles(
+      root,
+      [join(dir, 'export-b'), join(dir, 'Tank 1'), join(dir, 'export-d')],
+      {
+        ...deps({ jobs }),
+        inspector: {
+          inspections: [
+            { id: b.inspectionId, space: 'Tank 1' },
+            // its folder has the taken name too, so only a number tells it apart
+            { id: c.inspectionId, space: ' tank 1 ' },
+            { id: d.inspectionId, space: 'Tank 2' },
+          ],
+        },
+      },
+    );
+    const spaces = (await readManifestFile(root)).spaces ?? [];
+    expect(spaces.map((s) => s.name)).toEqual([
+      'Tank 1',
+      'Tank 1 (export-b)',
+      'tank 1 (2)',
+      'Tank 2',
+    ]);
+    // the same export again goes back into its space under the name it has
+    await importRawFiles(root, [join(dir, 'export-b')], {
+      ...deps({ jobs }),
+      inspector: { inspections: [{ id: b.inspectionId, space: 'Tank 1' }] },
+    });
+    expect((await readManifestFile(root)).spaces?.map((s) => s.name)).toEqual(
+      spaces.map((s) => s.name),
+    );
+  });
+
+  it('an inspection whose videos were left out says so to its job', async () => {
+    const root = await project();
+    const exp = join(dir, 'export');
+    const ids = await writeInspectorFixture(exp);
+    const started: Record<string, unknown>[] = [];
+    const jobs: PipelineJobs = {
+      available: () => Promise.resolve(true),
+      start: (_m, params) => {
+        started.push(params);
+        return Promise.resolve({ jobId: 'job-v' });
+      },
+    };
+    await importRawFiles(root, [exp], {
+      ...deps({ jobs }),
+      inspector: { inspections: [{ id: ids.inspectionId, videos: false }] },
+    });
+    expect(started[0]?.inspections).toEqual([{ id: ids.inspectionId, videos: false }]);
+    // videos wanted (or not said): the job is told nothing, and brings them
+    started.length = 0;
+    await importRawFiles(root, [exp], {
+      ...deps({ jobs }),
+      inspector: { inspections: [{ id: ids.inspectionId, videos: true }] },
+    });
+    expect(started[0]?.inspections).toEqual([{ id: ids.inspectionId }]);
+  });
+
+  it('a folder inside an export is handed to the job as the export', async () => {
+    const root = await project();
+    const exp = join(dir, 'export');
+    const ids = await writeInspectorFixture(exp);
+    const started: Record<string, unknown>[] = [];
+    const jobs: PipelineJobs = {
+      available: () => Promise.resolve(true),
+      start: (_m, params) => {
+        started.push(params);
+        return Promise.resolve({ jobId: 'job-i' });
+      },
+    };
+    const inside = join(exp, 'inspections');
+    // dropped without a choice: asked about as an export, never read file by file
+    const ask = await importRawFiles(root, [inside], deps({ jobs }));
+    expect(ask.items).toEqual([
+      expect.objectContaining({ kind: 'flyability', status: 'skipped', message: INSPECTOR_CHOOSE }),
+    ]);
+    await importRawFiles(root, [inside], {
+      ...deps({ jobs }),
+      inspector: { inspections: [{ id: ids.inspectionId }] },
+    });
+    expect(started.map((p) => p.src)).toEqual([await realpath(exp)]);
+  });
+
+  describe('the space on screen', () => {
+    const withSpace = async (): Promise<string> => {
+      const root = await project();
+      const m = await readManifestFile(root);
+      await writeManifestFile(root, {
+        ...m,
+        spaces: [{ id: 'hall', name: 'Hall', crs: m.crs, origin: m.origin }],
+      });
+      return root;
+    };
+    const photo = async (name: string): Promise<string> => {
+      const file = join(dir, name);
+      await writeFile(
+        file,
+        withExif({
+          make: 'SONY',
+          dateTimeOriginal: '2019:01:24 11:45:58',
+          focal35: 200,
+          width: 800,
+          height: 600,
+          lat: 29.0276,
+          lon: 48.1352,
+          alt: 140,
+        }),
+      );
+      return file;
+    };
+
+    it('every layer an import adds is put in it, and the layers it had stay where they were', async () => {
+      const root = await withSpace();
+      await writeFile(join(dir, 'old.glb'), glb());
+      await importRawFiles(root, [join(dir, 'old.glb')], deps());
+      await writeFile(join(dir, 'flare.glb'), glb());
+      const r = await importRawFiles(
+        root,
+        [await photo('a.JPG'), join(dir, 'flare.glb')],
+        deps({ space: 'hall' }),
+      );
+      const spaces = Object.fromEntries(r.manifest.layers.map((l) => [l.id, l.space]));
+      expect(spaces).toEqual({
+        'mesh-old': undefined,
+        'mesh-flare': 'hall',
+        'photos-2019-01-24': 'hall',
+      });
+    });
+
+    it('main, no space, or a space the project does not list leaves the layers outside the spaces', async () => {
+      const root = await withSpace();
+      let n = 0;
+      for (const space of ['main', 'gone', undefined]) {
+        const r = await importRawFiles(
+          root,
+          [await photo(`p${String(n++)}.JPG`)],
+          deps(space === undefined ? {} : { space }),
+        );
+        expect(r.manifest.layers.every((l) => l.space === undefined)).toBe(true);
+      }
+    });
+  });
+
   it('a folder of data with an export deep inside is not taken for an Inspector export', async () => {
     const root = await project();
     const survey = join(dir, 'Survey');
