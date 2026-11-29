@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import type { Issue, ProjectManifest } from '@aio/schema';
-import { actionsFor, makeActionCtx, type MenuTarget } from '@aio/ui';
+import { actionsFor, clearToasts, makeActionCtx, toastQueue, type MenuTarget } from '@aio/ui';
 import { workspace } from '@aio/workspace';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -9,15 +9,20 @@ const go = vi.hoisted(() => vi.fn());
 const space = vi.hoisted(() => vi.fn());
 const stageMode = vi.hoisted(() => ({ mode: '3d', set: vi.fn() }));
 const flag = vi.hoisted(() => ({ on: true }));
+const onScreen = vi.hoisted(() => ({ id: 'main' }));
 vi.mock('../../placement', () => ({ offerPlacement: place }));
 vi.mock('../../shell', () => ({
   shell: { getState: () => ({ go, stageMode: stageMode.mode, setStageMode: stageMode.set }) },
 }));
 vi.mock('../../flyability/flag', () => ({ isInspectorUiOn: () => flag.on }));
-vi.mock('../../spaces/activeSpace', () => ({ setActiveSpace: space }));
+vi.mock('../../spaces/activeSpace', () => ({
+  setActiveSpace: space,
+  activeSpaceNow: () => onScreen.id,
+}));
 
 const { registerFindingActions } = await import('./findingActions');
 const { moveSession, cancelMovePoint } = await import('../../flyability/movePoint');
+const { setSpaceBusyProbe } = await import('../../spaces/switchGuard');
 
 const manifest = {
   captures: [],
@@ -69,6 +74,11 @@ beforeEach(() => {
   flag.on = true;
   stageMode.mode = '3d';
   stageMode.set.mockReset();
+  go.mockReset();
+  space.mockReset();
+  onScreen.id = 'main';
+  setSpaceBusyProbe(null);
+  clearToasts();
   off = registerFindingActions();
   workspace.getState().openProject({ id: 'p1', root: '/p1', manifest }, [cloud, plain, imported]);
 });
@@ -100,9 +110,42 @@ describe('finding actions', () => {
     list.find((i) => i.id === 'finding.movePoint')?.run();
     expect(moveSession.getState().issueId).toBe('pc');
     expect(go).toHaveBeenCalledWith('scene');
-    expect(space).toHaveBeenCalledWith('p1', 'main');
+    // the finding is in the space on screen: nothing to switch
+    expect(space).not.toHaveBeenCalled();
     list.find((i) => i.id === 'issue.placeOnModel')?.run();
     expect(place).toHaveBeenCalledWith(['pc'], 'menu');
+  });
+
+  it('Move point on a finding of another space shows that space first', () => {
+    onScreen.id = 'fly-other';
+    items('pc')
+      .find((i) => i.id === 'finding.movePoint')
+      ?.run();
+    expect(space).toHaveBeenCalledWith('p1', 'main');
+    expect(moveSession.getState().issueId).toBe('pc');
+  });
+
+  it('with a tool open, Move point on a finding of another space waits and says why', () => {
+    onScreen.id = 'fly-other';
+    setSpaceBusyProbe(() => 'measure');
+    items('pc')
+      .find((i) => i.id === 'finding.movePoint')
+      ?.run();
+    expect(space).not.toHaveBeenCalled();
+    expect(go).not.toHaveBeenCalled();
+    expect(moveSession.getState().issueId).toBeNull();
+    expect(toastQueue().map((x) => x.message)).toEqual([
+      'A tool is open in this space. Finish or close it, then switch space.',
+    ]);
+  });
+
+  it('with a tool open, Move point on a finding of the space on screen starts as before', () => {
+    setSpaceBusyProbe(() => 'measure');
+    items('pc')
+      .find((i) => i.id === 'finding.movePoint')
+      ?.run();
+    expect(moveSession.getState().issueId).toBe('pc');
+    expect(toastQueue()).toEqual([]);
   });
 
   it('with the inspector UI off, Move point is offered only on an imported finding', () => {
