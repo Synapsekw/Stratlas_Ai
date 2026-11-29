@@ -259,6 +259,84 @@ def test_merge_keeps_edits_and_missing(tmp_path: Path) -> None:
     assert counts == {"added": 1, "refreshed": 1, "kept_edited": 1, "kept_missing": 2}
 
 
+def _thermal(photo: str) -> dict:
+    return {
+        "on": "image",
+        "layer": "photos",
+        "photo": photo,
+        "geom": {"type": "box", "x": 0, "y": 0, "w": 8, "h": 6},
+    }
+
+
+def test_merge_brings_an_edited_finding_the_thermal_picture_and_the_fresh_check(tmp_path: Path) -> None:
+    _, _, _, issues = _issues(tmp_path)
+    p1 = issues[0]
+    snap = p1["external"]["snapshots"][0]
+    fresh = copy.deepcopy(p1)
+    fresh["sightings"].append(_thermal(f"{snap}-thermal"))
+    fresh["external"].update({"wallDistanceM": 1.5, "hitDistanceM": 4.8, "locationCheck": "unchecked"})
+    # saved by an import before this round, then edited by a person: no thermal picture, and a
+    # check made by the old rule (a point farther away than the reading was "disagrees")
+    saved = copy.deepcopy(p1)
+    saved["title"] = "Crack, rated by the inspector"
+    saved["severity"] = 3
+    saved["updatedAt"] = "2026-11-01T09:00:00Z"
+    saved["external"].update({"wallDistanceM": 1.5, "hitDistanceM": 4.8, "locationCheck": "disagrees"})
+    saved["external"]["kept"] = "a key this build does not know"
+    mine = {"on": "image", "layer": "photos", "photo": "own", "geom": {"type": "point", "x": 1, "y": 2}}
+    saved["sightings"].append(mine)
+    before = copy.deepcopy(saved)
+    merged, counts = merge_issues([saved], [fresh], thermal={f"{snap}-thermal"})
+    (kept,) = merged
+    assert counts["kept_edited"] == 1
+    # every edit the person made stays
+    assert (kept["title"], kept["severity"], kept["updatedAt"]) == (before["title"], 3, before["updatedAt"])
+    assert kept["sightings"][: len(before["sightings"])] == before["sightings"]
+    # the thermal picture arrives, once
+    assert kept["sightings"][len(before["sightings"]) :] == [_thermal(f"{snap}-thermal")]
+    # the check is the fresh one; what else the finding records stays
+    assert kept["external"]["locationCheck"] == "unchecked"
+    assert kept["external"]["kept"] == "a key this build does not know"
+    assert {k: v for k, v in kept["external"].items() if k != "locationCheck"} == {
+        k: v for k, v in before["external"].items() if k != "locationCheck"
+    }
+    # the saved issue itself is not changed in place
+    assert saved == before
+    # a second import adds nothing more
+    again, _ = merge_issues([kept], [fresh], thermal={f"{snap}-thermal"})
+    assert again == [kept]
+
+
+def test_merge_leaves_the_place_of_a_finding_moved_by_hand(tmp_path: Path) -> None:
+    _, _, _, issues = _issues(tmp_path)
+    p1 = issues[0]
+    snap = p1["external"]["snapshots"][0]
+    fresh = copy.deepcopy(p1)
+    fresh["sightings"].append(_thermal(f"{snap}-thermal"))
+    fresh["external"].update({"wallDistanceM": 1.5, "hitDistanceM": 1.4, "locationCheck": "agrees"})
+    moved = copy.deepcopy(p1)
+    moved["updatedAt"] = "2026-11-01T09:00:00Z"
+    moved["external"].update({"wallDistanceM": 1.5, "hitDistanceM": None, "locationCheck": "moved"})
+    merged, _ = merge_issues([moved], [fresh], thermal={f"{snap}-thermal"})
+    (kept,) = merged
+    # the person placed it: the import's check says nothing of that place
+    assert kept["external"] == moved["external"]
+    # the picture is no matter of place and arrives all the same
+    assert kept["sightings"] == [*moved["sightings"], _thermal(f"{snap}-thermal")]
+
+
+def test_merge_adds_no_other_picture_to_an_edited_finding(tmp_path: Path) -> None:
+    _, _, _, issues = _issues(tmp_path)
+    p1 = issues[0]
+    # a person deleted a sighting of the original picture: an import does not bring it back
+    saved = copy.deepcopy(p1)
+    saved["updatedAt"] = "2026-11-01T09:00:00Z"
+    dropped = next(s for s in saved["sightings"] if s["on"] == "image")
+    saved["sightings"].remove(dropped)
+    merged, _ = merge_issues([saved], [copy.deepcopy(p1)], thermal=set())
+    assert merged[0]["sightings"] == saved["sightings"]
+
+
 def _human(i: str, **kw) -> dict:
     base = {
         "id": i, "code": "F01", "classId": "finding", "severityModelId": "m", "severity": 1,

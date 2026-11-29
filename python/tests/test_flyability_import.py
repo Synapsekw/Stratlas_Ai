@@ -313,6 +313,57 @@ def test_reimport_keeps_edits(tmp_path, exports):
     assert codes == sorted(set(codes))  # no code handed out twice
 
 
+def test_reimport_brings_an_edited_older_finding_the_thermal_picture_and_the_fresh_check(tmp_path, exports):
+    syn = exports()
+    root = _project(tmp_path)
+    _run(root, _params(syn))
+    path = root / "issues.json"
+    doc = json.loads(path.read_text("utf-8"))
+    fresh = {i["id"]: copy.deepcopy(i) for i in doc["issues"]}
+    # as saved by an import before this round, then edited: no thermal picture, and every check
+    # made by the old rule
+    for i in doc["issues"]:
+        i["sightings"] = [s for s in i["sightings"] if not s.get("photo", "").endswith("-thermal")]
+        i["external"]["locationCheck"] = "disagrees"
+        i["title"] = f"Edited {i['code']}"
+        i["updatedAt"] = "2027-01-01T00:00:00Z"
+    path.write_text(json.dumps(doc), "utf-8")
+    out = _run(root, _params(syn), job_id="j2")
+    assert out["findings"]["kept_edited"] == 3
+    again = {i["id"]: i for i in _issues(root)}
+    for fid, was in fresh.items():
+        now = again[fid]
+        assert now["title"].startswith("Edited ") and now["updatedAt"] == "2027-01-01T00:00:00Z"
+        # the same pictures as a fresh import, the thermal ones last
+        assert sorted(s.get("photo", "") for s in now["sightings"]) == sorted(
+            s.get("photo", "") for s in was["sightings"]
+        )
+        assert now["external"] == was["external"]
+    # the summary counts what the cards show: one finding whose cloud lies nearer than the reading
+    (space,) = _manifest(root)["spaces"]
+    assert space["source"]["summary"]["findings"]["differ"] == 1
+
+
+def test_the_summary_counts_a_differing_finding_by_the_test_of_the_card():
+    from aio_pipelines.flyability.pipeline import _disagrees
+
+    def finding(check, wall, hit):
+        return {"external": {"locationCheck": check, "wallDistanceM": wall, "hitDistanceM": hit}}
+
+    # as the card marks it (apps/desktop/src/renderer/flyability/locationCheck.ts): the cloud
+    # lies nearer than the reading, or the check says so and a distance is missing
+    assert _disagrees(finding("disagrees", 3.1, 0.6))
+    assert _disagrees(finding("disagrees", None, None))
+    assert _disagrees(finding("disagrees", 3.1, None))
+    # marked by the rule before this round with the cloud farther away: the card reads it plain
+    assert not _disagrees(finding("disagrees", 1.5, 4.8))
+    assert not _disagrees(finding("disagrees", 2.0, 2.0))
+    assert not _disagrees(finding("agrees", 3.1, 3.2))
+    assert not _disagrees(finding("unchecked", 1.5, 4.8))
+    assert not _disagrees(finding("moved", 3.1, 0.6))
+    assert not _disagrees({})
+
+
 def test_reimport_keeps_unchanged_clouds(tmp_path, exports, monkeypatch):
     syn = exports()
     root = _project(tmp_path)

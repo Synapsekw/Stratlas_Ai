@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import math
 import re
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -275,12 +276,47 @@ def _untouched(i: dict[str, Any]) -> bool:
     return i.get("source") == "import" and i.get("updatedAt") == i.get("createdAt")
 
 
-def merge_issues(existing: list[dict], imported: list[dict]) -> tuple[list[dict], dict[str, int]]:
+#: What the location check records on a finding; a finding a person moved keeps its own.
+_CHECK_KEYS = ("wallDistanceM", "hitDistanceM", "locationCheck")
+
+
+def _refresh_edited(saved: dict, fresh: dict, thermal: Collection[str]) -> dict:
+    """A finding a person edited, as it is kept over a later import: every edit stays (its title,
+    rating, status, note, its sightings and their order, ``updatedAt``), and two things the import
+    alone knows are brought up to date. The thermal original of each snapshot (``thermal``: their
+    photo ids) is appended as a sighting when the finding has none of it, so a finding edited
+    before the thermal pictures arrived shows them too; no other picture is added, since a
+    sighting a person deleted stays deleted. The location check (the two distances and the
+    verdict) is the fresh one, so the finding is not left on the rule of an older import; a
+    finding moved by hand keeps its own, because the check says nothing of the place it has now.
+    The saved issue is not changed in place."""
+    out = saved
+    have = {s.get("photo") for s in saved.get("sightings") or [] if isinstance(s, dict)}
+    more = [
+        s
+        for s in fresh.get("sightings") or []
+        if isinstance(s, dict) and s.get("on") == "image" and s.get("photo") in thermal
+        if s.get("photo") not in have
+    ]
+    if more:
+        out = {**out, "sightings": [*saved["sightings"], *more]}
+    ext, new = saved.get("external"), fresh.get("external")
+    if isinstance(ext, dict) and isinstance(new, dict) and ext.get("locationCheck") != "moved":
+        checked = {**ext, **{k: new[k] for k in _CHECK_KEYS if k in new}}
+        if checked != ext:
+            out = {**out, "external": checked}
+    return out
+
+
+def merge_issues(
+    existing: list[dict], imported: list[dict], thermal: Collection[str] = ()
+) -> tuple[list[dict], dict[str, int]]:
     """Merge a fresh import into the saved issues by id, keeping every edit and every saved issue.
 
     The imported issues in import order, each replaced by the saved issue with the same id unless
     that one is an untouched import; then every saved issue the import does not have, in saved
-    order. A repeated saved id keeps the first position with the last content (as a JS Map does).
+    order. A kept edited finding still gets the thermal pictures it lacks (``thermal``: the photo
+    ids of the thermal originals) and the fresh location check (``_refresh_edited``). A repeated saved id keeps the first position with the last content (as a JS Map does).
     Saved entries that fail a structural check of the `Issue` shape are dropped, as `keep.ts`
     drops entries failing `Issue.safeParse`; the one difference is that zod strips unknown keys
     from a kept entry and this keeps them as they are.
@@ -301,7 +337,7 @@ def merge_issues(existing: list[dict], imported: list[dict]) -> tuple[list[dict]
             out.append(i)
         else:
             counts["kept_edited"] += 1
-            out.append(s)
+            out.append(_refresh_edited(s, i, thermal))
     ids = {i["id"] for i in imported}
     for sid, s in saved.items():
         if sid not in ids:

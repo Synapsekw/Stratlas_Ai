@@ -254,9 +254,18 @@ def _thermal_id(snapshot_id: str) -> str:
 
 
 def _disagrees(issue: dict[str, Any]) -> bool:
-    """A finding whose point lies at another distance than the drone's own reading."""
+    """A finding the card marks as not matching the point cloud, by the card's own test
+    (``locationLine`` in apps/desktop/src/renderer/flyability/locationCheck.ts): the check says
+    "disagrees" and the cloud lies nearer than the drone's reading, or a distance is missing. One
+    marked by the rule of an older import with the cloud farther away reads plain on the card and
+    is not counted."""
     ext = issue.get("external")
-    return isinstance(ext, dict) and ext.get("locationCheck") == "disagrees"
+    if not isinstance(ext, dict) or ext.get("locationCheck") != "disagrees":
+        return False
+    wall, hit = ext.get("wallDistanceM"), ext.get("hitDistanceM")
+    if not isinstance(wall, (int, float)) or not isinstance(hit, (int, float)):
+        return True
+    return hit < wall
 
 
 def _is_finding(issue: dict[str, Any]) -> bool:
@@ -732,6 +741,7 @@ class FlyabilityImport:
             located = ctx.outputs("locate")["spaces"]
             now = now_iso()
             imported: list[dict[str, Any]] = []
+            thermal: list[str] = []
             skipped = int(ctx.outputs("read").get("skipped") or 0)
             for sp, insp, _ in sel:
                 loc = located.get(insp.id, {})
@@ -772,8 +782,10 @@ class FlyabilityImport:
                                 "geom": {"type": "box", "x": 0, "y": 0, "w": size[0], "h": size[1]},
                             }
                         )
+                        thermal.append(_thermal_id(s.id))
                     imported.append(issue)
-            atomic_write_json(ctx.stage("issues-imported.json"), {"issues": imported})
+            # the thermal pictures by photo id: a finding kept with a person's edits gets them too
+            atomic_write_json(ctx.stage("issues-imported.json"), {"issues": imported, "thermal": thermal})
             checks = [i["external"]["locationCheck"] for i in imported]
             return {
                 "imported": len(imported),
@@ -914,9 +926,10 @@ class FlyabilityImport:
                     atomic_write_json(rpath, {"schema": CLOUD_RECORD, "clouds": recs}, indent=2)
                 # issues: every edit and every issue the import does not make are kept
                 ipath, current, doc = _read_issues(ctx.project, with_doc=True)
-                imported = json.loads(ctx.stage("issues-imported.json").read_text("utf-8"))["issues"]
+                staged = json.loads(ctx.stage("issues-imported.json").read_text("utf-8"))
+                imported = staged["issues"]
                 _settle_codes(current, imported)
-                issues, counts = merge_issues(current, imported)
+                issues, counts = merge_issues(current, imported, set(staged.get("thermal") or []))
                 # earlier findings of this inspection the export no longer has (never other issues)
                 mine = {
                     layer.get("id")
