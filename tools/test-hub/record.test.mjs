@@ -491,6 +491,51 @@ describe('a verdict given in chat', () => {
     expect(validateLedger(ledger)).toEqual([]);
   });
 
+  it('does not approve over an open fix item whose step passed only on the failing build', async () => {
+    const { root, privateDir } = place('chat-open-fix');
+    await record({ exported: listing(), privateDir, root, commits: noCommits });
+    // the same run, on the same build: he answers the failed step again, and it works now
+    const again = listing();
+    const answers = again.collections[`runs/${FIRST}/steps`];
+    Object.assign(answers.find((doc) => doc.id === 'sr-import-one').data, {
+      s: 'pass',
+      c: '',
+      t: '2026-11-29T11:00:00Z',
+      assets: [],
+    });
+    await record({ exported: again, privateDir, root, commits: noCommits });
+    const before = readFileSync(ledgerPath(root), 'utf8');
+    expect(JSON.parse(before).fixes).toMatchObject([{ step: 'sr-import-one', closedOn: null }]);
+
+    const options = { root, section: 'sample-rooms', build: 'fbe83c150' };
+    const refusal = await approve(options).catch((error) => error.message);
+    expect(refusal).toMatch(/sr-import-one \(failed on build fbe83c150\)/);
+    expect(refusal).toMatch(/open fix item/);
+    expect(refusal).toMatch(/--not-run/);
+    expect(refusal).toMatch(/nothing was recorded/);
+    // a later build by name does not help either: the ledger holds no pass on it
+    await expect(approve({ ...options, build: '0a1b2c3d4' })).rejects.toThrow(/open fix item/);
+    // nor does his word that it was skipped: the item is closed by a pass, or left as not run
+    await expect(approve({ ...options, skipped: ['sr-import-one'] })).rejects.toThrow(
+      /open fix item/,
+    );
+    expect(readFileSync(ledgerPath(root), 'utf8')).toBe(before);
+    expect(readJson(sectionFile(root)).state).toBe('ready');
+
+    const { verdict } = await approve({ ...options, notRun: ['sr-import-one'] });
+    expect(verdict.notRun).toEqual(['sr-import-one']);
+    expect(readLedger(root, 'sample-rooms').fixes[0].closedOn).toBe(null);
+  });
+
+  it('approves once the step passed on a later build and the item is closed', async () => {
+    const { root, privateDir } = place('chat-closed-fix');
+    await record({ exported: listing(), privateDir, root, commits: noCommits });
+    await record({ exported: laterListing(), privateDir, root, commits: noCommits });
+    expect(readLedger(root, 'sample-rooms').fixes[0].closedOn).toBe('2026-11-30');
+    const { verdict } = await approve({ root, section: 'sample-rooms', build: '0a1b2c3d4' });
+    expect(verdict.passed).toContain('sr-import-one');
+  });
+
   it('refuses a section still building, an unknown section, an unknown step and no build', async () => {
     const building = place('chat-building', 'building');
     const versions = { app: '0.32.0', pack: '0.36.0' };

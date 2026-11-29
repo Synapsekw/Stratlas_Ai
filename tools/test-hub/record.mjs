@@ -18,7 +18,8 @@
 //       A verdict given in chat, recorded the same way (`via: chat`): every step is listed as
 //       passed, skipped or not run, and the section's `state` goes to `approved`. Ids are
 //       separated by commas. A step whose last answer is a fail stands in the way until it
-//       passes on the page, or is named in --not-run.
+//       passes on the page, or is named in --not-run. So does an open fix item: a step that
+//       failed and has passed only on the build it failed on has not been seen with its fix.
 //
 //   --root <folder>   work on another checkout (the tests use a temporary copy)
 //
@@ -457,6 +458,15 @@ export async function approve(options) {
   if (failed.length)
     throw new Error(
       `${failed.join(', ')} failed last and has not passed since. A pass on the page comes first, or name the step in --not-run; nothing was recorded.`,
+    );
+  // The page holds an approval back while a fix item is open (a pass on the build the step
+  // failed on cannot have seen the fix); his word in chat is held back the same way.
+  const unfixed = openFixes(ledger).filter(
+    (item) => ids.has(item.step) && !notRun.includes(item.step),
+  );
+  if (unfixed.length)
+    throw new Error(
+      `${unfixed.map((item) => `${item.step} (failed on build ${item.build})`).join(', ')} still has an open fix item: the step has not passed on a later build than the one it failed on. A pass on the page, on a build that holds the fix, comes first, or name the step in --not-run; nothing was recorded.`,
     );
 
   const ofBuild = ledger.runs.findLast(
