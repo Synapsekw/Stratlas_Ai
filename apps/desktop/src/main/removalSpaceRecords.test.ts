@@ -1,5 +1,5 @@
 import { MEASUREMENTS_FILE, type MeasurementsFile, type SurveyMeasurement } from '@aio/schema';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -174,6 +174,78 @@ describe('saving after a space was deleted', () => {
     // what the other computer saved is still there
     expect(await issueIdsOnDisk()).toEqual(['f-2', 'f-9']);
     expect(await measurementIdsOnDisk()).toEqual(['m-2', 'm-3', 'm-9']);
+  });
+
+  it('refuses a save over a file someone else changed while the space was being moved', async () => {
+    const win = await openInWindow();
+    // the files of the space take a while to move; another computer saves a finding and a
+    // measurement meanwhile, after the removal began and before it rewrites the two files
+    let moved = false;
+    const lib = async () => {
+      const real = await import('@aio/project/builder');
+      return {
+        ...real,
+        removeItems: ((r, targets, now, o) =>
+          real.removeItems(r, targets, now, {
+            ...o,
+            rename: async (from, to) => {
+              if (!moved) {
+                moved = true;
+                await writeFile(
+                  join(root, 'issues.json'),
+                  JSON.stringify({
+                    schema: 'aio.issues/1',
+                    issues: [...win.issues, onCloud('f-9', 'cloud-2')],
+                  }),
+                );
+                await writeFile(
+                  measurementsPath(),
+                  JSON.stringify({
+                    ...win.file,
+                    measurements: [...win.file.measurements, measurement('m-9', 'fly-2')],
+                  }),
+                );
+              }
+              await rename(from, to);
+            },
+          })) as typeof real.removeItems,
+      };
+    };
+    const r = await removeAnswer(
+      { projectId: 'p', targets: [{ space: 'fly-1' }] },
+      { ...deps(), lib },
+    );
+    expect(r.ok).toBe(true);
+    expect(moved).toBe(true);
+    // the removal read the files in its turn: what the other computer saved is kept
+    expect(await issueIdsOnDisk()).toEqual(['f-2', 'f-9']);
+    expect(await measurementIdsOnDisk()).toEqual(['m-2', 'm-3', 'm-9']);
+    // and the window, which never saw it, cannot save over it
+    const saved = await writeIssues(
+      root,
+      win.issues.filter((i) => i.id !== 'f-1'),
+    );
+    expect(saved.ok).toBe(false);
+    expect(saved.error).toContain(CHANGED_ON_DISK_PHRASE);
+    const m = await writeMeasurements(projects, 'p', {
+      ...win.file,
+      measurements: win.file.measurements.filter((x) => x.space !== 'fly-1'),
+    });
+    expect(m.ok).toBe(false);
+    expect(await issueIdsOnDisk()).toEqual(['f-2', 'f-9']);
+    expect(await measurementIdsOnDisk()).toEqual(['m-2', 'm-3', 'm-9']);
+  });
+
+  it('a removal that fails and puts the files back leaves the next save taken', async () => {
+    const win = await openInWindow();
+    // a folder where the backup goes: the manifest save refuses, and the removal is undone
+    await rm(join(root, 'manifest.json.bak'), { force: true, recursive: true });
+    await mkdir(join(root, 'manifest.json.bak'));
+    const r = await removeAnswer({ projectId: 'p', targets: [{ space: 'fly-1' }] }, deps());
+    expect(r.ok).toBe(false);
+    expect(await issueIdsOnDisk()).toEqual(['f-1', 'f-2']);
+    expect(await writeIssues(root, win.issues)).toEqual({ ok: true });
+    expect(await writeMeasurements(projects, 'p', win.file)).toEqual({ ok: true });
   });
 
   it('a removal without a space leaves what main remembers alone', async () => {

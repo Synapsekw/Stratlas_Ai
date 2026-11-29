@@ -96,6 +96,25 @@ const tempName = (file: string) => {
 };
 
 /**
+ * Replace `file` with `text` through a partial file of this write's own and a rename, so a crash
+ * or a full disk never leaves half a file where the old one was. The partial file is removed
+ * again when the write fails. The way `manifest.json` is saved, for the other files the builder
+ * rewrites (a removal's `issues.json`, `survey/measurements.json` and `tilesets.json`).
+ */
+export async function replaceFile(file: string, text: string): Promise<void> {
+  const tmp = tempName(file);
+  try {
+    await writeFile(tmp, text);
+    await renameOver(tmp, file);
+  } catch (e) {
+    // best effort: when the removal is refused too (a scanner holding the file on Windows), the
+    // caller still gets the error of the save, not of the cleanup
+    await rm(tmp, { force: true }).catch(() => undefined);
+    throw e;
+  }
+}
+
+/**
  * The save itself, outside any queue (callers hold the turn): validate with `parseManifest`, keep
  * the previous file as `manifest.json.bak`, then replace `manifest.json` atomically through a
  * temporary file of this save's own, removed again when the save fails. Layers of kinds this build
@@ -119,16 +138,7 @@ async function saveManifest(root: string, manifest: ProjectManifest): Promise<st
   }
   const kept = keepUnknownLayers(previous, parsed.value);
   if (!kept.ok) throw new Error(kept.error);
-  const tmp = tempName(file);
-  try {
-    await writeFile(tmp, `${JSON.stringify(kept.value, null, 2)}\n`);
-    await renameOver(tmp, file);
-  } catch (e) {
-    // best effort: when the removal is refused too (a scanner holding the file on Windows), the
-    // caller still gets the error of the save, not of the cleanup
-    await rm(tmp, { force: true }).catch(() => undefined);
-    throw e;
-  }
+  await replaceFile(file, `${JSON.stringify(kept.value, null, 2)}\n`);
   return backup;
 }
 

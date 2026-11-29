@@ -11,7 +11,7 @@ import {
 import { lstat, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { renameWhenFree, type RenameOptions } from '../import/rename';
-import { updateManifestFile } from './manifestFile';
+import { replaceFile, updateManifestFile } from './manifestFile';
 import { planRemovalDetailed, type PlanOptions } from './removePlan';
 import { freeTrashEntry, HELD_NOTE, HELD_PREFIX, TRASH_DIR } from './trash';
 
@@ -21,6 +21,8 @@ import { freeTrashEntry, HELD_NOTE, HELD_PREFIX, TRASH_DIR } from './trash';
  * (a copy goes first), save the manifest once, drop the note and give the entry its stamped name.
  * A removed space also takes its findings out of `issues.json` and its saved measurements out of
  * `survey/measurements.json`, each rewritten like `tilesets.json` with a copy in the entry first.
+ * Each of these side files is replaced through a partial file and a rename, as the manifest is,
+ * inside a turn the caller can hold (`RemoveOptions.rewrite`).
  * When a move is refused, the moves made come back and nothing changed; when the save fails, the
  * side file and the files come back; when the way back is refused too, the files stay in the held
  * entry with `removed.json` and the error says where.
@@ -37,6 +39,14 @@ export interface RemoveOptions extends PlanOptions {
   platform?: NodeJS.Platform;
   /** `removeWalk`: the entry is the walk folder itself, `<stamp>-<walk id>/`, as before. */
   walkLayout?: boolean;
+  /**
+   * The turn a side file is rewritten in (`issues.json`, `survey/measurements.json`,
+   * `tilesets.json`; also when one is put back after a failure). `task` reads the file, keeps a
+   * copy and replaces it; the caller runs it once, and can check the file right before and take
+   * note of it right after (the desktop app compares it with what it remembers, in the queue its
+   * own writes of that file wait in). Without it the task runs as it is.
+   */
+  rewrite?: (file: string, task: () => Promise<void>) => Promise<void>;
 }
 
 export interface RemoveResult {
@@ -153,12 +163,34 @@ export async function removeItems(
     // until the manifest is saved the removal has not taken effect: the trash leaves this entry be
     await writeFile(join(dir, HELD_NOTE), NOTE_TEXT);
   };
+  const inTurn = (file: string, task: () => Promise<void>): Promise<void> =>
+    o.rewrite ? o.rewrite(file, task) : task();
+  /**
+   * Rewrite one side file in its turn: read it, keep a copy in the entry, replace it with
+   * `change` applied. Read inside the turn, so a change someone made up to then is kept.
+   */
+  const rewriteSide = (
+    dir: string,
+    rel: string,
+    change: (doc: Record<string, unknown>) => Record<string, unknown>,
+  ): Promise<void> => {
+    const file = join(root, ...rel.split('/'));
+    return inTurn(file, async () => {
+      const text = await readFile(file, 'utf8');
+      const copy = join(dir, ...rel.split('/'));
+      await mkdir(dirname(copy), { recursive: true });
+      await writeFile(copy, text);
+      sides.push({ file, text });
+      const doc = JSON.parse(text) as Record<string, unknown>;
+      await replaceFile(file, `${JSON.stringify(change(doc), null, 2)}\n`);
+    });
+  };
   /** Put back what was changed; answers the moved files and the side files that could not. */
   const undo = async (): Promise<{ files: number; sides: string[] }> => {
     const stuckSides: string[] = [];
     let files = 0;
     for (const s of [...sides].reverse())
-      await writeFile(s.file, s.text).catch(() => {
+      await inTurn(s.file, () => replaceFile(s.file, s.text)).catch(() => {
         stuckSides.push(basename(s.file));
       });
     for (const mv of [...moved].reverse())
@@ -210,31 +242,17 @@ export async function removeItems(
     }
     // a walk's entry is its folder, moved as one: the record follows it at once
     if (flat && entry !== null && moved.length > 0) await writeRecord(entry);
+    /** `doc` without the entries of `key` whose id is in `ids`. */
+    const without = (doc: Record<string, unknown>, key: string, ids: ReadonlySet<string>) => {
+      const list = Array.isArray(doc[key]) ? (doc[key] as { id?: unknown }[]) : [];
+      return { ...doc, [key]: list.filter((x) => typeof x.id !== 'string' || !ids.has(x.id)) };
+    };
     if (plan.tilesets.length > 0 && entry !== null) {
-      const file = join(root, TILESETS_FILE);
-      const text = await readFile(file, 'utf8');
-      await writeFile(join(entry, TILESETS_FILE), text);
-      sides.push({ file, text });
-      const doc = JSON.parse(text) as { entries?: { id?: unknown }[] };
       const gone = new Set(plan.tilesets);
-      const entries = (doc.entries ?? []).filter(
-        (e) => typeof e.id !== 'string' || !gone.has(e.id),
-      );
-      await writeFile(file, `${JSON.stringify({ ...doc, entries }, null, 2)}\n`);
+      await rewriteSide(entry, TILESETS_FILE, (doc) => without(doc, 'entries', gone));
     }
     if (entry !== null)
-      for (const r of records) {
-        const file = join(root, ...r.rel.split('/'));
-        const text = await readFile(file, 'utf8');
-        const copy = join(entry, ...r.rel.split('/'));
-        await mkdir(dirname(copy), { recursive: true });
-        await writeFile(copy, text);
-        sides.push({ file, text });
-        const doc = JSON.parse(text) as Record<string, unknown>;
-        const list = Array.isArray(doc[r.key]) ? (doc[r.key] as { id?: unknown }[]) : [];
-        const left = list.filter((x) => typeof x.id !== 'string' || !r.ids.has(x.id));
-        await writeFile(file, `${JSON.stringify({ ...doc, [r.key]: left }, null, 2)}\n`);
-      }
+      for (const r of records) await rewriteSide(entry, r.rel, (doc) => without(doc, r.key, r.ids));
   } catch (e) {
     return fail(e);
   }

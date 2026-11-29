@@ -198,8 +198,9 @@ export async function rememberText(
 
 /**
  * Whether `seen` remembers the file and it is still as remembered. For a writer of this process
- * that rewrites a remembered file some other way than `writeJsonAtomic` (a removal): asked before
- * the rewrite, so only a file nobody else changed is remembered again after it.
+ * that rewrites a remembered file some other way than `writeJsonAtomic` (a removal): asked right
+ * before the rewrite, inside the file's turn (`inTurn`), so only a file nobody else changed is
+ * remembered again after it.
  */
 export async function stillAsSeen(file: string, seen: SeenFiles = seenFiles): Promise<boolean> {
   const expect = seen.expect(file);
@@ -237,8 +238,13 @@ const tempName = (file: string) => {
  */
 const turns = new Map<string, Promise<void>>();
 
-/** Run `task` after every write of `file` called before it, in the order of the calls. */
-function inTurn<T>(file: string, task: () => Promise<T>): Promise<T> {
+/**
+ * Run `task` after every write of `file` called before it, in the order of the calls. Exported
+ * for a writer of this process that replaces a remembered file some other way than
+ * `writeJsonAtomic` (a removal): it takes the same turn, and must not write the file through
+ * `writeJsonAtomic` inside it (that would wait for itself).
+ */
+export function inTurn<T>(file: string, task: () => Promise<T>): Promise<T> {
   const key = keyOf(file);
   const run = (turns.get(key) ?? Promise.resolve()).then(task);
   const done = run.then(

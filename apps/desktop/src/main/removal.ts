@@ -18,7 +18,6 @@ import type { PlanJob } from '@aio/project/builder';
 import { isJournaledFile } from '@aio/journal';
 import {
   CHANGE_DIR,
-  MEASUREMENTS_FILE,
   PHOTO_RUN_FILES,
   TILESETS_FILE,
   emptyRemovalPlan,
@@ -28,8 +27,8 @@ import {
   type JobRecord,
   type RemovalPlan,
 } from '@aio/schema';
-import { join, resolve } from 'node:path';
-import { readBytesSeen, stillAsSeen } from './fsutil';
+import { resolve } from 'node:path';
+import { inTurn, readBytesSeen, stillAsSeen } from './fsutil';
 import { samePath } from './libraryActions';
 
 export type RemovalLib = Pick<
@@ -145,24 +144,26 @@ async function stopStitches(
   }
 }
 
-/** The record files a removed space's findings and measurements are taken out of. */
-const SPACE_RECORDS = ['issues.json', MEASUREMENTS_FILE];
-
 /**
- * The record files of a space removal that main remembers and that are still as remembered: the
- * ones nobody else changed since the window read or saved them. Asked before the removal.
+ * The turn a removal rewrites one of its side files in (`issues.json`, the measurements file,
+ * `tilesets.json`): the queue this process's own writes of that file wait in, so no save of the
+ * window falls between the removal's read and its replace. Right before the rewrite the file is
+ * compared with what main remembers of it; only a file nobody else changed since the window read
+ * or saved it is remembered again after the rewrite, so the window's next save is taken. A file
+ * someone else did change keeps its old remembered version, and that save is still refused. The
+ * compare is made here and not before the removal starts: moving a space's files can take long,
+ * and a change that lands meanwhile must not be taken for the window's own.
  */
-async function recordsAsSeen(
-  root: string,
-  targets: IpcRequest<'builder:remove'>['targets'],
-): Promise<string[]> {
-  if (!targets.some((t) => 'space' in t)) return [];
-  const out: string[] = [];
-  for (const rel of SPACE_RECORDS) {
-    const file = join(root, ...rel.split('/'));
-    if (await stillAsSeen(file).catch(() => false)) out.push(file);
-  }
-  return out;
+function rewriteInTurn(d: RemovalDeps) {
+  return (file: string, task: () => Promise<void>): Promise<void> =>
+    inTurn(file, async () => {
+      const ours = await stillAsSeen(file).catch(() => false);
+      await task();
+      if (!ours) return;
+      await readBytesSeen(file).catch((e: unknown) => {
+        d.log(`Removal: ${file} could not be read again after the removal (${text(e)}).`);
+      });
+    });
 }
 
 export async function removalPlanAnswer(
@@ -193,25 +194,17 @@ export async function removeAnswer(
   if (root === undefined) return { ok: false, error: notOpen(req.projectId) };
   return oneAtATime(root, async () => {
     let done: Awaited<ReturnType<RemovalLib['removeItems']>>;
-    let ours: string[];
     try {
       const lib = await load(d);
       const stuck = await stopStitches(root, req.targets, lib, d);
       if (stuck !== null) return { ok: false as const, error: stuck };
-      ours = await recordsAsSeen(root, req.targets);
+      // what main remembers of the files the removal rewrites follows each rewrite
       done = await lib.removeItems(root, req.targets, undefined, {
         jobs: planJobsFor(root, d.jobs()),
+        rewrite: rewriteInTurn(d),
       });
     } catch (e) {
       return { ok: false as const, error: text(e) };
-    }
-    // the removal rewrote the space's record files: what main remembers of them follows, so the
-    // window's next save is not refused as changed by someone else. A file someone else did change
-    // before the removal keeps its old version, and that save is still refused.
-    for (const file of ours) {
-      await readBytesSeen(file).catch((e: unknown) => {
-        d.log(`Removal: ${file} could not be read again after the removal (${text(e)}).`);
-      });
     }
     // after the save only: a record cannot come back from the trash
     const kept = (id: string, why: string) => {
