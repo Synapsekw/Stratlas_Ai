@@ -64,7 +64,7 @@ The import card shows "Converting, 40 %". Several spaces convert one after the o
 
 If you close {product} while an import runs, the card reads "Stopped when the app closed. Resume it in Processing." Open **Processing** and resume it.
 
-When the last import of the line ends:
+A first import into a project leaves you in its one space, with no notice. In a project with more than one space, when the last import of the line ends:
 
 - With no tool open, {product} shows the space that was filled, and a notice says "Imported: now showing ... Switch spaces in the title bar."
 - With a tool open, the space on screen stays. The notice reads "Imported ..." with **Show it** (see [Switch space](#switch-space)).
@@ -90,7 +90,7 @@ After an import the card reads "Imported: 7 point clouds, 6 flight lines, ..." w
 
 Per space it lists, each with **Show**:
 
-- **Point clouds**: "In the Layers column. Only the merged one is shown at first." Without a merged cloud, the point cloud of every flight is shown.
+- **Point clouds**: "In the Layers column. Only the merged one is shown at first." Without a merged cloud, the point cloud of every flight is shown. The Layers column is the list headed **Datasets** in the left sidebar.
 - **Flight lines**: "In the Flight lines group of the Layers column."
 - **Findings**: "In Issues, and as pins in 3D."
 - **Pictures**: "On each finding, and in the Finding photos layer."
