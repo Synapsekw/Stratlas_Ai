@@ -13,6 +13,9 @@ beforeEach(async () => {
   base = await mkdtemp(join(tmpdir(), 'aio-job-spaces-'));
   root = join(base, 'project');
   const m = sampleManifest();
+  // `hall` is a space in the project's own map frame. No import makes one today (an Inspector
+  // import makes spaces with a local frame, which take no job's layer: see the cases below); it
+  // stands here for the one kind of space the filer can file into.
   await writeProject(root, {
     ...m,
     spaces: [{ id: 'hall', name: 'Hall', crs: m.crs, origin: m.origin }],
@@ -39,6 +42,14 @@ const cloud = (id: string): Layer => ({
   format: 'copc',
 });
 /** What the processing tools do when a conversion ends: one more layer, naming no space. */
+/** Photos without GPS: a layer that carries no map coordinates. */
+const loosePhotos = (id: string): Layer => ({
+  kind: 'photos',
+  id,
+  name: id,
+  visible: true,
+  items: [{ id: `${id}-1`, src: { path: `photos/${id}-1.jpg` } }],
+});
 const jobAdds = async (...layers: Layer[]) => {
   const m = await readManifestFile(root);
   await writeManifestFile(root, { ...m, layers: [...m.layers, ...layers] });
@@ -107,6 +118,23 @@ describe('the space of a queued import job', () => {
     await jobAdds(cloud('scan'));
     expect(await filer.file(ended('job-1'))).toEqual([]);
     expect((await spaces()).scan).toBeUndefined();
+    expect(await noted('job-1')).toBe(false);
+  });
+
+  it("in a space with its own frame nothing is filed: another import's layer is not taken for the job's", async () => {
+    const m = await readManifestFile(root);
+    await writeManifestFile(root, {
+      ...m,
+      spaces: [{ id: 'tank', name: 'Tank', crs: { local: 'flyability' }, origin: [0, 0, 0] }],
+    });
+    const filer = jobSpaceFiler({});
+    await noteJobSpace(root, 'job-1', 'tank');
+    // the job's own layer is in map coordinates; while it ran, another import, made with no
+    // space on screen, added photos without GPS. They name no space and are new since the note:
+    // only they could ever pass into a local space, and they are not this job's
+    await jobAdds(cloud('scan'), loosePhotos('theirs'));
+    expect(await filer.file(ended('job-1'))).toEqual([]);
+    expect(await spaces()).toMatchObject({ scan: undefined, theirs: undefined });
     expect(await noted('job-1')).toBe(false);
   });
 

@@ -7,11 +7,20 @@
  * the project has gained since that names no space goes into that space. The note lives with the
  * job, so a job resumed after the app closed still files its layers.
  *
- * Limit: a layer another import without a space adds to the same project while this job runs is
- * taken for this job's.
+ * A space with its own frame (every space an Inspector import makes) takes none of these layers:
+ * they are in the project's map frame, so the filer does nothing there.
+ *
+ * Limit, in a space of a map frame: a layer another import without a space adds to the same
+ * project while this job runs is taken for this job's.
  */
 import type * as Builder from '@aio/project/builder';
-import { spaceForNewLayer, type JobEvent, type JobRecord, type PipelineName } from '@aio/schema';
+import {
+  isLocalSpace,
+  spaceForNewLayer,
+  type JobEvent,
+  type JobRecord,
+  type PipelineName,
+} from '@aio/schema';
 import { mkdir, readFile, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { BUILDER_PIPELINES } from './builderJobs';
@@ -96,7 +105,12 @@ export function jobSpaceFiler(deps: { log?: (line: string) => void; lib?: () => 
           // a space deleted while the job ran: the layers stay outside the spaces
           if (!(m.spaces ?? []).some((s) => s.id === note.space))
             return { manifest: null, ids: [] };
-          // a layer with map coordinates stays outside a space with its own frame
+          // a space with its own frame takes none of them: every layer these conversions write
+          // is in the project's map frame. The only layer that could pass the test below there
+          // is one without map coordinates, which is another import's, not this job's. The
+          // import's notice already said that the job's dataset stays outside the space.
+          if (isLocalSpace(m, note.space)) return { manifest: null, ids: [] };
+          // in a space of a map frame: still only a layer the space can take
           const ids = m.layers
             .filter(
               (l) =>
