@@ -4,10 +4,16 @@ import { useWorkspace, workspace } from '@aio/workspace';
 import { useEffect, useState } from 'react';
 import { PagesCard } from '../drawings/PagesCard';
 import { useDrawings } from '../drawings/store';
+import { ArrivedCounts, ImportSummaryHost, useArrivedSpaces } from '../flyability/ImportSummary';
 import { InspectorPickerHost } from '../flyability/InspectorPicker';
 import { watchInspectorQueue } from '../flyability/queueWatch';
+import {
+  connectImportSummary,
+  dismissArrivals,
+  type ArrivedSpace,
+} from '../flyability/summaryStore';
 import { PhotoProcessLayer } from '../photogrammetry/PhotoProcessLayer';
-import { shell, useShell } from '../shell';
+import { jobs, shell, useShell } from '../shell';
 import { CloudDatesCard } from './CloudDates';
 import { heightsLine, offsetFromTakeoff, promptChoice, type HeightsPrompt } from './heights';
 import { engineeringAction, importDestination, importHeadline } from './importSummary';
@@ -44,6 +50,8 @@ export function ImportLayer() {
 
   // the chambers of a mission folder that wait their turn report here as they start or leave
   useEffect(() => watchInspectorQueue(), []);
+  // an Inspector import that ends is kept, so the card can say what arrived
+  useEffect(() => connectImportSummary(jobs), []);
 
   useEffect(() => {
     let depth = 0;
@@ -116,6 +124,7 @@ export function ImportLayer() {
       <TilesetImportCard />
       <PhotoProcessLayer />
       <InspectorPickerHost />
+      <ImportSummaryHost />
     </>
   );
 }
@@ -383,6 +392,42 @@ export function needsPlacing(layerId: string | undefined, layers: readonly Layer
   return l?.kind === 'mesh' && (l.placement === 'needed' || l.placement === 'provisional');
 }
 
+/**
+ * What the Inspector imports that have just ended brought, per space, once the import card itself
+ * is gone (it closes when every row is imported): the counts, and the way to the full summary.
+ */
+function ArrivedCard({ arrived }: { arrived: readonly ArrivedSpace[] }) {
+  const t = useT();
+  return (
+    <section className="b-import" aria-label={t('fly.queue.summary')} data-testid="import-arrived">
+      <header role="none">
+        <Icon name="import" size={14} />
+        {t('fly.queue.summary')}
+        <button
+          type="button"
+          className="btn ghost sm"
+          data-testid="import-arrived-close"
+          onClick={() => {
+            dismissArrivals();
+          }}
+        >
+          Close
+        </button>
+      </header>
+      <ul>
+        {arrived.map((a) => (
+          <li key={a.space.id} className="imported" data-testid="import-arrived-row">
+            <Icon name={STATUS.imported.icon} size={14} />
+            <span>{a.space.name}</span>
+            <span className="st">{STATUS.imported.label}</span>
+            <ArrivedCounts spaces={[a]} />
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 function ImportStatus() {
   const t = useT();
   const importing = useBuilder((s) => s.importing);
@@ -398,6 +443,7 @@ function ImportStatus() {
   const failed = useBuilder((s) => s.panoFailed);
   const scanning = useBuilder((s) => s.panoScanning);
   const pkg = useShell((s) => s.pkg);
+  const arrived = useArrivedSpaces();
   if (scanning) return <PanoCheckingCard />;
   if (failed && !importing) return <PanoFailedCard />;
   if (offer && !importing) return <PanoOfferCard o={offer} />;
@@ -407,7 +453,8 @@ function ImportStatus() {
   // asked in the middle of an import, which stays busy until its drawings are in
   if (pages) return <PagesCard key={pages.name} p={pages} />;
   // a notice alone (files that waited for a closed project) still shows, until Close
-  if (!importing && !result && !importNotice) return null;
+  if (!importing && !result && !importNotice)
+    return arrived.length > 0 ? <ArrivedCard arrived={arrived} /> : null;
   const heights = result?.heights ? heightsLine(result.heights) : null;
   return (
     <section className="b-import" aria-label="Import" data-testid="import-panel">
@@ -443,6 +490,8 @@ function ImportStatus() {
             type="button"
             className="btn ghost sm"
             onClick={() => {
+              // what its rows said of their imports goes with the card
+              dismissArrivals(result?.items.flatMap((i) => (i.jobId ? [i.jobId] : [])) ?? []);
               builder.getState().dismissImport();
             }}
           >
@@ -515,6 +564,10 @@ function ImportStatus() {
               {/* a skipped or failed row says why in its destination line already */}
               {it.message && it.status !== 'skipped' && it.status !== 'error' && (
                 <p>{it.message}</p>
+              )}
+              {/* an Inspector import that ended: what it brought, and the way to the summary */}
+              {it.kind === 'flyability' && it.status === 'imported' && it.jobId && (
+                <ArrivedCounts spaces={arrived.filter((a) => a.jobId === it.jobId)} />
               )}
               {needsPlacing(it.layerId, layers) && it.layerId && (
                 <button
