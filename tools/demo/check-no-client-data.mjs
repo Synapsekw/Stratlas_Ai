@@ -352,6 +352,25 @@ function glbJson(buf) {
 /** Readable text of a binary blob (runs of printable ASCII), for word checks. */
 const strings = (b) => (b.toString('latin1').match(/[\x20-\x7e]{3,}/g) ?? []).join('\n');
 
+/**
+ * The part of a binary file that can hold words. A LAS or LAZ file (a COPC cloud is one) keeps
+ * them in its header and the records before the points (the system, the software, the coordinate
+ * system): all of that is read, to the offset the header gives, and none of the points. Compressed
+ * points are noise, and a short name is found in enough noise by chance, which failed one build in
+ * some. Any other file: its first 4096 bytes.
+ */
+export function textPartOf(ext, buf) {
+  if (
+    (ext === '.las' || ext === '.laz') &&
+    buf.length >= 100 &&
+    buf.toString('latin1', 0, 4) === 'LASF'
+  ) {
+    const points = buf.readUInt32LE(96);
+    if (points >= 100 && points <= buf.length) return buf.subarray(0, Math.min(points, 1 << 20));
+  }
+  return buf.subarray(0, 4096);
+}
+
 /** Long base64 or hex runs (kit grids, data URLs) are payload, not words. */
 const stripPayload = (s) => s.replace(/[A-Za-z0-9+/=]{120,}/g, ' ');
 
@@ -643,7 +662,7 @@ export function checkFolder(dir, o = {}) {
       }
       if (!['.bin', '.laz', '.las', '.pmtiles', '.pdf'].includes(ext))
         findings.push(`${rel}: file type ${ext || '(none)'} is not checked; add it to the check`);
-      else scanText(strings(buf.subarray(0, 4096)), `${rel} header`);
+      else scanText(strings(textPartOf(ext, buf)), `${rel} header`);
     }
   };
   if (!existsSync(dir))

@@ -9,6 +9,7 @@ import {
   checkFolder,
   distanceKm,
   referenceSites,
+  textPartOf,
   textSha256,
   utmToLonLat,
 } from './check-no-client-data.mjs';
@@ -417,6 +418,36 @@ describe('check-no-client-data', () => {
       );
       expect(r.findings.join('\n')).toContain('camera-list.json: "DJI camera file name"');
     });
+  });
+
+  it('reads the words of a point cloud from its header and records, never from its points', async () => {
+    const root = await cleanProject();
+    const machinePath = 'C:\\Users\\someone\\AppData\\x.las';
+    /** A LAS-like file: a header of 375 bytes, `records` before the points, then the points. */
+    const las = (records, points) => {
+      const head = Buffer.alloc(375);
+      head.write('LASF', 0, 'latin1');
+      head.writeUInt32LE(375 + records.length, 96);
+      return Buffer.concat([head, records, points]);
+    };
+    const noise = Buffer.alloc(3000, 0x01);
+    // in the points, which are compressed noise: not read, however near the start of the file
+    await writeFile(join(root, 'a.copc.laz'), las(noise, Buffer.from(` ${machinePath} `)));
+    expect(checkFolder(join(dir, 'demo')).findings).toEqual([]);
+    // in a record before the points, also one that lies past the first 4096 bytes: read
+    await writeFile(
+      join(root, 'b.copc.laz'),
+      las(Buffer.concat([Buffer.alloc(6000, 0x01), Buffer.from(` ${machinePath} `)]), noise),
+    );
+    const found = checkFolder(join(dir, 'demo')).findings.join('\n');
+    expect(found).toContain('b.copc.laz header: a path of the build machine');
+    expect(found).not.toContain('a.copc.laz');
+    // a file that is no LAS, or whose offset is nonsense, keeps the first 4096 bytes
+    expect(textPartOf('.bin', Buffer.alloc(9000))).toHaveLength(4096);
+    const broken = las(noise, noise);
+    broken.writeUInt32LE(0xffffffff, 96);
+    expect(textPartOf('.laz', broken)).toHaveLength(4096);
+    expect(textPartOf('.laz', las(noise, noise))).toHaveLength(375 + 3000);
   });
 
   it('fails on paths of the build machine and on size', async () => {
