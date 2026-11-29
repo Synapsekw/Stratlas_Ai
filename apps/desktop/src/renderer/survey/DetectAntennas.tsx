@@ -8,13 +8,11 @@
  */
 import { Button, IconButton, Popover, t } from '@aio/ui';
 import { useWorkspace } from '@aio/workspace';
-import { useMemo, useReducer, useRef, useState, type ReactElement } from 'react';
-import { useShell } from '../shell';
-import { localAntennaClouds } from '../telecom/antennaClouds';
-import { useAntennaClouds } from '../telecom/AntennaRunner';
+import { useReducer, useRef, useState, type ReactElement } from 'react';
+import { useAntennaClouds, useLocalAntennaClouds } from '../telecom/AntennaRunner';
 import { AntennaTowerHint } from '../telecom/AntennaTowerHint';
 import { useDetectReason } from '../telecom/detectReason';
-import { localReason, noMapToolsReason } from '../tools/localFrame';
+import { localReason } from '../tools/localFrame';
 import {
   getAiLabelPref,
   runDetection,
@@ -27,16 +25,13 @@ export function DetectAntennas(): ReactElement | null {
   const projectId = useWorkspace((s) => s.project?.id ?? null);
   const s = useAntennas((a) => a);
   const clouds = useAntennaClouds();
-  const manifest = useWorkspace((w) => w.project?.manifest ?? null);
-  const pkg = useShell((sh) => sh.pkg);
   // the clouds in a local frame: listed greyed, as `useAntennaClouds` none in a package
-  const local = useMemo(() => (pkg === null ? localAntennaClouds(manifest) : []), [manifest, pkg]);
+  const local = useLocalAntennaClouds();
   const [, bump] = useReducer((n: number) => n + 1, 0);
   const [options, setOptions] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
-  const running = useDetectReason();
-  // only clouds in a local frame: the button says why, it never starts a run that is refused
-  const reason = clouds.length === 0 ? noMapToolsReason() : running;
+  // the one rule of both Detect buttons; with only clouds in a local frame it says why
+  const reason = useDetectReason();
 
   if (!projectId || clouds.length + local.length === 0) return null;
 

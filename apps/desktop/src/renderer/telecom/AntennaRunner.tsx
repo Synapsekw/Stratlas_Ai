@@ -26,7 +26,7 @@ import { AntennaDeleteDialog } from './AntennaDeleteDialog';
 import { AntennaLabelsControl } from './AntennaLabelsControl';
 import { AntennaMenu } from './AntennaMenu';
 import { AntennaSendPreview } from './AntennaSendPreview';
-import { antennaClouds } from './antennaClouds';
+import { antennaClouds, localAntennaClouds } from './antennaClouds';
 import { attachAntennaHandles } from './antennaHandles';
 import { attachAntennaLabels } from './antennaLabels';
 import { antennaCorners } from './antennaMeasure';
@@ -63,6 +63,17 @@ export function useAntennaClouds() {
   return pkg === null ? clouds : [];
 }
 
+/**
+ * The point clouds in a local frame (`localAntennaClouds`): the telecom tools list them greyed
+ * with the reason and never run on them. None in a package, as `useAntennaClouds`.
+ */
+export function useLocalAntennaClouds() {
+  const manifest = useWorkspace((s) => s.project?.manifest ?? null);
+  const pkg = useShell((s) => s.pkg);
+  const clouds = useMemo(() => localAntennaClouds(manifest), [manifest]);
+  return pkg === null ? clouds : [];
+}
+
 /** Where focus goes when the preview closes and the element it came from is gone. */
 const FOCUS_FALLBACK = [
   '[data-testid="detect-antennas"]',
@@ -88,6 +99,9 @@ export function AntennaRunner(): ReactElement | null {
   const menu = useAntennas((a) => a.menu);
   const clouds = useAntennaClouds();
   const hasCloud = clouds.length > 0;
+  // any cloud the tools list, also one in a local frame: the Antennas group then shows (with
+  // Detect antennas greyed and its reason), so the list is read for it too
+  const listsCloud = useLocalAntennaClouds().length > 0 || hasCloud;
   const cloudLayer = useAntennas((a) => a.cloudLayer);
   // the layer a box drag is measured on, as the Flag antenna tool picks it: the one chosen for
   // detection, else the newest visible cloud
@@ -106,9 +120,9 @@ export function AntennaRunner(): ReactElement | null {
   // P8: the inventory is read on mount and when the project root changes; a project it is not read
   // for (no cloud, a package, none open) drops the last project's
   useEffect(() => {
-    if (projectId && root && hasCloud) void loadAntennas(projectId, root);
+    if (projectId && root && listsCloud) void loadAntennas(projectId, root);
     else if (antennaStore.getState().projectId !== projectId) resetAntennas();
-  }, [projectId, root, hasCloud]);
+  }, [projectId, root, listsCloud]);
 
   // the boxes and their labels in the 3D view, where their survey date is drawn: a new manifest
   // (a date lined up again) draws them afresh. A newly selected unit (a row, a pick, the walk)

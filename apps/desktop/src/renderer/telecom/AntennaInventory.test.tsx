@@ -20,7 +20,10 @@ vi.mock('./antennaScene', () => ({
 }));
 vi.mock('../builder/photoOpen', () => ({ openPhoto: () => undefined }));
 // the empty list's Detect antennas reads the project's clouds for its greyed reason
-vi.mock('./AntennaRunner', () => ({ useAntennaClouds: () => [] }));
+vi.mock('./AntennaRunner', () => ({
+  useAntennaClouds: () => [],
+  useLocalAntennaClouds: () => [],
+}));
 
 const val = (value: number): AntennaValue => ({
   value,

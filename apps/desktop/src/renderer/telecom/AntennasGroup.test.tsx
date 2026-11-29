@@ -21,6 +21,8 @@ import { antennaStore, beginFlag, selectAntenna, type AntennaState } from './ant
 const h = vi.hoisted(() => ({
   writes: [] as unknown[],
   clouds: 1,
+  /** Clouds in a local frame: the telecom tools list them greyed, and never run on them. */
+  local: 0,
   calls: [] as string[],
   deleteError: null as string | null,
 }));
@@ -53,6 +55,7 @@ vi.mock('../shell', async () => {
 });
 vi.mock('./AntennaRunner', () => ({
   useAntennaClouds: () => Array.from({ length: h.clouds }, (_, i) => ({ id: `c${String(i)}` })),
+  useLocalAntennaClouds: () => Array.from({ length: h.local }, (_, i) => ({ id: `l${String(i)}` })),
 }));
 vi.mock('./antennaScene', () => ({
   KIND_COLOURS: { panel: '#111', short: '#222', dish: '#333', other: '#444' },
@@ -123,6 +126,7 @@ beforeEach(() => {
   h.deleteError = null;
   h.writes = [];
   h.clouds = 1;
+  h.local = 0;
   localStorage.clear();
   sectionStore.setState({ byBench: {} });
   antennaDeleteStore.setState({ ask: null, busy: false });
@@ -183,6 +187,30 @@ describe('the Antennas group', () => {
     h.clouds = 0;
     load(four());
     show(false);
+    show();
+    expect(section()).toBeNull();
+  });
+
+  it('with only clouds in a local frame the group shows, and Detect antennas is greyed with the reason', async () => {
+    // as Tools > Measure > Telecom shows its button greyed there: one state in both places
+    h.clouds = 0;
+    h.local = 2;
+    load(null);
+    show();
+    expect(section()).not.toBeNull();
+    const detect = q('antenna-empty-detect')!;
+    expect(detect.getAttribute('aria-disabled')).toBe('true');
+    expect(section()!.textContent).toContain(
+      'Needs map coordinates. This space has its own frame.',
+    );
+    click(detect);
+    await settle();
+    expect(h.calls).not.toContain('jobs:start');
+  });
+
+  it('a project with no point cloud at all has no Antennas group', () => {
+    h.clouds = 0;
+    load(four());
     show();
     expect(section()).toBeNull();
   });

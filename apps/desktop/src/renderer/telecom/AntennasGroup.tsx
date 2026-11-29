@@ -6,7 +6,8 @@
  * the selected unit's details inline, Detect antennas when it is empty) and the bulk bar. The
  * header carries the eye (Hide all / Show all) and Flag antenna; the group opens whenever the flag
  * tool is on (Flag antenna, Redraw outline from any route), so the tool is always on screen. It
- * applies to a project with a point cloud and a list or a detection run; its count is the units not
+ * applies to a project with a point cloud (also one in a local frame, where Detect antennas is
+ * greyed with its reason) and a list or a detection run; its count is the units not
  * rejected. The list holds it open for a revealed row (`revealInList`) and scrolls the row into
  * view, so this group never calls `useRevealRow` itself. The boxes, the list's read and the AI send
  * preview are `AntennaRunner`'s; "Detect antennas" is also in the Telecom tools
@@ -21,7 +22,7 @@ import { useSections } from '../workspace/workbench/sectionState';
 import { AntennaBulkBar } from './AntennaBulkBar';
 import { AntennaFlagTool } from './AntennaFlagTool';
 import { AntennaInventory } from './AntennaInventory';
-import { useAntennaClouds } from './AntennaRunner';
+import { useAntennaClouds, useLocalAntennaClouds } from './AntennaRunner';
 import { AntennaTowerHint } from './AntennaTowerHint';
 import {
   beginFlag,
@@ -34,10 +35,15 @@ import {
 } from './antennaStore';
 import './antennaGroup.css';
 
-/** The old section's show rule: a project, a cloud, and an inventory, a run, or a read done. */
+/**
+ * The old section's show rule: a project, a cloud, and an inventory, a run, or a read done. A
+ * cloud in a local frame counts: Tools > Measure > Telecom shows Detect antennas greyed with its
+ * reason there, and the group shows the same button in the same state instead of hiding.
+ */
 function useApplies(): boolean {
   const projectId = useWorkspace((s) => s.project?.id ?? null);
-  const hasCloud = useAntennaClouds().length > 0;
+  const mapClouds = useAntennaClouds().length;
+  const hasCloud = useLocalAntennaClouds().length + mapClouds > 0;
   const shown = useAntennas((s) => s.file !== null || s.running || s.status === 'ready');
   return projectId !== null && hasCloud && shown;
 }
