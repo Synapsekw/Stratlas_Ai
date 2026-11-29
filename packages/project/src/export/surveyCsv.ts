@@ -20,7 +20,7 @@ import type {
   SurveySettings,
   SurveyUnits,
 } from '@aio/schema';
-import { csvText } from '@aio/schema';
+import { csvText, isLocalCrs } from '@aio/schema';
 import { pickerBaseName } from './baseNames';
 import { noDashes } from './facts';
 
@@ -44,7 +44,10 @@ export const RUN_SECTIONS = ['haul', 'hydrology'] as const satisfies readonly Re
 
 /** What every survey number was computed and shown with (each section and CSV states it). */
 export interface SurveyBasis {
-  /** The display CRS: `EPSG:32639`, or `WKT` for a custom definition. */
+  /**
+   * The display CRS: `EPSG:32639`, `WKT` for a custom definition, or `Local frame` for a project
+   * whose own frame is local (it has no map coordinate system to name).
+   */
   crs: string;
   /** `project`, `ellipsoidal`, `geoid` or `calibration` (data-conventions section 25). */
   verticalDatum: SurveySettings['verticalDatum']['kind'];
@@ -60,7 +63,14 @@ export interface SurveyBasis {
 }
 
 const crsText = (crs: ProjectManifest['crs']): string =>
-  'epsg' in crs ? `EPSG:${String(crs.epsg)}` : 'WKT';
+  'epsg' in crs ? `EPSG:${String(crs.epsg)}` : isLocalCrs(crs) ? 'Local frame' : 'WKT';
+
+/**
+ * How a file names the frame of a space with its own frame, in place of a coordinate system: the
+ * words the survey export pipeline writes (`build_local_frame` in `export/frame.py`) and the app
+ * shows (`fly.local.frameOf`).
+ */
+export const localFrameName = (space: string): string => `Local frame of ${space}`;
 
 /**
  * The basis of a site's numbers: the display CRS (the manifest's when the settings name none), the
@@ -154,6 +164,12 @@ export interface MeasurementReport {
   fields: { name: string; value: string }[];
   /** Vertices (E, N) in the project CRS, for the plan. */
   outline: [number, number][];
+  /**
+   * Set for a measurement made in a space with its own frame (`localFrameName`): its numbers are
+   * metres of that space, so its rows name the frame and no map coordinate system, geoid or
+   * calibration.
+   */
+  frame?: string;
 }
 
 /** A pile's volume on one survey. */
@@ -477,13 +493,11 @@ const csv = (rows: readonly (readonly (string | number | null | undefined)[])[])
 
 /** The basis columns every survey CSV row carries. */
 const BASIS_HEAD = ['crs', 'vertical_datum', 'geoid', 'calibration', 'distances'] as const;
-const basisCells = (b: SurveyBasis) => [
-  b.crs,
-  b.verticalDatum,
-  b.geoid ?? '',
-  b.calibration?.id ?? '',
-  b.distances,
-];
+const basisCells = (b: SurveyBasis, frame?: string) =>
+  frame === undefined
+    ? [b.crs, b.verticalDatum, b.geoid ?? '', b.calibration?.id ?? '', b.distances]
+    : // a local frame: no map coordinate system, and neither a geoid nor a calibration applies
+      [frame, b.verticalDatum, '', '', b.distances];
 
 /** The measurement report CSV columns. Stable: new columns are only ever appended. */
 export const MEASUREMENTS_CSV_COLUMNS = [
@@ -546,8 +560,8 @@ export function baseLevelM(ref: SurfaceRef, stored: string): number | null {
  */
 export function measurementsCsv(data: SurveyReportData): string {
   const rows: (string | number | null)[][] = [[...MEASUREMENTS_CSV_COLUMNS]];
-  const basis = basisCells(data.basis);
   for (const m of data.measurements) {
+    const basis = basisCells(data.basis, m.frame);
     const head = [
       m.ref,
       m.id,

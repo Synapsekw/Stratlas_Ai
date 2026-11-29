@@ -5,8 +5,13 @@
  * survey feet. The destination is asked for first (`dialog:savePath`, or a folder for one file per
  * measurement) and passed to `survey.export` as `out`, so nothing is written into the project. The
  * offered file name carries the export's suffix (`_site-grid_usft` and so on).
+ *
+ * A space with its own frame (a confined space) has no map: its measurements export as CSV or DXF
+ * in local metres under `_local_m`, the coordinates read "Local frame of [space]", and every other
+ * choice is greyed with the reason as a line of text (`localExport`, `localBlocked`). In a project
+ * of several spaces the dialog offers the measurements of the space on screen only.
  */
-import { cleanupRemoves, isEmptyCleanup } from '@aio/schema';
+import { cleanupRemoves, isEmptyCleanup, spaceOfMeasurement } from '@aio/schema';
 import type { HeightTiles, IpcResponse, PointcloudCleanup } from '@aio/schema';
 import { unitName } from '@aio/geo';
 import { pointcloudCleanup } from '@aio/pointcloud';
@@ -25,6 +30,9 @@ import {
   exportProblem,
   FORMAT_LABELS,
   hasDetail,
+  localBlocked,
+  localExport,
+  localSuffix,
   MATRIX,
   measurementIds,
   defaultUnits,
@@ -108,13 +116,31 @@ export function cleanupSummary(r: PointcloudCleanup): string {
 export function ExportDialog() {
   const project = useWorkspace((s) => s.project);
   const settings = useMeasure((s) => s.settings);
-  const mfile = useMeasure((s) => s.file);
+  const whole = useMeasure((s) => s.file);
   const selected = useMeasure((s) => s.selected);
+  const screenSpace = useMeasure((s) => s.space);
+  const spaceScoped = useMeasure((s) => s.spaceScoped);
+  // one space on screen means one space here too: the measurements of the other spaces are theirs
+  const mfile = useMemo(
+    () =>
+      spaceScoped && screenSpace !== null
+        ? {
+            ...whole,
+            measurements: whole.measurements.filter((m) => spaceOfMeasurement(m) === screenSpace),
+          }
+        : whole,
+    [whole, spaceScoped, screenSpace],
+  );
+  const manifest = project?.manifest ?? null;
+  // a space with its own frame exports its measurements only: the dialog opens on them
+  const [startsLocal] = useState(
+    () => localExport(manifest, { what: 'surface', measurements: [], screenSpace }) !== null,
+  );
   const designsFile = useDesigns((s) => s.file);
   const overlaysFile = useOverlays((s) => s.file);
   const [surfaces, setSurfaces] = useState<HeightTiles[]>([]);
-  const [what, setWhat] = useState<ExportWhat>('surface');
-  const [format, setFormat] = useState<ExportFormat>('landxml');
+  const [what, setWhat] = useState<ExportWhat>(startsLocal ? 'measurements' : 'surface');
+  const [format, setFormat] = useState<ExportFormat>(startsLocal ? 'dxf' : 'landxml');
   const [sourceKey, setSourceKey] = useState('');
   const [crsKind, setCrsKind] = useState<CrsKind>('site');
   const [epsg, setEpsg] = useState('');
@@ -171,6 +197,18 @@ export function ExportDialog() {
     what === 'cloud' ? (source?.param as { layer?: string } | undefined)?.layer : undefined;
   const recipe = exportCleanupFor(layerParam, recipes);
   const crs: ExportCrs = crsKind === 'epsg' ? { epsg: Number.parseInt(epsg, 10) || 0 } : crsKind;
+  const local = useMemo(() => {
+    const chosen = new Set(ids);
+    return localExport(manifest, {
+      what,
+      measurements: mfile.measurements.filter((m) => chosen.has(m.id)),
+      layer:
+        what === 'cloud' || what === 'ortho'
+          ? (source?.param as { layer?: string } | undefined)?.layer
+          : undefined,
+      screenSpace,
+    });
+  }, [manifest, what, ids, mfile, source, screenSpace]);
   const choice: ExportChoice = {
     what,
     format,
@@ -181,9 +219,10 @@ export function ExportDialog() {
     measurements: ids,
     surface: surface || null,
     cleanup: recipe && applyCleanup ? recipe : null,
+    local,
   };
   const problem = exportProblem(choice);
-  const suffix = siteSuffix(settings, crs, units);
+  const suffix = local ? localSuffix(units) : siteSuffix(settings, crs, units);
   const baseName =
     what === 'measurements' || what === 'section'
       ? pick.startsWith('folder:')
@@ -306,7 +345,7 @@ export function ExportDialog() {
             }}
           >
             {WHATS.map((w) => (
-              <option key={w} value={w}>
+              <option key={w} value={w} disabled={localBlocked(local, { what: w })}>
                 {WHAT_LABELS[w]}
               </option>
             ))}
@@ -352,7 +391,7 @@ export function ExportDialog() {
             </select>
           </label>
         )}
-        {(what === 'measurements' || what === 'section') && (
+        {(what === 'measurements' || what === 'section') && !local && (
           <label className="sv-field">
             <span>{what === 'section' ? 'Surface' : 'Terrain inside polygons'}</span>
             <select
@@ -385,7 +424,7 @@ export function ExportDialog() {
             }}
           >
             {MATRIX[what].map((f) => (
-              <option key={f} value={f}>
+              <option key={f} value={f} disabled={localBlocked(local, { format: f })}>
                 {FORMAT_LABELS[f]}
               </option>
             ))}
@@ -401,9 +440,17 @@ export function ExportDialog() {
               setCrsKind(e.target.value as CrsKind);
             }}
           >
-            <option value="site">Site grid{settings.calibration ? ' (calibrated)' : ''}</option>
-            <option value="wgs84">WGS 84 (longitude, latitude)</option>
-            <option value="epsg">EPSG code…</option>
+            <option value="site">
+              {local
+                ? t('fly.local.frameOf', { space: local.space })
+                : `Site grid${settings.calibration ? ' (calibrated)' : ''}`}
+            </option>
+            <option value="wgs84" disabled={localBlocked(local, { crs: 'wgs84' })}>
+              WGS 84 (longitude, latitude)
+            </option>
+            <option value="epsg" disabled={localBlocked(local, { crs: 'epsg' })}>
+              EPSG code…
+            </option>
           </select>
         </label>
         {crsKind === 'epsg' && (
@@ -494,7 +541,12 @@ export function ExportDialog() {
         </code>
         . The file states its coordinate system, vertical datum, geoid, calibration and units.
       </p>
-      {problem && !note && (
+      {local && (
+        <p className="small faint" data-testid="survey-export-local">
+          {t('fly.local.exportOnly')}
+        </p>
+      )}
+      {problem && !note && problem !== (local ? t('fly.local.exportOnly') : null) && (
         <p className="small faint" data-testid="survey-export-problem">
           {problem}
         </p>

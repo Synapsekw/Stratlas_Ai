@@ -4,13 +4,18 @@ import {
   type DesignsFile,
   type MeasurementsFile,
 } from '@aio/schema';
+import { t } from '@aio/ui';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { spacesManifest } from '../../../../../packages/project/src/export/spaceFixtures';
 import {
   exportFileName,
   exportParams,
   exportProblem,
   exportSuffix,
+  localBlocked,
+  localExport,
+  localSuffix,
   measurementIds,
   siteSuffix,
   sourcesFor,
@@ -205,5 +210,88 @@ describe('exportParams and the cleanup', () => {
     expect(exportParams({ ...base, cleanup: r }, 'C:/x.laz').cleanup).toEqual(r);
     expect(exportParams({ ...base, cleanup: null }, 'C:/x.laz')).not.toHaveProperty('cleanup');
     expect(exportParams(base, 'C:/x.laz')).not.toHaveProperty('cleanup');
+  });
+});
+
+describe('exports of a space with its own frame', () => {
+  const manifest = spacesManifest();
+  const m = (id: string, space?: string) => ({ id, ...(space ? { space } : {}) });
+  const choice: ExportChoice = {
+    what: 'measurements',
+    format: 'dxf',
+    crs: 'site',
+    units: 'm',
+    detail: 1,
+    source: null,
+    measurements: ['a'],
+    surface: null,
+    local: { space: 'Tank A', mixed: false },
+  };
+
+  it('names the file in local metres', () => {
+    expect(localSuffix('m')).toBe('_local_m');
+    expect(localSuffix('us-ft')).toBe('_local_usft');
+    expect(exportFileName('Wall', localSuffix('m'), 'dxf')).toBe('Wall_local_m.dxf');
+  });
+
+  it('finds the local space of the chosen measurements', () => {
+    const local = (ms: { id: string; space?: string }[], screenSpace: string | null = 'tank-a') =>
+      localExport(manifest, { what: 'measurements', measurements: ms, screenSpace });
+    expect(local([m('a', 'tank-a')])).toEqual({ space: 'Tank A', mixed: false });
+    expect(local([m('a', 'tank-b'), m('b', 'tank-b')])).toEqual({ space: 'Tank B', mixed: false });
+    // measurements of two spaces, one of them local, cannot share a file
+    expect(local([m('a', 'tank-a'), m('b', 'tank-b')])).toEqual({ space: 'Tank A', mixed: true });
+    expect(local([m('a'), m('b', 'tank-b')])).toEqual({ space: 'Tank B', mixed: true });
+    // measurements held outside the spaces of a project with map coordinates export as ever
+    expect(local([m('a')])).toBeNull();
+  });
+
+  it('is local before anything is chosen when the space on screen is', () => {
+    const ask = (screenSpace: string | null) =>
+      localExport(manifest, { what: 'surface', measurements: [], screenSpace });
+    expect(ask('tank-b')).toEqual({ space: 'Tank B', mixed: false });
+    expect(ask('main')).toBeNull();
+    expect(ask(null)).toBeNull();
+    // a project made by dropping an export is local throughout, and named by the project
+    const dropped = spacesManifest({ local: 'flyability' });
+    expect(
+      localExport(dropped, { what: 'measurements', measurements: [m('a')], screenSpace: null }),
+    ).toEqual({ space: 'Tank farm', mixed: false });
+  });
+
+  it('follows the frame of the layer to export', () => {
+    const ask = (layer: string) =>
+      localExport(manifest, { what: 'cloud', measurements: [], layer, screenSpace: 'main' });
+    expect(ask('cloud-b')).toEqual({ space: 'Tank B', mixed: false });
+    expect(ask('nowhere')).toBeNull();
+  });
+
+  it('lets CSV and DXF through and refuses the rest with the reason', () => {
+    expect(exportProblem(choice)).toBeNull();
+    expect(exportProblem({ ...choice, format: 'csv' })).toBeNull();
+    const reason = t('fly.local.exportOnly');
+    for (const format of ['geojson', 'shp', 'kml', 'landxml', '12da'] as const)
+      expect(exportProblem({ ...choice, format })).toBe(reason);
+    expect(exportProblem({ ...choice, crs: 'wgs84' })).toBe(reason);
+    expect(exportProblem({ ...choice, crs: { epsg: 32639 } })).toBe(reason);
+    expect(exportProblem({ ...choice, surface: 's1' })).toBe(reason);
+    expect(exportProblem({ ...choice, what: 'section', format: 'csv' })).toBe(reason);
+    expect(exportProblem({ ...choice, local: { space: 'Tank A', mixed: true } })).toBe(
+      t('fly.local.exportSpaces'),
+    );
+    // the same choice in a space with map coordinates is fine
+    expect(exportProblem({ ...choice, format: 'geojson', crs: 'wgs84', local: null })).toBeNull();
+  });
+
+  it('greys what a local space cannot export as', () => {
+    const local = { space: 'Tank A', mixed: false };
+    expect(localBlocked(local, { format: 'csv' })).toBe(false);
+    expect(localBlocked(local, { format: 'shp' })).toBe(true);
+    expect(localBlocked(local, { crs: 'wgs84' })).toBe(true);
+    expect(localBlocked(local, { crs: 'epsg' })).toBe(true);
+    expect(localBlocked(local, { crs: 'site' })).toBe(false);
+    expect(localBlocked(local, { what: 'surface' })).toBe(true);
+    expect(localBlocked(local, { what: 'measurements' })).toBe(false);
+    expect(localBlocked(null, { format: 'shp', crs: 'wgs84', what: 'surface' })).toBe(false);
   });
 });

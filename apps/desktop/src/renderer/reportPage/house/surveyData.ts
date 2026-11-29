@@ -11,6 +11,7 @@
 import {
   compaction,
   earthworksProgress,
+  localFrameName,
   parseWeighbridge,
   stockpileInventory,
   surveyBasis,
@@ -102,7 +103,7 @@ import {
   type TimeRow,
 } from '@aio/survey';
 import { localeOf } from '@aio/geo';
-import { DEFAULT_ANGLES } from '@aio/schema';
+import { DEFAULT_ANGLES, isLocalSpace, spaceOfMeasurement, spacesOf } from '@aio/schema';
 import { t, type MessageKey } from '@aio/ui';
 import { baseName, kitBaseName } from '../../survey/card/baseNames';
 import { cardModel, type CardModel } from '../../survey/card/cardModel';
@@ -1128,6 +1129,14 @@ export async function buildSurveyData(
         value: String(v),
       })),
       outline: drawn.points.map((p) => [p[0], p[1]]),
+      // made in a space with its own frame: its rows name that frame, not the project's CRS
+      ...(isLocalSpace(manifest, spaceOfMeasurement(m))
+        ? {
+            frame: localFrameName(
+              spacesOf(manifest).find((s) => s.id === spaceOfMeasurement(m))?.name ?? manifest.name,
+            ),
+          }
+        : {}),
     });
     tick();
   }

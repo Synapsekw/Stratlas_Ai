@@ -6,6 +6,11 @@
  * against `__fixtures__/export-names.json`.
  */
 import {
+  isLocalFrame,
+  isLocalSpace,
+  spaceOfLayer,
+  spaceOfMeasurement,
+  spacesOf,
   SurveyExportParams,
   type DesignsFile,
   type HeightTiles,
@@ -15,6 +20,7 @@ import {
   type SurveyOverlaysFile,
   type SurveySettings,
 } from '@aio/schema';
+import { t } from '@aio/ui';
 
 export type ExportWhat = SurveyExportParams['what'];
 export type ExportFormat = SurveyExportParams['format'];
@@ -127,6 +133,77 @@ export function siteSuffix(settings: SurveySettings, crs: ExportCrs, units: Expo
   const vd = settings.verticalDatum;
   const geoid = vd.kind === 'geoid' ? vd.geoid : null;
   return exportSuffix(crs, Boolean(settings.calibration), vd.kind, geoid, units);
+}
+
+/**
+ * The formats that can hold the numbers of a local frame: they carry no coordinate system and
+ * need no map (the pipeline's `LOCAL_FORMATS` in `export/frame.py`).
+ */
+export const LOCAL_FORMATS: readonly ExportFormat[] = ['csv', 'dxf'];
+
+/**
+ * The suffix of an export of a space with its own frame: `_local_m` (the pipeline's
+ * `build_local_frame`). Such a file holds the space's own X, Y, Z and says "Local frame of ...".
+ */
+export function localSuffix(units: ExportUnits): string {
+  return `_local_${UNIT_WORD[units]}`;
+}
+
+/** An export whose subject lies in a space with its own frame. */
+export interface LocalExport {
+  /** The name of that space, as the file states it. */
+  space: string;
+  /** The chosen measurements lie in several spaces: no one file can hold them. */
+  mixed: boolean;
+}
+
+/**
+ * Whether an export is of a space with its own frame, and of which (the pipeline's
+ * `local_space_of`, asked before the job so the dialog can grey what would be refused): the space
+ * of the chosen measurements or of the layer to export, else the space on screen, so the choices
+ * are greyed before anything is picked. Null for what has map coordinates.
+ */
+export function localExport(
+  manifest: ProjectManifest | null,
+  c: {
+    what: ExportWhat;
+    /** The chosen measurements. */
+    measurements: readonly { space?: string | undefined }[];
+    /** The layer to export, for a cloud or an orthomosaic. */
+    layer?: string | undefined;
+    screenSpace: string | null;
+  },
+): LocalExport | null {
+  if (!manifest) return null;
+  const named = (space: string): string =>
+    spacesOf(manifest).find((s) => s.id === space)?.name ?? manifest.name;
+  if ((c.what === 'measurements' || c.what === 'section') && c.measurements.length > 0) {
+    const spaces = [...new Set(c.measurements.map(spaceOfMeasurement))];
+    const local = spaces.find((s) => isLocalSpace(manifest, s));
+    return local === undefined ? null : { space: named(local), mixed: spaces.length > 1 };
+  }
+  if (c.layer !== undefined) {
+    const layer = manifest.layers.find((l) => l.id === c.layer);
+    return layer && isLocalFrame(manifest, layer)
+      ? { space: named(spaceOfLayer(layer)), mixed: false }
+      : null;
+  }
+  return c.screenSpace !== null && isLocalSpace(manifest, c.screenSpace)
+    ? { space: named(c.screenSpace), mixed: false }
+    : null;
+}
+
+/** Whether a choice of the dialog is greyed for an export of a space with its own frame. */
+export function localBlocked(
+  local: LocalExport | null,
+  c: { what?: ExportWhat; format?: ExportFormat; crs?: 'site' | 'wgs84' | 'epsg' },
+): boolean {
+  if (!local) return false;
+  return (
+    (c.what !== undefined && c.what !== 'measurements') ||
+    (c.format !== undefined && !LOCAL_FORMATS.includes(c.format)) ||
+    (c.crs !== undefined && c.crs !== 'site')
+  );
 }
 
 /** A file-name-safe base. */
@@ -244,10 +321,23 @@ export interface ExportChoice {
   surface: string | null;
   /** A cloud export: the layer's cleanup recipe when Apply cleanup is on. */
   cleanup?: PointcloudCleanup | null;
+  /** The export is of a space with its own frame (`localExport`). */
+  local?: LocalExport | null;
 }
 
 /** Why an export cannot be made as chosen (a sentence), or null. */
 export function exportProblem(c: ExportChoice): string | null {
+  if (c.local) {
+    // a local frame has no map: only its measurements export, as the formats that carry no CRS
+    if (c.local.mixed) return t('fly.local.exportSpaces');
+    if (
+      c.what !== 'measurements' ||
+      !LOCAL_FORMATS.includes(c.format) ||
+      c.crs !== 'site' ||
+      c.surface
+    )
+      return t('fly.local.exportOnly');
+  }
   if (!MATRIX[c.what].includes(c.format))
     return `${WHAT_LABELS[c.what]} exports as ${MATRIX[c.what].map((f) => FORMAT_LABELS[f]).join(', ')}.`;
   if (c.format === 'kml' && c.crs !== 'wgs84')

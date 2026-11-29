@@ -13,6 +13,7 @@ import {
   earthworksProgress,
   inDisplayUnit,
   MEASUREMENTS_CSV_COLUMNS,
+  localFrameName,
   measurementsCsv,
   parseWeighbridge,
   stockpileCsv,
@@ -663,5 +664,44 @@ describe('the formula guard', () => {
       expect(
         measurementsCsv(data({ measurements: [measurement({ label, values: [AREA] })] })),
       ).toContain(`,'${label},`);
+  });
+});
+
+describe('a measurement in a space with its own frame', () => {
+  const LENGTH = {
+    key: 'length',
+    label: 'Length',
+    si: 2,
+    kind: 'distance' as const,
+    display: '2 m',
+  };
+  const cellsOf = (csv: string) => {
+    const [head, ...rows] = lines(csv).map((r) => r.split(','));
+    return rows.map((r) => Object.fromEntries((head ?? []).map((k, i) => [k, r[i] ?? ''])));
+  };
+
+  it('a local frame is named, not WKT', () => {
+    // the project was made by dropping an export: its own frame is local
+    expect(surveyBasis(settings, { local: 'flyability' }, null).crs).toBe('Local frame');
+    // a custom definition is still a map coordinate system
+    expect(surveyBasis(settings, { wkt: 'PROJCS["Site"]' }, null).crs).toBe('WKT');
+  });
+
+  it('says whose local frame its rows are in, and claims no map coordinate system', () => {
+    const csv = measurementsCsv(
+      data({
+        measurements: [
+          measurement({ id: 'in', values: [LENGTH], frame: localFrameName('Tank A') }),
+          measurement({ id: 'out', ref: 'M2', values: [LENGTH] }),
+        ],
+      }),
+    );
+    const [inside, outside] = cellsOf(csv);
+    expect(inside?.crs).toBe('Local frame of Tank A');
+    expect(inside?.geoid).toBe('');
+    expect(inside?.calibration).toBe('');
+    // a measurement outside the spaces keeps the project's coordinate system
+    expect(outside?.crs).toBe('EPSG:32639');
+    expect(csv).not.toContain('WKT');
   });
 });
