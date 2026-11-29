@@ -1,0 +1,13 @@
+<!-- A stand-in for page.html: the two marks of the build and nothing of the real page. -->
+<main id="test-hub">
+  <h1>Test hub (stand-in)</h1>
+  <p id="summary"></p>
+</main>
+<script type="application/json" id="test-hub-model">__TEST_HUB_MODEL__</script>
+<script>
+  /*__TEST_HUB_LOGIC__*/
+</script>
+<script>
+  const model = JSON.parse(document.getElementById('test-hub-model').textContent);
+  document.getElementById('summary').textContent = summaryLine(model);
+</script>
