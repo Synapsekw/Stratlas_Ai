@@ -29,8 +29,10 @@ export const InspectorImportSummary = z.object({
     .optional(),
   /**
    * The findings the space holds after the import: `unrated` have no severity from the export,
-   * `unplaced` have no point on the point cloud, `differ` are those whose point lies at another
-   * distance than the drone's own reading.
+   * `unplaced` have no point on the point cloud, `differ` are those whose location check says
+   * `disagrees`: the point cloud lies nearer than the drone's own distance reading. The other
+   * findings are not thereby checked (a shorter or missing reading proves nothing), so no count
+   * here says how many agree.
    */
   findings: z.object({ total: Count, unrated: Count, unplaced: Count, differ: Count }),
   /** The pictures brought, by kind: the original, the annotated one and the thermal original. */
@@ -43,7 +45,11 @@ export const InspectorImportSummary = z.object({
   videos: z.object({ main: Count, thermal: Count, bytes: Count, missing: Count }).optional(),
   /** What the export holds for this inspection and the import did not bring, by count. */
   leftOut: z.object({
-    /** Points of interest no snapshot names. */
+    /**
+     * Points of interest no snapshot names. A point of interest names its asset, not an
+     * inspection, so this is a count of the EXPORT: the same number on every space of one export,
+     * shown once and never added up across them.
+     */
     poisWithoutSnapshot: Count,
     /** The picture as the inspector adjusted it: it repeats the original. */
     adjustedPictures: Count,

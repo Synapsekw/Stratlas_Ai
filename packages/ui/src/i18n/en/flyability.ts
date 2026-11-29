@@ -14,8 +14,6 @@ export const enFlyability = {
   'fly.picker.flights': 'Flights',
   'fly.picker.merged': 'Merged model',
   'fly.picker.noMerged': 'No merged model in this export',
-  'fly.picker.findings_one': '{count} finding',
-  'fly.picker.findings_other': '{count} findings',
   'fly.picker.imported': 'Already imported, will merge',
   'fly.picker.aligned.relocalised': 'Aligned by re-localisation',
   'fly.picker.aligned.transform': 'Aligned by a stored transform',
@@ -25,17 +23,9 @@ export const enFlyability = {
   'fly.picker.scanning': 'Reading the export...',
   'fly.picker.scanFailed': 'Could not open this folder as a Flyability Inspector export.',
   'fly.picker.none': 'This export has no inspections to import.',
-  'fly.picker.more_one':
-    'Choose from this export first, then drop the other one again. To take every export at once, pick the folder that holds them with Flyability Inspector export.',
-  'fly.picker.more_other':
-    'Choose from this export first, then drop the other {count} again. To take every export at once, pick the folder that holds them with Flyability Inspector export.',
   'fly.picker.noData': 'No point cloud or flight line',
   'fly.picker.spaces_one': '{count} space',
   'fly.picker.spaces_other': '{count} spaces',
-  'fly.picker.photos_one': '{count} photo',
-  'fly.picker.photos_other': '{count} photos',
-  'fly.picker.clouds_one': '{count} point cloud',
-  'fly.picker.clouds_other': '{count} point clouds',
   'fly.picker.inspections_one': '{count} inspection',
   'fly.picker.inspections_other': '{count} inspections',
   'fly.picker.flightCount_one': '{count} flight',
@@ -54,7 +44,9 @@ export const enFlyability = {
   'fly.picker.importFailed': 'Could not start the import.',
   // the picker says what will arrive, in the words and numbers of the summary (T5)
   'fly.picker.willArrive': 'What will arrive',
-  'fly.picker.neverRead': 'Never read: flight logs and raw sensor files.',
+  // what an import never opens, and what it leaves out on purpose (D16)
+  'fly.picker.neverRead':
+    'Never read: flight logs and raw sensor files. Never brought: the adjusted pictures and the extra camera frames, which repeat the originals.',
   'fly.picker.noCloud': 'No point cloud: findings will have no location check',
   'fly.picker.readFrom': 'Read the export in {folder}: the folder you picked is inside it.',
   'fly.picker.renamed': 'Will be named {name}: this project already has a space of that name.',
@@ -62,6 +54,8 @@ export const enFlyability = {
   'fly.picker.videosHint':
     'The app makes a smaller copy of each video in the background. The originals stay in the export.',
   'fly.picker.noVideos': 'No flight video in this export',
+  // an import brings no video yet: the picker says so in the words of the summary
+  'fly.picker.videosNotBrought': 'Flight videos, {size}: imports do not bring videos yet.',
   'fly.picker.description.label': 'Description',
   'fly.picker.flightDate': '{name}, {date}',
   // what arrives, counted the same way before the import (picker) and after it (summary)
@@ -125,6 +119,11 @@ export const enFlyability = {
   'fly.space.delete.failed': 'Could not delete the space.',
   'fly.space.deleted': 'Deleted {name}.',
   'fly.space.main': 'Outside the spaces',
+  // an import while a space with its own frame is on screen: what has map coordinates stays out
+  'fly.space.keptOutside_one':
+    '{count} dataset has map coordinates and stays outside {name}, which has its own frame. Find it under Outside the spaces in the title bar.',
+  'fly.space.keptOutside_other':
+    '{count} datasets have map coordinates and stay outside {name}, which has its own frame. Find them under Outside the spaces in the title bar.',
   'fly.map.local': 'No map: this space has its own frame',
   // one reason for everything a local frame cannot do (T6, T8)
   'fly.local.reason': 'This space has its own frame',
@@ -137,30 +136,49 @@ export const enFlyability = {
   'fly.move.undo': 'Undo',
   'fly.move.undoLabel': 'Move point of {code}',
   'fly.move.noHit': 'No point cloud under the cursor. Click on the point cloud.',
-  'fly.check.wall': 'Wall distance {wall}, point {hit} away',
-  // the line states the two distances (T14 settles the rule and may ask for other words)
+  // the line states the two distances; only a cloud nearer than the reading is called wrong (D15)
   'fly.check.distances': 'Wall distance {wall}, point cloud {hit} away',
   'fly.check.differs':
-    'The two distances differ. The drone reads the nearest thing in front of it; the point is where the centre of the picture meets the point cloud.',
+    "The two distances differ. The drone's distance sensor reads the nearest thing in a wide cone, reaches about 4 m and is often unsure of its reading; the point is where the centre of the picture meets the point cloud.",
   'fly.check.disagrees': 'The recorded location does not match the point cloud here.',
   'fly.check.noHit': 'No point cloud was found at the recorded location.',
-  'fly.check.unchecked': 'Location not checked yet.',
+  'fly.check.unchecked':
+    'The drone recorded no wall distance here, so the location could not be checked.',
   'fly.check.moved': 'Moved by hand. The recorded location is no longer checked.',
   // the finding on its card and in the report (T7, T12)
   'fly.card.flight': 'Flight {flight}',
   'fly.card.flightAt': 'Flight {flight}, {time}',
   'fly.card.capturedAt': 'Taken {time}',
+  // the caption of a finding's thermal picture, on the card and in the reports
+  'fly.card.thermal': 'Thermal',
   'fly.video.open': 'Open in video',
   'fly.video.none': 'No video of this flight was imported.',
   'fly.video.preparing': 'The video of this flight is still being prepared.',
   'fly.report.scope': 'Spaces',
   'fly.report.thisSpace': 'This space: {name}',
   'fly.report.group': 'Space: {name}',
+  // one choice of the scope, with how many issues the report would hold
+  'fly.report.scopeCount_one': '{label}, {count} issue',
+  'fly.report.scopeCount_other': '{label}, {count} issues',
+  'fly.report.issues_one': '{count} issue',
+  'fly.report.issues_other': '{count} issues',
+  // under the register of a space: why findings carry no rating, and why some have no position
+  'fly.report.unrated_one':
+    '{count} finding is shown as {label}: the inspection export gave it no rating.',
+  'fly.report.unrated_other':
+    '{count} findings are shown as {label}: the inspection export gave them no rating.',
+  'fly.report.unplaced_one':
+    '{count} finding has no point on the point cloud, so it has no position and no 3D view.',
+  'fly.report.unplaced_other':
+    '{count} findings have no point on the point cloud, so they have no position and no 3D view.',
+  'fly.report.noPoint': 'No point on the point cloud',
   // what arrived, per space, after an import (T13)
   'fly.summary.title': 'What arrived',
   'fly.summary.titleSpace': 'What arrived in {name}',
   'fly.summary.show': 'Show',
   'fly.summary.where.clouds': 'In the Layers column. Only the merged one is shown at first.',
+  'fly.summary.where.cloudsNoMerged':
+    'In the Layers column. The export has no merged one, so the point cloud of every flight is shown.',
   'fly.summary.where.flightLines': 'In the Flight lines group of the Layers column.',
   'fly.summary.where.findings': 'In Issues, and as pins in 3D.',
   'fly.summary.where.pictures': 'On each finding, and in the Finding photos layer.',
@@ -176,14 +194,19 @@ export const enFlyability = {
     '{count} finding has no point on the point cloud. Place it with Move point.',
   'fly.summary.unplaced_other':
     '{count} findings have no point on the point cloud. Place each with Move point.',
+  // counted: the findings whose check says the point cloud lies nearer than the drone's reading.
+  // A shorter or missing reading proves nothing, so the others are not thereby checked.
   'fly.summary.differ_one':
-    '{count} finding lies at another distance than the drone measured. Look at it in 3D.',
+    'For {count} finding the point cloud lies nearer than the distance the drone read. Look at its place in 3D. The reading does not confirm the place of the other findings.',
   'fly.summary.differ_other':
-    '{count} findings lie at another distance than the drone measured. Look at each in 3D.',
+    'For {count} findings the point cloud lies nearer than the distance the drone read. Look at the place of each in 3D. The reading does not confirm the place of the other findings.',
   'fly.summary.leftOut': 'Left out',
   'fly.summary.leftOut.none': 'Nothing of this inspection was left out.',
-  'fly.summary.leftOut.pois_one': '{count} point of interest without a snapshot',
-  'fly.summary.leftOut.pois_other': '{count} points of interest without a snapshot',
+  // a count of the export, not of one space: shown once per export, never added up
+  'fly.summary.leftOut.pois_one':
+    '{count} point of interest without a snapshot, counted for the whole export',
+  'fly.summary.leftOut.pois_other':
+    '{count} points of interest without a snapshot, counted for the whole export',
   'fly.summary.leftOut.adjusted_one': '{count} adjusted picture: it repeats the original',
   'fly.summary.leftOut.adjusted_other': '{count} adjusted pictures: they repeat the originals',
   'fly.summary.leftOut.frames_one': '{count} camera frame: it repeats the original',
@@ -196,10 +219,12 @@ export const enFlyability = {
     '{count} snapshots without a usable position: their findings have no place',
   'fly.summary.leftOut.videos_one': 'No video was found for {count} flight',
   'fly.summary.leftOut.videos_other': 'No video was found for {count} flights',
-  'fly.summary.neverRead': 'Never read: flight logs and raw sensor files.',
+  // the same sentence as the picker's (`fly.picker.neverRead`)
+  'fly.summary.neverRead':
+    'Never read: flight logs and raw sensor files. Never brought: the adjusted pictures and the extra camera frames, which repeat the originals.',
   'fly.summary.videosPreparing':
     'The videos are being prepared in the background. Each plays once its copy is made.',
-  'fly.summary.noVideos': 'The flight videos were not brought.',
+  'fly.summary.noVideos': 'No flight video was brought: imports do not bring videos yet.',
   'fly.summary.unknown':
     'What this import brought was not recorded: it ran on older processing tools.',
   'fly.display.width': 'Line width',

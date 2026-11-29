@@ -9,20 +9,43 @@ export const DEFAULT_SPACE_ID = 'main';
 /** The longest name a space may have (`builder:renameSpace`, `InspectorSelection`). */
 export const SPACE_NAME_MAX = 200;
 
+/** What a project holds besides its layers that is in a space: findings and saved measurements. */
+export interface SpaceRecords {
+  issues?: readonly Pick<Issue, 'sightings' | 'space'>[];
+  measurements?: readonly { space?: string | undefined }[];
+}
+
+/**
+ * Whether any finding or saved measurement is in `main`, outside the listed spaces: an older one
+ * that names no space, or a finding whose layer and recorded space are both gone. For
+ * `spacesOf`, so such a record stays reachable in a project whose layers all name a space.
+ */
+export function holdsOutside(m: ProjectManifest, held: SpaceRecords): boolean {
+  return (
+    (held.measurements ?? []).some((x) => spaceOfMeasurement(x) === DEFAULT_SPACE_ID) ||
+    (held.issues ?? []).some((i) => spaceOfIssue(m, i) === DEFAULT_SPACE_ID)
+  );
+}
+
 /**
  * The spaces of a project, in order: the listed ones, then the implicit `main` space (the
- * project's own `crs` and `origin`). `main` is left out when the project lists spaces and every
- * layer names one. It comes last (29 Nov 2026) so it is never the space shown by default while a
- * listed one exists; a project that lists no space has `main` alone.
+ * project's own `crs` and `origin`). `main` is left out when the project lists spaces, every
+ * layer names one and nothing else is held outside them (`outside`, from `holdsOutside`: a
+ * finding or a measurement in `main`; a caller that does not know the records leaves it out).
+ * It comes last (29 Nov 2026) so it is never the space shown by default while a listed one
+ * exists; a project that lists no space has `main` alone.
  */
-export function spacesOf(m: ProjectManifest): Space[] {
+export function spacesOf(m: ProjectManifest, outside = false): Space[] {
   const listed = (m.spaces ?? []).filter((s) => s.id !== DEFAULT_SPACE_ID);
   const implicit: Space = { id: DEFAULT_SPACE_ID, name: m.name, crs: m.crs, origin: m.origin };
-  if (listed.length > 0 && m.layers.every((l) => l.space !== undefined)) return listed;
+  if (listed.length > 0 && !outside && m.layers.every((l) => l.space !== undefined)) return listed;
   return [...listed, implicit];
 }
 
-/** The space shown when none was chosen: the first listed one, else `main`. */
+/**
+ * The space shown when none was chosen: the first listed one, else `main`. What is held outside
+ * the spaces never changes it, since `main` comes last.
+ */
 export function defaultSpaceId(m: ProjectManifest): string {
   return spacesOf(m)[0]?.id ?? DEFAULT_SPACE_ID;
 }
@@ -71,8 +94,13 @@ export function layerFrame(
   return spaceFrame(m, spaceOfLayer(l)) ?? { crs: m.crs, origin: m.origin };
 }
 
-/** The frame (crs and origin) of a space, or null when the project has no such space. */
+/**
+ * The frame (crs and origin) of a space, or null when the project has no such space. `main` is
+ * always the project's own frame, listed by `spacesOf` or not: it is there as soon as a finding
+ * or a measurement is held outside the spaces.
+ */
 export function spaceFrame(m: ProjectManifest, spaceId: string): { crs: Crs; origin: Vec3 } | null {
+  if (spaceId === DEFAULT_SPACE_ID) return { crs: m.crs, origin: m.origin };
   const s = spacesOf(m).find((x) => x.id === spaceId);
   return s ? { crs: s.crs, origin: s.origin } : null;
 }
@@ -99,7 +127,65 @@ export function isLocalSpace(m: ProjectManifest, spaceId: string): boolean {
   return frame !== null && isLocalCrs(frame.crs);
 }
 
+const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+
+/**
+ * Whether a layer is placed by map coordinates: its files or positions were written in the
+ * project's map frame (a converted point cloud, a raster, a drawing, a placed model) or come
+ * from GPS (a photo or panorama with a position, a video or walk with a flight track). A layer
+ * that has none (photos without GPS, a 360 walk without a track, a model not placed yet) is
+ * drawn wherever its space puts it.
+ */
+export function carriesGeoreference(l: Layer): boolean {
+  switch (l.kind) {
+    case 'photos':
+    case 'panoramas':
+      return l.items.some((i) => i.pos !== undefined || i.pin?.gps !== undefined);
+    case 'walk':
+      return l.flight !== undefined;
+    case 'mesh':
+      return (
+        l.georef !== undefined ||
+        l.placement !== undefined ||
+        l.transform.some((v, i) => v !== IDENTITY[i])
+      );
+    case 'flightline':
+      return false;
+    default:
+      return true;
+  }
+}
+
+/**
+ * The space a layer made while `space` is on screen goes into (29 Nov 2026), or undefined when
+ * it names none: no space on screen, `main`, a space the project does not list, or a layer
+ * with map coordinates while that space has its own frame. Read against a local frame, map
+ * coordinates would be taken for metres of the space, so such a layer stays outside the spaces.
+ */
+export function spaceForNewLayer(
+  m: ProjectManifest,
+  space: string | undefined,
+  l: Layer,
+): string | undefined {
+  if (space === undefined || space === DEFAULT_SPACE_ID) return undefined;
+  if (!(m.spaces ?? []).some((s) => s.id === space)) return undefined;
+  return isLocalSpace(m, space) && carriesGeoreference(l) ? undefined : space;
+}
+
 const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/**
+ * The names a new space must differ from: those of the listed spaces, in order, whatever each
+ * holds. `main` is not one of them, and neither is the project's own name (the window shows
+ * `main` as "Outside the spaces", so a space may be named as its project). The one rule of the
+ * picker, the spaces the app makes ahead and the pipeline (`space_names` in
+ * `aio_pipelines/spaces.py`); a caller that names several spaces in one go adds each name it made
+ * before the next. The shared cases are in
+ * `packages/project/src/builder/flyability/__fixtures__/space-names.json`.
+ */
+export function takenSpaceNames(m: Pick<ProjectManifest, 'spaces'>): string[] {
+  return (m.spaces ?? []).filter((s) => s.id !== DEFAULT_SPACE_ID).map((s) => s.name);
+}
 
 /**
  * A name for a new space that no space in `taken` has. A name that is taken gets the export

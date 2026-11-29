@@ -218,7 +218,10 @@ export const InspectorScan = z.object({
           bytes: z.number().int().nonnegative(),
         })
         .optional(),
-      /** Points of interest no snapshot names: they are left out, and the picker says so. */
+      /**
+       * Points of interest no snapshot names: they are left out, and the picker says so. A count of
+       * the export, the same on each of its inspections (never added up across them).
+       */
       poisWithoutSnapshot: z.number().int().nonnegative().optional(),
     }),
   ),

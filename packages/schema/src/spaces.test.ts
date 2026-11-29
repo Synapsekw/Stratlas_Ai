@@ -7,12 +7,15 @@ import {
   Layer,
   ProjectManifest,
   SurveyMeasurement,
+  carriesGeoreference,
   defaultSpaceId,
+  holdsOutside,
   isLocalCrs,
   isLocalFrame,
   isLocalSpace,
   layerFrame,
   layersOfSpace,
+  spaceForNewLayer,
   spaceFrame,
   spaceOfIssue,
   spaceOfMeasurement,
@@ -100,6 +103,36 @@ describe('spaces', () => {
     expect(defaultSpaceId(ProjectManifest.parse(withSpaces))).toBe('s-a');
     // no listed space: the project's own
     expect(defaultSpaceId(ProjectManifest.parse(baseManifest))).toBe('main');
+  });
+
+  test('an older measurement or finding without a space keeps main listed, last', () => {
+    // every layer names a space: main is not listed for the layers' sake
+    const m = ProjectManifest.parse(withSpaces);
+    expect(spacesOf(m).map((s) => s.id)).toEqual(['s-a', 's-b']);
+    const older = { measurements: [{ space: 's-a' }, {}] };
+    expect(holdsOutside(m, older)).toBe(true);
+    expect(holdsOutside(m, { measurements: [{ space: 's-a' }] })).toBe(false);
+    // a finding whose layer is gone and that names no space, or one the project no longer lists
+    expect(holdsOutside(m, { issues: [Issue.parse(issueOn('gone'))] })).toBe(true);
+    expect(holdsOutside(m, { issues: [Issue.parse({ ...issueOn('gone'), space: 's-zz' })] })).toBe(
+      true,
+    );
+    expect(holdsOutside(m, { issues: [Issue.parse(issueOn('la'))] })).toBe(false);
+    expect(holdsOutside(m, { issues: [Issue.parse({ ...issueOn('gone'), space: 's-b' })] })).toBe(
+      false,
+    );
+    expect(holdsOutside(m, {})).toBe(false);
+    // main is listed then, last, and is never the default
+    expect(spacesOf(m, holdsOutside(m, older)).map((s) => s.id)).toEqual(['s-a', 's-b', 'main']);
+    expect(spacesOf(m, false).map((s) => s.id)).toEqual(['s-a', 's-b']);
+    expect(defaultSpaceId(m)).toBe('s-a');
+    // main has the project's own frame, listed or not
+    expect(spaceFrame(m, 'main')).toEqual({ crs: m.crs, origin: m.origin });
+    expect(isLocalSpace(m, 'main')).toBe(false);
+    expect(spaceFrame(m, 's-zz')).toBeNull();
+    // a project that lists no space is main alone, whatever it holds
+    const plain = ProjectManifest.parse(baseManifest);
+    expect(spacesOf(plain, true).map((s) => s.id)).toEqual(['main']);
   });
 
   test('an issue whose layer is gone keeps its space', () => {
@@ -296,8 +329,11 @@ describe('spaces', () => {
     expect(spaceFrame(m, 's-a')).toEqual({ crs: { local: 'flyability' }, origin: [0, 0, 0] });
     expect(spaceFrame(m, 'main')).toEqual({ crs: m.crs, origin: m.origin });
     expect(spaceFrame(m, 'nope')).toBeNull();
-    // main is not listed when every layer names a space
-    expect(spaceFrame(ProjectManifest.parse(withSpaces), 'main')).toBeNull();
+    // main is not listed when every layer names a space, yet its frame is the project's own
+    expect(spaceFrame(ProjectManifest.parse(withSpaces), 'main')).toEqual({
+      crs: m.crs,
+      origin: m.origin,
+    });
   });
 
   test("layerFrame is the frame of the layer's space, else the project's", () => {
@@ -312,5 +348,71 @@ describe('spaces', () => {
     // every layer in a listed space: there is no main, yet a stray layer still has a frame
     const all = ProjectManifest.parse(withSpaces);
     expect(layerFrame(all, { ...layer('lm') })).toEqual({ crs: all.crs, origin: all.origin });
+  });
+});
+
+describe('where a new layer goes while a space is on screen', () => {
+  const I = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  const layer = (o: Record<string, unknown>) =>
+    ({ id: 'x', name: 'x', visible: true, ...o }) as Layer;
+  const src = { path: 'a' };
+  const m = {
+    name: 'Site',
+    crs: { epsg: 32640 },
+    origin: [500000, 2700000, 0],
+    layers: [],
+    spaces: [
+      { id: 'tank', name: 'Tank', crs: { local: 'flyability' }, origin: [0, 0, 0] },
+      { id: 'yard', name: 'Yard', crs: { epsg: 32640 }, origin: [500000, 2700000, 0] },
+    ],
+  } as unknown as ProjectManifest;
+
+  test('photos with a GPS position, clouds, rasters and drawings carry map coordinates', () => {
+    const gps = { id: 'p', src, pos: [1, 2, 3] };
+    expect(carriesGeoreference(layer({ kind: 'photos', items: [{ id: 'q', src }, gps] }))).toBe(
+      true,
+    );
+    expect(carriesGeoreference(layer({ kind: 'pointcloud', src, format: 'copc' }))).toBe(true);
+    expect(carriesGeoreference(layer({ kind: 'raster', src, role: 'ortho', format: 'cog' }))).toBe(
+      true,
+    );
+    expect(carriesGeoreference(layer({ kind: 'vector', src, format: 'geojson' }))).toBe(true);
+    const pinned = { id: 'p', src, pin: { ground: [0, 0, 0], eyeM: 1.6, gps: { pos: [1, 2, 3] } } };
+    expect(carriesGeoreference(layer({ kind: 'photos', items: [pinned] }))).toBe(true);
+  });
+
+  test('photos without GPS, a 360 walk without a track and an unplaced model carry none', () => {
+    expect(carriesGeoreference(layer({ kind: 'photos', items: [{ id: 'q', src }] }))).toBe(false);
+    expect(carriesGeoreference(layer({ kind: 'panoramas', items: [{ id: 'q', src }] }))).toBe(
+      false,
+    );
+    expect(carriesGeoreference(layer({ kind: 'walk', record: src, src, durationS: 3 }))).toBe(
+      false,
+    );
+    expect(carriesGeoreference(layer({ kind: 'mesh', src, transform: I }))).toBe(false);
+  });
+
+  test('a placed model and a video with a flight track carry map coordinates', () => {
+    const moved = [...I];
+    moved[12] = 40;
+    expect(carriesGeoreference(layer({ kind: 'mesh', src, transform: moved }))).toBe(true);
+    const flight = { src, startUtcMs: 0 };
+    expect(
+      carriesGeoreference(layer({ kind: 'walk', record: src, src, durationS: 3, flight })),
+    ).toBe(true);
+  });
+
+  test('a layer with map coordinates stays outside a space with its own frame', () => {
+    const cloud = layer({ kind: 'pointcloud', src, format: 'copc' });
+    const plain = layer({ kind: 'photos', items: [{ id: 'q', src }] });
+    expect(spaceForNewLayer(m, 'tank', cloud)).toBeUndefined();
+    expect(spaceForNewLayer(m, 'tank', plain)).toBe('tank');
+    // a space in a map frame takes both
+    expect(spaceForNewLayer(m, 'yard', cloud)).toBe('yard');
+    expect(spaceForNewLayer(m, 'yard', plain)).toBe('yard');
+    // no space, main, or a space the project does not list: the layer names none
+    expect(spaceForNewLayer(m, undefined, plain)).toBeUndefined();
+    expect(spaceForNewLayer(m, 'main', plain)).toBeUndefined();
+    expect(spaceForNewLayer(m, 'gone', plain)).toBeUndefined();
   });
 });

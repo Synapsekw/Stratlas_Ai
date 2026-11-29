@@ -76,18 +76,16 @@ def space_name(manifest: dict[str, Any], sid: str) -> str:
 
 
 def space_names(manifest: dict[str, Any]) -> list[str]:
-    """The names a new space must differ from: those of the listed spaces, and the project's own
-    name (the name of ``main``) while a layer sits in ``main``. An empty project's name does not
-    count: its ``main`` holds nothing and is gone once every layer names a space."""
+    """The names a new space must differ from (``takenSpaceNames`` in packages/schema/src/spaces.ts,
+    the one rule of the picker, the spaces the app makes ahead and this pipeline): those of the
+    listed spaces, in order, whatever each holds. ``main`` is not one of them, and neither is the
+    project's own name: the window shows ``main`` as "Outside the spaces", so a space may be named
+    as its project. The shared cases are in
+    packages/project/src/builder/flyability/__fixtures__/space-names.json."""
     listed = [
         s for s in manifest.get("spaces") or [] if isinstance(s, dict) and s.get("id") != DEFAULT_SPACE_ID
     ]
-    names = [str(s["name"]) for s in listed if isinstance(s.get("name"), str)]
-    layers = [x for x in manifest.get("layers") or [] if isinstance(x, dict)]
-    own = manifest.get("name")
-    if isinstance(own, str) and own.strip() and any(x.get("space") is None for x in layers):
-        names.append(own)
-    return names
+    return [s["name"] for s in listed if isinstance(s.get("name"), str)]
 
 
 def _same_name(a: str, b: str) -> bool:
