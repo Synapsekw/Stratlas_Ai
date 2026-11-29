@@ -126,6 +126,8 @@ const STARTERS: Record<ProjectKind, readonly string[]> = {
   ],
   'vertical-asset': ASSET_STARTER,
   'confined-space': [
+    // an indoor drone inspection arrives as one export: its scans, findings, pictures and videos
+    'The Flyability Inspector export of the inspection: drop its folder here',
     'Photos from inside (JPG); without GPS they are listed in Inspect, not placed',
     'A model or scan of the space (GLB, OBJ, LAS, LAZ, E57 or PLY)',
     'Video only with its DJI SRT log beside it (MP4 or MOV)',

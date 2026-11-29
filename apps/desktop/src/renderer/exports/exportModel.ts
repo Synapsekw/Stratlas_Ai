@@ -1,5 +1,10 @@
+import { issueFrame } from '@aio/project/export';
 import {
+  DEFAULT_SPACE_ID,
   EXPORT_FORMAT_KIND,
+  isLocalCrs,
+  spaceOfIssue,
+  spacesOf,
   type ExportFormat,
   type Issue,
   type PackageInfo,
@@ -138,18 +143,75 @@ export function actionAllowed(id: ExportActionId, pkg: PackageInfo | null): bool
 }
 
 /**
- * Why an export cannot run on this project yet, or null: the project report of a project with no
- * datasets and no issues has nothing to report. Reports, the Export menu, the project menu and the
- * palette all ask here.
+ * Whether the issues to export have no map position to give: one of them lies in a local frame
+ * (a confined space), or there is none yet and every space of the project is local. A local frame
+ * has metres from its own origin and no latitude and longitude.
+ */
+export function needsMapCoordinates(manifest: ProjectManifest, issues: readonly Issue[]): boolean {
+  if (issues.length === 0) return spacesOf(manifest).every((s) => isLocalCrs(s.crs));
+  return issues.some((i) => issueFrame(manifest, i).local);
+}
+
+/**
+ * Why an export cannot run on this project yet, or null. The project report of a project with no
+ * datasets and no issues has nothing to report. GeoJSON is latitude and longitude by its
+ * standard, so it is refused for issues of a local frame instead of writing a made-up place; the
+ * other issue files write no map position for such an issue and stay available. Reports, the
+ * Export menu, the project menu and the palette all ask here.
  */
 export function exportUnavailable(
   id: ExportActionId,
-  manifest: Pick<ProjectManifest, 'layers'>,
-  issues: readonly unknown[],
+  manifest: ProjectManifest,
+  issues: readonly Issue[],
 ): string | null {
   if (id === 'house-pdf' && manifest.layers.length === 0 && issues.length === 0)
     return t('reports.house.noData');
+  if (id === 'geojson' && needsMapCoordinates(manifest, issues)) return t('fly.local.noMapTools');
   return null;
+}
+
+/** One choice of what the issue register report covers. */
+export interface ReportScope {
+  /** A space id, or `all`. */
+  id: string;
+  label: string;
+  /** How many issues the report would hold. */
+  count: number;
+  /** The issues to pass to the export (`export:run` `issueIds`); undefined for every issue. */
+  issueIds: string[] | undefined;
+}
+
+/**
+ * What the issue register can be made for in a project with several spaces: the space on screen,
+ * or all spaces (the report then groups the issues by space). Empty when the project has one
+ * space only: there is nothing to choose and the report covers every issue.
+ */
+export function reportScopes(
+  manifest: ProjectManifest,
+  issues: readonly Issue[],
+  activeSpace: string,
+): ReportScope[] {
+  const spaces = spacesOf(manifest);
+  if (spaces.length < 2) return [];
+  const all: ReportScope = {
+    id: 'all',
+    label: t('fly.space.all'),
+    count: issues.length,
+    issueIds: undefined,
+  };
+  const space = spaces.find((s) => s.id === activeSpace);
+  if (!space) return [all];
+  const mine = issues.filter((i) => spaceOfIssue(manifest, i) === space.id);
+  const name = space.id === DEFAULT_SPACE_ID ? t('fly.space.main') : space.name;
+  return [
+    {
+      id: space.id,
+      label: t('fly.report.thisSpace', { name }),
+      count: mine.length,
+      issueIds: mine.map((i) => i.id),
+    },
+    all,
+  ];
 }
 
 /** The export actions offered for the open project (menu, palette). */

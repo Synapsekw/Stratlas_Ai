@@ -1,6 +1,11 @@
 import type { Issue, PackageInfo, ProjectManifest } from '@aio/schema';
 import { t } from '@aio/ui';
 import { describe, expect, it } from 'vitest';
+import { sampleIssues, sampleManifest } from '../../../../../packages/project/src/export/fixtures';
+import {
+  spacesIssues,
+  spacesManifest,
+} from '../../../../../packages/project/src/export/spaceFixtures';
 import {
   actionAllowed,
   actionLabel,
@@ -9,6 +14,7 @@ import {
   EXPORT_ACTIONS,
   exportUnavailable,
   legendEntries,
+  reportScopes,
   snapshotName,
 } from './exportModel';
 
@@ -160,7 +166,59 @@ describe('exports that need data', () => {
   it('greys the project report of a project with no datasets and no issues, with the reason', () => {
     expect(exportUnavailable('house-pdf', empty, [])).toBe('Add data to the project first.');
     expect(exportUnavailable('house-pdf', withLayer, [])).toBeNull();
-    expect(exportUnavailable('house-pdf', empty, [{ id: 'i' }])).toBeNull();
+    expect(exportUnavailable('house-pdf', empty, [{ id: 'i' } as Issue])).toBeNull();
     expect(exportUnavailable('csv', empty, [])).toBeNull();
+  });
+});
+
+describe('exports of a project with local frames', () => {
+  it('refuses GeoJSON with the reason: a local frame has no latitude and longitude', () => {
+    const why = exportUnavailable('geojson', spacesManifest(), spacesIssues());
+    expect(why).toBe(t('fly.local.noMapTools'));
+    // also before the first finding, in a project that is local throughout
+    expect(exportUnavailable('geojson', spacesManifest({ local: 'flyability' }), [])).toBe(why);
+  });
+
+  it('keeps the exports that write no map position', () => {
+    for (const id of ['csv', 'coco', 'kit-json', 'masks-zip', 'report-pdf', 'house-pdf'] as const)
+      expect(exportUnavailable(id, spacesManifest(), spacesIssues())).toBeNull();
+  });
+
+  it('keeps GeoJSON for a project with map coordinates', () => {
+    expect(exportUnavailable('geojson', sampleManifest(), sampleIssues())).toBeNull();
+    expect(exportUnavailable('geojson', sampleManifest(), [])).toBeNull();
+    // a project made by the wizard, before any import: its own frame has map coordinates
+    const before = { ...spacesManifest(), layers: [] };
+    delete before.spaces;
+    expect(exportUnavailable('geojson', before, [])).toBeNull();
+  });
+});
+
+describe('the scope of the issue register', () => {
+  it('offers the space on screen and all spaces, with the issues of each', () => {
+    const scopes = reportScopes(spacesManifest(), spacesIssues(), 'tank-a');
+    expect(scopes).toEqual([
+      {
+        id: 'tank-a',
+        label: t('fly.report.thisSpace', { name: 'Tank A' }),
+        count: 2,
+        issueIds: ['fly-1', 'fly-3'],
+      },
+      { id: 'all', label: t('fly.space.all'), count: 3, issueIds: undefined },
+    ]);
+    expect(reportScopes(spacesManifest(), spacesIssues(), 'tank-b')[0]).toMatchObject({
+      count: 1,
+      issueIds: ['fly-2'],
+    });
+  });
+
+  it('has nothing to choose in a project with one space', () => {
+    expect(reportScopes(sampleManifest(), sampleIssues(), 'main')).toEqual([]);
+  });
+
+  it('falls back to all spaces for a space the project does not have', () => {
+    expect(reportScopes(spacesManifest(), spacesIssues(), 'gone').map((x) => x.id)).toEqual([
+      'all',
+    ]);
   });
 });

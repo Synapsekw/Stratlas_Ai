@@ -149,6 +149,15 @@ describe('starterFor', () => {
     }
   });
 
+  it('tells a confined space project to bring its Inspector export first', () => {
+    const lines = starterFor('confined-space');
+    expect(lines[0]).toContain('Flyability Inspector export');
+    // the other ways in stay listed after it
+    expect(lines.slice(1).join(' ')).toContain('JPG');
+    for (const kind of kinds.filter((k) => k !== 'confined-space'))
+      expect(starterFor(kind).join(' '), kind).not.toContain('Inspector');
+  });
+
   it('gives the older kinds the list of their nearest card', () => {
     expect(starterFor('inspection')).toEqual(starterFor('vertical-asset'));
     expect(starterFor('twin')).toEqual(starterFor('data-fusion'));
