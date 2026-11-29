@@ -172,6 +172,31 @@ describe('the space an import goes into', () => {
     await b().importFiles(['b.jpg']);
     expect(calls('builder:import').map((c) => 'space' in (c[1] as object))).toEqual([false, false]);
   });
+
+  it('a notice says what stayed outside a space with its own frame', async () => {
+    const local = chambers();
+    const tank = { id: 's-a', name: 'Tank 1', crs: { local: 'flyability' }, origin: [0, 0, 0] };
+    const manifest = { ...local.manifest, crs: { epsg: 32640 }, spaces: [tank] };
+    openOther({ ...local, manifest });
+    call.mockImplementation((channel: string) =>
+      Promise.resolve(
+        channel === 'builder:altitudePlan'
+          ? planned(plan())
+          : {
+              ok: true,
+              value: {
+                ok: true,
+                // main left the photos placed by GPS outside the tank
+                manifest: { ...manifest, layers: [{ id: 'photos-gps' }] },
+                items: [{ file: 'a.jpg', kind: 'photo', status: 'imported' }],
+              },
+            },
+      ),
+    );
+    await b().importFiles(['a.jpg']);
+    const notice = toastQueue().find((x) => x.testId === 'import-outside-space');
+    expect(notice?.message).toContain('1 dataset has map coordinates and stays outside Tank 1');
+  });
 });
 
 describe('importFiles, photo corrections', () => {

@@ -96,6 +96,20 @@ describe('the space of a queued import job', () => {
     expect((await spaces()).scan).toBeUndefined();
   });
 
+  it('a cloud in map coordinates stays outside a space with its own frame; the note still goes', async () => {
+    const m = await readManifestFile(root);
+    await writeManifestFile(root, {
+      ...m,
+      spaces: [{ id: 'tank', name: 'Tank', crs: { local: 'flyability' }, origin: [0, 0, 0] }],
+    });
+    const filer = jobSpaceFiler({});
+    await noteJobSpace(root, 'job-1', 'tank');
+    await jobAdds(cloud('scan'));
+    expect(await filer.file(ended('job-1'))).toEqual([]);
+    expect((await spaces()).scan).toBeUndefined();
+    expect(await noted('job-1')).toBe(false);
+  });
+
   it('a layer that names a space already is left where it is', async () => {
     const filer = jobSpaceFiler({});
     await noteJobSpace(root, 'job-1', 'hall');

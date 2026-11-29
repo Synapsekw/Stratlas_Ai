@@ -11,7 +11,7 @@
  * taken for this job's.
  */
 import type * as Builder from '@aio/project/builder';
-import type { JobEvent, JobRecord, PipelineName } from '@aio/schema';
+import { spaceForNewLayer, type JobEvent, type JobRecord, type PipelineName } from '@aio/schema';
 import { mkdir, readFile, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { BUILDER_PIPELINES } from './builderJobs';
@@ -96,8 +96,14 @@ export function jobSpaceFiler(deps: { log?: (line: string) => void; lib?: () => 
           // a space deleted while the job ran: the layers stay outside the spaces
           if (!(m.spaces ?? []).some((s) => s.id === note.space))
             return { manifest: null, ids: [] };
+          // a layer with map coordinates stays outside a space with its own frame
           const ids = m.layers
-            .filter((l) => l.space === undefined && !note.had.has(l.id))
+            .filter(
+              (l) =>
+                l.space === undefined &&
+                !note.had.has(l.id) &&
+                spaceForNewLayer(m, note.space, l) !== undefined,
+            )
             .map((l) => l.id);
           if (ids.length === 0) return { manifest: null, ids };
           const mine = new Set(ids);

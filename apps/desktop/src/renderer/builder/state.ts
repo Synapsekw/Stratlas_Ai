@@ -22,6 +22,7 @@ import { activeSpaceOf, spaceToRecord } from '../spaces/spaceModel';
 import { heightsPrompt, needsTakeoff, type HeightsPrompt } from './heights';
 import { DROPPED_NOTE, QUEUED_NOTE } from './importSummary';
 import { loadOrientation } from './orientationFile';
+import { keptOutsideSpace } from './outsideSpace';
 import { terrainHeightAt } from './pick';
 
 /** What an import read its survey date from (the import card's "Read from ..." line). */
@@ -611,6 +612,17 @@ async function importNow(
       importResult: { items: r.value.items ?? [], error: r.value.error, paths: [...paths] },
     });
     return;
+  }
+  // a space with its own frame takes nothing that has map coordinates: say what stayed outside
+  const outside = keptOutsideSpace(project.manifest, r.value.manifest, space, r.value.items);
+  if (outside > 0 && workspace.getState().project?.id === project.id) {
+    const name = r.value.manifest.spaces?.find((sp) => sp.id === space)?.name ?? '';
+    toast(t('fly.space.keptOutside', { count: outside, name }), {
+      tone: 'info',
+      ttlMs: 12000,
+      id: 'import-outside-space',
+      testId: 'import-outside-space',
+    });
   }
   if (workspace.getState().project?.id === project.id) {
     workspace.getState().replaceManifest(r.value.manifest);
