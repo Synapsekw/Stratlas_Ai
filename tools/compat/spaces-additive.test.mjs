@@ -56,7 +56,11 @@ describe('spaces and the flyability import are additive', () => {
     for (const layer of r.value.manifest.layers) {
       expect(layer).not.toHaveProperty('space');
       const raw = manifest.layers.find((l) => l.id === layer.id);
-      expect(layer).toEqual(without(raw, 'space'));
+      // a photo's `thermal` mark (29 Nov 2026) is dropped the same way: 0.21 reads its id's ending
+      const old = Array.isArray(raw.items)
+        ? { ...raw, items: raw.items.map((i) => without(i, 'thermal')) }
+        : raw;
+      expect(layer).toEqual(without(old, 'space'));
     }
   });
 
