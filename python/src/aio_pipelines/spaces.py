@@ -1,8 +1,9 @@
 """The spaces of a project: the frame (crs and origin) a layer's files are written in.
 
-Mirrors ``spacesOf``, ``spaceOfLayer`` and ``layerFrame`` in packages/schema/src/spaces.ts
-(data-conventions section 40). A layer that names a listed space (a confined-space drone's local
-space, for one) is read against that space's origin; every other layer against the project's.
+Mirrors ``spacesOf``, ``spaceOfLayer``, ``layerFrame``, ``isLocalFrame`` and ``uniqueSpaceName`` in
+packages/schema/src/spaces.ts (data-conventions section 40). A layer that names a listed space (a
+confined-space drone's local space, for one) is read against that space's origin; every other
+layer against the project's. ``main`` is always the project's own frame.
 """
 
 from __future__ import annotations
@@ -12,6 +13,8 @@ from typing import Any
 from .runtime import JobError
 
 DEFAULT_SPACE_ID = "main"
+#: The longest name a space may have (``SPACE_NAME_MAX`` in the schema).
+SPACE_NAME_MAX = 200
 
 
 def space_of_layer(layer: dict[str, Any]) -> str:
@@ -20,14 +23,11 @@ def space_of_layer(layer: dict[str, Any]) -> str:
 
 
 def _listed_space(manifest: dict[str, Any], sid: str) -> dict[str, Any] | None:
+    """The listed space ``sid``; None for ``main`` (the project's own frame, whatever the project
+    lists under that id) and for a space the project does not list."""
+    if sid == DEFAULT_SPACE_ID:
+        return None
     listed = [s for s in manifest.get("spaces") or [] if isinstance(s, dict)]
-    every_named = bool(listed) and all(
-        isinstance(x, dict) and x.get("space") is not None for x in manifest.get("layers") or []
-    )
-    if not every_named:
-        if sid == DEFAULT_SPACE_ID:
-            return None  # the implicit main space: the project's own frame
-        listed = [s for s in listed if s.get("id") != DEFAULT_SPACE_ID]
     return next((s for s in listed if s.get("id") == sid), None)
 
 
@@ -43,9 +43,89 @@ def layer_frame_origin(manifest: dict[str, Any], layer: dict[str, Any]) -> list[
     return layer_frame(manifest, layer)["origin"]
 
 
+def is_local_crs(crs: Any) -> bool:
+    """Whether a crs is a local metric frame with no map coordinates (``isLocalCrs``)."""
+    return isinstance(crs, dict) and "local" in crs
+
+
+def is_local_frame(manifest: dict[str, Any], layer: dict[str, Any]) -> bool:
+    """The one test for a local frame (``isLocalFrame``, 29 Nov 2026): whether the frame this
+    layer's files are written in is local, so it has no map, no latitude and longitude and no
+    result in a map grid. It reads the layer's own frame and never compares it with the project's,
+    so a project whose own frame is local (one made by dropping an export) answers the same as one
+    that holds local spaces."""
+    return is_local_crs(layer_frame(manifest, layer)["crs"])
+
+
+def is_local_space(manifest: dict[str, Any], sid: str) -> bool:
+    """Whether a space of the project has a local frame (``isLocalSpace``); False when the project
+    has no such space. ``main`` is the project's own frame."""
+    if sid == DEFAULT_SPACE_ID:
+        return is_local_crs(manifest.get("crs"))
+    s = _listed_space(manifest, sid)
+    return s is not None and is_local_crs(s.get("crs"))
+
+
+def space_name(manifest: dict[str, Any], sid: str) -> str:
+    """The name a person reads for the frame of a space: the listed space's, else the project's
+    (``main``, and a space the project does not list, whose frame is the project's); the id when
+    that has no name."""
+    s = _listed_space(manifest, sid)
+    name = (s if s is not None else manifest).get("name")
+    return name.strip() if isinstance(name, str) and name.strip() else sid
+
+
+def space_names(manifest: dict[str, Any]) -> list[str]:
+    """The names a new space must differ from: those of the listed spaces, and the project's own
+    name (the name of ``main``) while a layer sits in ``main``. An empty project's name does not
+    count: its ``main`` holds nothing and is gone once every layer names a space."""
+    listed = [
+        s for s in manifest.get("spaces") or [] if isinstance(s, dict) and s.get("id") != DEFAULT_SPACE_ID
+    ]
+    names = [str(s["name"]) for s in listed if isinstance(s.get("name"), str)]
+    layers = [x for x in manifest.get("layers") or [] if isinstance(x, dict)]
+    own = manifest.get("name")
+    if isinstance(own, str) and own.strip() and any(x.get("space") is None for x in layers):
+        names.append(own)
+    return names
+
+
+def _same_name(a: str, b: str) -> bool:
+    return a.strip().lower() == b.strip().lower()
+
+
+def unique_space_name(name: str, taken: list[str], folder: str | None = None) -> str:
+    """A name for a new space that no space in ``taken`` has, by the rule of ``uniqueSpaceName``:
+    a name that is taken gets the export folder's name in brackets when that tells it apart, then
+    a number from 2 (``Tank 1``, ``Tank 1 (export-b)``, ``Tank 1 (2)``). Names are compared
+    without case and outer blanks, so the name the picker showed is the name the space gets."""
+    base = name.strip() or "Space"
+
+    def free(n: str) -> bool:
+        return not any(_same_name(t, n) for t in taken)
+
+    def fit(suffix: str) -> str:
+        return f"{base[: SPACE_NAME_MAX - len(suffix)].rstrip()}{suffix}"
+
+    if free(base):
+        return base[:SPACE_NAME_MAX]
+    source = (folder or "").strip()
+    if source and not _same_name(source, base):
+        named = fit(f" ({source[:80]})")
+        if free(named):
+            return named
+    n = 2
+    while True:
+        numbered = fit(f" ({n})")
+        if free(numbered):
+            return numbered
+        n += 1
+
+
 def in_project_frame(manifest: dict[str, Any], layer: dict[str, Any], origin: bool = True) -> bool:
     """Whether a layer is read in the project's own frame: its crs, and (unless ``origin`` is
-    False) its origin too."""
+    False) its origin too. True also in a project whose own frame is local: ask
+    :func:`is_local_frame` whether the frame has map coordinates at all."""
     f = layer_frame(manifest, layer)
     if f["crs"] != manifest.get("crs"):
         return False
@@ -56,9 +136,11 @@ def require_project_frame(
     manifest: dict[str, Any], layers: list[dict[str, Any]], outcome: str, origin: bool = True
 ) -> None:
     """Refuse a layer whose space has coordinates of its own, for a job whose results are in the
-    project's frame. ``outcome`` finishes the sentence ("so it cannot be exported in one")."""
+    project's map frame. ``outcome`` finishes the sentence ("so it cannot be exported in one").
+    A layer in a local frame is refused in every project, also in one whose own frame is local
+    (made by dropping an export): such a job would read local metres as map coordinates."""
     for x in layers:
-        if not in_project_frame(manifest, x, origin):
+        if is_local_frame(manifest, x) or not in_project_frame(manifest, x, origin):
             raise JobError(
                 f'"{x.get("name") or x.get("id")}" is in a space with its own local coordinates, '
                 f"not the project's, {outcome}."

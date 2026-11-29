@@ -8,10 +8,15 @@ import pytest
 from aio_pipelines.runtime import JobError
 from aio_pipelines.spaces import (
     in_project_frame,
+    is_local_crs,
+    is_local_frame,
+    is_local_space,
     layer_frame,
     layer_frame_origin,
     one_frame,
     require_project_frame,
+    space_name,
+    unique_space_name,
 )
 
 GRID = {"epsg": 32650}
@@ -53,13 +58,13 @@ def test_a_project_without_an_origin_reads_against_zero():
     assert layer_frame_origin({"layers": [layer]}, layer) == [0.0, 0.0, 0.0]
 
 
-def test_the_implicit_main_space_is_the_project_unless_every_layer_names_a_listed_space():
+def test_main_is_the_project_frame_even_when_a_space_is_listed_under_that_id():
+    # spacesOf (29 Nov 2026) never reads a listed space called main: main is the project's frame
     listed_main = {"id": "main", "name": "Main", "crs": LOCAL, "origin": [9.0, 9.0, 9.0]}
     a = {"id": "a", "space": "main"}
-    # one layer has no space: the implicit main (the project's frame) wins
     assert layer_frame_origin(manifest([a, {"id": "b"}], [listed_main]), a) == [500000.0, 2700000.0, 50.0]
-    # every layer names a space: the listed main is used
-    assert layer_frame_origin(manifest([a], [listed_main]), a) == [9.0, 9.0, 9.0]
+    assert layer_frame_origin(manifest([a], [listed_main]), a) == [500000.0, 2700000.0, 50.0]
+    assert not is_local_frame(manifest([a], [listed_main]), a)
 
 
 def test_layers_of_one_frame_pass_and_of_two_frames_are_refused():
@@ -86,3 +91,68 @@ def test_a_project_frame_job_takes_a_space_of_the_project_crs_only_when_asked():
     require_project_frame(m, [a, same_crs], "so no", origin=False)
     with pytest.raises(JobError, match='"Inside" is in a space with its own local coordinates'):
         require_project_frame(m, [a, local], "so it cannot be exported", origin=False)
+
+
+# ------------------------------------------------------------------- the one test for a local frame
+
+
+def local_project(layers, spaces=None):
+    """A project made by dropping an export: its own frame is local too."""
+    m = {"name": "Dropped", "crs": LOCAL, "origin": [0.0, 0.0, 0.0], "layers": layers}
+    if spaces is not None:
+        m["spaces"] = spaces
+    return m
+
+
+def test_a_local_frame_is_local_in_a_grid_project_and_in_a_local_project():
+    assert is_local_crs(LOCAL) and not is_local_crs(GRID) and not is_local_crs(None)
+    inside = {"id": "c", "name": "Inside", "space": "tank"}
+    site = {"id": "a", "name": "Site"}
+    grid = manifest([site, inside], [TANK])
+    assert is_local_frame(grid, inside) and not is_local_frame(grid, site)
+    assert is_local_space(grid, "tank") and not is_local_space(grid, "main")
+    assert not is_local_space(grid, "gone")
+    dropped = local_project([inside, site], [TANK])
+    # the layer's own frame is read, never a comparison with the project's
+    assert is_local_frame(dropped, inside) and is_local_frame(dropped, site)
+    assert is_local_space(dropped, "tank") and is_local_space(dropped, "main")
+    assert space_name(grid, "tank") == "Tank" and space_name(dropped, "main") == "Dropped"
+    assert space_name(grid, "gone") == "gone"
+
+
+def test_a_cloud_of_a_local_project_is_refused_as_a_survey_surface():
+    cloud = {"id": "c", "name": "Merged cloud", "space": "tank"}
+    loose = {"id": "d", "name": "Loose cloud"}
+    dropped = local_project([cloud, loose], [TANK])
+    # the layer's frame equals the project's, which is local too: that comparison let it through
+    assert in_project_frame(dropped, loose)
+    for layer in (cloud, loose):
+        with pytest.raises(JobError, match="is in a space with its own local coordinates"):
+            require_project_frame(dropped, [layer], "so it cannot be made a survey surface", origin=False)
+        with pytest.raises(JobError, match="is in a space with its own local coordinates"):
+            require_project_frame(dropped, [layer], "so it cannot be compared yet")
+    # the same words in a project with map coordinates
+    with pytest.raises(JobError, match='"Merged cloud" is in a space with its own local coordinates'):
+        require_project_frame(manifest([cloud], [TANK]), [cloud], "so no", origin=False)
+
+
+# --------------------------------------------------------------------------- unique space names
+
+
+def test_a_space_name_the_project_already_has_is_made_distinct():
+    # the cases of uniqueSpaceName in packages/schema/src/spaces.test.ts, one for one
+    assert unique_space_name("Tank 1", []) == "Tank 1"
+    assert unique_space_name("Tank 1", ["Tank 2"]) == "Tank 1"
+    assert unique_space_name("Tank 1", ["Tank 1"], "export-b") == "Tank 1 (export-b)"
+    assert unique_space_name("Tank 1", ["Tank 1", "Tank 1 (export-b)"], "export-b") == "Tank 1 (2)"
+    assert unique_space_name("Tank 1", ["Tank 1", "Tank 1 (2)"]) == "Tank 1 (3)"
+    assert unique_space_name(" tank 1 ", ["Tank 1"]) == "tank 1 (2)"
+    assert unique_space_name("Tank 1", ["Tank 1"], "Tank 1") == "Tank 1 (2)"
+    assert unique_space_name("Tank 1", ["Tank 1"], "  ") == "Tank 1 (2)"
+    long = "x" * 200
+    made = unique_space_name(long, [long])
+    assert len(made) <= 200 and made.endswith(" (2)")
+    assert unique_space_name("", ["Space"]) == "Space (2)"
+    # a long folder name is cut to 80 characters, and a free long name to 200
+    assert unique_space_name("Tank", ["Tank"], "f" * 100) == f"Tank ({'f' * 80})"
+    assert unique_space_name("y" * 300, []) == "y" * 200
