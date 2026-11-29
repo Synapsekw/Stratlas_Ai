@@ -86,6 +86,25 @@ describe('TitleBar', () => {
     expect(items[0]?.hasAttribute('aria-current')).toBe(false);
   });
 
+  it('a project that lists one space has the Space crumb, and it is where you are', () => {
+    const space = { id: 's-a', name: 'Tank 1', crs: { local: 'flyability' }, origin: [0, 0, 0] };
+    workspace.getState().openProject({
+      id: 'p',
+      root: 'C:/p',
+      manifest: ProjectManifest.parse({ ...manifest, spaces: [space] }),
+    });
+    render(<TitleBar />);
+    const items = [...document.body.querySelectorAll('.tb-crumbs > ol > li')];
+    expect(items.map((li) => li.className)).toEqual([
+      'tb-crumb-customer',
+      'tb-crumb-project',
+      'tb-crumb-space',
+    ]);
+    expect(q('crumb-space')?.textContent).toContain('Tank 1');
+    expect(items.at(-1)?.getAttribute('aria-current')).toBe('location');
+    expect(items[1]?.hasAttribute('aria-current')).toBe(false);
+  });
+
   it('falls back to the site for the customer, and says when no project is open', () => {
     expect(customerOf({ site: 'Quarry road, North county' })).toBe('North county');
     expect(customerOf({ customer: 'C', site: 'S' })).toBe('C');

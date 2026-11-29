@@ -1,9 +1,10 @@
-import { spacesOf, type Space } from '@aio/schema';
+import type { Space } from '@aio/schema';
 import { useWorkspace, workspace } from '@aio/workspace';
 import { useMemo } from 'react';
 import { useStore } from 'zustand';
 import { createStore, type StoreApi } from 'zustand/vanilla';
-import { activeSpaceOf, mapAvailable } from './spaceModel';
+import { outsideHeld } from './outsideHeld';
+import { activeSpaceOf, mapAvailable, projectSpaces } from './spaceModel';
 
 const KEY = 'stratlas.activeSpace';
 
@@ -92,9 +93,19 @@ export function useActiveSpace(): { spaceId: string; mapAvailable: boolean; spac
   const project = useWorkspace((s) => s.project);
   const pref = useStore(activeSpace(), (s) => (project ? s.byProject[project.id] : undefined));
   const manifest = project?.manifest;
+  // something held outside the spaces lists "Outside the spaces" too: followed, so the crumb and
+  // the scope change when the last such finding or measurement goes, or the first one comes
+  const outside = useStore(
+    outsideHeld,
+    (s) => manifest !== undefined && s.outside && s.manifestId === manifest.id,
+  );
   return useMemo(() => {
     if (!manifest) return { spaceId: 'main', mapAvailable: true, spaces: [] };
-    const spaceId = activeSpaceOf(manifest, pref);
-    return { spaceId, mapAvailable: mapAvailable(manifest, spaceId), spaces: spacesOf(manifest) };
-  }, [manifest, pref]);
+    const spaceId = activeSpaceOf(manifest, pref, outside);
+    return {
+      spaceId,
+      mapAvailable: mapAvailable(manifest, spaceId),
+      spaces: projectSpaces(manifest, outside),
+    };
+  }, [manifest, pref, outside]);
 }

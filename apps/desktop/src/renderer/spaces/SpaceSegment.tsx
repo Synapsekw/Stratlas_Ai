@@ -1,13 +1,17 @@
 import { DEFAULT_SPACE_ID, type Space } from '@aio/schema';
-import { Icon, Menu, t, toast, useT, type MenuRow } from '@aio/ui';
+import { Icon, Menu, t, toast, useT, type MenuItem, type MenuRow } from '@aio/ui';
 import { useWorkspace } from '@aio/workspace';
 import { useRef, useState, type ReactElement } from 'react';
+import { hasImportSummary } from '../flyability/summaryModel';
+import { openImportSummary } from '../flyability/summaryStore';
 import { useShell } from '../shell';
 import { useActiveSpace } from './activeSpace';
 // a new issue records its space: followed from here, as the title bar loads the crumb at start
 import './issueSpaces';
+// and so is what the project holds outside its spaces, which lists "Outside the spaces"
+import './outsideFeed';
 import { DeleteSpaceDialog, RenameSpaceDialog } from './SpaceDialogs';
-import { spaceEditable } from './spaceModel';
+import { crumbShown, spaceEditable } from './spaceModel';
 import { switchSpace } from './switchGuard';
 
 /** The name the crumb shows: the space's own, or "Outside the spaces" for the implicit `main`. */
@@ -19,9 +23,10 @@ export function spaceLabel(space: Pick<Space, 'id' | 'name'>): string {
  * The Space crumb of the title bar, between the project and the date: the active space's name and
  * a menu of the project's spaces. Picking one scopes the scene, the Layers column, the findings
  * and the measurements; every pick goes through the one switch guard, so the space stays while a
- * tool is open. Under the spaces the menu offers Rename and Delete space for the one on screen
- * (never for `main`, which comes last, and not in a package). Hidden while the project has one
- * space.
+ * tool is open. Under the spaces the menu offers, for the one on screen, What arrived (a space an
+ * Inspector import made) and Rename and Delete space (never for `main`, which comes last, and not
+ * in a package). Shown as soon as the project lists a space, also a single one; a project that
+ * lists none has no crumb.
  */
 export function SpaceSegment(): ReactElement | null {
   useT();
@@ -41,8 +46,8 @@ export function SpaceSegment(): ReactElement | null {
   const closeDialog = () => {
     setDialog(null);
   };
-  // a dialog outlives the crumb (deleting the second space of two leaves one, and no crumb), so
-  // it is drawn beside the crumb, never inside it
+  // a dialog outlives the crumb (deleting the only listed space leaves none, and no crumb), so it
+  // is drawn beside the crumb, never inside it
   const asked = dialog?.projectId === projectId ? dialog : null;
   const dialogs =
     asked === null ? null : asked.kind === 'rename' ? (
@@ -61,7 +66,7 @@ export function SpaceSegment(): ReactElement | null {
         returnTo={() => button.current}
       />
     );
-  if (spaces.length < 2) return <>{dialogs}</>;
+  if (!crumbShown(project.manifest)) return <>{dialogs}</>;
   const active = spaces.find((s) => s.id === spaceId);
   const name = active ? spaceLabel(active) : spaceId;
   const description = active?.description?.trim() ?? '';
@@ -77,11 +82,21 @@ export function SpaceSegment(): ReactElement | null {
       if (!switchSpace(projectId, s.id)) toast(t('fly.space.busy'), { id: 'space-busy' });
     },
   }));
-  if (active && !readOnly && spaceEditable(project.manifest, active.id)) {
+  if (active) {
     const space = { id: active.id, name: active.name };
-    items.push({
-      group: t('fly.space.actions', { name }),
-      items: [
+    const actions: MenuItem[] = [];
+    // what its import brought can be read again at any time, in a package too
+    if (hasImportSummary(active))
+      actions.push({
+        id: 'space-summary',
+        label: t('fly.summary.title'),
+        testId: 'crumb-space-summary',
+        onSelect: () => {
+          openImportSummary(space.id);
+        },
+      });
+    if (!readOnly && spaceEditable(project.manifest, active.id))
+      actions.push(
         {
           id: 'space-rename',
           label: t('fly.space.rename'),
@@ -100,8 +115,8 @@ export function SpaceSegment(): ReactElement | null {
             setDialog({ kind: 'delete', projectId, space });
           },
         },
-      ],
-    });
+      );
+    if (actions.length > 0) items.push({ group: t('fly.space.actions', { name }), items: actions });
   }
   return (
     <>

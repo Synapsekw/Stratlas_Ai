@@ -1,14 +1,18 @@
 import { Issue, ProjectManifest } from '@aio/schema';
 import { describe, expect, it } from 'vitest';
+import { setOutsideHeld } from './outsideHeld';
 import {
   activeSpaceOf,
+  crumbShown,
   inSpace,
   issuesInSpace,
   mapAvailable,
   measurementsInSpace,
   offSpaceLayers,
+  projectSpaces,
   renameProblem,
   scopeChange,
+  scopedManifest,
   spaceEditable,
   spaceToRecord,
   switcherShown,
@@ -76,6 +80,52 @@ describe('space model', () => {
     expect(activeSpaceOf(two, undefined)).toBe('s-a');
     // main is still there to choose
     expect(activeSpaceOf(two, 'main')).toBe('main');
+  });
+
+  it('the crumb shows as soon as the project lists a space, also a single one', () => {
+    expect(crumbShown(one)).toBe(false);
+    expect(crumbShown(two)).toBe(true);
+    const single = ProjectManifest.parse({
+      ...base,
+      layers: [photos('la', 's-a')],
+      spaces: [{ id: 's-a', name: 'Inside', crs: { local: 'flyability' }, origin: [0, 0, 0] }],
+    });
+    expect(crumbShown(single)).toBe(true);
+    // one space: the crumb is there, yet nothing is scoped
+    expect(switcherShown(single)).toBe(false);
+  });
+
+  it('something held outside the spaces lists main, last, and scopes the window', () => {
+    const all = ProjectManifest.parse({
+      ...base,
+      layers: [photos('la', 's-a')],
+      spaces: [{ id: 's-a', name: 'Inside', crs: { local: 'flyability' }, origin: [0, 0, 0] }],
+    });
+    expect(projectSpaces(all, false).map((s) => s.id)).toEqual(['s-a']);
+    expect(projectSpaces(all, true).map((s) => s.id)).toEqual(['s-a', 'main']);
+    expect(switcherShown(all, true)).toBe(true);
+    // never the space shown first, yet a choice of it is kept
+    expect(activeSpaceOf(all, undefined, true)).toBe('s-a');
+    expect(activeSpaceOf(all, 'main', true)).toBe('main');
+    expect(activeSpaceOf(all, 'main', false)).toBe('s-a');
+    expect(scopedManifest(all, 'main', true).layers).toEqual([]);
+    expect(scopedManifest(all, 'main', false)).toBe(all);
+    // main has the project's own frame: a map here, none in a project whose own frame is local
+    expect(mapAvailable(all, 'main')).toBe(true);
+    // a caller that passes only the manifest is told what the window holds of the open project
+    try {
+      setOutsideHeld(all.id, true);
+      expect(projectSpaces(all).map((s) => s.id)).toEqual(['s-a', 'main']);
+      expect(activeSpaceOf(all, 'main')).toBe('main');
+      expect(switcherShown(all)).toBe(true);
+      // said of another project: nothing of this one
+      setOutsideHeld('other', true);
+      expect(switcherShown(all)).toBe(false);
+    } finally {
+      setOutsideHeld(null);
+    }
+    // a project that lists no space is main alone
+    expect(projectSpaces(one, true).map((s) => s.id)).toEqual(['main']);
   });
 
   it('a local space has no map view', () => {

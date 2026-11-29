@@ -1,6 +1,6 @@
 import { installIssueOverlay } from '@aio/annotate';
 import type { EngineStage } from '@aio/engine';
-import { layersOfSpace, spacesOf } from '@aio/schema';
+import { layersOfSpace } from '@aio/schema';
 import { useWorkspace, workspace } from '@aio/workspace';
 import { useEffect, useRef, useState } from 'react';
 import { useFlightlineDisplay } from '../flyability/flightlineDisplay';
@@ -15,8 +15,10 @@ import { attachFlightlines, type FlightlineView } from '../flyability/flightline
 import { shell, useShell } from '../shell';
 import { setMeasureSpace } from '../survey/measureStore';
 import { useActiveSpace } from './activeSpace';
+// what is held outside the spaces is followed while the stage is up, as with the crumb
+import './outsideFeed';
 import { useSplitShowsMap } from './splitMap';
-import { offSpaceLayers, scopeChange, switcherShown, type SpaceMemory } from './spaceModel';
+import { offSpaceLayers, projectSpaces, scopeChange, type SpaceMemory } from './spaceModel';
 
 /*
  * What the open project's active space does to the stage: the other spaces' layers are hidden
@@ -45,7 +47,7 @@ export function SpacesMount({ stage }: { stage: EngineStage | null }): null {
   const project = useWorkspace((s) => s.project);
   const openSeq = useWorkspace((s) => s.openSeq);
   const hidden = useWorkspace((s) => s.hidden);
-  const { spaceId, mapAvailable } = useActiveSpace();
+  const { spaceId, mapAvailable, spaces } = useActiveSpace();
   const stageMode = useShell((s) => s.stageMode);
   const theme = useThemeVersion();
   const projectId = project?.id ?? null;
@@ -73,7 +75,7 @@ export function SpacesMount({ stage }: { stage: EngineStage | null }): null {
     // false`, timeline dates), so what this scope hides in the others is not mistaken for that
     const memory: SpaceMemory = prev?.memory ?? {};
     if (!prev)
-      for (const s of spacesOf(m))
+      for (const s of projectSpaces(m))
         memory[s.id] = layersOfSpace(m, s.id)
           .filter((l) => cur[l.id])
           .map((l) => l.id);
@@ -127,7 +129,9 @@ export function SpacesMount({ stage }: { stage: EngineStage | null }): null {
   // the saved measurements of the others are not drawn either, and a new measurement records the
   // space it is made in (also in a project of one listed space, so it stays there when a second
   // one is imported). Told once per change; the stage leaving tells both to draw everything.
-  const scoped = manifest !== undefined && switcherShown(manifest);
+  // The spaces are the ones the crumb lists: "Outside the spaces" counts as one when a finding or
+  // a measurement is held there.
+  const scoped = spaces.length > 1;
   useEffect(() => {
     if (projectId === null) return;
     installIssueOverlay.showSpace(scoped ? spaceId : null);

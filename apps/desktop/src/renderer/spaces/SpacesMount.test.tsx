@@ -470,6 +470,40 @@ describe('SpacesMount', () => {
       shown.mockRestore();
     });
 
+    it('an older measurement outside the one listed space turns the scope on too', () => {
+      const before = measureStore.getState();
+      const shown = vi.spyOn(installIssueOverlay, 'showSpace');
+      try {
+        open(withSpaces([photos('la', 's-a')]));
+        setActiveSpace('p1', 's-a');
+        // made before measurements recorded their space: it is outside the spaces
+        act(() => {
+          measureStore.setState({
+            projectId: 'p1',
+            file: { ...before.file, measurements: [{ id: 'old' }] } as never,
+          });
+        });
+        mount(stage());
+        // it is not drawn in the tank's own frame
+        expect(shown.mock.calls.at(-1)).toEqual(['s-a']);
+        expect(scope()).toEqual(['s-a', true]);
+        act(() => {
+          setActiveSpace('p1', 'main');
+        });
+        expect(scope()).toEqual(['main', true]);
+        // the last thing outside goes: the one space is all there is again
+        act(() => {
+          measureStore.setState({ file: before.file });
+        });
+        expect(scope()).toEqual(['s-a', false]);
+      } finally {
+        act(() => {
+          measureStore.setState({ projectId: before.projectId, file: before.file });
+        });
+        shown.mockRestore();
+      }
+    });
+
     it('a second space that arrives turns the scope on', () => {
       open(withSpaces([photos('la', 's-a')]));
       setActiveSpace('p1', 's-a');

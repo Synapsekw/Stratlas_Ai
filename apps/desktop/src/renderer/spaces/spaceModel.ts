@@ -1,6 +1,7 @@
 import {
   DEFAULT_SPACE_ID,
   SPACE_NAME_MAX,
+  isLocalSpace,
   layersOfSpace,
   spaceFrame,
   spaceOfIssue,
@@ -11,29 +12,55 @@ import {
   type ProjectManifest,
   type Space,
 } from '@aio/schema';
+import { outsideHeldFor } from './outsideHeld';
 
 /** Hidden layer ids per space, remembered while another space is on screen. */
 export type SpaceMemory = Record<string, string[]>;
 
+/**
+ * The spaces of a project as the window lists them: the listed ones, then "Outside the spaces"
+ * (`main`) when a layer names no space or when the project holds a finding or a saved
+ * measurement outside its spaces. `outside` says the latter; left out, it is what the window
+ * knows of the open project (`outsideHeld`), so every reader of the space on screen agrees.
+ */
+export function projectSpaces(m: ProjectManifest, outside = outsideHeldFor(m.id)): Space[] {
+  return spacesOf(m, outside);
+}
+
 /** The preferred space when the project still has it, else the first space. */
-export function activeSpaceOf(m: ProjectManifest, pref: string | undefined): string {
-  const spaces = spacesOf(m);
+export function activeSpaceOf(
+  m: ProjectManifest,
+  pref: string | undefined,
+  outside?: boolean,
+): string {
+  const spaces = projectSpaces(m, outside);
   if (pref !== undefined && spaces.some((s) => s.id === pref)) return pref;
   return spaces[0]?.id ?? 'main';
 }
 
-/** The space switcher only shows for two spaces or more. */
-export function switcherShown(m: ProjectManifest): boolean {
-  return spacesOf(m).length > 1;
+/**
+ * Whether the window is scoped to one space at a time: two spaces or more. (The name is older
+ * than the crumb's own rule, `crumbShown`.)
+ */
+export function switcherShown(m: ProjectManifest, outside?: boolean): boolean {
+  return projectSpaces(m, outside).length > 1;
 }
 
 /**
- * False only for a space with a `{ local }` frame (or no such space). A georeferenced crs the map
- * cannot project (WKT, a state plane or national grid) still has the map view.
+ * Whether the title bar shows the Space crumb: as soon as the project lists a space, also a
+ * single one, so it can be renamed and asked what arrived in it. A project that lists no space
+ * has none.
+ */
+export function crumbShown(m: ProjectManifest): boolean {
+  return (m.spaces ?? []).some((s) => s.id !== DEFAULT_SPACE_ID);
+}
+
+/**
+ * False only for a space with a local frame (`isLocalSpace`), or no such space. A georeferenced
+ * crs the map cannot project (WKT, a state plane or national grid) still has the map view.
  */
 export function mapAvailable(m: ProjectManifest, spaceId: string): boolean {
-  const frame = spaceFrame(m, spaceId);
-  return frame !== null && !('local' in frame.crs);
+  return spaceFrame(m, spaceId) !== null && !isLocalSpace(m, spaceId);
 }
 
 /** Ids of the layers that belong to another space. */
@@ -89,8 +116,12 @@ export function scopeChange(
  * The manifest as the Layers column shows it: only the active space's layers once the project has
  * several spaces. The same object when it has one, so memoised readers see no change.
  */
-export function scopedManifest(m: ProjectManifest, spaceId: string): ProjectManifest {
-  if (!switcherShown(m)) return m;
+export function scopedManifest(
+  m: ProjectManifest,
+  spaceId: string,
+  outside?: boolean,
+): ProjectManifest {
+  if (!switcherShown(m, outside)) return m;
   return { ...m, layers: layersOfSpace(m, spaceId) };
 }
 

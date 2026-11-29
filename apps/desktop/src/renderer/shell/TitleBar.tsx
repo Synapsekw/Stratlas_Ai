@@ -5,7 +5,7 @@ import { openAuditTrail } from '../audit/auditView';
 import { shell, useShell } from '../shell';
 import { isSidebarFolded } from '../store';
 import { SpaceSegment } from '../spaces/SpaceSegment';
-import { switcherShown } from '../spaces/spaceModel';
+import { crumbShown } from '../spaces/spaceModel';
 import { DatePicker } from '../workspace/DatePicker';
 import { PANEL_ID, panelHandleLabel } from './PanelHandle';
 import { SidebarStatus } from './SidebarStatus';
@@ -134,7 +134,8 @@ export function TitleBar() {
   const dated = useWorkspace((s) => (s.project?.manifest.captures.length ?? 0) > 0);
   const scene = screen === 'scene';
   const showDate = scene && dated;
-  const showSpace = manifest !== undefined && switcherShown(manifest);
+  // a project that lists a space has the crumb, also with one space (Rename, What arrived)
+  const showSpace = manifest !== undefined && crumbShown(manifest);
   const customer = manifest ? (customerOf(manifest) ?? t('titlebar.noCustomer')) : null;
   return (
     <header className="titlebar" aria-label={t('titlebar.bar')} data-testid="titlebar">

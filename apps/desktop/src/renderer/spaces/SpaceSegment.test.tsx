@@ -11,6 +11,7 @@ import { workspace } from '@aio/workspace';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { closeImportSummary, importSummary } from '../flyability/summaryStore';
 import { measureStore } from '../survey/measureStore';
 import { activeSpace } from './activeSpace';
 import { setSpacePorts, type SpacePorts } from './spaceActions';
@@ -66,6 +67,12 @@ let root: Root;
 const open = (manifest: typeof one) => {
   workspace.setState({ project: { id: 'p1', root: 'x', manifest } } as never);
 };
+/** One listed space and nothing outside it. */
+const oneListed = ProjectManifest.parse({
+  ...base,
+  layers: [photos('la', 's-a')],
+  spaces: [localSpace('s-a')],
+});
 /** A layer outside the spaces: the implicit `main` is a space of the project again. */
 const withMain = ProjectManifest.parse({
   ...base,
@@ -204,15 +211,29 @@ afterEach(() => {
   host.remove();
   document.body.innerHTML = '';
   workspace.setState({ project: null, issues: [] } as never);
+  measureStore.setState({ projectId: null, file: emptyMeasurements(), savedText: '' });
+  closeImportSummary();
   setSpacePorts(null);
   setSpaceBusyProbe(null);
 });
 
 describe('SpaceSegment', () => {
-  it('the segment is hidden with one space', () => {
+  it('a project that lists no space has no crumb', () => {
     open(one);
     render();
     expect(q('crumb-space')).toBeNull();
+  });
+
+  it('one listed space has the crumb too: it can be renamed and asked what arrived', () => {
+    open(oneListed);
+    render();
+    expect(q('crumb-space')?.textContent).toContain('Tank s-a');
+    openMenu();
+    const spaces = menuItems().filter((e) => e.getAttribute('role') === 'menuitemradio');
+    expect(spaces.map((e) => e.textContent)).toEqual(['Tank s-a']);
+    expect(q('crumb-space-summary')?.textContent).toContain('What arrived');
+    expect(q('crumb-space-rename')).not.toBeNull();
+    expect(q('crumb-space-delete')).not.toBeNull();
   });
 
   it('picking a space sets it for the project', () => {
@@ -293,6 +314,102 @@ describe('the crumb: main, and the switch guard', () => {
     expect(q('crumb-space')?.getAttribute('aria-label')).toBe(
       'Space: Tank s-a. North boiler. Choose a space.',
     );
+  });
+});
+
+describe('the crumb: What arrived', () => {
+  it('opens what the import brought, for the space on screen', () => {
+    open(two);
+    activeSpace().getState().set('p1', 's-b');
+    render();
+    expect(importSummary.getState().open).toBeNull();
+    pick('crumb-space-summary');
+    expect(importSummary.getState().open).toEqual({ projectId: 'p1', spaceIds: ['s-b'] });
+  });
+
+  it('is not offered for a space no Inspector import made, nor for main', () => {
+    const made = { id: 's-m', name: 'Made by hand', crs: { local: 'site' }, origin: [0, 0, 0] };
+    open(
+      ProjectManifest.parse({
+        ...base,
+        layers: [photos('lm'), photos('la', 's-m')],
+        spaces: [made],
+      }),
+    );
+    render();
+    openMenu();
+    expect(q('crumb-space-summary')).toBeNull();
+    // it can still be renamed
+    expect(q('crumb-space-rename')).not.toBeNull();
+    pick('crumb-space-main');
+    openMenu();
+    expect(q('crumb-space-summary')).toBeNull();
+  });
+});
+
+describe('the crumb: what is held outside the spaces', () => {
+  /** Every layer names a space; an older measurement and an older finding name none. */
+  const older = () => {
+    const file = {
+      ...emptyMeasurements(),
+      measurements: [
+        measurement('m-a', 's-a'),
+        { ...measurement('m-old', 's-a'), space: undefined },
+      ],
+    };
+    measureStore.setState({ projectId: 'p1', file, savedText: JSON.stringify(file) });
+  };
+  const radios = () =>
+    menuItems()
+      .filter((e) => e.getAttribute('role') === 'menuitemradio')
+      .map((e) => e.textContent);
+
+  it('an older measurement without a space keeps Outside the spaces listed, last, never first', () => {
+    open(two);
+    older();
+    render();
+    expect(q('crumb-space')?.textContent).toContain('Tank s-a');
+    openMenu();
+    expect(radios()).toEqual(['Tank s-a', 'Tank s-b', 'Outside the spaces']);
+    act(() => {
+      q('crumb-space-main')?.click();
+    });
+    expect(activeSpace().getState().byProject.p1).toBe('main');
+    expect(q('crumb-space')?.textContent).toContain('Outside the spaces');
+  });
+
+  it('a finding whose layer is gone and that names no space does the same', () => {
+    workspace.setState({
+      project: { id: 'p1', root: 'x', manifest: oneListed },
+      issues: [issue('f-a', 'la'), issue('f-old', 'gone')],
+    } as never);
+    render();
+    openMenu();
+    expect(radios()).toEqual(['Tank s-a', 'Outside the spaces']);
+  });
+
+  it('it leaves the list with the last thing held there, and the first space is shown', () => {
+    open(two);
+    older();
+    activeSpace().getState().set('p1', 'main');
+    render();
+    expect(q('crumb-space')?.textContent).toContain('Outside the spaces');
+    act(() => {
+      const file = { ...emptyMeasurements(), measurements: [measurement('m-a', 's-a')] };
+      measureStore.setState({ file });
+    });
+    expect(q('crumb-space')?.textContent).toContain('Tank s-a');
+    openMenu();
+    expect(radios()).toEqual(['Tank s-a', 'Tank s-b']);
+  });
+
+  it('the measurements of another project say nothing of this one', () => {
+    open(two);
+    older();
+    measureStore.setState({ projectId: 'p-other' });
+    render();
+    openMenu();
+    expect(radios()).toEqual(['Tank s-a', 'Tank s-b']);
   });
 });
 
@@ -414,9 +531,9 @@ describe('the crumb: Delete space', () => {
       ['settle', 'p1'],
       ['remove', [{ space: 's-b' }], PLAN],
     ]);
-    // one space is left: no crumb, no dialog; the first space is untouched
+    // one space is left: no dialog, and the crumb shows the space that stays, untouched
     expect(q('space-delete-dialog')).toBeNull();
-    expect(q('crumb-space')).toBeNull();
+    expect(q('crumb-space')?.textContent).toContain('Tank s-a');
     expect(workspace.getState().issues.map((i) => i.id)).toEqual(['f-a']);
     expect(measureStore.getState().file.measurements.map((m) => m.id)).toEqual(['m-a']);
     // main took them out of the files: the window has nothing to save for it
