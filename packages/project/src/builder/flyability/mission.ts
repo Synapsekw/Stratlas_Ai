@@ -8,7 +8,29 @@ import { readFile, readdir, realpath, stat } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { scanInspectorExport } from './scan';
 
-const REQUIRED = ['flights', 'maps', 'pois', 'snapshots'];
+/**
+ * The folders the top folder of an Inspector export holds, by name. The walk takes a folder for an
+ * export when it holds the `INSPECTOR_EXPORT_REQUIRED` ones; `inspections` and `assets` are read
+ * for the names, `orgs` is never read. The picker's hint names all of them, so a person can tell
+ * the top folder from the ones inside it.
+ */
+export const INSPECTOR_EXPORT_FOLDERS: readonly string[] = [
+  'assets',
+  'flights',
+  'inspections',
+  'maps',
+  'orgs',
+  'pois',
+  'snapshots',
+];
+/** The folders without which a folder is no export. */
+export const INSPECTOR_EXPORT_REQUIRED: readonly string[] = [
+  'flights',
+  'maps',
+  'pois',
+  'snapshots',
+];
+const REQUIRED = INSPECTOR_EXPORT_REQUIRED;
 
 /** How deep below the picked folder an export may sit (the picked folder is depth 0). */
 export const MISSION_MAX_DEPTH = 5;

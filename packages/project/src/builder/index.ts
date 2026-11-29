@@ -240,6 +240,8 @@ export {
   assetNameOf,
   findInspectorExports,
   inspectionIdsOf,
+  INSPECTOR_EXPORT_FOLDERS,
+  INSPECTOR_EXPORT_REQUIRED,
   MISSION_MAX_DEPTH,
   MISSION_MAX_DIRS,
   scanInspectorMission,

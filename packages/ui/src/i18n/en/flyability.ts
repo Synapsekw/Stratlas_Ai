@@ -40,7 +40,7 @@ export const enFlyability = {
     'This folder holds too many folders to read them all. If an export is missing, pick a folder closer to it.',
   'fly.picker.noneFound': 'No Flyability Inspector export found in this folder',
   'fly.picker.noneHint':
-    'Pick the top folder of the export: the one that holds flights, inspections, maps, pois and snapshots. A folder that holds several exports works too.',
+    'Pick the top folder of the export: the one that holds assets, flights, inspections, maps, orgs, pois and snapshots. A folder that holds several exports works too.',
   'fly.picker.importFailed': 'Could not start the import.',
   // the picker says what will arrive, in the words and numbers of the summary (T5)
   'fly.picker.willArrive': 'What will arrive',
@@ -176,10 +176,11 @@ export const enFlyability = {
   'fly.summary.title': 'What arrived',
   'fly.summary.titleSpace': 'What arrived in {name}',
   'fly.summary.show': 'Show',
-  'fly.summary.where.clouds': 'In the Layers column. Only the merged one is shown at first.',
+  // the sidebar's list is headed "Datasets" (shell/Sidebar.tsx); these lines name it so
+  'fly.summary.where.clouds': 'Under Datasets. Only the merged one is shown at first.',
   'fly.summary.where.cloudsNoMerged':
-    'In the Layers column. The export has no merged one, so the point cloud of every flight is shown.',
-  'fly.summary.where.flightLines': 'In the Flight lines group of the Layers column.',
+    'Under Datasets. The export has no merged one, so the point cloud of every flight is shown.',
+  'fly.summary.where.flightLines': 'In the Flight lines group under Datasets.',
   'fly.summary.where.findings': 'In Issues, and as pins in 3D.',
   'fly.summary.where.pictures': 'On each finding, and in the Finding photos layer.',
   'fly.summary.where.videos': 'In the footage strip. A finding opens its video at its moment.',
@@ -269,7 +270,7 @@ export const enFlyability = {
   'fly.report.scopeEmpty': 'No issues to report here',
   'fly.report.scopeOff': '{label}. {reason}',
   'fly.local.exportOnly':
-    'A space with its own frame exports its measurements as CSV or DXF, in local metres. Everything else here needs map coordinates.',
+    "A space with its own frame exports its measurements as CSV or DXF, in the space's own coordinates and the unit chosen here. Everything else here needs map coordinates.",
   'fly.local.exportSpaces':
     'The chosen measurements are in different spaces, each with its own coordinates. Switch to one space and export its measurements.',
 } as const satisfies Record<string, string>;

@@ -154,11 +154,11 @@ describe('summaryView', () => {
     expect(clouds?.count).toBe(2);
     // without a merged cloud every flight's cloud is shown (python flyability/pipeline.py)
     expect(clouds?.where).toBe(
-      'In the Layers column. The export has no merged one, so the point cloud of every flight is shown.',
+      'Under Datasets. The export has no merged one, so the point cloud of every flight is shown.',
     );
     const merged = summaryView(space('s-a', INSP_A, summary), t);
     expect(merged.rows.find((r) => r.kind === 'clouds')?.where).toBe(
-      'In the Layers column. Only the merged one is shown at first.',
+      'Under Datasets. Only the merged one is shown at first.',
     );
   });
 

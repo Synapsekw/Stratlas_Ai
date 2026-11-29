@@ -300,7 +300,7 @@ test.describe('exports of a space with its own frame', () => {
         dlg.getByTestId('survey-export-what').locator('option[value="surface"]'),
       ).toHaveAttribute('disabled', '');
       await expect(dlg.getByTestId('survey-export-local')).toContainText(
-        'exports its measurements as CSV or DXF, in local metres',
+        "exports its measurements as CSV or DXF, in the space's own coordinates and the unit chosen here",
       );
       await expect(dlg.locator('[title]')).toHaveCount(0);
 
