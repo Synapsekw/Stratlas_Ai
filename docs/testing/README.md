@@ -15,7 +15,13 @@ tools/test-hub/
   schema.mjs                the contract: fixed lists, validators, label tokens, store keys
   files.mjs                 paths, reading and writing, the private folder
   catalogue.mjs             the app's English labels
-  validate.mjs              the command below
+  validate.mjs              shape and ids of the files (below)
+  check.mjs, proofs.mjs     the check: order, proofs, labels, states (below)
+  build.mjs, facts.mjs,     the build: the page model, the build facts, what is due for a
+  retest.mjs                retest, and the page file
+  page.html, logic.mjs      the page and its rules; the build inlines the rules into the page
+  record.mjs, ledger.mjs    the way back: results into the ledger, notes into the private folder
+  page.check.mjs            drives the built page in a browser (below)
   __fixtures__/             one valid file per shape, and one broken section
 ```
 
@@ -30,6 +36,25 @@ node tools/test-hub/validate.mjs
 
 The first checks one file by its `format`. The second checks every file under `docs/testing/` and the sections against each other. Each issue is printed as `path: what is wrong [code]`, and the command exits 1 when there is one. This is shape and ids only. Order, proofs against real tests, labels against the catalogue and the state rules belong to `check.mjs`.
 
+## The commands
+
+```
+node tools/test-hub/check.mjs                      every section; exit 1 on an error
+node tools/test-hub/check.mjs --ready <id>         the hand-over gate for a section still "building"
+node tools/test-hub/build.mjs --public             the generic page, to tools/test-hub/dist (git-ignored)
+node tools/test-hub/build.mjs --private <folder>   the private page, to <folder>/dist
+node tools/test-hub/build.mjs --check              exit 1 when the built page is out of date
+node tools/test-hub/page.check.mjs                 drive the built page in a headless browser
+node tools/test-hub/record.mjs <export.json> --private <folder>
+node tools/test-hub/record.mjs --approve <id> --build <sha> [--not-run <ids>]
+```
+
+`build.mjs` also takes `--out <folder>` and `--name <file>` (the page is `test-hub.html` unless named). `sections.test.mjs` runs the check over the real files in `pnpm check`.
+
+`page.check.mjs` starts a browser, so it is no part of `pnpm check` and no Vitest file: run it by hand after a build, as one heavy run. It drives the built page (`--page <file>`, default the generic build) at 1100 x 720 through every view, an answer by click and by key, a fail that blocks its chain, a skip, a reload, the approval and its refusal on a draft, the results file out and in, `record.mjs` on a scratch copy of the ledgers, History, light and dark, 640 and 400 wide, and the store through a stand-in for the Artifact runtime. After each answer it compares the page with what `logic.mjs` says. Screenshots go to `--shots <folder>` (default `page-check` beside the page).
+
+Record before you rebuild: a pass that sits only in the store, given on another build than the page's, shows as due until `record.mjs` brought it into the ledger and the page was built again, because only the build can compare the code between the two commits.
+
 ## A section file
 
 Start from `tools/test-hub/__fixtures__/section-valid.json`. Every field not listed here is an error.
@@ -41,11 +66,13 @@ Start from `tools/test-hub/__fixtures__/section-valid.json`. Every field not lis
 | `prefix`  | yes      | 2 to 6 lower-case characters; every step id starts with it and a hyphen (`cs`). One prefix per section       |
 | `title`   | yes      | The name on the page                                                                                         |
 | `order`   | yes      | A whole number from 1; sections show in this order, and no two share one                                     |
-| `state`   | yes      | `building`, `ready` or `approved` (see States)                                                               |
+| `state`   | yes      | `building`, `ready`, `approved` or `archived` (see States)                                                   |
 | `plan`    | no       | The path of the plan the section comes from                                                                  |
+| `note`    | archived | The path of the document that records the testing (`docs/...md`); an archived section has one, no other may  |
+| `demos`   | no       | Per demo project a step needs, the commit that introduced it (see Demo projects)                             |
 | `covers`  | no       | Source paths (globs) whose change makes a passed step due for a retest; groups and steps can narrow the list |
 | `data`    | no       | One capital letter per data set, with one sentence that says what it is and how to get it                    |
-| `groups`  | yes      | At least one group                                                                                           |
+| `groups`  | yes      | At least one group (an archived section may have none)                                                       |
 | `retired` | yes      | The ids of removed steps; may be empty                                                                       |
 
 A group has `id` (a slug, unique in the section), `phase`, `title`, `steps` (at least one) and optionally `covers`.
@@ -77,11 +104,15 @@ Every section starts with a `setup` group whose steps compare the build of the p
 
 Removing a step: delete it and add its id to `retired`. Rewording a step keeps its id.
 
+### Demo projects
+
+A step that needs a demo project names it in `needs` (`{ "demo": "Demo tower" }`), and the section says once, in `demos`, which commit introduced that demo: `"demos": { "Demo tower": "a2a59e64a" }`. The page prints the build beside the demo. On a build that does not hold that commit the step waits ("Waits for a later build") and takes no answer, so a demo that is not there yet is never recorded as a failure of the step. A demo without an entry in `demos` is taken as present.
+
 ### Labels
 
 In `where`, `do`, `expect` and `asks`:
 
-- `{{key}}` prints the catalogue's current text for that key in bold, so the page cannot show a stale label. Find keys in `packages/ui/src/i18n/en/`.
+- `{{key}}` prints the catalogue's current text for that key in bold, so the page cannot show a stale label. Find keys in `packages/ui/src/i18n/en/`. A key that is not in the catalogue yet (it is on a feature branch) is tolerated in a `building` section only: the check warns and the page prints the key itself in bold as `[key]`. In every other state the check fails and the build stops.
 - `{{pack}}` and `{{app}}` print the processing tools version and the app version of the build.
 - `**Text**` is for a label with no single key. It must equal a catalogue text or be listed in the step's `names`.
 - `` `code` `` is for a command, a key or a file name.
@@ -103,8 +134,19 @@ Every step says what drove it. A `recheck` step has an `e2e`, `unit` or `run` pr
 - `building`: the list is a draft. The check only warns, so a draft cannot break a branch.
 - `ready`: handed over. The check is strict: every proof names a test that exists, every label is in the catalogue, no `planned` proof is left.
 - `approved`: strict, and the ledger holds a verdict that accounts for every current step.
+- `archived`: testing that predates the hub, kept as history. See Earlier testing.
 
 "In test" and "fixes needed" are written nowhere; the page derives them from the results.
+
+### Earlier testing
+
+An `archived` section is a record, not a list to keep. The check looks at its shape and ids and nothing else (no order, proof or label rules), nothing in it is ever due for a retest, `record.mjs` refuses a run or a verdict for it, and the page shows it only under History, "Earlier testing", read-only: never in Run, Retest or "Waiting for you".
+
+- `note` points to the document that records the result. A verdict that came with conditions has them there; the ledger has no room for a sentence, on purpose.
+- Steps are the note's own "How to test" list, in its order, in plain words (no `{{key}}`: the labels of that time may be gone). A step gets a result only where the note gives one; the rest show as "no result of its own".
+- With a recorded verdict the section has a ledger: one run of granularity `section` on the day of the verdict and a `backfill` verdict. Its `build` is the commit the result was recorded at, with the versions of that commit, since the notes of that time name no tested commit. The page says "Recorded at commit".
+- A problem the founder reported while testing, where no list of steps was kept, is an archived section without groups and without a ledger. Its title says what was reported, and the page dates it by its note.
+- Record only what a note states. A list of steps without a recorded outcome is not earlier testing.
 
 ## The ledger
 
@@ -113,6 +155,10 @@ Every step says what drove it. A `recheck` step has an `e2e`, `unit` or `run` pr
 - `runs`: `id`, `granularity` (`step`, or `section` when only the verdict was recorded), `scope` (`mine` for the steps that need his eye or his data, `all` for every step), `build`, `app`, `pack`, `startedAt`, `recordedAt`, and `steps` as `{ "<step id>": { "s": "pass|fail|skip", "t": "<time>", "rev": "<text hash>" } }`.
 - `verdicts`: `outcome` (`approved`), `on`, `via` (`page`, `chat` or `backfill`), `run` (or `null` for a verdict in chat), `build`, `app`, `pack`, and three lists of step ids: `passed`, `skipped`, `notRun`. A verdict accounts for a step when the id is in one of the three, and in one only.
 - `fixes`: `step`, `openedOn`, `build`, `run`, `fixedIn` (the fixing commit, or `null`), `closedOn` and `closedBy` (the date and the run of the later pass, or `null`). One open item per step.
+
+A run belongs to one build: the page starts a new run when it was built from another commit. The answer that counts for a step is the latest one across the ledger and the runs; a verdict counts from the start of its run, or of its day when it names none. When the founder approves, the page copies the answers of earlier runs that still stand into the approving run, each with its own time (a skip known only from the ledger gets the reason "Skipped in run <id>"), so that run accounts for every step he answered. Under scope `mine` the recheck steps he did not answer are not in the run; `record.mjs` lists them as passed, on their proof.
+
+A fix item is closed only by a pass on a later build than the one the step failed on: `record.mjs` asks git that the passing build holds the failing one and at least one commit more. A pass on the failing build is kept as an answer, the item stays open, and the step stays in Retest ("failed") until it passes on a build that can have the fix.
 
 A run id is `<section id>-<UTC start time>`, for example `telecom-20261128T090000`. Times are UTC (`2026-11-29T10:15:00Z`), commits are 7 to 40 hex digits, versions are `0.36.0`.
 
@@ -125,10 +171,11 @@ These are for the modules of `tools/test-hub`, not for section writers.
 - **Store** (the published page's `db`): `runs/<run id>` holds `{ section, build, app, pack, startedAt, scope, verdict, approvedAt }`; `runs/<run id>/steps/<step id>` holds `{ s, c, a, t, rev, assets }`. `c` is the note (required for a fail, a reason required for a skip), `a` the answer to the step's `asks`. Both are private.
 - **Listing**: what a session saves from the store, `{ "format": "artifact-db-export", "collections": { "<collection>": [{ "id", "data" }] } }`.
 - **Results file** (`quadrion-test-hub-results/1`): what **Save results file** writes and what a listing becomes: `savedAt`, `source` (`page` or `store`), and `runs`, each a run document with its `id` and its `steps`.
-- **Page model** (`quadrion-test-page/1`): what the build embeds: `builtAt`, `private`, `facts` (commit, branch, versions, the commits not pushed, the last pushed commit), `sections` (every label printed, each step with its number `n` and its text hash `rev`, needs as `{ type, value, text }`, the ledger, the retest list) and `flaky`.
+- **Page model** (`quadrion-test-page/1`): what the build embeds: `builtAt`, `private`, `facts` (commit, branch, versions, the commits not pushed, the last pushed commit), `sections` (every label printed, each step with its number `n` and its text hash `rev`, needs as `{ type, value, text }` and for a demo with a known build `since` and `missing`, the ledger, the retest list, the `note` of an archived one) and `flaky`.
+- **The page file**: one self-contained document. The build writes the model, the two modules `schema.mjs` and `logic.mjs` and the app's fonts (as data) into `page.html` at its three marks, and makes every inlined text safe inside a script element. The page loads nothing from another computer and uses three capabilities of the Artifact runtime, each optional: `db` (the answers), `assets` (screenshots) and `downloads` (the results file).
 
 The text hash `rev` is 12 hex digits: the start of the SHA-256 of the printed `title`, `where`, `do`, `expect` and `asks` joined by line breaks. It changes when the step reads differently and not when it moves.
 
 ## Private folder
 
-`--private <folder>`, else the environment variable `QUADRION_TEST_HUB_PRIVATE`. It lies outside the repository and holds `config.json` (what each data letter means on this PC), `runs/<run id>.json` (the notes) and `dist/` (the private build). Without it the page builds with the generic words of the section files and goes to `tools/test-hub/dist/`, which git ignores.
+`--private <folder>`, else the environment variable `QUADRION_TEST_HUB_PRIVATE`. It lies outside the repository and holds `config.json` (what each data letter means on this PC, as `{ "data": { "<section id>": { "<letter>": "<text>" } } }`), `runs/<run id>.json` (the notes) and `dist/` (the private build). Without it the page builds with the generic words of the section files and goes to `tools/test-hub/dist/`, which git ignores.

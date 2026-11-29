@@ -1,6 +1,6 @@
 # Test hub: design
 
-Date: 29 Nov 2026. Status: decided on 29 Nov 2026 (section 11); the contract (task H0) is built, the rest is in progress. The implementation plan is `2026-11-29-test-hub.md`. A static mock-up of the page exists outside the repository (the session that wrote this hands its path to the founder).
+Date: 29 Nov 2026. Status: decided on 29 Nov 2026 (section 11); tasks H0 to H8 are built (the plan, section 8), the workflow lines (H9) are next. The implementation plan is `2026-11-29-test-hub.md`. A static mock-up of the page exists outside the repository (the session that wrote this hands its path to the founder).
 
 ## Intent
 
@@ -211,7 +211,7 @@ On the page a failed step greys every step that depends on it, with the reason (
 
 The catalogue is read by importing each file of `packages/ui/src/i18n/en/` (plain objects without imports; Node 24 loads them as they are, as `check-public-text.mjs` already does with a TypeScript file).
 
-`state` in the file has three values the sessions set: `building` (the list is a draft, warnings only), `ready` (handed over, strict) and `approved` (strict, and backed by the ledger). "In test" and "fixes needed" are not written anywhere; the page derives them from the results.
+`state` in the file has three values the sessions set while a section is tested: `building` (the list is a draft, warnings only), `ready` (handed over, strict) and `approved` (strict, and backed by the ledger). "In test" and "fixes needed" are not written anywhere; the page derives them from the results. A fourth value, `archived`, marks testing that predates the hub (section 9, D18): the check looks at its shape only, nothing in it is due for a retest, and the page lists it under History as "Earlier testing", read-only.
 
 The hand-over gate is `node tools/test-hub/check.mjs --ready <id>`: it runs the strict rules on a section still marked `building`, so a session sees what is missing before it flips the state. `finish-task.mjs` already runs the checks; the flip to `ready` is one line in the same branch as the code.
 
@@ -233,9 +233,9 @@ One self-contained HTML file. The mock-up shows the three main views with workin
 
 **Retest.** Only steps that are due again, each with its reason: failed last time; a fix for it landed; its text changed (the build hashes the rendered step); code under its `covers` changed since the commit he passed it on (`git diff --name-only <that commit>..HEAD`); or never run. This is a coarse but honest signal: it can ask for a retest that was not needed, never hide one.
 
-**History.** One line per run: date, section, build, tools version, counts, outcome.
+**History.** One line per run: date, section, build, tools version, counts, outcome. Below it, "Earlier testing": one closed row per archived section with its day, its outcome and the note that records it; opened, it shows the steps the note listed and what was recorded for each. Nothing there takes an answer.
 
-**Look.** The app's own tokens from `packages/ui/src/tokens.css` (neutrals at hue 250, the mint accent, IBM Plex), dark and light, dense, readable at 1100 x 720 and narrower beside the app.
+**Look.** The app's own tokens from `packages/ui/src/tokens.css` (neutrals at hue 250, the mint accent, IBM Plex), dark and light, dense, readable at 1100 x 720 and narrower beside the app. The build writes the font files into the page as data, so the page asks no other computer for anything.
 
 ## 6. How results come back
 
@@ -306,6 +306,7 @@ A local server is not built now. If the republish proves a nuisance in practice,
 - **Volumetrics (36 steps) and telecom (23 steps)** become section files from section 5 of their finalize plans, with `state: "approved"`. Each "Checked by" line becomes proofs; a cited test that no longer exists under that title is found by the check during the backfill and corrected or replaced by a `run` proof with its date. The ledger gets one backfilled run each: approved 28 Nov 2026 on the pushed commit with tools 0.36.0, granularity "section" (the verdict is recorded, single steps are not), and the steps the notes list as not run (three for telecom, the real-data volume check for volumetrics) carried as not run. They then show on the overview and in Retest until he runs or waives them.
 - **Confined spaces** is the first section written natively. The hub ships a draft from section 5 of its plan with `state: "building"`, so the check only warns and cannot break that branch or `main`. The confined-space session owns the file from then on: its documents task rewrites the steps against the app as built, its proof task fills the proofs and flips the state to `ready`.
 - **Vertical asset inspection** will need: its audit and finalize plan to write the section file instead of a section 5 in prose; a generated demo asset so that most steps run without client data; `own-data` steps for a real asset, named only in the private folder; screenshots on steps, since much of it is judged by eye; and its setup group to name the tools version its build needs.
+- **Earlier testing** is shown as history (the founder asked for it on 29 Nov 2026). The session notes of October and November 2026 and `docs/TESTING.md` were swept for founder results that are actually recorded. Each tested area became an `archived` section that points to its note: three with a recorded verdict and the note's own steps (milestone 7, the UI revision batch with its layout spike, the notice in a Split), and seventeen problems he reported while testing, each with its note as the whole record. Nothing was added that a note does not state; a list of steps without a recorded outcome was left out.
 - **Older stages of `docs/TESTING.md`** are not migrated (founder decision F4). Under the freeze they are not being tested, and moving 1300 lines of prose would bring the staleness along. A stage moves into the hub when its section comes into focus.
 
 ## 10. Beyond tests on the overview
@@ -366,9 +367,24 @@ Decided on 29 Nov 2026 by the lead session under the founder's delegation, each 
 | D16 | The results file is `quadrion-test-hub-results/1`, not the test board's `quadrion-test-results/1`  | Two different shapes must not share a format name                                                     |
 | D17 | Every shape rejects a field it does not know                                                       | It is what keeps free text out of the ledger, and a typo in a field name is caught at once            |
 
+### Taken at assembly (H8)
+
+| #   | Decision                                                                                                                                                                                                           | Why                                                                                                                                                |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| D18 | A section state `archived` for testing that predates the hub. It names its `note`, may have no steps, is skipped by the check's rules, by the retest list and by `record.mjs`, and shows only under History        | The founder wants to see previous tests on the page; they must not turn into steps that are due or into a list somebody has to keep true           |
+| D19 | The conditions of an old approval stay in the note the section points to; the ledger gets no text field                                                                                                            | D8 and D17 hold: the public ledger carries ids, results and builds only                                                                            |
+| D20 | A missing label key is tolerated in a `building` section only (a warning, and `[key]` in bold on the page); in every other state the check fails and the build stops                                               | The confined-space draft uses keys that exist on its branch only; a handed-over section must print the app's real words                            |
+| D21 | A run belongs to one build. A pass that sits only in the store, given on another build than the page's, is due until it is recorded and the page rebuilt                                                           | Only the build can compare the code under a step between two commits; an unrecorded pass on an older build would otherwise hide a retest           |
+| D22 | A verdict counts from the start of its run, or of its day when it names none; the retest list and the page share that one rule                                                                                     | The two were built apart and ordered a verdict differently against an answer of the same day                                                       |
+| D23 | A fix item is closed only by a pass on a later build than the failing one (git: the passing build holds the failing one and a commit more). A pass on the failing build keeps the item open and the step in Retest | D9 says the founder's pass on a later build closes a fix. A pass on the build the step failed on cannot have seen the fix                          |
+| D24 | A section says in `demos` which commit introduced each demo project its steps need. On a build without that commit the step waits, with that reason, and takes no answer                                           | A demo that is not in the build yet is not a failure of the step. Said once per section because every step of a section tends to use the same demo |
+| D25 | The page holds its fonts as data and loads nothing from elsewhere; the capabilities it uses are `db`, `assets` and `downloads` (not `user`: one person tests, and nothing on the page reads who is viewing)        | The Artifact rules, and a page that also opens from disk without a network                                                                         |
+
 ## 12. Open points
 
 - The Artifact store's size limits are not stated in the contract. The old board read up to 1000 documents per tester in one query; the hub's runs stay far below that, and old runs can be folded into the ledger.
 - Whether `assets` and `downloads` are granted on the founder's account is only known at the first publish. Without them the page still works: notes without screenshots, and the store as the only way back.
 - The tools version of a build is read from `python/pyproject.toml` (0.36.0 today, matching the pack). The implementation confirms that this is the number the app shows under **Processing tools**.
 - `covers` paths are written by hand. A step with too narrow a list misses a retest. The section-level list is the default for that reason.
+- A verdict given in chat (`record.mjs --approve`) is not held back by an open fix item whose step passed on the failing build; only the page holds the approval back there. The lead decides whether `--approve` should refuse too.
+- The commit in `demos` is not checked against git by `check.mjs`; a mistyped one makes its steps wait on every build, which shows on the page at once.
