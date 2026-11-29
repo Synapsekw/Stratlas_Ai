@@ -30,7 +30,8 @@
  *   covers?: string[], proof: Proof[] }} Step
  * @typedef {{ id: string, phase: string, title: string, covers?: string[], steps: Step[] }} Group
  * @typedef {{ format: string, id: string, prefix: string, title: string, order: number,
- *   state: 'building' | 'ready' | 'approved', plan?: string, covers?: string[],
+ *   state: 'building' | 'ready' | 'approved' | 'archived', plan?: string, note?: string,
+ *   covers?: string[], demos?: Record<string, string>,
  *   data?: Record<string, string>, groups: Group[], retired: string[] }} Section
  *
  * @typedef {{ s: 'pass' | 'fail' | 'skip', t: string, rev?: string }} LedgerStep
@@ -53,11 +54,12 @@
  *   runs: (RunDoc & { id: string, steps: Record<string, StepDoc> })[] }} ResultsFile
  *
  * @typedef {{ spec: string, test: string, seen: string, lastSeen?: string, known: string }} FlakyItem
- * @typedef {{ type: 'data' | 'demo' | 'pack', value: string, text: string }} PageNeed
+ * @typedef {{ type: 'data' | 'demo' | 'pack', value: string, text: string, since?: string,
+ *   missing?: boolean }} PageNeed
  * @typedef {Omit<Step, 'needs' | 'names' | 'covers'> & { n: number, needs: PageNeed[], rev: string }} PageStep
  * @typedef {{ step: string, reasons: { reason: string, detail?: string }[] }} RetestItem
  * @typedef {{ id: string, prefix: string, title: string, order: number, state: string,
- *   plan?: string, data: Record<string, string>,
+ *   plan?: string, note?: string, data: Record<string, string>,
  *   groups: { id: string, phase: string, title: string, steps: PageStep[] }[],
  *   ledger: Ledger | null, retest: RetestItem[] }} PageSection
  * @typedef {{ commit: string, commitDate: string, branch: string, app: string, pack: string,
@@ -92,8 +94,12 @@ export const PHASES = list(
 export const STEP_KINDS = list('eye', 'data', 'recheck');
 /** What drove a step before the hand-over. */
 export const PROOF_TYPES = list('e2e', 'unit', 'run', 'eye', 'planned');
-/** The states a session writes in a section file. */
-export const SECTION_STATES = list('building', 'ready', 'approved');
+/**
+ * The states a session writes in a section file. `archived` is testing that predates the hub:
+ * read-only history, never checked, never due for a retest and never in a run.
+ */
+export const SECTION_STATES = list('building', 'ready', 'approved', 'archived');
+export const ARCHIVED = 'archived';
 /** The states the page shows; it derives them from the file's state and the results. */
 export const DERIVED_STATES = list('not-ready', 'ready', 'in-test', 'fixes-needed', 'approved');
 export const RESULTS = list('pass', 'fail', 'skip');
@@ -127,6 +133,8 @@ const SHA = /^[0-9a-f]{7,40}$/;
 const VERSION = /^\d+\.\d+\.\d+$/;
 const REV = /^[0-9a-f]{12}$/;
 const RUN_ID = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*-\d{8}T\d{6}$/;
+/** A document of the repository by its path: the pointer of an archived section to its note. */
+const DOC_PATH = /^docs\/[A-Za-z0-9._/-]+\.md$/;
 const TOKEN = /\{\{([A-Za-z][\w.-]*)\}\}/g;
 const BOLD = /\*\*([^*]+)\*\*/g;
 
@@ -146,14 +154,17 @@ export const STORE = Object.freeze({
 
 /**
  * The two places of page.html that build.mjs fills, each present exactly once:
- * `<script type="application/json" id="test-hub-model">__TEST_HUB_MODEL__</script>` takes the page
- * model (script-safe JSON), and a `<script>` holding only the `logic` mark below takes
- * schema.mjs and then logic.mjs with their `export` keywords and import lines removed. So
- * logic.mjs imports from './schema.mjs' only, and neither module touches Node or the document.
+ * a script element of type `application/json` with the id `test-hub-model` that holds only the
+ * `model` mark takes the page model (script-safe JSON), and a script element holding only the
+ * `logic` mark below takes schema.mjs and then logic.mjs with their `export` keywords and import
+ * lines removed. So logic.mjs imports from './schema.mjs' only, and neither module touches Node
+ * or the document. A page may also hold the `fonts` mark once, inside a style element: the build
+ * writes the app's fonts there as data, so the page asks no other computer for anything.
  */
 export const EMBED = Object.freeze({
   model: '__TEST_HUB_MODEL__',
   logic: '/*__TEST_HUB_LOGIC__*/',
+  fonts: '/*__TEST_HUB_FONTS__*/',
   modelElementId: 'test-hub-model',
 });
 
@@ -174,6 +185,23 @@ export function fixTrailerSteps(message) {
   }
   return ids;
 }
+
+/**
+ * The moment a verdict counts from, as a UTC time: the start of the run it was given on when the
+ * ledger holds that run, else the start of its day. The retest list (retest.mjs) and the page
+ * (logic.mjs) both order a verdict against the answers by this, so they cannot disagree. An
+ * answer given later on the same day therefore outranks a verdict recorded per section.
+ * @param {{ on: string, run: string | null }} verdict
+ * @param {{ runs: { id: string, startedAt: string }[] } | null} ledger
+ */
+export function verdictTime(verdict, ledger) {
+  const run = verdict.run ? ledger?.runs.find((entry) => entry.id === verdict.run) : undefined;
+  return run?.startedAt ?? `${verdict.on}T00:00:00Z`;
+}
+
+/** Two commit ids of different lengths name the same commit when one starts with the other. */
+export const sameCommit = (a, b) =>
+  typeof a === 'string' && typeof b === 'string' && (a.startsWith(b) || b.startsWith(a));
 
 /** `<section id>-<UTC start time to the second>`: sorts by time within a section. */
 export function newRunId(sectionId, startedAt) {
@@ -387,6 +415,7 @@ const step = shape(
   { asks: stepText, names: arrayOf(text), covers },
 );
 const group = shape({ id: slug, phase, title: text, steps: arrayOf(step, { min: 1 }) }, { covers });
+const docPath = matches(DOC_PATH, 'the path of a document, such as docs/sessions/<note>.md');
 const section = shape(
   {
     format: literal(FORMATS.section),
@@ -395,10 +424,18 @@ const section = shape(
     title: text,
     order: positiveInt,
     state: oneOf(SECTION_STATES),
-    groups: arrayOf(group, { min: 1 }),
+    groups: arrayOf(group),
     retired: arrayOf(stepId),
   },
-  { plan: text, covers, data: mapOf(LETTER, 'one capital letter', text) },
+  {
+    plan: text,
+    note: docPath,
+    covers,
+    data: mapOf(LETTER, 'one capital letter', text),
+    // the commit that introduced each demo project a step needs: on a build without that commit
+    // the step waits, with that reason, instead of being failed
+    demos: mapOf(/\S/, 'the name of a demo project', sha),
+  },
 );
 
 /** Calls `visit(step, path)` for every step that is an object, whatever else is wrong. */
@@ -423,6 +460,15 @@ export function validateSection(value) {
   const { issues, add } = collector();
   section(value, '', add);
   if (!isObject(value)) return issues;
+  // Testing that predates the hub may have been recorded without a list of steps, and it says
+  // where it was recorded. Every other section has steps.
+  const archived = value.state === ARCHIVED;
+  if (!archived && Array.isArray(value.groups) && value.groups.length === 0)
+    add('groups', 'empty', 'must not be empty.');
+  if (archived && !Object.hasOwn(value, 'note'))
+    add('note', 'required', 'an archived section names the note that records its testing.');
+  if (!archived && Object.hasOwn(value, 'note'))
+    add('note', 'unexpected', 'only an archived section points to a note; use "plan".');
 
   const retired = new Set();
   if (Array.isArray(value.retired))
@@ -701,7 +747,10 @@ const pageStep = shape(
     do: printedText,
     expect: printedText,
     needs: arrayOf(
-      shape({ type: oneOf(['data', 'demo', 'pack']), value: text, text: printedText }),
+      shape(
+        { type: oneOf(['data', 'demo', 'pack']), value: text, text: printedText },
+        { since: sha, missing: bool },
+      ),
     ),
     after: arrayOf(stepId),
     proof: arrayOf(proof),
@@ -717,9 +766,7 @@ const pageSection = shape(
     order: positiveInt,
     state: oneOf(SECTION_STATES),
     data: mapOf(LETTER, 'one capital letter', text),
-    groups: arrayOf(shape({ id: slug, phase, title: text, steps: arrayOf(pageStep, { min: 1 }) }), {
-      min: 1,
-    }),
+    groups: arrayOf(shape({ id: slug, phase, title: text, steps: arrayOf(pageStep, { min: 1 }) })),
     ledger: nullable(ledgerAt),
     retest: arrayOf(
       shape({
@@ -728,7 +775,7 @@ const pageSection = shape(
       }),
     ),
   },
-  { plan: text },
+  { plan: text, note: docPath },
 );
 const pageModel = shape({
   format: literal(FORMATS.page),

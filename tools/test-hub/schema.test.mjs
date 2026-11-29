@@ -29,6 +29,8 @@ import {
   validateSection,
   validateSectionSet,
   validateStepDoc,
+  sameCommit,
+  verdictTime,
 } from './schema.mjs';
 
 const fixture = (name) =>
@@ -58,7 +60,7 @@ describe('the fixed lists', () => {
   it('names the kinds, proofs, states, results and retest reasons', () => {
     expect(STEP_KINDS).toEqual(['eye', 'data', 'recheck']);
     expect(PROOF_TYPES).toEqual(['e2e', 'unit', 'run', 'eye', 'planned']);
-    expect(SECTION_STATES).toEqual(['building', 'ready', 'approved']);
+    expect(SECTION_STATES).toEqual(['building', 'ready', 'approved', 'archived']);
     expect(RESULTS).toEqual(['pass', 'fail', 'skip']);
     expect(DERIVED_STATES).toEqual(['not-ready', 'ready', 'in-test', 'fixes-needed', 'approved']);
     expect(RETEST_REASONS).toEqual([
@@ -555,10 +557,11 @@ describe('the fix trailer', () => {
 });
 
 describe('the embed marks', () => {
-  it('names the two places of page.html the build fills, each a distinct text', () => {
+  it('names the places of page.html the build fills, each a distinct text', () => {
     expect(EMBED).toEqual({
       model: '__TEST_HUB_MODEL__',
       logic: '/*__TEST_HUB_LOGIC__*/',
+      fonts: '/*__TEST_HUB_FONTS__*/',
       modelElementId: 'test-hub-model',
     });
     expect(Object.isFrozen(EMBED)).toBe(true);
@@ -577,5 +580,77 @@ describe('validateByFormat', () => {
       kind: null,
       issues: [{ path: 'format', code: 'literal' }],
     });
+  });
+});
+
+describe('an archived section', () => {
+  const archived = () => ({
+    ...clone(fixture('section-valid')),
+    state: 'archived',
+    note: 'docs/sessions/2026-10-31-1046-a-note.md',
+  });
+
+  it('is a section that names the note which records its testing', () => {
+    expect(validateSection(archived())).toEqual([]);
+    const without = archived();
+    delete without.note;
+    expect(lines(validateSection(without))).toEqual(['note required']);
+  });
+
+  it('may have no steps at all, which no other section may', () => {
+    expect(validateSection({ ...archived(), groups: [] })).toEqual([]);
+    expect(lines(validateSection({ ...clone(fixture('section-valid')), groups: [] }))).toEqual([
+      'groups empty',
+    ]);
+  });
+
+  it('takes a path of a document as its note, never a sentence', () => {
+    for (const note of ['Approved with four conditions.', 'docs/x.txt', '../docs/a.md', ''])
+      expect(lines(validateSection({ ...archived(), note }))).toEqual(['note format']);
+    expect(
+      lines(validateSection({ ...clone(fixture('section-valid')), note: 'docs/a.md' })),
+    ).toEqual(['note unexpected']);
+  });
+});
+
+describe('the demo projects of a section', () => {
+  it('name the commit that introduced each demo', () => {
+    const section = { ...clone(fixture('section-valid')), demos: { 'Demo tower': '4ea2c11' } };
+    expect(validateSection(section)).toEqual([]);
+    section.demos['Demo tower'] = 'last week';
+    expect(lines(validateSection(section))).toEqual(['demos.Demo tower format']);
+  });
+
+  it('show on a need of the page model as its build and whether this build lacks it', () => {
+    const model = clone(fixture('page-model'));
+    const step = model.sections[0].groups[0].steps[0];
+    step.needs.push({
+      type: 'demo',
+      value: 'Demo tower',
+      text: 'The demo project **Demo tower**.',
+      since: '4ea2c11',
+      missing: true,
+    });
+    expect(validatePageModel(model)).toEqual([]);
+  });
+});
+
+describe('the time of a verdict', () => {
+  const ledger = { runs: [{ id: 'a-20261128T090000', startedAt: '2026-11-28T09:00:00Z' }] };
+  it('is the start of its run, else the start of its day', () => {
+    expect(verdictTime({ on: '2026-11-28', run: 'a-20261128T090000' }, ledger)).toBe(
+      '2026-11-28T09:00:00Z',
+    );
+    expect(verdictTime({ on: '2026-11-28', run: null }, ledger)).toBe('2026-11-28T00:00:00Z');
+    expect(verdictTime({ on: '2026-11-28', run: 'a-20261101T000000' }, null)).toBe(
+      '2026-11-28T00:00:00Z',
+    );
+  });
+
+  it('commit ids of different lengths name one commit', () => {
+    expect(sameCommit('fbe83c150', 'fbe83c1')).toBe(true);
+    expect(sameCommit('fbe83c1', 'fbe83c150')).toBe(true);
+    expect(sameCommit('fbe83c150', '112f7b456')).toBe(false);
+    expect(sameCommit(undefined, 'fbe83c1')).toBe(false);
   });
 });

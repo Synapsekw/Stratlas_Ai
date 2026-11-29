@@ -27,8 +27,10 @@ import {
   reconcile,
   resumeAt,
   retestList,
+  SAME_BUILD_PASS,
+  earlierTesting,
+  missingDemo,
   runKey,
-  sameCommit,
   sectionOf,
   soundRuns,
   stampOf,
@@ -497,13 +499,6 @@ describe('a run', () => {
     expect(activeRunId(runs, 'sample-chambers', COMMIT)).toBeNull();
     expect(activeRunId({}, 'sample-chambers', COMMIT)).toBeNull();
   });
-
-  it('commit ids of different lengths name one commit', () => {
-    expect(sameCommit('fbe83c150', 'fbe83c1')).toBe(true);
-    expect(sameCommit('fbe83c1', 'fbe83c150')).toBe(true);
-    expect(sameCommit('fbe83c150', '112f7b456')).toBe(false);
-    expect(sameCommit(undefined, 'fbe83c1')).toBe(false);
-  });
 });
 
 describe('what is due again', () => {
@@ -534,10 +529,9 @@ describe('what is due again', () => {
   };
 
   it('an answer on the build of the page settles the listed reasons', () => {
-    const view = rooms({ 'sr-import-one': 'pass', 'sr-import-again': 'pass' });
-    expect(reasonsOf(view, 'sr-import-one')).toEqual([]);
+    const view = rooms({ 'sr-import-again': 'pass' });
     expect(reasonsOf(view, 'sr-import-again')).toEqual([]);
-    expect(statuses(view)['sr-import-again']).toBe('pass');
+    expect(rooms({ 'sr-setup-build': 'pass' }).steps[0].status).toBe('pass');
     expect(retestList(hubView(H0_MODEL, {})).map((r) => r.step.id)).toContain('sr-import-one');
   });
 
@@ -545,11 +539,47 @@ describe('what is due again', () => {
     expect(reasonsOf(rooms({ 'sr-import-one': 'fail' }), 'sr-import-one')).toEqual(['failed']);
   });
 
-  it('a pass on an older build ends the fail of the ledger, not the changed code', () => {
-    const view = rooms({ 'sr-import-one': 'pass', 'sr-import-again': 'pass' }, '112f7b456');
+  it('a pass on the build a step failed on does not end its fix item', () => {
+    // the fixture's page is built from the commit the step failed on: no fix can be in it
+    const view = rooms({ 'sr-import-one': 'pass' });
+    expect(view.steps.find((i) => i.step.id === 'sr-import-one').reasons).toEqual([
+      { reason: 'failed', detail: SAME_BUILD_PASS },
+    ]);
+    expect(statuses(view)['sr-import-one']).toBe('due');
+    expect(view.approve).not.toBe('offered');
+    expect(retestList(hubView(H0_MODEL, {})).map((r) => r.step.id)).toContain('sr-import-one');
+  });
+
+  it('a pass on a build after the failing one ends the fail', () => {
+    const later = structuredClone(H0_MODEL);
+    later.facts.commit = 'aaaaaaa01';
+    const steps = {
+      'sr-import-one': {
+        s: 'pass',
+        c: '',
+        t: '2026-11-30T09:00:00Z',
+        rev: '0'.repeat(12),
+        assets: [],
+      },
+    };
+    steps['sr-import-one'].rev = stepIndex(later).get('sr-import-one').step.rev;
+    const runs = {
+      'sample-rooms-20261130T080000': { ...run('sample-rooms', {}), build: 'aaaaaaa01', steps },
+    };
+    const view = sectionOf(hubView(later, runs), 'sample-rooms');
     expect(reasonsOf(view, 'sr-import-one')).toEqual([]);
+    expect(statuses(view)['sr-import-one']).toBe('pass');
+  });
+
+  it('a pass of the store on another build than the page, not recorded yet, is due', () => {
+    const view = rooms({ 'sr-import-one': 'pass', 'sr-import-again': 'pass' }, '112f7b456');
+    // the fail of the ledger is no longer the last word, but nobody compared the two builds
+    expect(view.steps.find((i) => i.step.id === 'sr-import-one').reasons).toEqual([
+      { reason: 'code-changed', detail: 'answered on build 112f7b456, not recorded yet' },
+    ]);
     expect(reasonsOf(view, 'sr-import-again')).toEqual(['code-changed']);
     expect(statuses(view)['sr-import-again']).toBe('due');
+    expect(statuses(view)['sr-import-one']).toBe('due');
   });
 
   it('an answer the ledger recorded for another wording is due', () => {
@@ -872,7 +902,31 @@ describe('an approval carries the earlier answers into its run', () => {
       ),
       [RUN]: run('sample-chambers', { 'sc-setup-pack': 'pass' }),
     };
-    const view = sectionOf(hubView(MODEL, runs), 'sample-chambers');
+    // the build knows the older run from the ledger and found no code changed under it
+    const model = structuredClone(MODEL);
+    model.sections[1].ledger = {
+      format: 'quadrion-test-ledger/1',
+      section: 'sample-chambers',
+      runs: [
+        {
+          id: old,
+          granularity: 'step',
+          scope: 'mine',
+          build: '112f7b456',
+          app: '0.32.0',
+          pack: '0.36.0',
+          startedAt: '2026-11-29T08:00:00Z',
+          recordedAt: '2026-11-29T12:00:00Z',
+          steps: { 'sc-setup-build': { s: 'pass', t: '2026-11-29T08:10:00Z' } },
+        },
+      ],
+      verdicts: [],
+      fixes: [],
+    };
+    expect(validatePageModel(model)).toEqual([]);
+    const unrecorded = carriedDocs(sectionOf(hubView(MODEL, runs), 'sample-chambers'), RUN);
+    expect(Object.keys(unrecorded)).toEqual(['sc-view-look']);
+    const view = sectionOf(hubView(model, runs), 'sample-chambers');
     const carried = carriedDocs(view, RUN);
     expect(Object.keys(carried)).toEqual(['sc-setup-build', 'sc-view-look']);
     expect(carried['sc-setup-build'].t).toBe('2026-11-29T08:10:00Z');
@@ -935,5 +989,144 @@ describe('texts', () => {
   it('knows the approval of a section from the ledger or the runs', () => {
     expect(approvalOf(CHAMBERS, {})).toBeNull();
     expect(approvalOf(MODEL.sections[0], {})).toMatchObject({ on: '2026-11-28' });
+  });
+});
+
+describe('an archived section', () => {
+  const withArchive = () => {
+    const model = structuredClone(MODEL);
+    const old = structuredClone(MODEL.sections[0]);
+    const ids = old.groups.flatMap((g) => g.steps).map((s) => s.id);
+    Object.assign(old, {
+      id: 'old-yard',
+      prefix: 'oy',
+      title: 'Old yard',
+      order: 101,
+      state: 'archived',
+      note: 'docs/sessions/2026-10-31-1046-a-note.md',
+      retest: [],
+    });
+    const rename = (id) => id.replace(/^sy-/, 'oy-');
+    for (const group of old.groups)
+      for (const step of group.steps) Object.assign(step, { id: rename(step.id), after: [] });
+    old.ledger = {
+      format: 'quadrion-test-ledger/1',
+      section: 'old-yard',
+      runs: [
+        {
+          id: 'old-yard-20261031T000000',
+          granularity: 'step',
+          scope: 'all',
+          build: '0a1b2c3d4',
+          app: '0.21.0',
+          pack: '0.20.0',
+          startedAt: '2026-10-31T00:00:00Z',
+          recordedAt: '2026-11-29T12:00:00Z',
+          steps: { [rename(ids[1])]: { s: 'fail', t: '2026-10-31T00:00:00Z' } },
+        },
+      ],
+      verdicts: [
+        {
+          outcome: 'approved',
+          on: '2026-10-31',
+          via: 'backfill',
+          run: 'old-yard-20261031T000000',
+          build: '0a1b2c3d4',
+          app: '0.21.0',
+          pack: '0.20.0',
+          passed: [rename(ids[0])],
+          skipped: [],
+          notRun: [rename(ids[2])],
+        },
+      ],
+      fixes: [],
+    };
+    model.sections.push(old);
+    return { model, ids: ids.map(rename) };
+  };
+
+  it('holds the contract and is in no run, retest list, waiting list or history line', () => {
+    const { model } = withArchive();
+    expect(validatePageModel(model)).toEqual([]);
+    const hub = hubView(model, {});
+    expect(hub.sections.map((view) => view.section.id)).not.toContain('old-yard');
+    expect(sectionOf(hub, 'old-yard')).toBeNull();
+    expect(hub.index.has('oy-setup-build')).toBe(false);
+    expect(retestList(hub)).toEqual(retestList(hubView(MODEL, {})));
+    expect(waitingList(hub)).toEqual(waitingList(hubView(MODEL, {})));
+    expect(historyLines(model, {}).map((line) => line.section.id)).not.toContain('old-yard');
+  });
+
+  it('takes no answer: a run that names it is not shown', () => {
+    const { model } = withArchive();
+    const runs = { 'old-yard-20261130T080000': run('old-yard', {}) };
+    expect(historyLines(model, runs).map((line) => line.section.id)).not.toContain('old-yard');
+    expect(hubView(model, runs).sections).toHaveLength(3);
+  });
+
+  it('is listed as earlier testing with what the note recorded per step', () => {
+    const { model, ids } = withArchive();
+    const [entry, ...rest] = earlierTesting(model);
+    expect(rest).toEqual([]);
+    expect(entry).toMatchObject({
+      on: '2026-10-31',
+      build: '0a1b2c3d4',
+      outcome: 'fixes',
+      note: 'docs/sessions/2026-10-31-1046-a-note.md',
+    });
+    expect(entry.steps.slice(0, 4).map((item) => [item.step.id, item.result])).toEqual([
+      [ids[0], 'pass'],
+      [ids[1], 'fail'],
+      [ids[2], 'not-run'],
+      [ids[3], null],
+    ]);
+    expect(entry.counts).toMatchObject({ pass: 1, fail: 1, notRun: 1 });
+    expect(earlierTesting(MODEL)).toEqual([]);
+  });
+
+  it('may be recorded without steps', () => {
+    const { model } = withArchive();
+    const old = model.sections.at(-1);
+    old.groups = [];
+    old.ledger.runs[0].steps = {};
+    old.ledger.verdicts[0].passed = [];
+    old.ledger.verdicts[0].notRun = [];
+    expect(validatePageModel(model)).toEqual([]);
+    expect(earlierTesting(model)[0]).toMatchObject({ outcome: 'approved', steps: [] });
+    expect(hubView(model, {}).sections).toHaveLength(3);
+  });
+});
+
+describe('a demo project this build does not have yet', () => {
+  const lacking = () => {
+    const model = structuredClone(MODEL);
+    const step = model.sections[1].groups[0].steps[1];
+    step.needs.push({
+      type: 'demo',
+      value: 'Demo tower',
+      text: 'The demo project **Demo tower**, in the app since build 4ea2c11.',
+      since: '4ea2c11',
+      missing: true,
+    });
+    return { model, id: step.id };
+  };
+
+  it('makes the step wait instead of taking an answer, and holds the approval back', () => {
+    const { model, id } = lacking();
+    expect(validatePageModel(model)).toEqual([]);
+    const view = sectionOf(hubView(model, {}), 'sample-chambers');
+    const item = view.steps.find((i) => i.step.id === id);
+    expect(item.status).toBe('blocked');
+    expect(item.lacks).toMatchObject({ value: 'Demo tower', since: '4ea2c11' });
+    expect(missingDemo(item.step)).toBe(item.lacks);
+    const answered = { [RUN]: run('sample-chambers', allPass(MINE.filter((s) => s !== id))) };
+    expect(sectionOf(hubView(model, answered), 'sample-chambers').approve).toBe('open');
+  });
+
+  it('does not touch a step whose demo is in the build', () => {
+    const { model, id } = lacking();
+    model.sections[1].groups[0].steps[1].needs.at(-1).missing = false;
+    const view = sectionOf(hubView(model, {}), 'sample-chambers');
+    expect(view.steps.find((i) => i.step.id === id).status).toBe('todo');
   });
 });

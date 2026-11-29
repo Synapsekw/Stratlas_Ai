@@ -13,6 +13,7 @@
 //   node tools/test-hub/build.mjs --check              exit 1 when the built page is older than
 //                                                      the commit, the sections or the page itself
 //   --out <folder>     where to write (default: tools/test-hub/dist, or <private folder>/dist)
+//   --name <file>      the name of the page in that folder (default: test-hub.html)
 //   --page <file>      another page.html;  --logic <file>  another logic.mjs
 //
 // The private folder lies outside the repository. Its config.json is
@@ -21,8 +22,9 @@
 // repository, or to a folder git ignores. Without the folder nothing private is read at all.
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Script } from 'node:vm';
 import { loadCatalogue } from './catalogue.mjs';
 import { gatherFacts, gitRunner, tryGit, utcTime } from './facts.mjs';
@@ -38,6 +40,7 @@ import {
 } from './files.mjs';
 import { retestList, retestSources } from './retest.mjs';
 import {
+  ARCHIVED,
   BUILD_TOKENS,
   EMBED,
   FORMATS,
@@ -115,9 +118,13 @@ export function readPrivateConfig(folder) {
  * The page model.
  *
  * Labels: `{{key}}` prints the catalogue's text in bold, `{{pack}}` and `{{app}}` the versions of
- * the build. A key the catalogue does not have throws in a `ready` or `approved` section. In a
- * `building` section, whose keys may still be on a feature branch, it prints as `[key]` and is
- * returned as a warning, so a draft never stops the page.
+ * the build. A key the catalogue does not have throws in every section but a `building` one.
+ * In a `building` section, whose keys may still be on a feature branch, it prints as `[key]` in
+ * bold and is returned as a warning, so a draft never stops the page.
+ *
+ * Demo projects: a section says in `demos` which commit introduced each demo its steps need.
+ * A need of such a demo carries that commit (`since`), and `missing` when the build does not
+ * hold it (`hasCommit`): the page then lets the step wait instead of taking a fail for it.
  *
  * @param {object} o
  * @param {import('./schema.mjs').Section[]} o.sections any order; the model sorts them
@@ -130,6 +137,7 @@ export function readPrivateConfig(folder) {
  *   the generic build
  * @param {(ledger: import('./schema.mjs').Ledger | null) => Record<string, string[]>} [o.landed]
  * @param {(build: string) => string[] | null} [o.changedSince]
+ * @param {(commit: string) => boolean} [o.hasCommit] whether the build holds a commit
  * @returns {{ model: import('./schema.mjs').PageModel, warnings: string[] }}
  */
 export function buildModel({
@@ -142,6 +150,7 @@ export function buildModel({
   privateConfig = null,
   landed = () => ({}),
   changedSince = () => [],
+  hasCommit = () => true,
 }) {
   const warnings = [];
   const privateData = privateConfig?.data ?? {};
@@ -182,8 +191,22 @@ export function buildModel({
 
       const need = (item) => {
         if ('data' in item) return { type: 'data', value: item.data, text: data[item.data] };
-        if ('demo' in item)
-          return { type: 'demo', value: item.demo, text: `The demo project **${item.demo}**.` };
+        if ('demo' in item) {
+          const since = section.demos?.[item.demo];
+          const text = `The demo project **${item.demo}**`;
+          if (!since || section.state === ARCHIVED)
+            return { type: 'demo', value: item.demo, text: `${text}.` };
+          const missing = !hasCommit(since);
+          return {
+            type: 'demo',
+            value: item.demo,
+            text: missing
+              ? `${text}. It arrives with build ${since}, which this build does not hold.`
+              : `${text}, in the app since build ${since}.`,
+            since,
+            missing,
+          };
+        }
         const version = item.pack === 'current' ? facts.pack : item.pack;
         return { type: 'pack', value: version, text: `Processing tools ${version}.` };
       };
@@ -226,6 +249,7 @@ export function buildModel({
         order: section.order,
         state: section.state,
         ...(section.plan === undefined ? {} : { plan: section.plan }),
+        ...(section.note === undefined ? {} : { note: section.note }),
         data,
         groups,
         ledger,
@@ -313,15 +337,22 @@ export function inlineModules(sources) {
 
 /**
  * The page: the template with the model and the logic written at its two marks. Each mark is in
- * the template exactly once.
+ * the template exactly once. A template may also hold the fonts mark once, in a style element;
+ * it takes `fonts` (style rules), or nothing.
  * @param {string} template page.html
  * @param {import('./schema.mjs').PageModel} model
  * @param {string[]} moduleSources the text of schema.mjs and of logic.mjs, in that order
+ * @param {string} [fonts] the font rules of `fontFaces`
  */
-export function fillPage(template, model, moduleSources) {
+export function fillPage(template, model, moduleSources, fonts = '') {
+  if (/<\/style/i.test(fonts)) throw new Error('The font rules must not close a style element.');
+  const fontMarks = template.split(EMBED.fonts).length - 1;
+  if (fontMarks > 1)
+    throw new Error(`The page may hold the mark ${EMBED.fonts} once; it has ${fontMarks}.`);
   const fills = [
     { mark: EMBED.model, text: scriptJson(model) },
     { mark: EMBED.logic, text: inlineModules(moduleSources) },
+    ...(fontMarks ? [{ mark: EMBED.fonts, text: fonts }] : []),
   ].map((fill) => {
     const found = template.split(fill.mark).length - 1;
     if (found !== 1)
@@ -336,6 +367,52 @@ export function fillPage(template, model, moduleSources) {
     from = fill.at + fill.mark.length;
   }
   return out + template.slice(from);
+}
+
+/** The fonts of the app's tokens the page uses: family, package, weights. */
+export const PAGE_FONTS = Object.freeze([
+  { family: 'IBM Plex Sans', pack: '@fontsource/ibm-plex-sans', weights: [400, 500, 600] },
+  {
+    family: 'IBM Plex Sans Condensed',
+    pack: '@fontsource/ibm-plex-sans-condensed',
+    weights: [500, 600],
+  },
+  { family: 'IBM Plex Mono', pack: '@fontsource/ibm-plex-mono', weights: [400, 500] },
+]);
+
+/**
+ * The page's fonts as style rules that hold the font files themselves (the Latin files of the
+ * packages packages/ui installs), so the page loads nothing from another computer. `missing`
+ * lists the files that are not installed; the page then falls back to the fonts of the system.
+ * @param {string} root
+ * @returns {{ css: string, missing: string[] }}
+ */
+export function fontFaces(root) {
+  const rules = [];
+  const missing = [];
+  const find = createRequire(pathToFileURL(join(root, 'packages/ui/package.json')));
+  const fileOf = (pack, name) => {
+    try {
+      return join(dirname(find.resolve(`${pack}/package.json`)), 'files', name);
+    } catch {
+      return null;
+    }
+  };
+  for (const { family, pack, weights } of PAGE_FONTS) {
+    for (const weight of weights) {
+      const name = `${pack.split('/')[1]}-latin-${weight}-normal.woff2`;
+      const file = fileOf(pack, name);
+      if (!file || !existsSync(file)) {
+        missing.push(name);
+        continue;
+      }
+      const data = readFileSync(file).toString('base64');
+      rules.push(
+        `@font-face{font-family:'${family}';font-style:normal;font-weight:${weight};font-display:swap;src:url(data:font/woff2;base64,${data}) format('woff2')}`,
+      );
+    }
+  }
+  return { css: rules.join('\n'), missing };
 }
 
 /** True when a page is a whole document already, not a fragment the Artifact wraps. */
@@ -419,6 +496,7 @@ function option(argv, name) {
  * Where a build is written. The generic build goes to tools/test-hub/dist; a private one to the
  * private folder's `dist`. `--out` names another folder, and for a private build that folder
  * lies outside the repository or is one git ignores, so a private page cannot be committed.
+ * `--name` gives the page another file name in that folder (`pageName`).
  */
 export function outputFolder({ root, folder, out, git }) {
   if (!out) return folder ? join(folder, 'dist') : join(root, PATHS.dist);
@@ -431,6 +509,15 @@ export function outputFolder({ root, folder, out, git }) {
       `A private build cannot go to ${target}: it is inside the repository and git does not ignore it.`,
     );
   return target;
+}
+
+/** The file name of the page: `--name <file>`, a plain `.html` name, else `test-hub.html`. */
+export function pageName(argv) {
+  const name = option(argv, '--name');
+  if (name === null) return PAGE_FILE;
+  if (basename(name) !== name || !/^[\w.-]+\.html$/.test(name))
+    throw new Error('--name takes a file name that ends in .html, without a folder.');
+  return name;
 }
 
 /** The sections, ledgers and failures of a checkout, each checked against the contract. */
@@ -486,6 +573,12 @@ export async function runBuild({
   const labels = await loadCatalogue(root);
   const facts = gatherFacts({ root, git });
   const { landed, changedSince } = retestSources(git);
+  const held = new Map();
+  const hasCommit = (commit) => {
+    if (!held.has(commit))
+      held.set(commit, tryGit(git, ['merge-base', '--is-ancestor', commit, 'HEAD']) !== null);
+    return held.get(commit);
+  };
   const make = (builtAt) =>
     buildModel({
       ...sources,
@@ -495,8 +588,10 @@ export async function runBuild({
       privateConfig: folder ? readPrivateConfig(folder) : null,
       landed,
       changedSince,
+      hasCommit,
     });
-  const target = join(out, PAGE_FILE);
+  const target = join(out, pageName(argv));
+  const fonts = fontFaces(root);
 
   if (argv.includes('--check')) {
     if (!existsSync(target)) {
@@ -511,7 +606,7 @@ export async function runBuild({
     }
     const { model } = make(built.builtAt);
     const reasons = staleReasons(built, model);
-    if (!reasons.length && fillPage(template, model, modules) !== html)
+    if (!reasons.length && fillPage(template, model, modules, fonts.css) !== html)
       reasons.push('The page itself or its logic changed.');
     if (!reasons.length) {
       say(`Current: ${target} (built ${built.builtAt} from ${built.facts.commit}).`);
@@ -523,7 +618,11 @@ export async function runBuild({
   }
 
   const { model, warnings } = make(now);
-  const html = fillPage(template, model, modules);
+  const html = fillPage(template, model, modules, fonts.css);
+  if (fonts.missing.length && template.includes(EMBED.fonts))
+    warnings.push(
+      `the fonts are not installed (${fonts.missing.length} files, run pnpm install); the page uses the fonts of the system.`,
+    );
   mkdirSync(out, { recursive: true });
   writeFileSync(target, html);
   const files = [target];
@@ -534,12 +633,15 @@ export async function runBuild({
     writeFileSync(files[1], wholeDocument(html));
   }
 
-  for (const section of model.sections) {
+  const live = model.sections.filter((section) => section.state !== ARCHIVED);
+  for (const section of live) {
     const steps = section.groups.reduce((n, group) => n + group.steps.length, 0);
     say(
       `  ${String(section.order).padStart(2)}  ${section.title.padEnd(28)} ${section.state.padEnd(9)} ${String(steps).padStart(3)} steps, ${section.retest.length} due for a retest`,
     );
   }
+  const archived = model.sections.length - live.length;
+  if (archived) say(`  and ${archived} archived sections of earlier testing, under History.`);
   for (const warning of warnings) say(`  warning: ${warning}`);
   say(
     `Built from ${facts.commit} on ${facts.branch}: app ${facts.app}, processing tools ${facts.pack}, ${facts.unpushed.length} commits not pushed.`,

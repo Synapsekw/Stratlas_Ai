@@ -15,11 +15,14 @@ import { afterAll, describe, expect, it } from 'vitest';
 import {
   DOCUMENT_FILE,
   PAGE_FILE,
+  PAGE_FONTS,
   buildModel,
   fillPage,
+  fontFaces,
   inlineModules,
   isWholeDocument,
   outputFolder,
+  pageName,
   readModel,
   readPrivateConfig,
   runBuild,
@@ -773,5 +776,148 @@ describe('the command with --check', () => {
     const { code, lines } = await run(root, ['--check']);
     expect(code).toBe(1);
     expect(lines[0]).toMatch(/holds no page model\.$/);
+  });
+});
+
+describe('the real page and its modules', () => {
+  const page = readFileSync(join(here, 'page.html'), 'utf8');
+  const real = [
+    readFileSync(join(here, 'schema.mjs'), 'utf8'),
+    readFileSync(join(here, 'logic.mjs'), 'utf8'),
+  ];
+  const tags = (html, pattern) => html.match(pattern)?.length ?? 0;
+
+  it('ends no script element early, whatever the modules and the model spell', () => {
+    const closing = '</scr' + 'ipt>';
+    const { model } = modelOf();
+    model.sections[0].title = `A title with ${closing} and <!-- in it`;
+    const spelled = [`// a comment that says ${closing}\n${real[0]}`, real[1]];
+    const html = fillPage(page, model, spelled);
+    expect(tags(html, /<\/script/gi)).toBe(tags(page, /<\/script/gi));
+    expect(tags(html, /<script/gi)).toBe(tags(page, /<script/gi));
+    expect(readModel(html).sections[0].title).toBe(model.sections[0].title);
+    expect(inlineModules(spelled)).not.toMatch(/<\/script/i);
+  });
+
+  it('holds each mark once and asks no other computer for anything', () => {
+    for (const mark of [EMBED.model, EMBED.logic, EMBED.fonts])
+      expect(page.split(mark)).toHaveLength(2);
+    const html = fillPage(page, modelOf().model, real, "@font-face{font-family:'X'}");
+    expect(html).toContain("@font-face{font-family:'X'}");
+    // the inlined contract still spells the mark, as a text; the style element no longer has it
+    expect(html.slice(0, html.indexOf('</style>'))).not.toContain(EMBED.fonts);
+    expect(html).not.toMatch(/<link\b/i);
+    expect(html).not.toMatch(/(?:src|href)\s*=\s*["']?(?:https?:)?\/\//i);
+    expect(html).not.toMatch(/@import|url\(\s*["']?https?:/i);
+  });
+
+  it('writes the line separators of a text as escapes it builds from their codes', () => {
+    const separators = String.fromCharCode(0x2028, 0x2029);
+    const { model } = modelOf();
+    model.sections[0].title = `Two${separators}lines`;
+    const html = fillPage(page, model, real);
+    expect(html).not.toContain(separators[0]);
+    expect(html).not.toContain(separators[1]);
+    expect(readModel(html).sections[0].title).toBe(model.sections[0].title);
+    for (const file of ['build.mjs', 'logic.mjs', 'schema.mjs', 'record.mjs', 'page.html']) {
+      const source = readFileSync(join(here, file), 'utf8');
+      expect(source.includes(separators[0]) || source.includes(separators[1])).toBe(false);
+      expect(source).not.toMatch(/\u202[89]/);
+    }
+  });
+});
+
+describe('the fonts of the page', () => {
+  it('are written into the page as data, one rule per weight', () => {
+    const { css, missing } = fontFaces(join(here, '..', '..'));
+    expect(missing).toEqual([]);
+    const count = PAGE_FONTS.reduce((n, font) => n + font.weights.length, 0);
+    expect(css.match(/@font-face/g)).toHaveLength(count);
+    expect(css).toMatch(/font-family:'IBM Plex Sans';font-style:normal;font-weight:400/);
+    expect(css).not.toMatch(/https?:/);
+  });
+
+  it('are left out where they are not installed, and say so', () => {
+    const { css, missing } = fontFaces(dir);
+    expect(css).toBe('');
+    expect(missing).toHaveLength(7);
+  });
+
+  it('go to a page that holds the fonts mark, once, and never close its style', () => {
+    const template = TEMPLATE.replace('<script', `<style>${EMBED.fonts}</style><script`);
+    const html = fillPage(template, modelOf().model, MODULES, '@font-face{}');
+    expect(html).toContain('<style>@font-face{}</style>');
+    expect(fillPage(TEMPLATE, modelOf().model, MODULES, '@font-face{}')).not.toContain(
+      '@font-face',
+    );
+    expect(() => fillPage(template, modelOf().model, MODULES, '</style>')).toThrow(/style element/);
+    expect(() => fillPage(template + EMBED.fonts, modelOf().model, MODULES)).toThrow(/once/);
+  });
+});
+
+describe('an archived section in the model', () => {
+  const archived = () => ({
+    ...fixture('section-valid'),
+    state: 'archived',
+    note: 'docs/sessions/2026-10-31-1046-a-note.md',
+  });
+
+  it('carries its note, and nothing is ever due in it', () => {
+    const ledger = fixture('ledger-valid');
+    const { model } = modelOf({ sections: [archived()], ledgers: { 'sample-rooms': ledger } });
+    expect(model.sections[0]).toMatchObject({
+      state: 'archived',
+      note: 'docs/sessions/2026-10-31-1046-a-note.md',
+      retest: [],
+    });
+    expect(modelOf({ ledgers: { 'sample-rooms': ledger } }).model.sections[0].retest).not.toEqual(
+      [],
+    );
+  });
+
+  it('may have no steps, and still needs every label it prints', () => {
+    const { model } = modelOf({ sections: [{ ...archived(), groups: [] }] });
+    expect(model.sections[0].groups).toEqual([]);
+    expect(() => modelOf({ sections: [archived()], labels: {} })).toThrow(/no label/);
+  });
+});
+
+describe('a demo project and the build that introduced it', () => {
+  const withDemo = () => ({ ...fixture('section-valid'), demos: { 'Demo tower': '4ea2c11' } });
+  const demoNeed = (o) =>
+    stepOf(modelOf({ sections: [withDemo()], ...o }).model, 'sr-import-one').needs.at(-1);
+
+  it('names the build on the need when this build holds it', () => {
+    expect(demoNeed({ hasCommit: (commit) => commit === '4ea2c11' })).toEqual({
+      type: 'demo',
+      value: 'Demo tower',
+      text: 'The demo project **Demo tower**, in the app since build 4ea2c11.',
+      since: '4ea2c11',
+      missing: false,
+    });
+  });
+
+  it('marks the need missing on a build that does not hold that commit', () => {
+    expect(demoNeed({ hasCommit: () => false })).toEqual({
+      type: 'demo',
+      value: 'Demo tower',
+      text: 'The demo project **Demo tower**. It arrives with build 4ea2c11, which this build does not hold.',
+      since: '4ea2c11',
+      missing: true,
+    });
+  });
+
+  it('leaves the text hash of the step alone, so an answer fits both builds', () => {
+    const rev = (o) => stepOf(modelOf(o).model, 'sr-import-one').rev;
+    expect(rev({ sections: [withDemo()], hasCommit: () => false })).toBe(rev());
+  });
+});
+
+describe('the name of the page file', () => {
+  it('is test-hub.html, or the plain name asked for', () => {
+    expect(pageName([])).toBe(PAGE_FILE);
+    expect(pageName(['--name', 'index.html'])).toBe('index.html');
+    for (const name of ['../x.html', 'a/b.html', 'page.txt'])
+      expect(() => pageName(['--name', name])).toThrow(/--name/);
   });
 });

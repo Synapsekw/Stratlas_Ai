@@ -23,6 +23,8 @@
 //   - every step has a proof; a `recheck` step an `e2e`, `unit` or `run` one; no `planned` left;
 //   - an `eye` or `data` step says why in an `eye` proof.
 // Only for `approved`: the ledger holds a verdict that accounts for every current step.
+// An `archived` section is testing that predates the hub: its shape, its ids and its ledger's
+// shape are checked, and nothing else. Its steps are what a note said then, not a list to keep.
 import { existsSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -30,6 +32,7 @@ import { catalogueTexts, loadCatalogue } from './catalogue.mjs';
 import { ledgerFile, PATHS, readJson, repoRoot } from './files.mjs';
 import { resolveProof } from './proofs.mjs';
 import {
+  ARCHIVED,
   allSteps,
   boldTexts,
   BUILD_TOKENS,
@@ -343,11 +346,20 @@ export async function checkRepo({ root = repoRoot, ready = [] } = {}) {
       sections.push({ file, id, state, strict: false, steps: 0 });
       continue;
     }
-    const strict = state !== 'building' || ready.includes(id);
+    const archived = state === ARCHIVED;
+    const strict = !archived && (state !== 'building' || ready.includes(id));
     sections.push({ file, id, state, strict, steps: allSteps(value).length });
-    for (const issue of orderIssues(value, context)) add('error', file, id, issue);
-    for (const issue of proofAndLabelIssues(value, context))
-      add(strict ? 'error' : 'warning', file, id, issue);
+    if (archived && ready.includes(id))
+      add('error', file, id, {
+        path: '--ready',
+        code: 'archived',
+        text: 'an archived section is history; it is never handed over.',
+      });
+    if (!archived) {
+      for (const issue of orderIssues(value, context)) add('error', file, id, issue);
+      for (const issue of proofAndLabelIssues(value, context))
+        add(strict ? 'error' : 'warning', file, id, issue);
+    }
 
     const ledgerPath = ledgerFile(id);
     let ledger = null;

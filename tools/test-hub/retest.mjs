@@ -1,6 +1,7 @@
 // Which steps of a section are due for a retest, and why. Five reasons (RETEST_REASONS):
 //
-//   failed        the last answer to the step was a fail
+//   failed        the last answer to the step was a fail, or its fix item is still open: a
+//                 pass on the build it failed on cannot have seen the fix
 //   fix-landed    the step has an open fix item, and a commit that names it (`Test-step: <id>`)
 //                 is on this build; the fixer never closes the item, a later pass does
 //   text-changed  the step reads differently now than when it was last answered (its `rev`)
@@ -11,8 +12,9 @@
 // So wherever git cannot tell (a commit this checkout does not have), the step is listed.
 //
 // `retestList` is pure. `retestSources` gives it what it needs from git.
-import { allSteps, fixTrailerSteps } from './schema.mjs';
+import { ARCHIVED, allSteps, fixTrailerSteps, verdictTime } from './schema.mjs';
 import { tryGit } from './facts.mjs';
+import { SAME_BUILD_PASS } from './logic.mjs';
 
 /** A `covers` entry as a pattern: `**` crosses folders, `*` and `?` stay inside one name. */
 export function globToRegExp(glob) {
@@ -54,8 +56,9 @@ const byTime = (a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0);
 /**
  * What the ledger last says about each step: `{ s, at, build, run, rev }` by step id. An answer
  * of a run counts with its time. A verdict that lists a step as passed or skipped counts too,
- * at the end of its day and without a text hash, unless the run it was given on holds the
- * answer itself (a verdict recorded per section holds none).
+ * from the start of its run (`verdictTime`, the rule the page shares) and without a text hash,
+ * unless the run it was given on holds the answer itself (a verdict recorded per section holds
+ * none).
  * @param {import('./schema.mjs').Ledger | null} ledger
  */
 export function lastKnown(ledger) {
@@ -70,7 +73,7 @@ export function lastKnown(ledger) {
     }
   }
   for (const verdict of ledger?.verdicts ?? []) {
-    const at = `${verdict.on}T23:59:59Z`;
+    const at = verdictTime(verdict, ledger);
     for (const [key, s] of [
       ['passed', 'pass'],
       ['skipped', 'skip'],
@@ -81,7 +84,8 @@ export function lastKnown(ledger) {
       }
     }
   }
-  return new Map([...seen].map(([id, entries]) => [id, entries.sort(byTime).at(-1)]));
+  const at = (entry) => ({ ...entry, at: new Date(entry.at).toISOString() });
+  return new Map([...seen].map(([id, entries]) => [id, entries.map(at).sort(byTime).at(-1)]));
 }
 
 /**
@@ -91,7 +95,7 @@ export function lastKnown(ledger) {
  * not run, or the section was tested at all (a run or a verdict exists) and the step is one the
  * runs so far would have walked: an `eye` or `data` step always, a `recheck` step only once a
  * run walked every step (scope `all`). A section nobody tested yet has no retest list: all of
- * it is simply still to test.
+ * it is simply still to test. An archived section is history and has none either.
  *
  * @param {object} o
  * @param {import('./schema.mjs').Section} o.section
@@ -103,6 +107,7 @@ export function lastKnown(ledger) {
  * @returns {import('./schema.mjs').RetestItem[]}
  */
 export function retestList({ section, revs, ledger, landed = {}, changedSince = () => [] }) {
+  if (section.state === ARCHIVED) return [];
   const last = lastKnown(ledger);
   const runs = ledger?.runs ?? [];
   const verdicts = ledger?.verdicts ?? [];
@@ -118,6 +123,12 @@ export function retestList({ section, revs, ledger, landed = {}, changedSince = 
     const known = last.get(step.id);
     const reasons = [];
     if (known?.s === 'fail') reasons.push({ reason: 'failed' });
+    // an open item whose step passed since: record.mjs closes an item on a pass of a later
+    // build only, so this pass was given on the build the step failed on
+    else if (open.has(step.id))
+      reasons.push(
+        known?.s === 'pass' ? { reason: 'failed', detail: SAME_BUILD_PASS } : { reason: 'failed' },
+      );
     if (open.has(step.id) && landed[step.id]?.length)
       reasons.push({ reason: 'fix-landed', detail: landed[step.id].join(', ') });
     if (known?.rev && known.rev !== revs[step.id]) reasons.push({ reason: 'text-changed' });

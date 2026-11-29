@@ -5,11 +5,9 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
 <title>Quadrion test hub</title>
 <meta name="claude:viewport-fit-sides" content="cover" />
-<link
-  rel="stylesheet"
-  href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@500;600&display=swap"
-/>
 <style>
+  /* The build writes the app's fonts here as data, so the page loads nothing from elsewhere. */
+  /*__TEST_HUB_FONTS__*/
   /* Layout: the app's Mission direction, dark first. A chrome bar (views, build under test, save
      state) over one working area. Overview: one row and one run track per section beside what
      waits for the tester. Run: the step list beside one step card. The run track (one cell per
@@ -1106,6 +1104,77 @@
     color: var(--fg-3);
     text-align: center;
   }
+  /* earlier testing: read-only history, one closed row per tested area */
+  .old {
+    border-top: 1px solid var(--line-soft);
+  }
+  .old:first-of-type {
+    border-top: 0;
+  }
+  .old > summary {
+    display: grid;
+    grid-template-columns: 96px minmax(0, 1fr) auto;
+    gap: 2px 12px;
+    align-items: baseline;
+    padding: 9px 12px;
+    cursor: pointer;
+    list-style: none;
+  }
+  .old > summary::-webkit-details-marker {
+    display: none;
+  }
+  .old > summary:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+  .old .when {
+    color: var(--fg-2);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .old .t {
+    color: var(--fg-0);
+    font-weight: 600;
+  }
+  .old .t small {
+    font-weight: 400;
+    color: var(--fg-3);
+    margin-left: 6px;
+  }
+  .old .body {
+    padding: 0 12px 12px 120px;
+    font-size: 12px;
+    color: var(--fg-2);
+  }
+  .old .body p {
+    margin: 0 0 8px;
+    overflow-wrap: anywhere;
+  }
+  .old ol {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .old li {
+    display: grid;
+    grid-template-columns: 22px minmax(0, 1fr) auto;
+    gap: 2px 10px;
+    padding: 6px 0;
+    border-top: 1px solid var(--line-soft);
+    align-items: start;
+  }
+  .old li .no {
+    font: 11px var(--f-mono);
+    color: var(--fg-3);
+    padding-top: 1px;
+  }
+  .old li b {
+    color: var(--fg-0);
+    font-weight: 500;
+  }
+  .old li div div {
+    overflow-wrap: anywhere;
+  }
   @media (max-width: 980px) {
     .dash {
       grid-template-columns: minmax(0, 1fr);
@@ -1121,6 +1190,15 @@
     }
   }
   @media (max-width: 640px) {
+    .old > summary {
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+    .old > summary .when {
+      grid-column: 1 / -1;
+    }
+    .old .body {
+      padding-left: 12px;
+    }
     .sec {
       grid-template-columns: minmax(0, 1fr);
     }
@@ -1563,7 +1641,7 @@
 
     function press(s) {
       const { view, idx, item } = current();
-      if (!item || item.blockedBy) return;
+      if (!item || item.blockedBy || item.lacks) return;
       const id = item.step.id;
       const shown = draftOf(item);
       const activeId = activeRunId(state.runs, view.section.id, COMMIT);
@@ -1978,10 +2056,13 @@
       return `<p class="was">${label} ${esc(dayTime(answer.t))} on ${where}.${again}</p>`;
     }
     const REASON_DETAIL = {
-      failed: () => 'It failed last time.',
+      failed: (r) => r.detail ?? 'It failed last time.',
       'fix-landed': (r) => `A fix for it landed${r.detail ? ` in ${r.detail}` : ''}.`,
       'text-changed': () => 'The step reads differently than when you answered it.',
-      'code-changed': (r) => `Code under it changed since your pass${r.detail ? `: ${r.detail}` : ''}.`,
+      'code-changed': (r) =>
+        /^answered on build /.test(r.detail ?? '')
+          ? `It was ${r.detail}: nobody compared the code under it between that build and this one. Record the run and rebuild the page, or pass it again here.`
+          : `Code under it changed since your pass${r.detail ? `: ${r.detail}` : ''}.`,
       'never-run': () => 'It was never recorded as run.',
     };
     const reasonText = (reasons) => reasons.map((r) => REASON_DETAIL[r.reason](r)).join(' ');
@@ -2006,7 +2087,7 @@
       const { item } = current();
       const holder = $('shots');
       if (!item || !holder) return;
-      const html = shotsHtml(draftOf(item), Boolean(item.blockedBy));
+      const html = shotsHtml(draftOf(item), Boolean(item.blockedBy || item.lacks));
       holder.innerHTML = html;
       holder.hidden = !html;
     }
@@ -2021,9 +2102,10 @@
       if (state.ui.mode === 'list') return renderList(view, item);
       const step = item.step;
       const draft = draftOf(item);
-      const lacks = draft.s ? answerProblem(draft.s, draft.c) : null;
+      const wants = draft.s ? answerProblem(draft.s, draft.c) : null;
       const by = item.blockedBy;
-      const off = by ? 'disabled' : '';
+      const lacks = item.lacks;
+      const off = by || lacks ? 'disabled' : '';
       const kind = `<span class="chip ${step.kind === 'recheck' ? '' : step.kind}">${esc(KIND_LABELS[step.kind])}</span>`;
       const needChip = (need) =>
         need.type === 'pack'
@@ -2032,19 +2114,21 @@
             ? `Demo: ${esc(need.value)}`
             : `Data ${esc(need.value)}`;
       const dueNote =
-        !by && item.reasons.length > 0 && item.status !== 'fail'
+        !by && !lacks && item.reasons.length > 0 && item.status !== 'fail'
           ? `<div class="due-note">${esc(reasonText(item.reasons))}</div>`
           : '';
-      const blockNote = by
-        ? `<div class="block">Waits for step ${by.n}${by.section.id === view.section.id ? '' : ` of ${esc(by.section.title)}`}, "${esc(by.title)}", which failed. It comes back when that step passes.</div>`
-        : '';
+      const blockNote = lacks
+        ? `<div class="block">Waits for a later build. This step needs the demo project "${esc(lacks.value)}", which arrives with build ${esc(short(lacks.since))}; the build under test, ${esc(short(COMMIT))}, does not hold it. This is not a failure of the step.</div>`
+        : by
+          ? `<div class="block">Waits for step ${by.n}${by.section.id === view.section.id ? '' : ` of ${esc(by.section.title)}`}, "${esc(by.title)}", which failed. It comes back when that step passes.</div>`
+          : '';
       const placeholder =
         draft.s === 'fail'
           ? 'What did you do, what did you see, what did you expect?'
           : draft.s === 'skip'
             ? 'Why is it skipped?'
             : 'Note (optional)';
-      const shots = shotsHtml(draft, Boolean(by));
+      const shots = shotsHtml(draft, Boolean(by || lacks));
       stage.innerHTML = `<div class="card">
         ${banner(view)}
         <div class="crumb"><span>${esc(item.group.title)}</span><span>Step ${item.n} of ${view.steps.length}</span><code>${esc(step.id)}</code></div>
@@ -2065,8 +2149,8 @@
           <button type="button" class="act f" data-set="fail" aria-pressed="${draft.s === 'fail'}" ${off}>Does not work <kbd>2</kbd></button>
           <button type="button" class="act s" data-set="skip" aria-pressed="${draft.s === 'skip'}" ${off}>Skip <kbd>3</kbd></button>
         </div>
-        <p class="problem" id="problem" role="alert" ${lacks ? '' : 'hidden'}>${lacks ? esc(PROBLEM_TEXT[lacks]) : ''}</p>
-        <textarea id="note" aria-label="Note" class="${lacks ? 'need' : ''}" placeholder="${placeholder}" ${off}>${esc(draft.c)}</textarea>
+        <p class="problem" id="problem" role="alert" ${wants ? '' : 'hidden'}>${wants ? esc(PROBLEM_TEXT[wants]) : ''}</p>
+        <textarea id="note" aria-label="Note" class="${wants ? 'need' : ''}" placeholder="${placeholder}" ${off}>${esc(draft.c)}</textarea>
         <div class="shots" id="shots" ${shots ? '' : 'hidden'}>${shots}</div>
         <div class="under-note">${RUNTIME && assets ? '<span>Paste a screenshot into the note, or drop a file on it.</span>' : ''}<span><kbd>N</kbd> note</span><span><kbd>J</kbd> <kbd>K</kbd> next and previous</span><span><kbd>U</kbd> next unanswered</span><span><kbd>Ctrl</kbd> <kbd>Enter</kbd> store the note and go on</span></div>
         <div class="nav"><button type="button" class="ghost" data-go="-1" ${idx === 0 ? 'disabled' : ''}>Previous</button><button type="button" class="ghost" data-go="1" ${idx === view.steps.length - 1 ? 'disabled' : ''}>Next</button><button type="button" class="ghost" id="to-open">Next unanswered</button><span class="grow"></span><button type="button" class="ghost" data-view="overview">Overview</button></div>
@@ -2078,13 +2162,13 @@
         .filter((it) => it.required || ANSWERS.includes(it.status) || it.status === 'due')
         .map((it) => {
           const note = state.ui.drafts[it.step.id]?.c ?? it.answer?.c ?? '';
-          const can = !it.blockedBy && it.status !== 'pass';
+          const can = !it.blockedBy && !it.lacks && it.status !== 'pass';
           return `<div class="lst"${it === currentItem ? ' aria-current="true"' : ''}>
             <span class="no">${String(it.n).padStart(2, '0')}</span>
             <div><div class="t">${esc(it.step.title)}</div>
               <div class="d">${marks(it.step.do)}</div>
               <div class="d">Should happen: ${marks(it.step.expect)}</div>
-              ${it.blockedBy ? `<div class="d">Waits for step ${it.blockedBy.n}, which failed.</div>` : ''}
+              ${it.lacks ? `<div class="d">Waits for build ${esc(short(it.lacks.since))}, which brings the demo project "${esc(it.lacks.value)}".</div>` : it.blockedBy ? `<div class="d">Waits for step ${it.blockedBy.n}, which failed.</div>` : ''}
               ${note ? `<div class="d">Note: ${esc(note)}</div>` : ''}</div>
             <div class="side"><span class="pill ${it.status}">${esc(STATUS_LABELS[it.status])}</span>
               ${can ? `<button type="button" class="ghost" data-quick="${esc(it.step.id)}">Works</button>` : ''}
@@ -2120,6 +2204,49 @@
         }</div></div>`;
     }
 
+    const OLD_RESULT = { pass: 'Passed', fail: 'Failed', skip: 'Skipped', 'not-run': 'Not run' };
+    /** "Earlier testing": the archived sections, read-only, each closed until it is opened. */
+    function earlierHtml() {
+      const entries = earlierTesting(MODEL);
+      if (entries.length === 0) return '';
+      const rows = entries
+        .map((entry) => {
+          const c = entry.counts;
+          const outcome =
+            entry.outcome === 'approved'
+              ? '<span class="pill pass">Approved</span>'
+              : entry.outcome === 'fixes'
+                ? `<span class="pill fail">${plural(c.fail, 'failure')} reported</span>`
+                : entry.outcome === 'reported'
+                  ? '<span class="pill owed">Problem reported</span>'
+                  : '<span class="pill">Recorded</span>';
+          const counted = [
+            c.pass ? `${c.pass} passed` : '',
+            c.fail ? `${c.fail} failed` : '',
+            c.skip ? `${c.skip} skipped` : '',
+            c.notRun ? `${c.notRun} not run` : '',
+            c.unknown ? `${c.unknown} without a result of ${c.unknown === 1 ? 'its' : 'their'} own` : '',
+          ]
+            .filter(Boolean)
+            .join(', ');
+          const steps = entry.steps
+            .map(
+              (item) =>
+                `<li><span class="no">${String(item.n).padStart(2, '0')}</span><div><b>${esc(item.step.title)}</b><div>${marks(item.step.do)}</div><div>Should happen: ${marks(item.step.expect)}</div></div>${item.result ? `<span class="pill ${item.result === 'not-run' ? 'owed' : item.result}">${OLD_RESULT[item.result]}</span>` : '<span class="pill">No result of its own</span>'}</li>`,
+            )
+            .join('');
+          const build = entry.build
+            ? `Recorded at commit <span class="mono">${esc(short(entry.build))}</span> (app ${esc(entry.app)}, tools ${esc(entry.pack)}).`
+            : '';
+          return `<details class="old" data-old="${esc(entry.section.id)}"><summary><span class="when">${entry.on ? esc(dayText(entry.on)) : ''}</span><span class="t">${esc(entry.section.title)}<small>${entry.steps.length ? plural(entry.steps.length, 'step') : ''}</small></span>${outcome}</summary>
+            <div class="body"><p>${build} ${counted ? `${counted}. ` : ''}${entry.note ? `The record${entry.outcome === 'approved' ? ', with anything the verdict depended on' : ''}: <code>${esc(entry.note)}</code>` : ''}</p>${steps ? `<ol>${steps}</ol>` : entry.outcome === 'reported' ? '<p>You reported this while testing. The note says what you saw and what was done about it; no list of steps was kept.</p>' : '<p>The note records the outcome for the area as a whole; no list of steps was kept.</p>'}</div></details>`;
+        })
+        .join('');
+      return `<h2 id="earlier" style="margin:22px 0 4px">Earlier testing</h2>
+        <p class="sub" style="margin:0 0 10px">Testing from before the hub, taken from the session notes. Read-only: nothing here is in a run or due again.</p>
+        <div class="panel">${rows}</div>`;
+    }
+
     function renderHistory() {
       const rows = historyLines(MODEL, state.runs)
         .map((line) => {
@@ -2149,7 +2276,8 @@
             ? `<table class="tbl"><thead><tr><th>Started</th><th>Section</th><th>Build</th><th>Tools</th><th>Result</th><th>Outcome</th></tr></thead><tbody>${rows}</tbody></table>`
             : '<div class="empty">No run yet. The first answer on a section starts one.</div>'
         }</div>
-        <p class="sub" style="margin-top:10px">A run recorded with its section only (before the hub) counts its steps as passed with the verdict.</p></div>`;
+        <p class="sub" style="margin-top:10px">A run recorded with its section only (before the hub) counts its steps as passed with the verdict.</p>
+        ${earlierHtml()}</div>`;
     }
 
     /** Draws everything from the runs as they are. `keepCard` leaves the step card as it is. */

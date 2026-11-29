@@ -9,7 +9,7 @@
 // Runs are held as `{ '<run id>': RunDoc & { steps: { '<step id>': StepDoc } } }`, the store's
 // documents and the entries of a results file in one shape.
 
-import { FORMATS, allSteps, newRunId } from './schema.mjs';
+import { ARCHIVED, FORMATS, allSteps, newRunId, sameCommit, verdictTime } from './schema.mjs';
 import { validateResultsFile, validateRunDoc, validateStepDoc } from './schema.mjs';
 
 /** @typedef {import('./schema.mjs').PageModel} PageModel */
@@ -82,9 +82,8 @@ const copyOf = (value) => JSON.parse(JSON.stringify(value));
 /** A UTC time to the second, as the store and the ledger write it. */
 export const stampOf = (when) => when.toISOString().replace(/\.\d+Z$/, 'Z');
 
-/** Two commit ids of different lengths name the same commit when one starts with the other. */
-export const sameCommit = (a, b) =>
-  typeof a === 'string' && typeof b === 'string' && (a.startsWith(b) || b.startsWith(a));
+/** A section of the page that is tested now; an archived one is history only. */
+export const isLive = (section) => section.state !== ARCHIVED;
 
 /** True when a run of this scope walks the step: `mine` leaves the recheck steps as proven. */
 export const inScope = (step, scope) => scope === 'all' || step.kind !== 'recheck';
@@ -99,10 +98,10 @@ const readKey = (key) => {
 
 // ---- answers -----------------------------------------------------------------------------------
 
-/** Every step of the model by id: `{ step, n, group, section }`. */
+/** Every step of the sections tested now by id: `{ step, n, group, section }`. */
 export function stepIndex(model) {
   const index = new Map();
-  for (const section of model.sections)
+  for (const section of model.sections.filter(isLive))
     for (const entry of allSteps(section))
       index.set(entry.step.id, { ...entry, n: entry.step.n ?? entry.n, section });
   return index;
@@ -124,9 +123,8 @@ export function answersOf(section, runs) {
   };
   const ledger = section.ledger;
   if (ledger) {
-    const started = new Map(ledger.runs.map((run) => [run.id, run.startedAt]));
     for (const verdict of ledger.verdicts) {
-      const at = millis(started.get(verdict.run) ?? `${verdict.on}T00:00:00Z`);
+      const at = millis(verdictTime(verdict, ledger));
       const from = { at, t: null, run: verdict.run, build: verdict.build, source: 'verdict' };
       for (const id of verdict.passed) offer(id, { s: 'pass', ...from });
       for (const id of verdict.skipped) offer(id, { s: 'skip', ...from });
@@ -176,10 +174,9 @@ export function approvalOf(section, runs) {
   };
   const ledger = section.ledger;
   if (ledger) {
-    const started = new Map(ledger.runs.map((run) => [run.id, run.startedAt]));
     for (const verdict of ledger.verdicts)
       offer({
-        at: millis(started.get(verdict.run) ?? `${verdict.on}T00:00:00Z`),
+        at: millis(verdictTime(verdict, ledger)),
         on: verdict.on,
         build: verdict.build,
         via: verdict.via,
@@ -222,25 +219,50 @@ export function blockerOf(stepId, index, answers, seen = new Set()) {
   return null;
 }
 
+/** What a pass on the build a step failed on says: the fix item stays open. */
+export const SAME_BUILD_PASS =
+  'It passed on the build it failed on. That does not close the fix item: it waits for a build that has the fix.';
+
+/** True when the ledger of a section already holds this answer of a run of the store. */
+function isRecorded(section, answer) {
+  const run = section.ledger?.runs.find((entry) => entry.id === answer.run);
+  return Object.values(run?.steps ?? {}).some((item) => item.t === answer.t);
+}
+
 /**
  * Why a step is due again. The build lists what the ledger and git know; the runs add what
  * happened since: an answer on the build of this page settles the listed reasons, a fail is
  * always due, and an answer given to a different wording is due. A step an approval left out is
  * never-run until it has an answer; a recheck step outside the scope of an approved run is
  * proven, not left out.
+ *
+ * Two rules keep a run tied to its build. A step with an open fix item stays due until it is
+ * answered on another build than the one it failed on: a pass on the failing build cannot have
+ * seen the fix. And a pass of the store given on another build than this page's, which the
+ * ledger does not hold yet, is due: nobody compared the code under it between the two builds
+ * (record the run, then build the page, and the build decides).
  */
 export function reasonsFor(section, step, answer, commit, approval) {
   const listed = section.retest.find((item) => item.step === step.id)?.reasons ?? [];
   const live = answer?.source === 'store';
   const fresh = live && sameCommit(answer.build, commit);
+  const fix = section.ledger?.fixes.find((item) => item.step === step.id && !item.closedOn);
+  const onFailingBuild = Boolean(fix && answer && sameCommit(answer.build, fix.build));
   let out = fresh ? [] : listed.map((item) => ({ ...item }));
   // the ledger cannot know a later answer of the store: its fail is no longer the last word
-  if (live && answer.s !== 'fail')
+  if (live && answer.s !== 'fail' && !onFailingBuild)
     out = out.filter((item) => item.reason !== 'failed' && item.reason !== 'fix-landed');
-  const add = (reason) => {
-    if (!out.some((item) => item.reason === reason)) out.push({ reason });
+  const add = (reason, detail) => {
+    if (!out.some((item) => item.reason === reason))
+      out.push(detail ? { reason, detail } : { reason });
   };
   if (answer?.s === 'fail') add('failed');
+  else if (onFailingBuild && answer.s === 'pass') {
+    out = out.filter((item) => item.reason !== 'failed');
+    add('failed', SAME_BUILD_PASS);
+  }
+  if (live && !fresh && answer.s === 'pass' && !isRecorded(section, answer))
+    add('code-changed', `answered on build ${answer.build.slice(0, 9)}, not recorded yet`);
   if (answer?.rev && answer.rev !== step.rev) add('text-changed');
   const leftOut = approval?.notRun
     ? approval.notRun.includes(step.id)
@@ -251,10 +273,19 @@ export function reasonsFor(section, step, answer, commit, approval) {
 
 const STALE_REASONS = ['text-changed', 'code-changed'];
 const OPEN_STATUSES = ['todo', 'owed', 'due'];
+/** An answer no longer stands when its wording or code moved, or its fix item is still open. */
+const isStale = (reasons, answer) =>
+  reasons.some(
+    (item) =>
+      STALE_REASONS.includes(item.reason) || (item.reason === 'failed' && answer?.s !== 'fail'),
+  );
+/** The demo project a step needs that this build does not have yet, else null. */
+export const missingDemo = (step) => step.needs.find((need) => need.missing) ?? null;
 
 /**
  * Everything the page shows, worked out once: per section its steps with their status, the
- * counts, the derived state, the approval and whether **Approve section** is offered.
+ * counts, the derived state, the approval and whether **Approve section** is offered. Archived
+ * sections are not in it: they are history (`earlierTesting`), never a run.
  * @param {PageModel} model
  * @param {Runs} runs
  * @param {Record<string, 'mine' | 'all'>} [scopes] the scope per section id, `mine` when absent
@@ -263,13 +294,14 @@ export function hubView(model, runs, scopes = {}) {
   const index = stepIndex(model);
   const answers = new Map();
   const perSection = new Map();
-  for (const section of model.sections) {
+  const tested = model.sections.filter(isLive);
+  for (const section of tested) {
     const own = answersOf(section, runs);
     perSection.set(section.id, own);
     for (const [id, answer] of own) answers.set(id, answer);
   }
 
-  const sections = model.sections.map((section) => {
+  const sections = tested.map((section) => {
     const scope = scopes[section.id] ?? DEFAULT_SCOPE;
     const approval = approvalOf(section, runs);
     const own = perSection.get(section.id);
@@ -281,9 +313,11 @@ export function hubView(model, runs, scopes = {}) {
       const required = inScope(step, scope);
       const blocker = blockerOf(step.id, index, answers);
       const reasons = reasonsFor(section, step, answer, model.facts.commit, approval);
-      const stale = reasons.some((item) => STALE_REASONS.includes(item.reason));
+      const stale = isStale(reasons, answer);
+      const lacks = missingDemo(step);
       let status = 'todo';
       if (answer?.s === 'fail') status = 'fail';
+      else if (lacks) status = 'blocked';
       else if (answer && !stale) status = answer.s;
       else if (blocker) status = 'blocked';
       else if (answer) status = 'due';
@@ -301,7 +335,18 @@ export function hubView(model, runs, scopes = {}) {
       const blockedBy = blocker
         ? { id: blocker.step.id, n: blocker.n, title: blocker.step.title, section: blocker.section }
         : null;
-      return { step, group, n: step.n, section, status, answer, blockedBy, reasons, required };
+      return {
+        step,
+        group,
+        n: step.n,
+        section,
+        status,
+        answer,
+        blockedBy,
+        lacks,
+        reasons,
+        required,
+      };
     });
 
     const answered = [...own.values()];
@@ -529,7 +574,7 @@ export function historyLines(model, runs) {
   const lines = new Map();
   for (const section of model.sections) {
     const ledger = section.ledger;
-    if (!ledger) continue;
+    if (!ledger || !isLive(section)) continue;
     for (const run of ledger.runs) {
       const verdict = ledger.verdicts.find((v) => v.run === run.id) ?? null;
       const counts = { pass: 0, fail: 0, skip: 0, notRun: verdict?.notRun.length ?? null };
@@ -552,7 +597,7 @@ export function historyLines(model, runs) {
     }
   }
   for (const [id, run] of Object.entries(runs)) {
-    const section = model.sections.find((s) => s.id === run.section);
+    const section = model.sections.find((s) => s.id === run.section && isLive(s));
     if (!section) continue;
     const counts = { pass: 0, fail: 0, skip: 0, notRun: null };
     for (const doc of Object.values(run.steps ?? {})) counts[doc.s]++;
@@ -573,6 +618,47 @@ export function historyLines(model, runs) {
   return [...lines.values()].sort(
     (a, b) => millis(b.startedAt) - millis(a.startedAt) || (a.id < b.id ? 1 : -1),
   );
+}
+
+/**
+ * "Earlier testing": the archived sections, newest first. Each is testing that predates the hub,
+ * taken from a session note: when it was tested, the outcome, the note that records it, and per
+ * step what the ledger says (`pass`, `fail`, `skip`, `not-run`, or null when the note records
+ * the area and not that step). `build` is the commit the result was recorded at: the notes of
+ * that time name no tested commit. A section without a ledger is a problem he reported, with the
+ * note as its whole record (`reported`); its day is the day of the note. Read-only: nothing here
+ * is ever answered.
+ */
+export function earlierTesting(model) {
+  const noteDay = (note) => /(?:^|\/)(\d{4}-\d{2}-\d{2})-/.exec(note ?? '')?.[1] ?? null;
+  const out = [];
+  for (const section of model.sections) {
+    if (isLive(section)) continue;
+    const ledger = section.ledger;
+    const answers = answersOf(section, {});
+    const verdict = ledger?.verdicts.at(-1) ?? null;
+    const lastRun = ledger?.runs.at(-1) ?? null;
+    const notRun = new Set((ledger?.verdicts ?? []).flatMap((item) => item.notRun));
+    const counts = { pass: 0, fail: 0, skip: 0, notRun: 0, unknown: 0 };
+    const steps = allSteps(section).map(({ step, group }) => {
+      const s = answers.get(step.id)?.s ?? (notRun.has(step.id) ? 'not-run' : null);
+      counts[s === 'not-run' ? 'notRun' : (s ?? 'unknown')]++;
+      return { step, group, n: step.n, result: s };
+    });
+    const from = verdict ?? lastRun;
+    out.push({
+      section,
+      on: verdict?.on ?? lastRun?.startedAt.slice(0, 10) ?? noteDay(section.note),
+      build: from?.build ?? null,
+      app: from?.app ?? null,
+      pack: from?.pack ?? null,
+      outcome: !ledger ? 'reported' : counts.fail > 0 ? 'fixes' : verdict ? 'approved' : 'recorded',
+      note: section.note ?? null,
+      counts,
+      steps,
+    });
+  }
+  return out.sort((a, b) => ((a.on ?? '') < (b.on ?? '') ? 1 : -1));
 }
 
 // ---- keeping and merging runs ------------------------------------------------------------------

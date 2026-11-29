@@ -11,6 +11,7 @@ import {
   retestList,
   retestSources,
 } from './retest.mjs';
+import { SAME_BUILD_PASS } from './logic.mjs';
 import { RETEST_REASONS, allSteps } from './schema.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
@@ -174,6 +175,54 @@ describe('retestList', () => {
   it('failed: the last answer was a fail', () => {
     const items = list({ ledger: ledgerOf({ 'sr-import-one': 'fail' }) });
     expect(reasonsOf(items, 'sr-import-one')).toEqual([{ reason: 'failed' }]);
+  });
+
+  it('failed: an open fix item keeps the step due after a pass on the failing build', () => {
+    // record.mjs closes an item only on a pass of a later build, so an open item whose step
+    // passed last was passed on the build it failed on
+    const ledger = ledgerOf(
+      { 'sr-import-one': 'pass' },
+      { more: { fixes: [openFix('sr-import-one')] } },
+    );
+    expect(reasonsOf(list({ ledger }), 'sr-import-one')).toEqual([
+      { reason: 'failed', detail: SAME_BUILD_PASS },
+    ]);
+    const skipped = ledgerOf(
+      { 'sr-import-one': 'skip' },
+      { more: { fixes: [openFix('sr-import-one')] } },
+    );
+    expect(reasonsOf(list({ ledger: skipped }), 'sr-import-one')).toEqual([{ reason: 'failed' }]);
+    const closed = { ...openFix('sr-import-one'), closedOn: '2026-11-30', closedBy: RUN };
+    const done = ledgerOf({ 'sr-import-one': 'pass' }, { more: { fixes: [closed] } });
+    expect(reasonsOf(list({ ledger: done }), 'sr-import-one')).toBeUndefined();
+  });
+
+  it('lists nothing for an archived section, whatever its ledger says', () => {
+    const ledger = ledgerOf(
+      { 'sr-import-one': 'fail' },
+      { more: { fixes: [openFix('sr-import-one')] } },
+    );
+    const archived = { ...section, state: 'archived', note: 'docs/sessions/a-note.md' };
+    expect(retestList({ section: archived, revs: REVS, ledger })).toEqual([]);
+  });
+
+  it('orders a verdict against the answers as the page does: from the start of its day', () => {
+    const ledger = ledgerOf({ 'sr-import-one': 'fail' });
+    ledger.verdicts.push({
+      outcome: 'approved',
+      on: '2026-11-29',
+      via: 'chat',
+      run: null,
+      build: OLD,
+      app: '0.32.0',
+      pack: '0.36.0',
+      passed: ['sr-import-one'],
+      skipped: [],
+      notRun: [],
+    });
+    // the fail was given later on that day than the verdict counts from: it is the last word
+    expect(lastKnown(ledger).get('sr-import-one').s).toBe('fail');
+    expect(reasonsOf(list({ ledger }), 'sr-import-one')).toEqual([{ reason: 'failed' }]);
   });
 
   it('fix-landed: an open fix item with a fix commit on the build', () => {

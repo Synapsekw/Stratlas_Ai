@@ -558,3 +558,80 @@ describe('the command', () => {
     expect(gated.status).toBe(0);
   });
 });
+
+describe('an archived section', () => {
+  /** Testing that predates the hub: out of order, no proof, a label that is gone, no setup. */
+  const archived = () =>
+    changed((s) => {
+      s.state = 'archived';
+      s.note = 'docs/sessions/2026-10-31-1046-a-note.md';
+      s.groups.reverse();
+      for (const one of s.groups.flatMap((g) => g.steps)) {
+        one.proof = [];
+        one.after = [];
+        one.expect = 'It reads {{rooms.gone}} and **No such label**.';
+      }
+    });
+
+  it('is not checked for order, proofs, labels or a verdict', async () => {
+    const result = await check([archived()]);
+    expect(result.findings).toEqual([]);
+    expect(result.sections[0]).toMatchObject({ state: 'archived', strict: false });
+    expect(report(result)[0]).toBe(
+      'ok    docs/testing/sections/check-rooms.json (archived, 6 steps)',
+    );
+  });
+
+  it('fails on the same list in every state that is tested, and only warns on a draft', async () => {
+    const as = (state) =>
+      changed((s) => {
+        Object.assign(s, archived(), { state });
+        delete s.note;
+      });
+    const levels = async (state) => [
+      ...new Set((await check([as(state)])).findings.map((f) => f.level)),
+    ];
+    expect(await levels('ready')).toEqual(['error']);
+    expect((await check([as('building')])).warnings.length).toBeGreaterThan(0);
+    const labels = async (state) =>
+      (
+        await check(
+          [
+            changed((s) => {
+              s.state = state;
+              step(s, 'ck-import-one').do = 'Choose {{rooms.gone}}.';
+            }),
+          ],
+          state === 'approved' ? { 'check-rooms': baseLedger } : {},
+        )
+      ).findings.map((f) => `${f.level} ${f.code}`);
+    expect(await labels('building')).toEqual(['warning label-key']);
+    expect(await labels('ready')).toEqual(['error label-key']);
+    expect(await labels('approved')).toEqual(['error label-key']);
+  });
+
+  it('still holds the contract: its shape, its ids, and the shape of its ledger', async () => {
+    const broken = archived();
+    delete broken.note;
+    expect(lines(await check([broken]))).toEqual(['error note required']);
+    const result = await check([archived()], {
+      'check-rooms': { ...baseLedger, extra: 'A note.' },
+    });
+    expect(lines(result)).toEqual(['error extra unknown-field']);
+    const twice = await check([
+      archived(),
+      { ...other('archived'), order: base.order, note: 'docs/a.md' },
+    ]);
+    expect(lines(twice)).toEqual(['error order duplicate-order']);
+  });
+
+  it('may have no step and no ledger, is never handed over, and is nothing a step can wait for', async () => {
+    expect((await check([{ ...archived(), groups: [] }])).findings).toEqual([]);
+    const gated = await check([archived()], {}, { ready: ['check-rooms'] });
+    expect(lines(gated)).toEqual(['error --ready archived']);
+    const old = { ...other('archived'), note: 'docs/a.md' };
+    const waits = changed((s) => step(s, 'ck-import-one').after.push('or-view-room'));
+    const result = await check([waits, old]);
+    expect(lines(result)).toEqual(['error groups[1].steps[0].after[1] after-unapproved']);
+  });
+});
