@@ -5,6 +5,7 @@ import {
   isLocalCrs,
   spaceOfIssue,
   spacesOf,
+  type Crs,
   type ExportFormat,
   type Issue,
   type PackageInfo,
@@ -142,13 +143,16 @@ export function actionAllowed(id: ExportActionId, pkg: PackageInfo | null): bool
   return pkg.header.exports.includes(kind);
 }
 
+/** A frame that is known to be local; a manifest still being made may carry no frame yet. */
+const localFrame = (crs: Crs | undefined) => crs !== undefined && isLocalCrs(crs);
+
 /**
  * Whether the issues to export have no map position to give: one of them lies in a local frame
  * (a confined space), or there is none yet and every space of the project is local. A local frame
  * has metres from its own origin and no latitude and longitude.
  */
 export function needsMapCoordinates(manifest: ProjectManifest, issues: readonly Issue[]): boolean {
-  if (issues.length === 0) return spacesOf(manifest).every((s) => isLocalCrs(s.crs));
+  if (issues.length === 0) return spacesOf(manifest).every((s) => localFrame(s.crs));
   return issues.some((i) => issueFrame(manifest, i).local);
 }
 

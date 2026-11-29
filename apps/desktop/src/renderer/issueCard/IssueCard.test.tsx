@@ -53,12 +53,11 @@ const show = (manifest: object, issues: readonly { id: string }[], issueId: stri
 const q = (testId: string) => host.querySelector(`[data-testid="${testId}"]`);
 
 describe('the card of a finding in a space', () => {
-  it('names the space, with what the inspection says about it', () => {
+  it('names the space', () => {
     show(spacesManifest(), spacesIssues(), 'fly-1');
     const space = q('issue-card-space');
     expect(space?.querySelector('dt')?.textContent).toBe(t('fly.space.menu'));
     expect(space?.querySelector('dd')?.textContent).toBe('Tank A');
-    expect(space?.getAttribute('title')).toBe('Annual inspection of the roof plates.');
   });
 
   it('gives the place in the local frame of the space, never a grid position', () => {

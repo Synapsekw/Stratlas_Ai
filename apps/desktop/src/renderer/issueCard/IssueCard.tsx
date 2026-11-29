@@ -491,11 +491,7 @@ export function IssueCard({
             </div>
           )}
           {inSpace && (
-            <div
-              className="kv-row"
-              data-testid="issue-card-space"
-              title={frame.description || undefined}
-            >
+            <div className="kv-row" data-testid="issue-card-space">
               <dt>{t('fly.space.menu')}</dt>
               <dd>{frame.space === DEFAULT_SPACE_ID ? t('fly.space.main') : frame.name}</dd>
             </div>
