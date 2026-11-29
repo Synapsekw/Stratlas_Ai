@@ -267,6 +267,7 @@ export const enFlyability = {
   'fly.report.viewNoCloud': 'No 3D view: {space} has no point cloud to draw it from',
   'fly.report.viewUnread': 'No 3D view: the point cloud of {space} could not be read',
   'fly.report.scopeEmpty': 'No issues to report here',
+  'fly.report.scopeOff': '{label}. {reason}',
   'fly.local.exportOnly':
     'A space with its own frame exports its measurements as CSV or DXF, in local metres. Everything else here needs map coordinates.',
   'fly.local.exportSpaces':

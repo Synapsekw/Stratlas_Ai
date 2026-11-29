@@ -15,7 +15,14 @@ import { assetUrl, useWorkspace } from '@aio/workspace';
 import { useRef, useState } from 'react';
 import { useStore } from 'zustand';
 import { FocusZone } from '../FocusZone';
-import { actionAllowed, ALL_SPACES, exportUnavailable, scopeChoice } from '../exports/exportModel';
+import {
+  actionAllowed,
+  ALL_SPACES,
+  exportUnavailable,
+  scopeChoice,
+  scopeLine,
+  scopeUnavailable,
+} from '../exports/exportModel';
 import { runExportAction } from '../exports/exports';
 import { useReportScopes } from '../exports/useReportScopes';
 import { AuditScreen } from '../audit/AuditScreen';
@@ -131,7 +138,7 @@ function ProjectReport(props: {
             {t('reports.house.export')}
           </Button>
         ) : (
-          <p className="faint small">This package does not allow PDF exports.</p>
+          <p className="faint small">{t('reports.noPdf')}</p>
         )}
       </div>
     </section>
@@ -142,23 +149,24 @@ function ProjectReport(props: {
  * The issue register report and its export. In a project with several spaces it asks what the
  * report covers: the space on screen, or all spaces (the report then groups the issues by space).
  * It starts on all spaces, so no issue is left out unasked; a project without spaces has no
- * choice and exports every issue, as it always did.
+ * choice and exports every issue, as it always did. A scope that holds no issue is greyed with
+ * its reason as its text, as in the Export menu (`scopeUnavailable`), and is never the one in
+ * force: the choice goes back to all spaces, and the export is greyed with the same reason when
+ * there is no issue at all.
  */
 function IssueRegister(props: { allowed: boolean }) {
   const issues = useWorkspace((s) => s.issues);
   const scopes = useReportScopes();
   const [chosen, setChosen] = useState<string>(ALL_SPACES);
   const scope = scopeChoice(scopes, chosen);
-  const count = scope?.count ?? issues.length;
+  const empty = scopeUnavailable({ count: scope?.count ?? issues.length });
   return (
     <section className="sblock" data-testid="register-report">
       <h2>
-        Issue register <span className="sub">{issues.length} issues</span>
+        {t('issues.register')}{' '}
+        <span className="sub">{t('fly.report.issues', { count: issues.length })}</span>
       </h2>
-      <p className="muted rep-note">
-        A PDF report: cover, charts by severity, class and zone, the register, and one page per
-        issue with its best photo and a 3D view.
-      </p>
+      <p className="muted rep-note">{t('reports.register.text')}</p>
       <p className="faint small rep-note">{t('reports.brandingHint')}</p>
       {props.allowed && scope && (
         <label className="rep-pages">
@@ -172,27 +180,28 @@ function IssueRegister(props: { allowed: boolean }) {
             }}
           >
             {scopes.map((s) => (
-              <option key={s.id} value={s.id}>
-                {t('fly.report.scopeCount', { label: s.label, count: s.count })}
+              <option key={s.id} value={s.id} disabled={scopeUnavailable(s) !== null}>
+                {scopeLine(s)}
               </option>
             ))}
           </select>
         </label>
       )}
       {props.allowed ? (
-        <button
-          type="button"
-          className="btn primary"
-          disabled={count === 0}
+        // nothing to report: greyed, with the reason of the greyed scope
+        <Button
+          variant="primary"
+          size="md"
+          icon="download"
+          {...(empty ? { disabledReason: empty } : {})}
           onClick={() => {
             runExportAction('report-pdf', { issueIds: scope?.issueIds });
           }}
         >
-          <Icon name="download" size={14} />
-          Export issue register PDF
-        </button>
+          {t('reports.register.export')}
+        </Button>
       ) : (
-        <p className="faint small">This package does not allow PDF exports.</p>
+        <p className="faint small">{t('reports.noPdf')}</p>
       )}
     </section>
   );
@@ -226,11 +235,12 @@ function ReportList(props: {
   selected: string | null;
   onSelect: (path: string) => void;
 }) {
-  if (props.files === null) return <p className="muted rep-note">Looking for reports...</p>;
+  if (props.files === null)
+    return <p className="muted rep-note">{t('reports.delivered.looking')}</p>;
   if (props.files.length === 0)
-    return <p className="muted rep-note">No PDF report was delivered with this project.</p>;
+    return <p className="muted rep-note">{t('reports.delivered.none')}</p>;
   return (
-    <ul className="rep-files" aria-label="Delivered reports">
+    <ul className="rep-files" aria-label={t('reports.delivered.label')}>
       {props.files.map((f) => (
         <li key={f.path}>
           <button
@@ -302,7 +312,7 @@ export function ReportsScreen() {
     return (
       <>
         <PageHeader heading="nav.reports" />
-        <NoProject view="Reports" />
+        <NoProject view={t('nav.reports')} />
       </>
     );
   const files = listed === null ? null : listed.ok ? listed.value.files : [];
@@ -314,19 +324,19 @@ export function ReportsScreen() {
   const volumetricOpen = volumetricOffered && volumetricFor === project.id;
 
   const page = (
-    <FocusZone kind="report" className="screen reports" aria-label="Reports">
-      <h1 className="sr-only">Reports</h1>
-      <aside className="rep-side" aria-label="Report files">
+    <FocusZone kind="report" className="screen reports" aria-label={t('nav.reports')}>
+      <h1 className="sr-only">{t('nav.reports')}</h1>
+      <aside className="rep-side" aria-label={t('reports.files.label')}>
         <div className="panel-h">
           <h2>
             <Icon name="report" size={14} />
-            Reports
+            {t('nav.reports')}
           </h2>
           <span className="sub">{project.manifest.name}</span>
         </div>
         <div className="rep-side-in">
           <section className="sblock">
-            <h2>Delivered</h2>
+            <h2>{t('reports.delivered')}</h2>
             <ReportList
               files={files}
               selected={selected}
@@ -381,10 +391,8 @@ export function ReportsScreen() {
           <IssueRegister allowed={actionAllowed('report-pdf', pkg)} />
           {!pkg && (
             <section className="sblock">
-              <h2>Customer package</h2>
-              <p className="muted rep-note">
-                One .aio file for a customer: chosen layers, read-only player, optional passphrase.
-              </p>
+              <h2>{t('reports.package.title')}</h2>
+              <p className="muted rep-note">{t('reports.package.text')}</p>
               <button
                 type="button"
                 className="btn"
@@ -394,7 +402,7 @@ export function ReportsScreen() {
                 data-testid="export-package"
               >
                 <Icon name="download" size={14} />
-                Export package
+                {t('library.menu.export')}
               </button>
             </section>
           )}
@@ -406,12 +414,12 @@ export function ReportsScreen() {
             </section>
           )}
           <section className="sblock">
-            <h2>Issues by status</h2>
+            <h2>{t('reports.byStatus')}</h2>
             <div className="stat-row">
               {STATUSES.map((s) => (
                 <div key={s} className="stat">
                   <span className="v mono">{issues.filter((i) => i.status === s).length}</span>
-                  <span className="k">{`${(s[0] ?? '').toUpperCase()}${s.slice(1)}`}</span>
+                  <span className="k">{tk(`card.status.${s}`)}</span>
                 </div>
               ))}
             </div>
@@ -425,7 +433,8 @@ export function ReportsScreen() {
             return (
               <section key={m.id} className="sblock">
                 <h2>
-                  {m.name} <span className="sub">{graded.length} graded</span>
+                  {m.name}{' '}
+                  <span className="sub">{t('reports.graded', { count: graded.length })}</span>
                 </h2>
                 <div className="sev-dist">
                   {[...m.levels].reverse().map((l) => {
@@ -450,7 +459,7 @@ export function ReportsScreen() {
           })}
         </div>
       </aside>
-      <section className="rep-view" aria-label="Report viewer">
+      <section className="rep-view" aria-label={t('reports.viewer.label')}>
         {auditOpen ? (
           <AuditScreen key={project.id} projectId={project.id} onClose={closeAuditTrail} />
         ) : volumetricOpen ? (

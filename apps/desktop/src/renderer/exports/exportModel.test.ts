@@ -18,6 +18,8 @@ import {
   legendEntries,
   reportScopes,
   scopeChoice,
+  scopeLine,
+  scopeUnavailable,
   snapshotName,
 } from './exportModel';
 
@@ -237,6 +239,30 @@ describe('the scope of the issue register', () => {
     expect(
       scopeChoice(reportScopes(sampleManifest(), sampleIssues(), 'main'), 'tank-a'),
     ).toBeNull();
+  });
+
+  it('leaves a chosen scope that holds no issue for all spaces', () => {
+    const manifest = spacesManifest();
+    // every issue lies in tank A: the register of tank B would be an empty report
+    const inA = spacesIssues().filter((i) => i.space === 'tank-a');
+    const scopes = reportScopes(manifest, inA, 'tank-b');
+    expect(scopes.map((s) => scopeUnavailable(s))).toEqual([t('fly.report.scopeEmpty'), null]);
+    expect(scopeChoice(scopes, 'tank-b')?.id).toBe(ALL_SPACES);
+    // no issue anywhere: all spaces stays in force, greyed by the same reason
+    const none = reportScopes(manifest, [], 'tank-b');
+    expect(scopeChoice(none, 'tank-b')?.id).toBe(ALL_SPACES);
+    expect(scopeUnavailable(scopeChoice(none, 'tank-b') ?? { count: 1 })).toBe(
+      t('fly.report.scopeEmpty'),
+    );
+  });
+
+  it('writes a scope as one line: its count, or the reason in its place', () => {
+    const manifest = spacesManifest();
+    const inA = spacesIssues().filter((i) => i.space === 'tank-a');
+    expect(reportScopes(manifest, inA, 'tank-b').map(scopeLine)).toEqual([
+      'This space: Tank B. No issues to report here',
+      'All spaces, 2 issues',
+    ]);
   });
 
   it('offers Outside the spaces for an issue that no listed space holds', () => {

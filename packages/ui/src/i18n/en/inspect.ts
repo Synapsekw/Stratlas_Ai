@@ -73,6 +73,21 @@ export const enInspect = {
   'reports.viewer.none':
     'No PDF report to read yet. Export the project report or the issue register to make one.',
   'reports.viewer.pick': 'Pick a report to read it here.',
+  'reports.viewer.label': 'Report viewer',
+  'reports.files.label': 'Report files',
+  'reports.delivered': 'Delivered',
+  'reports.delivered.label': 'Delivered reports',
+  'reports.delivered.looking': 'Looking for reports...',
+  'reports.delivered.none': 'No PDF report was delivered with this project.',
+  'reports.noPdf': 'This package does not allow PDF exports.',
+  'reports.register.text':
+    'A PDF report: cover, charts by severity, class and zone, the register, and one page per issue with its best photo and a 3D view.',
+  'reports.register.export': 'Export issue register PDF',
+  'reports.package.title': 'Customer package',
+  'reports.package.text':
+    'One .aio file for a customer: chosen layers, read-only player, optional passphrase.',
+  'reports.byStatus': 'Issues by status',
+  'reports.graded': '{count} graded',
   'reports.house.title': 'Project report',
   'reports.house.text':
     'The full report in the house format: cover, contents, executive summary, scope and method, site and data, statistics, register, one page per issue and appendices.',

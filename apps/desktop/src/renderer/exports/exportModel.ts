@@ -228,10 +228,21 @@ export function reportScopes(
 
 /**
  * Why the report of a scope cannot be made, or null: a scope that holds no issue would be an empty
- * report. The Export menu greys such a scope and shows this as the text of its row.
+ * report. The Export menu and the Reports screen grey such a scope and show this as its text.
  */
 export function scopeUnavailable(scope: Pick<ReportScope, 'count'>): string | null {
   return scope.count === 0 ? t('fly.report.scopeEmpty') : null;
+}
+
+/**
+ * A scope as one line of a picker (Reports): its label with its count, or with the reason in
+ * place of the count when it cannot be reported (`scopeUnavailable`).
+ */
+export function scopeLine(scope: Pick<ReportScope, 'label' | 'count'>): string {
+  const reason = scopeUnavailable(scope);
+  return reason === null
+    ? t('fly.report.scopeCount', { label: scope.label, count: scope.count })
+    : t('fly.report.scopeOff', { label: scope.label, reason });
 }
 
 /** The scope a report is made for when none is chosen: all spaces, so no issue is left out unasked. */
@@ -239,14 +250,17 @@ export const ALL_SPACES = 'all';
 
 /**
  * The scope in force: the chosen one while it is still offered (the space on screen may have
- * changed since), else all spaces. Null when there is nothing to choose (`reportScopes` is empty):
- * the report then covers every issue, as in a project without spaces.
+ * changed since) and holds an issue (a greyed scope is never in force), else all spaces, which is
+ * itself greyed in a project with no issue. Null when there is nothing to choose (`reportScopes`
+ * is empty): the report then covers every issue, as in a project without spaces.
  */
 export function scopeChoice(
   scopes: readonly ReportScope[],
   chosen: string | undefined,
 ): ReportScope | null {
-  return scopes.find((s) => s.id === chosen) ?? scopes.find((s) => s.id === ALL_SPACES) ?? null;
+  const mine = scopes.find((s) => s.id === chosen);
+  if (mine && scopeUnavailable(mine) === null) return mine;
+  return scopes.find((s) => s.id === ALL_SPACES) ?? mine ?? null;
 }
 
 /** The export actions offered for the open project (menu, palette). */

@@ -233,6 +233,80 @@ describe('the issue register on the Reports screen', () => {
     expect(runs()[0]).toMatchObject({ format: 'report-pdf', issueIds: ['fly-1', 'fly-3'] });
   });
 
+  /** The reason the export button is greyed by, as its description reads. */
+  const why = () =>
+    document.getElementById(exportButton()?.getAttribute('aria-describedby') ?? '')?.textContent;
+  /** Every issue lies in tank A: the register of tank B would be an empty report. */
+  const onlyTankA = async () => {
+    await act(async () => {
+      workspace.setState({ issues: spacesIssues().filter((i) => i.space === 'tank-a') } as never);
+      await Promise.resolve();
+    });
+  };
+
+  it('greys a scope that holds no issue, with the reason of the Export menu', async () => {
+    await tanks('tank-b');
+    await onlyTankA();
+    const [space, all] = [...(scope()?.options ?? [])];
+    expect(space?.disabled).toBe(true);
+    expect(space?.textContent).toBe(`This space: Tank B. ${t('fly.report.scopeEmpty')}`);
+    expect(all?.disabled).toBe(false);
+    expect(all?.textContent).toBe('All spaces, 2 issues');
+    expect(scope()?.value).toBe('all');
+    expect(exportButton()?.getAttribute('aria-disabled')).toBeNull();
+  });
+
+  it('goes back to all spaces when the chosen space has no issue left', async () => {
+    await tanks('tank-b');
+    const select = scope();
+    if (!select) throw new Error('no scope choice');
+    act(() => {
+      select.value = 'tank-b';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(scope()?.value).toBe('tank-b');
+    await onlyTankA();
+    expect(scope()?.value).toBe('all');
+    await press();
+    expect(runs()).toHaveLength(1);
+    expect(Object.keys(runs()[0] ?? {})).not.toContain('issueIds');
+  });
+
+  it('greys the export with the reason when no scope holds an issue', async () => {
+    await tanks('tank-b');
+    await act(async () => {
+      workspace.setState({ issues: [] } as never);
+      await Promise.resolve();
+    });
+    expect([...(scope()?.options ?? [])].map((o) => o.disabled)).toEqual([true, true]);
+    // greyed but focusable, so its reason reaches the screen reader
+    expect(exportButton()?.getAttribute('aria-disabled')).toBe('true');
+    expect(why()).toBe(t('fly.report.scopeEmpty'));
+    await press();
+    expect(runs()).toHaveLength(0);
+  });
+
+  it('greys the export of a project without spaces and without issues the same way', async () => {
+    // the project of this file's set-up: no spaces, no issues
+    expect(scope()).toBeNull();
+    expect(exportButton()?.getAttribute('aria-disabled')).toBe('true');
+    expect(why()).toBe(t('fly.report.scopeEmpty'));
+    await press();
+    expect(runs()).toHaveLength(0);
+  });
+
+  it('counts the issues in the heading in the words of the catalogue', async () => {
+    const heading = () => register()?.querySelector('h2')?.textContent;
+    expect(heading()).toBe('Issue register 0 issues');
+    await tanks('tank-a');
+    expect(heading()).toBe('Issue register 3 issues');
+    await act(async () => {
+      workspace.setState({ issues: spacesIssues().slice(0, 1) } as never);
+      await Promise.resolve();
+    });
+    expect(heading()).toBe('Issue register 1 issue');
+  });
+
   it('follows the space on screen: the other space, with its own issues', async () => {
     await tanks('tank-b');
     expect(scope()?.options[0]?.textContent).toBe('This space: Tank B, 1 issue');
