@@ -321,3 +321,102 @@ describe('the frame a card prints a position in', () => {
     expect(ownFrameOf(dropped, {})).toBe('P');
   });
 });
+
+describe('the position line of a card in a space with its own frame', () => {
+  const tank = { id: 's-a', name: 'Tank 4', crs: { local: 'flyability' }, origin: [0, 0, 0] };
+  const photos = (id: string, space?: string) => ({
+    kind: 'photos',
+    id,
+    name: id,
+    visible: true,
+    items: [{ id: 'p1', src: { path: `${id}/p1.jpg` }, pos: [1.5, 2.25, -3] }],
+    ...(space ? { space } : {}),
+  });
+  const local = {
+    ...manifest(),
+    spaces: [tank],
+    layers: [
+      photos('tank-photos', 's-a'),
+      photos('site-photos'),
+      {
+        kind: 'panoramas',
+        id: 'tank-panos',
+        name: 'tank-panos',
+        visible: true,
+        items: [{ id: 'o1', src: { path: 'o1.jpg' }, pos: [4, 5, 6], headingDeg: 90 }],
+        space: 's-a',
+      },
+      {
+        kind: 'video',
+        id: 'tank-video',
+        name: 'Flight 1 video',
+        visible: true,
+        src: { path: 'video/flyability/s-a/f1.mp4' },
+        flight: { src: { path: 'imports/flyability/s-a/poses/f1.flight.json' }, startUtcMs: 0 },
+        lens: { model: 'ftheta', hfovDeg: 114, aspect: 1.7778 },
+        offsetMs: 0,
+        space: 's-a',
+      },
+    ],
+  } as unknown as ProjectManifest;
+  const open = () => {
+    act(() => {
+      workspace.getState().openProject({ id: 'p', root: '/p', manifest: local });
+    });
+  };
+  const dt = () => [...host.querySelectorAll('dl.kv dt')].map((e) => e.textContent);
+
+  it('a photo and a panorama of the space print metres of the space, and no map coordinates', () => {
+    open();
+    for (const [sel, want] of [
+      [{ kind: 'photo', id: 'p1', layer: 'tank-photos' }, 'X 1.50 Y 2.25 Z -3.00'],
+      [{ kind: 'pano', id: 'o1', layer: 'tank-panos' }, 'X 4.00 Y 5.00 Z 6.00'],
+    ] as const) {
+      act(() => {
+        workspace.getState().select(sel);
+      });
+      expect(q('card-own-frame')?.textContent.replace(/\s+/g, ' ')).toBe(want);
+      expect(dt()[0]).toBe('Local frame of Tank 4');
+      expect(dt()).not.toContain('Site frame');
+      expect(host.textContent).not.toContain('EPSG');
+    }
+  });
+
+  it('a photo outside the spaces keeps the site frame and the grid', () => {
+    open();
+    act(() => {
+      workspace.getState().select({ kind: 'photo', id: 'p1', layer: 'site-photos' });
+    });
+    expect(q('card-own-frame')).toBeNull();
+    expect(dt()).toContain('Site frame');
+  });
+
+  it("a flight video of the space prints the drone's place in metres of the space", async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() =>
+        Promise.resolve({
+          ok: true,
+          json: () =>
+            Promise.resolve({
+              samples: [
+                { t: 0, pos: [7, 8, 9], q: [0, 0, 0, 1] },
+                { t: 1000, pos: [7, 8, 9], q: [0, 0, 0, 1] },
+              ],
+            }),
+        }),
+      ),
+    );
+    open();
+    await act(async () => {
+      workspace.getState().select({ kind: 'clip', id: 'tank-video' });
+      for (let i = 0; i < 5; i++) await Promise.resolve();
+    });
+    expect(q('card-own-frame')?.textContent.replace(/\s+/g, ' ')).toBe('X 7.00 Y 8.00 Z 9.00');
+    expect(dt()[0]).toBe('Local frame of Tank 4');
+    expect(dt()).not.toContain('Site frame');
+    // no align row: the flight has no map to be aligned to
+    expect(host.textContent).not.toContain('Align camera');
+    vi.unstubAllGlobals();
+  });
+});

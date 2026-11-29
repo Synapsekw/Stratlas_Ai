@@ -5,11 +5,14 @@ import { getActiveScene, onActiveScene, reducedMotion, type SceneHandle } from '
 import { clipCamera, clipKeys, clipPoseAt, normaliseSamples } from '@aio/geo';
 import {
   isLocalFrame,
+  isLocalSpace,
+  spaceOfIssue,
   shiftCorners,
   shiftedDirectionKeys,
   shiftLocal,
   type DateShift,
   type Issue,
+  type ProjectManifest,
   type Layer,
   type PoseSample,
   type Vec3,
@@ -76,6 +79,21 @@ const ms = (duration: number): number => (reducedMotion() ? 0 : duration);
 type VideoLayer = Extract<Layer, { kind: 'video' }>;
 type RasterLayer = Extract<Layer, { kind: 'raster' }>;
 type VectorLayer = Extract<Layer, { kind: 'vector' }>;
+
+/**
+ * The issues that have a place on the map. A finding of a space with its own frame is in metres
+ * of that space: read with the project's projection it would be pinned far from the site and
+ * stretch the box the map frames, so it has no pin, no part in the box and nothing to fly to.
+ * The list itself comes back when nothing is left out.
+ */
+export function issuesOnMap(
+  issues: readonly Issue[],
+  m: ProjectManifest | undefined,
+): readonly Issue[] {
+  if (!m?.spaces?.length) return issues;
+  const kept = issues.filter((i) => !isLocalSpace(m, spaceOfIssue(m, i)));
+  return kept.length === issues.length ? issues : kept;
+}
 
 /** How issues are coloured on the map: by their severity model or by their class. */
 export type IssueColorBy = 'severity' | 'class';
@@ -1081,7 +1099,7 @@ export function createMapController(
   function renderIssues(s: Workspace, focusOnly = false): void {
     if (!map.getSource(SRC.issues)) return;
     const manifest = s.project?.manifest;
-    const shown = issuesOnScreen(s.issues, s.dates, s.hidden);
+    const shown = issuesOnMap(issuesOnScreen(s.issues, s.dates, s.hidden), manifest);
     drawnIssues = shown;
     const f = issueFeatures(shown, {
       models: manifest?.severityModels ?? [],
@@ -1409,7 +1427,7 @@ export function createMapController(
     paintClusters(now);
     renderIssues(now);
     applyVisibility(now);
-    const issuePts = now.issues
+    const issuePts = issuesOnMap(now.issues, project.manifest)
       .map((i) => issueAnchor(i, proj, shiftOf))
       .filter((x): x is LonLat => !!x);
     baseBoxPts = [...rasterPts, ...flightPts, ...issuePts];
@@ -1505,7 +1523,7 @@ export function createMapController(
     } else if (t.selection.kind === 'issue') {
       const id = t.selection.id;
       const issue = s.issues.find((i) => i.id === id);
-      if (issue) focusIssueOnMap(issue);
+      if (issue && issuesOnMap([issue], s.project?.manifest).length > 0) focusIssueOnMap(issue);
     }
   }
 
@@ -1532,7 +1550,7 @@ export function createMapController(
   function focusSelection(s: Workspace): void {
     if (s.selection?.kind !== 'issue') return;
     const id = s.selection.id;
-    const issue = s.issues.find((i) => i.id === id);
+    const issue = issuesOnMap(s.issues, s.project?.manifest).find((i) => i.id === id);
     const at = issue ? issueAnchor(issue, proj, shiftOf) : null;
     if (at && !map.getBounds().contains(at)) map.easeTo({ center: at, duration: ms(300) });
   }
@@ -1716,7 +1734,10 @@ export function createMapController(
       // a layer switch redraws the issues only when it puts a date's issues on or off screen
       else if (
         (s.hidden !== last.hidden || s.dates !== last.dates) &&
-        !sameItems(issuesOnScreen(s.issues, s.dates, s.hidden), drawnIssues ?? s.issues)
+        !sameItems(
+          issuesOnMap(issuesOnScreen(s.issues, s.dates, s.hidden), s.project?.manifest),
+          drawnIssues ?? s.issues,
+        )
       )
         renderIssues(s);
       if (

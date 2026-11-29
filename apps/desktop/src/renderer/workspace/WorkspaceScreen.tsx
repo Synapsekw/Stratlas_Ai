@@ -9,6 +9,7 @@ import { ChainageRuler } from '../road/ChainageRuler';
 import { useIsRoad } from '../road/useRoadMap';
 import { NoProject } from '../screens/NoProject';
 import { useApplyPreset, useStrip } from '../layout/useApplyPreset';
+import { useActiveSpace } from '../spaces/activeSpace';
 import { usesLanes } from './lanes';
 import { LayerPlaceholder } from './LayerPlaceholder';
 import { pickClip, selectClip } from './pickClip';
@@ -29,6 +30,7 @@ import { LaneFocusFollow, WorkspaceLanes } from './WorkspaceLanes';
 import { VideoStripStart } from './video/VideoTile';
 import { useVideoDockBridge, useVideoInPane } from './video/videoDockBridge';
 import { useVideoDock } from './video/videoDockStore';
+import { videoOnStrip } from './video/videoScope';
 import { Drawer } from './workbench/Drawer';
 import { RightSidebar, useSidebarSplit } from './workbench/RightSidebar';
 
@@ -99,10 +101,12 @@ function useBottomSlot(): { slot: BottomSlot; switchable: boolean } {
   const hasVolumes = useMeasure((s) => hasPiles(s.file.measurements));
   // from the open on, before the layout settles too: the strip never jumps sides under the person
   const strip = useStrip();
+  const { spaceId, spaces } = useActiveSpace();
   const pref: BottomPref | null = strip === null ? null : strip === 'footage' ? 'footage' : 'dates';
   if (!project) return { slot: 'none', switchable: false };
   const x = {
-    hasVideo: project.manifest.layers.some((l) => l.kind === 'video'),
+    // the videos of the space on screen, as the footage strip itself lists them
+    hasVideo: videoOnStrip(project.manifest, spaceId, spaces.length > 1),
     datedCaptures: datedCount(project.manifest.captures),
     hasVolumes,
     pref,

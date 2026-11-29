@@ -244,6 +244,7 @@ function describe(
       title: photo?.id ?? sel.id,
       subtitle: layer.name,
       position: photo?.pos ? shiftLocal(photo.pos, dateShiftOf(m, layer.id)) : undefined,
+      ownFrame: ownFrameOf(m, layer) ?? undefined,
       rows: [
         [
           'Taken',
@@ -263,6 +264,7 @@ function describe(
       title: pano?.id ?? sel.id,
       subtitle: layer.name,
       position: pano?.pos ? shiftLocal(pano.pos, dateShiftOf(m, layer.id)) : undefined,
+      ownFrame: ownFrameOf(m, layer) ?? undefined,
       rows: [['Heading', pano ? `${String(pano.headingDeg)}°` : 'Unknown']],
     };
   }

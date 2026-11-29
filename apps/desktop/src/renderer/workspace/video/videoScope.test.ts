@@ -3,7 +3,13 @@ import { createWorkspace } from '@aio/workspace';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createActiveSpaceStore } from '../../spaces/activeSpace';
 import { dockClipOf } from './videoDockStore';
-import { clipOnScreen, followClipScope, layersOnScreen, videosOnScreen } from './videoScope';
+import {
+  clipOnScreen,
+  followClipScope,
+  layersOnScreen,
+  videoOnStrip,
+  videosOnScreen,
+} from './videoScope';
 
 const video = (id: string, startUtcMs: number, space?: string) => ({
   kind: 'video' as const,
@@ -66,6 +72,17 @@ describe('the videos of the space on screen', () => {
     expect(ids(videosOnScreen(mixed, 'main'))).toEqual(['site']);
     expect(videosOnScreen(mixed, 's-c')).toEqual([]);
     expect(ids(layersOnScreen(mixed, 's-c'))).toEqual(['shots']);
+  });
+
+  it('a space without a video has no footage for the strip, whatever the other spaces hold', () => {
+    // the strip lists the videos of the space on screen: with none it is not shown at all
+    expect(videoOnStrip(mixed, 's-c', true)).toBe(false);
+    expect(videoOnStrip(mixed, 's-a', true)).toBe(true);
+    expect(videoOnStrip(mixed, 'main', true)).toBe(true);
+    // a project that shows one space is not scoped: its videos are the strip's
+    expect(videoOnStrip(single, 's-a', false)).toBe(true);
+    expect(videoOnStrip(mixed, 's-c', false)).toBe(true);
+    expect(videoOnStrip({ ...single, layers: [] }, 's-a', false)).toBe(false);
   });
 
   it('lists every video of a project that shows one space', () => {

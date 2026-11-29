@@ -35,6 +35,16 @@ export function videosOnScreen(
 }
 
 /**
+ * Whether the footage strip has a video to list while `spaceId` is on screen. `scoped`: the strip
+ * lists one space (`useTimelineBinding`'s rule: the project shows several). A space without a
+ * video then has no footage strip, also when another space of the project holds videos: an empty
+ * strip would promise footage the space does not have.
+ */
+export function videoOnStrip(m: ProjectManifest, spaceId: string, scoped: boolean): boolean {
+  return (scoped ? scopedManifest(m, spaceId, true) : m).layers.some((l) => l.kind === 'video');
+}
+
+/**
  * The clip a command that names none acts on: the active one while it is on screen, else the
  * first video of the space on screen, else none.
  */

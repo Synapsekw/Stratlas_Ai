@@ -1193,7 +1193,7 @@ describe('the flight of a space with its own frame (a confined-space flight vide
     flight: { src: { path: `${id}.json` }, startUtcMs: 0 },
     ...(space ? { space } : {}),
   });
-  const openWith = async (layers: unknown[]) => {
+  const openWith = async (layers: unknown[], issues: unknown[] = []) => {
     const fetched: string[] = [];
     vi.stubGlobal(
       'fetch',
@@ -1221,10 +1221,38 @@ describe('the flight of a space with its own frame (a confined-space flight vide
           ],
         },
       } as unknown as ReturnType<typeof started.store.getState>['project'],
+      issues: issues as ReturnType<typeof started.store.getState>['issues'],
     });
     for (let i = 0; i < 5; i++) await flushTask();
     return { ...started, fetched };
   };
+  /** A finding with a point on a cloud, 9 km from the origin of whatever frame the cloud is in. */
+  const finding = (id: string, layer: string, space?: string) => ({
+    id,
+    code: id,
+    title: id,
+    status: 'open',
+    severity: 1,
+    severityModelId: 'm',
+    classId: 'c',
+    sightings: [{ on: 'pointcloud', layer, geom: { type: 'point3', p: [9000, 2, 9000] } }],
+    ...(space ? { space } : {}),
+  });
+  const cloud = (id: string, space?: string) => ({
+    kind: 'pointcloud',
+    id,
+    name: id,
+    visible: true,
+    src: { path: `${id}.copc.laz` },
+    format: 'copc',
+    ...(space ? { space } : {}),
+  });
+  const pins = (map: FakeMap) =>
+    ['aio-issues', 'aio-issues-far'].flatMap((src) =>
+      (map.specs.get(src)?.data as GeoJSON.FeatureCollection).features.map(
+        (f) => f.properties?.issueId as string,
+      ),
+    );
   const lines = (map: FakeMap) =>
     (map.specs.get('aio-flights')?.data as GeoJSON.FeatureCollection).features.map((f) => f.id);
 
@@ -1244,6 +1272,31 @@ describe('the flight of a space with its own frame (a confined-space flight vide
     expect(both.map.getCenter().lng).toBeCloseTo(home.center.lng, 9);
     expect(both.map.getCenter().lat).toBeCloseTo(home.center.lat, 9);
     both.ctl.dispose();
+  });
+
+  it('a finding of a space with its own frame has no pin and does not widen the box', async () => {
+    const layers = [video('site'), cloud('tank-cloud', 'tank'), cloud('yard-cloud', 'yard')];
+    const alone = await openWith(layers);
+    const home = { zoom: alone.map.getZoom(), center: alone.map.getCenter() };
+    alone.ctl.dispose();
+    // by its layer, and by the space it keeps once its layer is gone
+    const both = await openWith(layers, [
+      finding('in-tank', 'tank-cloud'),
+      finding('kept-tank', 'gone-cloud', 'tank'),
+    ]);
+    expect(pins(both.map)).toEqual([]);
+    expect(both.map.getZoom()).toBeCloseTo(home.zoom, 6);
+    expect(both.map.getCenter().lng).toBeCloseTo(home.center.lng, 9);
+    expect(both.map.getCenter().lat).toBeCloseTo(home.center.lat, 9);
+    both.ctl.dispose();
+    // a finding of a space that has a map, or of no space, is pinned and framed as before
+    const mapped = await openWith(layers, [
+      finding('in-yard', 'yard-cloud'),
+      finding('outside', 'gone-cloud'),
+    ]);
+    expect(pins(mapped.map).sort()).toEqual(['in-yard', 'outside']);
+    expect(mapped.map.getZoom()).toBeLessThan(home.zoom);
+    mapped.ctl.dispose();
   });
 
   it('a flight in a space that has a map is drawn as before', async () => {
