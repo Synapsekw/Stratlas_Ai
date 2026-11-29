@@ -26,6 +26,12 @@ import { hasRealData, REALDATA, realDataPath } from './realData';
  * the Issues list holds the findings. Move point survives a re-import of the same export, and a
  * second inspection makes a second space (the crumb, one space's layers at a time, no Map).
  *
+ * The picker (29 Nov 2026): it says it is reading while the folder is read; each inspection lists
+ * what will arrive in the words and numbers of the summary, and the lists are checked against what
+ * the import then brings; one line says what is never read; a name the project already has is
+ * shown made distinct, and the space gets that name; several folders dropped together, on the
+ * Projects screen or in a project, open one picker that lists them all.
+ *
  * Without the pipeline Python or PDAL the specs skip with the reason. Run them the CI way
  * (CONTRIBUTING.md, "End to end the way CI runs it") with QUADRION_E2E_PYTHON set to the venv
  * Python. The real-data case needs a real export in `<real data root>/flyability`.
@@ -156,6 +162,61 @@ test.describe('Flyability Inspector import', () => {
       .toBe(true);
   }
 
+  /**
+   * Keep the text of the picker's reading state from now on: the read of a small export is over
+   * in a moment, so the state is caught as it is drawn, not looked for afterwards.
+   */
+  async function watchReading(win: Page): Promise<void> {
+    await win.evaluate(() => {
+      const seen: string[] = [];
+      (window as unknown as { pickerReading: string[] }).pickerReading = seen;
+      const look = () => {
+        const el = document.querySelector('[data-testid="inspector-reading"]');
+        if (!el) return;
+        const text = el.textContent;
+        // Import is off while the folder is read
+        const off =
+          document.querySelector<HTMLButtonElement>('[data-testid="inspector-import"]')
+            ?.disabled === true;
+        const said = `${text}${off ? '' : ' (Import was on)'}`;
+        if (!seen.includes(said)) seen.push(said);
+      };
+      new MutationObserver(look).observe(document.body, { childList: true, subtree: true });
+      look();
+    });
+  }
+  const readingSeen = (win: Page): Promise<string[]> =>
+    win.evaluate(() => (window as unknown as { pickerReading: string[] }).pickerReading);
+
+  /** What the export folder holds, counted from its files: the picker is checked against it. */
+  async function exportHolds(root: string): Promise<{ snapshots: number; lonePois: number }> {
+    const json = async (path: string): Promise<Record<string, unknown> | null> => {
+      try {
+        return JSON.parse(await readFile(path, 'utf8')) as Record<string, unknown>;
+      } catch {
+        return null;
+      }
+    };
+    const named = new Set<string>();
+    let snapshots = 0;
+    for (const s of await readdir(join(root, 'snapshots'))) {
+      const rec = await json(join(root, 'snapshots', s, 'snapshot.json'));
+      if (!rec) continue;
+      snapshots++;
+      if (typeof rec.poi_id === 'string') named.add(rec.poi_id);
+    }
+    let lonePois = 0;
+    for (const p of await readdir(join(root, 'pois'))) {
+      const rec = await json(join(root, 'pois', p, 'poi.json'));
+      if (rec && !named.has(typeof rec.id === 'string' ? rec.id : p)) lonePois++;
+    }
+    return { snapshots, lonePois };
+  }
+
+  /** The lines of an inspection's "What will arrive" list. */
+  const arriveLines = (win: Page, inspectionId: string): Promise<string[]> =>
+    win.getByTestId(`inspector-arrive-${inspectionId}`).locator('li').allTextContents();
+
   /** Pick the folder, import everything the picker offers, wait for the job to finish. */
   async function importFolder(app: ElectronApplication, win: Page, folder: string): Promise<void> {
     await answerFolder(app, folder);
@@ -217,12 +278,70 @@ test.describe('Flyability Inspector import', () => {
     test.setTimeout(300_000);
     await openTinyProject(win);
     await answerFolder(app, first.root);
+    await watchReading(win);
     await openPicker(win);
+    // the picker opened at once and said it was reading, with Import off, before it listed anything
+    expect(await readingSeen(win)).toEqual(['Reading the export...']);
+    await expect(win.getByTestId('inspector-reading')).toHaveCount(0);
 
     // one inspection with its two flights and its three findings
     const row = win.getByTestId(`inspector-row-${first.inspection_id}`);
     await expect(row).toBeVisible();
     await expect(row).toContainText('3 findings');
+
+    // what will arrive, in the words and numbers of the summary: the clouds of the two flights and
+    // the merged one, a flight line per flight, the findings, and the pictures by kind (the
+    // original and the annotated one of each snapshot, and the thermal original where there is
+    // one), never one photo per snapshot
+    const holds = await exportHolds(first.root);
+    await expect(row).toContainText('What will arrive');
+    const lines = await arriveLines(win, first.inspection_id);
+    expect(lines.slice(0, 3)).toEqual(['3 point clouds', '2 flight lines', '3 findings']);
+    const pic = /^(\d+) pictures: (\d+) original, (\d+) annotated, (\d+) thermal$/.exec(
+      lines[3] ?? '',
+    );
+    if (!pic) throw new Error(`the pictures line reads "${lines[3] ?? ''}"`);
+    const [total, original, annotated, thermal] = pic.slice(1).map(Number);
+    expect(original).toBe(holds.snapshots);
+    expect(annotated).toBe(holds.snapshots);
+    expect(total).toBe((original ?? 0) + (annotated ?? 0) + (thermal ?? 0));
+    expect(thermal).toBeLessThanOrEqual(holds.snapshots);
+    // the flight videos: counted, offered with their size, and said to arrive as smaller copies
+    expect(lines[4] ?? '').toMatch(/^\d+ videos?: \d+ main camera, \d+ thermal, [\d.]+ [KMGT]?B$/);
+    await expect(win.getByTestId(`inspector-videos-${first.inspection_id}`)).toBeChecked();
+    await expect(row).toContainText(/Flight videos, [\d.]+ [KMGT]?B/);
+    await expect(row).toContainText(
+      'The app makes a smaller copy of each video in the background. The originals stay in the export.',
+    );
+    await win.getByTestId(`inspector-videos-${first.inspection_id}`).uncheck();
+    expect(await arriveLines(win, first.inspection_id)).toHaveLength(4);
+    await win.getByTestId(`inspector-videos-${first.inspection_id}`).check();
+    // a flight taken off takes its cloud and its flight line off the list
+    const lastFlight = win.getByTestId(`inspector-flight-${first.flight_ids[1] ?? ''}`);
+    await lastFlight.uncheck();
+    expect((await arriveLines(win, first.inspection_id)).slice(0, 2)).toEqual([
+      '2 point clouds',
+      '1 flight line',
+    ]);
+    await lastFlight.check();
+    // the summary line counts the same things for the whole folder
+    await expect(win.getByTestId('inspector-summary')).toContainText(
+      `1 space, 3 point clouds, 2 flight lines, 3 findings, ${String(total)} pictures`,
+    );
+    // what is never read is said once; what is left out is counted, and only when there is any
+    await expect(win.getByTestId('inspector-never-read')).toHaveText(
+      'Never read: flight logs and raw sensor files.',
+    );
+    if (holds.lonePois > 0)
+      await expect(win.getByTestId('inspector-leftout-0')).toContainText(
+        new RegExp(`^Left out: ${String(holds.lonePois)} points? of interest without a snapshot$`),
+      );
+    else await expect(win.getByTestId('inspector-leftout-0')).toHaveCount(0);
+    // the lists read whole in the CI window: nothing of the row is cut off sideways
+    const fits = await win
+      .getByTestId('inspector-list')
+      .evaluate((el) => el.scrollWidth <= el.clientWidth);
+    expect(fits, 'the picker list does not scroll sideways').toBe(true);
     for (const id of first.flight_ids)
       await expect(win.getByTestId(`inspector-flight-${id}`)).toBeVisible();
     await expect(win.getByTestId(`inspector-imported-${first.inspection_id}`)).toHaveCount(0);
@@ -253,6 +372,13 @@ test.describe('Flyability Inspector import', () => {
     const clouds = m.layers.filter((l) => l.kind === 'pointcloud');
     expect(clouds.length).toBeGreaterThan(0);
     for (const l of m.layers) expect(l.space).toBe(m.spaces?.[0]?.id);
+    // what the picker said will arrive is what arrived
+    expect(clouds).toHaveLength(3);
+    expect(m.layers.filter((l) => l.kind === 'flightline')).toHaveLength(2);
+    const arrived = m.layers.flatMap((l) => (l.kind === 'photos' ? l.items : []));
+    expect(arrived, 'the pictures the picker counted are the pictures that arrived').toHaveLength(
+      total ?? -1,
+    );
 
     // one space: no crumb; the Layers column holds the Flight lines group and the clouds
     await expect(win.getByTestId('crumb-space')).toHaveCount(0);
@@ -499,17 +625,22 @@ test.describe('Flyability Inspector import', () => {
    * A folder dropped from the file manager on the Projects screen (no project open), as the
    * system drops it: a Chromium drag that carries the folder's path.
    */
-  async function dropOnLibrary(win: Page, folder: string): Promise<void> {
+  async function dropOnLibrary(win: Page, folder: string | readonly string[]): Promise<void> {
     // the Projects screen, with no project open
     await expect(win.getByTestId('project-card').first()).toBeVisible({ timeout: 30_000 });
+    await dropFolders(win, typeof folder === 'string' ? [folder] : folder, 'Add to the library');
+  }
+
+  /** Folders dropped on the window together; `says` is the heading the drop target shows. */
+  async function dropFolders(win: Page, folders: readonly string[], says: string): Promise<void> {
     const cdp = await win.context().newCDPSession(win);
     const box = await win.locator('body').boundingBox();
     const x = Math.round((box?.width ?? 800) / 2);
     const y = Math.round((box?.height ?? 600) / 2);
-    const data = { items: [], files: [folder], dragOperationsMask: 1 };
+    const data = { items: [], files: [...folders], dragOperationsMask: 1 };
     await cdp.send('Input.dispatchDragEvent', { type: 'dragEnter', x, y, data });
     await cdp.send('Input.dispatchDragEvent', { type: 'dragOver', x, y, data });
-    await expect(win.locator('.b-drop')).toContainText('Add to the library');
+    await expect(win.locator('.b-drop')).toContainText(says);
     await cdp.send('Input.dispatchDragEvent', { type: 'drop', x, y, data });
     await cdp.detach();
   }
@@ -546,6 +677,172 @@ test.describe('Flyability Inspector import', () => {
       await expect(win.getByTestId(`inspector-chamber-${String(k)}`)).toContainText(name);
     expect(await madeProjects(dataRoot)).toEqual(['mission-2']);
     await expect(win.getByTestId('crumb-project')).toContainText('Mission 2');
+  });
+
+  /** Two exports side by side, as two rooms of one job, and a folder that holds no export. */
+  async function twoRooms(name: string): Promise<{ a: string; b: string; other: string }> {
+    const base = join(scratch, name);
+    await rm(base, { recursive: true, force: true });
+    const a = join(base, 'Room A');
+    await cp(first.root, a, { recursive: true });
+    const b = await cloneAsSecond(first.root, join(base, 'Room B'));
+    const other = join(base, 'Site photos');
+    await mkdir(other, { recursive: true });
+    await writeFile(join(other, 'note.txt'), 'x');
+    return { a, b, other };
+  }
+
+  /**
+   * The one picker of several dropped folders: both rooms as spaces. `other`: the dropped folder
+   * without an export is named in the picker (on the Projects screen; in a project the import
+   * card reports what is not an export).
+   */
+  async function expectBothRooms(win: Page, other: boolean): Promise<void> {
+    await expect(win.getByTestId('inspector-list')).toBeVisible({ timeout: 60_000 });
+    await expect(win.getByTestId('inspector-picker')).toHaveCount(1);
+    await expect(win.getByTestId('inspector-summary')).toContainText('2 spaces');
+    for (const [k, name] of ['Room A', 'Room B'].entries()) {
+      const room = win.getByTestId(`inspector-chamber-${String(k)}`);
+      await expect(room.locator('.fly-chamber-name')).toHaveText(name);
+      await expect(win.getByTestId(`inspector-chamber-tick-${String(k)}`)).toBeChecked();
+      // each lists what will arrive for itself
+      await expect(room).toContainText('What will arrive');
+      await expect(room).toContainText('3 point clouds');
+    }
+    await expect(win.getByTestId('inspector-chamber-2')).toHaveCount(0);
+    if (other) {
+      // the folder without an export is not dropped in silence: it is named as left out
+      await expect(win.getByTestId('inspector-skipped')).toContainText('Skipped 1 other folder');
+      await win.getByTestId('inspector-skipped').locator('summary').click();
+      await expect(win.getByTestId('inspector-skipped')).toContainText('Site photos');
+    }
+    // no notice asks for a second drop
+    await expect(win.getByTestId('flyability-more')).toHaveCount(0);
+  }
+
+  test('several folders dropped on the Projects screen open one picker and import as spaces', async ({
+    dataRoot,
+    win,
+  }) => {
+    test.setTimeout(600_000);
+    const { a, b, other } = await twoRooms('Drop 1');
+    await dropOnLibrary(win, [a, b, other]);
+    await expectBothRooms(win, true);
+    // one project for the whole drop, not one per export
+    const made = await madeProjects(dataRoot);
+    expect(made).toHaveLength(1);
+    const dir = join(dataRoot.root, 'projects', made[0] ?? '');
+
+    await win.getByTestId('inspector-import').click();
+    await expect(win.getByTestId('inspector-list')).toBeHidden();
+    const cloudsIn = (m: ProjectManifest, id: string) =>
+      m.layers.filter((l) => l.kind === 'pointcloud' && l.space === id).length;
+    await expect
+      .poll(
+        async () => {
+          const m = await manifestOf(dir);
+          return (m.spaces ?? []).filter((s) => cloudsIn(m, s.id) > 0).length;
+        },
+        { timeout: 540_000 },
+      )
+      .toBe(2);
+    await jobsSettled(win);
+    // each room is a space under the name the picker showed, with its own findings
+    const m = await manifestOf(dir);
+    expect((m.spaces ?? []).map((s) => s.name).sort()).toEqual(['Room A', 'Room B']);
+    expect(await flyIssues(dir)).toHaveLength(6);
+    expect(await madeProjects(dataRoot)).toHaveLength(1);
+  });
+
+  test('several folders dropped into an open project open one picker', async ({ win }) => {
+    const { a, b } = await twoRooms('Drop 2');
+    await openTinyProject(win);
+    await watchReading(win);
+    await dropFolders(win, [a, b], 'Import into E2E tiny project');
+    await expectBothRooms(win, false);
+    expect(await readingSeen(win)).toEqual(['Reading the export...']);
+    // one room taken off: the other alone is still an import
+    await win.getByTestId('inspector-chamber-tick-0').uncheck();
+    await expect(win.getByTestId('inspector-import')).toBeEnabled();
+    await win.getByTestId('inspector-chamber-tick-1').uncheck();
+    await expect(win.getByTestId('inspector-import')).toBeDisabled();
+    await win.getByTestId('inspector-cancel').click();
+    await expect(win.getByTestId('inspector-picker')).toHaveCount(0);
+  });
+
+  test('an export without point clouds says its findings get no location check', async ({
+    app,
+    win,
+  }) => {
+    // the same export with every cloud file taken out; the flight lines are still there
+    const bare = join(scratch, 'bare');
+    await rm(bare, { recursive: true, force: true });
+    await cp(first.root, bare, { recursive: true });
+    for (const m of await readdir(join(bare, 'maps')))
+      for (const f of await readdir(join(bare, 'maps', m)))
+        if (/\.la[sz]$/i.test(f)) await rm(join(bare, 'maps', m, f));
+    await openTinyProject(win);
+    await answerFolder(app, bare);
+    await openPicker(win);
+    const row = win.getByTestId(`inspector-row-${first.inspection_id}`);
+    await expect(row).toContainText('No merged model in this export');
+    await expect(win.getByTestId(`inspector-nocloud-${first.inspection_id}`)).toHaveText(
+      'No point cloud: findings will have no location check',
+    );
+    expect((await arriveLines(win, first.inspection_id)).slice(0, 3)).toEqual([
+      '0 point clouds',
+      '2 flight lines',
+      '3 findings',
+    ]);
+    // it can still be imported: the flight lines and the findings come in
+    await expect(win.getByTestId('inspector-import')).toBeEnabled();
+    // the whole export has its clouds: no such line there
+    await win.getByTestId('inspector-cancel').click();
+    await answerFolder(app, first.root);
+    await openPicker(win);
+    await expect(win.getByTestId(`inspector-nocloud-${first.inspection_id}`)).toHaveCount(0);
+  });
+
+  test('a name the project already has is shown made distinct, and the space gets it', async ({
+    dataRoot,
+    app,
+    win,
+  }) => {
+    test.setTimeout(300_000);
+    // the project already holds a space of the inspection's name, from another inspection
+    const m0 = ProjectManifest.parse({
+      ...tinyManifest(),
+      layers: [],
+      spaces: [
+        {
+          id: 'fly-earlier',
+          name: SPACE_NAME.toUpperCase(),
+          crs: { local: 'flyability' },
+          origin: [0, 0, 0],
+          source: { kind: 'flyability', inspectionId: 'an-earlier-inspection' },
+        },
+      ],
+    });
+    await writeFile(join(dataRoot.projectDir, 'manifest.json'), JSON.stringify(m0, null, 2));
+    await openTinyProject(win);
+    await answerFolder(app, first.root);
+    await openPicker(win);
+    // the export's folder tells the two apart (its name is `one`)
+    const wanted = `${SPACE_NAME} (one)`;
+    const row = win.getByTestId(`inspector-row-${first.inspection_id}`);
+    await expect(row.locator('.fly-insp-name')).toHaveText(wanted);
+    await expect(win.getByTestId(`inspector-renamed-${first.inspection_id}`)).toHaveText(
+      `Will be named ${wanted}: this project already has a space of that name.`,
+    );
+    await win.getByTestId('inspector-import').click();
+    await expect(win.getByTestId('inspector-list')).toBeHidden();
+    await expect
+      .poll(async () => (await flyIssues(dataRoot.projectDir)).length, { timeout: 240_000 })
+      .toBe(3);
+    await jobsSettled(win);
+    const m = await manifestOf(dataRoot.projectDir);
+    const made = (m.spaces ?? []).find((s) => s.source?.inspectionId === first.inspection_id);
+    expect(made?.name).toBe(wanted);
   });
 });
 
