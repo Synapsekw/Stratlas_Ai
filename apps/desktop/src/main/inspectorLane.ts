@@ -6,8 +6,12 @@ type StartRequest = IpcRequest<'jobs:start'>;
 const ENDED: ReadonlySet<string> = new Set(['done', 'failed', 'cancelled', 'interrupted']);
 const PIPELINE = 'flyability.import';
 
-/** What became of a chamber that waited in the lane (sent to the window for the import card). */
+/**
+ * What became of a chamber that waited in the lane (sent to the window for the import card), and
+ * how many imports of a project the lane still holds (`line`, 29 Nov 2026).
+ */
 export type LaneNotice =
+  | { project: string; state: 'line'; left: number }
   | { project: string; src: string; inspections: string[]; state: 'started'; jobId: string }
   | {
       project: string;
@@ -59,6 +63,11 @@ function inspectionsOf(params: Record<string, unknown>): string[] {
  * pre-made chamber spaces that stayed empty are removed (`tidy`), except those of chambers still
  * waiting or running. The line lives in memory only: after a quit the app tidies the empty spaces
  * on start, and the chambers are imported again from Add data.
+ *
+ * The window is told how long each project's line is (`line`: its imports waiting, being started
+ * or running), whenever that number changes; 0 is sent once, when the last one has ended. So the
+ * window knows that an import which just ended was not the last, whoever started the others (a
+ * resume from Processing waits here too) and whether or not its import card is still open.
  */
 export function inspectorLane(deps: {
   /** The job runner's start (behind the `jobs:start` gates). */
@@ -78,6 +87,10 @@ export function inspectorLane(deps: {
   const waiting: Waiting[] = [];
   let running: (Waiting & { jobId: string }) | null = null;
   let starting = false;
+  /** The import whose start is under way: out of `waiting`, not `running` yet. */
+  let launching: Waiting | null = null;
+  /** What the window was last told is left of each project's line, by project folder. */
+  const told = new Map<string, { project: string; left: number }>();
   /** Inspections a drop holds while it makes their spaces ahead (`hold`), per project folder. */
   const held = new Map<string, Map<number, readonly string[]>>();
   let holdSeq = 0;
@@ -99,16 +112,50 @@ export function inspectorLane(deps: {
   };
 
   async function launch(w: Waiting): Promise<IpcResponse<'jobs:start'>> {
-    const r = await deps.start(w.req);
-    if (r.ok) running = ENDED.has(r.job.status) ? null : { ...w, jobId: r.job.id };
-    return r;
+    launching = w;
+    try {
+      const r = await deps.start(w.req);
+      if (r.ok) running = ENDED.has(r.job.status) ? null : { ...w, jobId: r.job.id };
+      return r;
+    } finally {
+      launching = null;
+    }
+  }
+
+  /** Everything in the line: waiting, being started, running. */
+  const inLine = (): Waiting[] => [
+    ...waiting,
+    ...(launching ? [launching] : []),
+    ...(running ? [running] : []),
+  ];
+
+  /** Tell the window each project's line length when it changed; 0 once, when its line ended. */
+  function announce(): void {
+    const now = new Map<string, { project: string; left: number }>();
+    for (const w of inLine()) {
+      if (w.project === '') continue;
+      const key = folderKey(w.project);
+      const entry = now.get(key) ?? { project: w.project, left: 0 };
+      entry.left += 1;
+      now.set(key, entry);
+    }
+    for (const [key, entry] of now) {
+      if (told.get(key)?.left === entry.left) continue;
+      told.set(key, entry);
+      deps.notify?.({ project: entry.project, state: 'line', left: entry.left });
+    }
+    for (const [key, entry] of [...told]) {
+      if (now.has(key)) continue;
+      told.delete(key);
+      deps.notify?.({ project: entry.project, state: 'line', left: 0 });
+    }
   }
 
   async function tidy(project: string): Promise<void> {
     if (!deps.tidy || project === '') return;
     const key = folderKey(project);
     const keep = new Set<string>();
-    for (const w of [...waiting, ...(running ? [running] : [])])
+    for (const w of inLine())
       if (folderKey(w.project) === key) for (const i of w.inspections) keep.add(i);
     for (const ids of held.get(key)?.values() ?? []) for (const i of ids) keep.add(i);
     // a chamber whose job can be resumed keeps its space and its name
@@ -187,6 +234,7 @@ export function inspectorLane(deps: {
       const w = entryOf(req);
       if (running !== null || starting || waiting.length > 0) {
         waiting.push(w);
+        announce();
         return { ok: true, queued: true };
       }
       starting = true;
@@ -198,6 +246,7 @@ export function inspectorLane(deps: {
         return await launch(w);
       } finally {
         starting = false;
+        announce();
       }
     },
     /**
@@ -210,6 +259,8 @@ export function inspectorLane(deps: {
       if (e.job.status === 'cancelled') drop(e.job.project, 'cancelled');
       await tidy(e.job.project);
       await next();
+      // after the next one started: the line never reads shorter than it is
+      announce();
     },
     /**
      * A drop is about to make spaces ahead for these inspections: no tidy removes them until the
@@ -244,10 +295,35 @@ export function inspectorLane(deps: {
       })();
       return startup;
     },
+    /**
+     * Inspector imports were removed from Processing: they can no longer be resumed, so the
+     * spaces made ahead for them that stayed empty go (each project once).
+     */
+    async forgotten(records: readonly Pick<JobRecord, 'pipeline' | 'project'>[]): Promise<void> {
+      const seen = new Set<string>();
+      for (const r of records) {
+        if (r.pipeline !== PIPELINE || seen.has(folderKey(r.project))) continue;
+        seen.add(folderKey(r.project));
+        await tidy(r.project);
+      }
+    },
+    /**
+     * The inspections of a project the lane holds: waiting, being started, running, or held by a
+     * drop that is making their spaces. Their spaces cannot be deleted meanwhile.
+     */
+    inspections(project: string): ReadonlySet<string> {
+      const key = folderKey(project);
+      const out = new Set<string>();
+      for (const w of inLine())
+        if (folderKey(w.project) === key) for (const i of w.inspections) out.add(i);
+      for (const ids of held.get(key)?.values() ?? []) for (const i of ids) out.add(i);
+      return out;
+    },
     /** The project was closed or deleted: its waiting chambers leave the line. */
     async cancelProject(project: string): Promise<number> {
       const n = drop(project, 'closed');
       await tidy(project);
+      announce();
       return n;
     },
     /** Waiting imports, oldest first (tests, the update gate). */

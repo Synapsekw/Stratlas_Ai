@@ -131,7 +131,7 @@ describe('inspectorLane', () => {
     await t.lane.start(req('C'));
     await t.lane.start(req('D', 'E:/q'));
     await t.lane.settled(ended('job-1', 'cancelled'));
-    expect(t.notices).toEqual([
+    expect(t.notices.filter((n) => n.state !== 'line')).toEqual([
       { project: 'E:/p', src: 'B', inspections: ['B'], state: 'dropped', reason: 'cancelled' },
       { project: 'E:/p', src: 'C', inspections: ['C'], state: 'dropped', reason: 'cancelled' },
       { project: 'E:/q', src: 'D', inspections: ['D'], state: 'started', jobId: 'job-2' },
@@ -148,7 +148,7 @@ describe('inspectorLane', () => {
     // the same folder written another way still matches (Windows paths)
     const other = process.platform === 'win32' ? 'e:\\p' : 'E:/p';
     await t.lane.cancelProject(other);
-    expect(t.notices).toEqual([
+    expect(t.notices.filter((n) => n.state !== 'line')).toEqual([
       { project: 'E:/p', src: 'B', inspections: ['B'], state: 'dropped', reason: 'closed' },
     ]);
     expect(t.lane.waiting()).toHaveLength(0);
@@ -191,6 +191,121 @@ describe('inspectorLane', () => {
       state: 'started',
       jobId: 'job-2',
     });
+  });
+
+  const lines = (notices: readonly LaneNotice[]) =>
+    notices.flatMap((n) => (n.state === 'line' ? [[n.project, n.left]] : []));
+
+  it('a resume that waits sends a line state', async () => {
+    const t = full();
+    await t.lane.start(req('A'));
+    expect(lines(t.notices)).toEqual([['E:/p', 1]]);
+    // a resume from Processing behind the running import: the window hears that two are left
+    expect(await t.lane.start({ resume: 'old' })).toEqual({ ok: true, queued: true });
+    expect(lines(t.notices)).toEqual([
+      ['E:/p', 1],
+      ['E:/p', 2],
+    ]);
+    // the first ends and the resume starts: one left, told after the resume started
+    await t.lane.settled(ended('job-1'));
+    expect(t.notices.slice(-2)).toEqual([
+      { project: 'E:/p', src: 'R', inspections: ['R'], state: 'started', jobId: 'job-2' },
+      { project: 'E:/p', state: 'line', left: 1 },
+    ]);
+  });
+
+  it('the line state reaches zero once', async () => {
+    const t = full();
+    await t.lane.start(req('A'));
+    await t.lane.start(req('B'));
+    await t.lane.start(req('C'));
+    await t.lane.settled(ended('job-1'));
+    await t.lane.settled(ended('job-2'));
+    await t.lane.settled(ended('job-3'));
+    // the same event again, and other jobs ending, say nothing more
+    await t.lane.settled(ended('job-3'));
+    await t.lane.settled(ended('elsewhere', 'failed'));
+    await t.lane.cancelProject('E:/p');
+    expect(lines(t.notices)).toEqual([
+      ['E:/p', 1],
+      ['E:/p', 2],
+      ['E:/p', 3],
+      ['E:/p', 2],
+      ['E:/p', 1],
+      ['E:/p', 0],
+    ]);
+    // a later import starts a new line
+    await t.lane.start(req('D'));
+    expect(lines(t.notices).slice(-1)).toEqual([['E:/p', 1]]);
+  });
+
+  it('each project has its own line', async () => {
+    const t = full();
+    await t.lane.start(req('A'));
+    await t.lane.start(req('B', 'E:/q'));
+    await t.lane.start(req('C', 'E:/q'));
+    // one project is closed: its waiting imports leave, the other project's line stays
+    await t.lane.cancelProject('E:/q');
+    expect(lines(t.notices)).toEqual([
+      ['E:/p', 1],
+      ['E:/q', 1],
+      ['E:/q', 2],
+      ['E:/q', 0],
+    ]);
+    t.failNext('no pack');
+    await t.lane.start(req('D', 'E:/r'));
+    await t.lane.settled(ended('job-1'));
+    // an import that waited and then could not start leaves the line like any other
+    expect(lines(t.notices).slice(4)).toEqual([
+      ['E:/r', 1],
+      ['E:/p', 0],
+      ['E:/r', 0],
+    ]);
+  });
+
+  it('a waiting import is never told as gone while it is being started', async () => {
+    const notices: LaneNotice[] = [];
+    const gate: { open?: () => void } = {};
+    let n = 0;
+    const lane = inspectorLane({
+      start: async () => {
+        n++;
+        // the second start hangs until the test lets it go
+        if (n === 2)
+          await new Promise<void>((r) => {
+            gate.open = r;
+          });
+        return { ok: true as const, job: job(`job-${String(n)}`, 'starting') };
+      },
+      busy: () => Promise.resolve(false),
+      notify: (x) => notices.push(x),
+    });
+    await lane.start(req('A'));
+    await lane.start(req('B'));
+    const moving = lane.settled(ended('job-1'));
+    await new Promise((r) => setTimeout(r, 0));
+    // B is neither waiting nor running at this moment; a closed project asks for the line now
+    await lane.cancelProject('E:/elsewhere');
+    expect(lines(notices).some(([, left]) => left === 0)).toBe(false);
+    gate.open?.();
+    await moving;
+    expect(lines(notices)).toEqual([
+      ['E:/p', 1],
+      ['E:/p', 2],
+      ['E:/p', 1],
+    ]);
+  });
+
+  it('says which inspections of a project are in the line', async () => {
+    const t = full();
+    await t.lane.start(req('A'));
+    await t.lane.start(req('B'));
+    await t.lane.start(req('C', 'E:/q'));
+    const release = await t.lane.hold('E:/p', ['H']);
+    expect([...t.lane.inspections('E:/p')].sort()).toEqual(['A', 'B', 'H']);
+    release();
+    expect([...t.lane.inspections('E:/q')]).toEqual(['C']);
+    expect([...t.lane.inspections('E:/none')]).toEqual([]);
   });
 });
 
@@ -260,6 +375,39 @@ describe('inspectorLane tidy', () => {
     await hold;
     expect(held).toBe(true);
     expect(t.tidied).toEqual([['E:/p', []]]);
+  });
+
+  it('a job removed from Processing lets its empty space go', async () => {
+    // while the failed job is listed it can be resumed, so its space is kept
+    let listed = ['R'];
+    const tidied: [string, string[]][] = [];
+    const notices: LaneNotice[] = [];
+    const l = inspectorLane({
+      start: () => Promise.resolve({ ok: true as const, job: job('job-1', 'starting') }),
+      busy: () => Promise.resolve(false),
+      notify: (n) => notices.push(n),
+      tidy: (project, keep) => {
+        tidied.push([project, [...keep].sort()]);
+        const gone = keep.has('R') ? [] : ['fly-r'];
+        return Promise.resolve({ removed: gone, changed: gone.length > 0 });
+      },
+      resumable: () => listed,
+    });
+    await l.cancelProject('E:/p');
+    expect(tidied).toEqual([['E:/p', ['R']]]);
+    expect(notices).toEqual([]);
+    // removed from Processing: it cannot be resumed any more
+    listed = [];
+    await l.forgotten([
+      { pipeline: 'flyability.import', project: 'E:/p' },
+      { pipeline: 'flyability.import', project: 'E:/p' },
+      { pipeline: 'pano.stitch', project: 'E:/q' },
+    ] as JobRecord[]);
+    expect(tidied).toEqual([
+      ['E:/p', ['R']],
+      ['E:/p', []],
+    ]);
+    expect(notices).toEqual([{ project: 'E:/p', state: 'tidied', removed: ['fly-r'] }]);
   });
 
   it('a tidy that changed the manifest tells the window', async () => {
