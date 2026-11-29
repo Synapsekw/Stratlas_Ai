@@ -598,6 +598,32 @@ describe('the crumb: Delete space', () => {
     ).toEqual(['1 dataset', '2 findings', '2 measurements']);
   });
 
+  it('Delete counts the flight videos of the space among its datasets, with their size', async () => {
+    // as main plans a space with a cloud and the copies of two flight videos (each a `video`
+    // layer of the space); the size is that of the space's folders, the copies included
+    const why = { filedUnder: 's-b' };
+    fakeMain({
+      planOf: () =>
+        Promise.resolve({
+          ...PLAN,
+          layers: [
+            { id: 'cloud', name: 'Cloud', kind: 'pointcloud', why },
+            { id: 's-b-aaaa-video', name: 'Flight #1 video', kind: 'video', why },
+            { id: 's-b-aaaa-thermal-video', name: 'Flight #1 thermal video', kind: 'video', why },
+          ],
+          files: ['imports/flyability/s-b', 'video/flyability/s-b'],
+          bytes: 3 * 1024 ** 3,
+        }),
+    });
+    onB();
+    pick('crumb-space-delete');
+    await settle();
+    expect(
+      [...(q('space-delete-lines')?.querySelectorAll('li') ?? [])].map((li) => li.textContent),
+    ).toEqual(['3 datasets', '2 findings', '1 measurement']);
+    expect(q('space-delete-space')?.textContent).toContain('3.0 GB');
+  });
+
   it('the dialog is described by the sentence and by the counts of what goes', async () => {
     fakeMain();
     onB();

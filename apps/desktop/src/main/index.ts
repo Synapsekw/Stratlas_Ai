@@ -98,7 +98,7 @@ import { convertMedia } from './convertMedia';
 import { rotateProjectPhoto } from './rotatePhoto';
 import { builderPipelineJobs } from './builderJobs';
 import { INSPECTOR_QUEUED, inspectorLane } from './inspectorLane';
-import { inspectorVideoLane } from './inspectorVideos';
+import { inspectorVideoLane, listedInspections } from './inspectorVideos';
 import { jobSpaceFiler, noteJobSpace } from './jobSpaces';
 import {
   listProjectWalks,
@@ -2459,7 +2459,13 @@ function registerIpc(): void {
   });
   handle('builder:remove', async (req) => {
     const refused = registry.package(req.projectId) ? null : await spaceInLine(req);
-    return refused !== null ? { ok: false, error: refused } : removeAnswer(req, removalDeps);
+    if (refused !== null) return { ok: false, error: refused };
+    const done = await removeAnswer(req, removalDeps);
+    // a deleted space's flight videos that still wait for their copy job are not prepared
+    const root = registry.root(req.projectId);
+    if (done.ok && (done.plan.spaces?.length ?? 0) > 0 && root !== undefined)
+      videoQueue.spacesLeft(root, listedInspections(done.manifest));
+    return done;
   });
   handle(
     'builder:renameSpace',

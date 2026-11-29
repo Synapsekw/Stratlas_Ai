@@ -24,6 +24,10 @@ holds a smaller copy of each, made in the background after the import.
   its state is written to the space's summary (``summary.videos.copies``): ``ready``,
   ``failed`` (ffmpeg could not make it), ``gone`` (the original is no longer where the export
   was) or ``space`` (not enough free room on the project's drive; the copy is refused).
+  A space a person deleted since the job began gets nothing: the project is asked before each
+  copy and again after it, and a copy made meanwhile is taken back (``discard``), so no file,
+  folder or layer of a deleted space comes back. The app refuses to delete a space while its
+  copies are being made; this holds for a job that started in between.
 
 ffmpeg is the pipeline pack's (``walk.ffmpeg.find_ffmpeg``), as for 360 video.
 """
@@ -406,9 +410,30 @@ def _spaces_of(manifest: dict[str, Any], inspections: list[str]) -> list[str]:
     return out
 
 
-def set_state(project: Path, sid: str, item: dict[str, Any], state: str, layer: bool) -> None:
+def space_listed(project: Path, sid: str) -> bool:
+    """Whether the project still lists the space: a person can delete it while its copies wait
+    or one is being made."""
+    with manifest_lock(project):
+        manifest = json.loads(safe_project_path(project, "manifest.json").read_text("utf-8"))
+    return any(isinstance(s, dict) and s.get("id") == sid for s in manifest.get("spaces") or [])
+
+
+def discard(project: Path, sid: str, item: dict[str, Any]) -> None:
+    """Take back what this job wrote for a space that was deleted meanwhile: the copy, half a
+    copy, the plan file, and the space's two folders when nothing else is in them. Nothing of a
+    deleted space comes back; what the removal moved to the project trash is not touched."""
+    for rel in (item["rel"], item["rel"] + ".part", plan_rel(sid)):
+        with contextlib.suppress(OSError, JobError):
+            safe_project_path(project, rel).unlink(missing_ok=True)
+    for rel in (f"video/flyability/{sid}", f"imports/flyability/{sid}"):
+        with contextlib.suppress(OSError, JobError):
+            safe_project_path(project, rel).rmdir()  # only an empty folder goes
+
+
+def set_state(project: Path, sid: str, item: dict[str, Any], state: str, layer: bool) -> bool:
     """Write a copy's state to the space's summary and, for a finished copy, its layer; under the
-    manifest lock, one write. A layer that is there keeps its name, visibility and date."""
+    manifest lock, one write. A layer that is there keeps its name, visibility and date. False
+    when the project no longer lists the space: nothing was written."""
     with manifest_lock(project):
         mpath = safe_project_path(project, "manifest.json")
         manifest = json.loads(mpath.read_text("utf-8"))
@@ -416,7 +441,7 @@ def set_state(project: Path, sid: str, item: dict[str, Any], state: str, layer: 
             (s for s in manifest.get("spaces") or [] if isinstance(s, dict) and s.get("id") == sid), None
         )
         if space is None:
-            return  # the space was deleted meanwhile: nothing to say
+            return False  # the space was deleted meanwhile: nothing to say
         summary = (space.get("source") or {}).get("summary")
         videos = summary.get("videos") if isinstance(summary, dict) else None
         if isinstance(videos, dict):
@@ -439,6 +464,7 @@ def set_state(project: Path, sid: str, item: dict[str, Any], state: str, layer: 
                 keep = {k: layers[at][k] for k in ("name", "visible", "capture") if k in layers[at]}
                 layers[at] = {**new, **keep}
         atomic_write_json(mpath, manifest, indent=2)
+    return True
 
 
 def _last_line(lines: list[str]) -> str:
@@ -566,6 +592,7 @@ class FlyabilityVideos:
             exe = ff.find_ffmpeg()
             total = sum(max(1, int(i.get("bytes") or 0)) for _, i in todo)
             before = 0
+            deleted: set[str] = set()
             for n, (sid, item) in enumerate(todo):
                 ctx.check()
                 weight = max(1, int(item.get("bytes") or 0))
@@ -573,6 +600,11 @@ class FlyabilityVideos:
                 before += weight
                 live = {"detail": {"label": item["name"], "done": n, "total": len(todo), "unit": "videos"}}
                 ctx.progress(span[0], item["name"], live=live)
+                # the space was deleted since the job began (its files are in the project trash):
+                # nothing is made for it, and nothing of it is written back
+                if sid in deleted or not space_listed(ctx.project, sid):
+                    deleted.add(sid)
+                    continue
                 if copy_done(ctx.project, root, item):
                     state, done = "ready", item["done"]
                 elif exe is None:
@@ -580,7 +612,11 @@ class FlyabilityVideos:
                     state, done = "failed", None
                 else:
                     state, done = make_copy(ctx, exe, root, item, span, live)
-                counts[state] += 1
+                # deleted while the copy was made: the copy goes, the plan is not written again
+                if not space_listed(ctx.project, sid):
+                    deleted.add(sid)
+                    discard(ctx.project, sid, item)
+                    continue
                 # the plan first: a copy the plan records is done, also when the app closes now
                 items = read_plan(ctx.project, sid)
                 for other in items:
@@ -589,9 +625,19 @@ class FlyabilityVideos:
                         if done is not None:
                             other["done"] = done
                 write_plan(ctx.project, sid, items)
-                set_state(ctx.project, sid, item, state, layer=state == "ready")
+                if not set_state(ctx.project, sid, item, state, layer=state == "ready"):
+                    deleted.add(sid)
+                    discard(ctx.project, sid, item)
+                    continue
+                counts[state] += 1
                 if state == "ready":
                     ctx.artifact(item["rel"])
+            if deleted:
+                ctx.log(
+                    f"{len(deleted)} of the spaces were deleted while their flight videos were prepared; "
+                    "no copy was kept for them.",
+                    "warn",
+                )
             ctx.progress(
                 1.0, live={"detail": {"label": "Flight videos", "done": len(todo), "total": len(todo)}}
             )

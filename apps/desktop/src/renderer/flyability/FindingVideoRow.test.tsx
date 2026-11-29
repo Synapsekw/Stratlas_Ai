@@ -256,4 +256,24 @@ describe('the copies of the flight videos', () => {
     expect(await retryVideos(space)).toBe(false);
     expect(h.start).not.toHaveBeenCalled();
   });
+
+  it('Prepare the videos works the same after the space was renamed', async () => {
+    const m = manifest('waiting', false);
+    const renamed = {
+      ...m,
+      spaces: (m.spaces ?? []).map((sp) => ({ ...sp, name: 'North tank' })),
+    };
+    workspace.getState().openProject({ id: 'p1', root: ROOT, manifest: renamed });
+    const space = workspace.getState().project?.manifest.spaces?.[0];
+    if (space?.name !== 'North tank') throw new Error('fixture');
+    // the jobs name the inspection, never the space's name
+    h.jobs = [job({ status: 'cancelled' })];
+    h.start.mockClear();
+    expect(await retryVideos(space)).toBe(true);
+    expect(h.start).toHaveBeenCalledWith({
+      pipeline: 'flyability.videos',
+      project: ROOT,
+      params: { src: 'D:/export', inspections: ['insp-a'] },
+    });
+  });
 });

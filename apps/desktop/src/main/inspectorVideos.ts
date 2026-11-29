@@ -33,6 +33,17 @@ export function filmedInspections(params: Record<string, unknown>): string[] {
   });
 }
 
+/** The inspections the listed spaces of a project were made for. */
+export function listedInspections(m: {
+  spaces?: readonly { source?: { kind: string; inspectionId: string } | undefined }[] | undefined;
+}): Set<string> {
+  return new Set(
+    (m.spaces ?? []).flatMap((s) =>
+      s.source?.kind === 'flyability' ? [s.source.inspectionId] : [],
+    ),
+  );
+}
+
 export interface VideoLaneDeps {
   start: (req: StartRequest) => Promise<IpcResponse<'jobs:start'>>;
   log: (line: string) => void;
@@ -123,6 +134,25 @@ export function inspectorVideoLane(deps: VideoLaneDeps) {
       for (const r of newest.values())
         if (r.status === 'interrupted') waiting.push({ project: r.project, resume: r.id });
       await next();
+    },
+    /**
+     * A space of `project` was deleted and `listed` are the inspections its spaces are still made
+     * for: the videos of any other inspection that wait here are not prepared (a copy job that
+     * runs refuses the removal instead, in the removal plan). Answers how many were left out. A
+     * job that waits to go on after the app closed is not narrowed: it reads the project's spaces
+     * when it starts, and makes nothing for a space that is gone.
+     */
+    spacesLeft(project: string, listed: ReadonlySet<string>): number {
+      let dropped = 0;
+      for (let i = waiting.length - 1; i >= 0; i--) {
+        const w = waiting[i];
+        if (!w || 'resume' in w || folderKey(w.project) !== folderKey(project)) continue;
+        const kept = w.inspections.filter((id) => listed.has(id));
+        dropped += w.inspections.length - kept.length;
+        if (kept.length === 0) waiting.splice(i, 1);
+        else w.inspections = kept;
+      }
+      return dropped;
     },
     /** For tests: what waits and what runs. */
     state: () => ({ waiting: waiting.map((w) => ({ ...w })), running }),

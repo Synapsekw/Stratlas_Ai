@@ -1,6 +1,6 @@
 import type { IpcRequest, JobEvent, JobRecord } from '@aio/schema';
 import { describe, expect, it } from 'vitest';
-import { filmedInspections, inspectorVideoLane } from './inspectorVideos';
+import { filmedInspections, inspectorVideoLane, listedInspections } from './inspectorVideos';
 
 type Start = IpcRequest<'jobs:start'>;
 
@@ -125,6 +125,41 @@ describe('the flight videos of an Inspector import', () => {
       record({ id: 'j9', status: 'interrupted' }),
     ]);
     expect(started).toEqual([{ resume: 'v2' }]);
+  });
+
+  it('the videos of a deleted space that still wait are not prepared', async () => {
+    const { l, started } = lane();
+    await l.settled(ended({ id: 'j1' }));
+    await l.settled(
+      ended({ id: 'j2', params: { src: 'D:/export', inspections: [{ id: 'i2' }, { id: 'i3' }] } }),
+    );
+    await l.settled(ended({ id: 'j3', params: { src: 'D:/other', inspections: [{ id: 'i4' }] } }));
+    await l.settled(ended({ id: 'j4', project: 'C:/projects/other' }));
+    // the spaces of i3 and i4 were deleted: the project still lists the spaces of i1 and i2
+    // (the folder is told apart as the job index does, whatever its case and slashes)
+    expect(l.spacesLeft('c:\\projects\\TANK', new Set(['i1', 'i2']))).toBe(2);
+    expect(l.state().waiting).toEqual([
+      { project: 'C:/projects/tank', src: 'D:/export', inspections: ['i2'] },
+      // another project's line is not touched
+      { project: 'C:/projects/other', src: 'D:/export', inspections: ['i1'] },
+    ]);
+    expect(l.spacesLeft('C:/projects/tank', new Set(['i1', 'i2']))).toBe(0);
+    await l.settled(ended({ id: 'v1', pipeline: 'flyability.videos', status: 'done' }));
+    expect(started[1]).toMatchObject({ params: { src: 'D:/export', inspections: ['i2'] } });
+  });
+
+  it('names the inspections the listed spaces of a project were made for', () => {
+    expect(
+      listedInspections({
+        spaces: [
+          { source: { kind: 'flyability', inspectionId: 'i1' } },
+          { source: undefined },
+          {},
+          { source: { kind: 'flyability', inspectionId: 'i2' } },
+        ],
+      }),
+    ).toEqual(new Set(['i1', 'i2']));
+    expect(listedInspections({})).toEqual(new Set());
   });
 
   it('reads the inspections of an import whose videos are brought', () => {

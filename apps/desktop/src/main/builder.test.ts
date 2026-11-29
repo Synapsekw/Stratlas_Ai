@@ -1053,6 +1053,47 @@ describe('spaces', () => {
     expect(await names(t.dir)).toEqual(['Tank 1', 'north tank']);
   });
 
+  it('a rename changes the name only: the flight videos of the space stay as they are', async () => {
+    const t = await twoSpaces();
+    // the space with a copied flight video (`flyability.videos`): its layer and its plan file
+    const file = join(t.dir, 'manifest.json');
+    const m = JSON.parse(await readFile(file, 'utf8')) as { layers: unknown[] };
+    m.layers.push({
+      kind: 'video',
+      id: 'fly-2-aaaaaaaa-video',
+      name: 'Flight #1 video',
+      visible: true,
+      src: { path: 'video/flyability/fly-2/aaaaaaaa.mp4' },
+      flight: {
+        src: { path: 'imports/flyability/fly-2/poses/aaaaaaaa.flight.json' },
+        startUtcMs: 0,
+      },
+      lens: { model: 'ftheta', hfovDeg: 114, aspect: 1.7778 },
+      offsetMs: 0,
+      space: 'fly-2',
+    });
+    await writeFile(file, JSON.stringify(m));
+    const plan = join(t.dir, 'imports', 'flyability', 'fly-2', 'videos.json');
+    await mkdir(join(plan, '..'), { recursive: true });
+    await writeFile(plan, '{"schema":"aio.flyability-videos/1","items":[]}');
+    const read = async () =>
+      JSON.parse(await readFile(file, 'utf8')) as { spaces: { id: string; name: string }[] };
+    const before = await read();
+    const r = await builderRenameSpace(
+      { projectId: t.projectId, spaceId: 'fly-2', name: 'North tank' },
+      t.registry,
+    );
+    expect(r.ok).toBe(true);
+    const after = await read();
+    // the same ids, the same layers, the same source: only the one name differs
+    expect(after).toEqual({
+      ...before,
+      spaces: before.spaces.map((sp) => (sp.id === 'fly-2' ? { ...sp, name: 'North tank' } : sp)),
+    });
+    expect(JSON.stringify(after)).toContain('"space":"fly-2"');
+    expect(await readFile(plan, 'utf8')).toBe('{"schema":"aio.flyability-videos/1","items":[]}');
+  });
+
   it("takes the project's own name while something lies outside the spaces", async () => {
     // sampleManifest has layers that name no space, so the crumb lists "Outside the spaces";
     // that entry is never shown under the project's name, so the name is free (as at an import)

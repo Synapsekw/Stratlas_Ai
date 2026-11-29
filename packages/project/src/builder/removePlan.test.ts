@@ -465,10 +465,9 @@ describe('removing a space', () => {
     expect(p.spaces).toEqual([{ id: 'fly-1', name: 'Tank 1' }]);
     expect(ids(p.layers)).toEqual(['cloud-1', 'finds-1']);
     expect(p.layers.every((l) => JSON.stringify(l.why) === '{"filedUnder":"fly-1"}')).toBe(true);
-    expect([...p.files].sort()).toEqual([
-      'imports/flyability/fly-1/cloud-1.copc.laz',
-      'imports/flyability/fly-1/photos/a.jpg',
-    ]);
+    // the space's folder whole, with the cloud and the finding picture in it
+    expect(p.files).toEqual(['imports/flyability/fly-1']);
+    expect(p.bytes).toBe(2);
     // both findings of the space, also the one whose layer went earlier; the measurement made in it
     expect(p.touches).toEqual({ issues: 2, walkPins: 0, measurements: 1 });
   });
@@ -534,6 +533,113 @@ describe('removing a space', () => {
           jobs: [job({ inspections: [{ id: 'insp-1' }] }, 'failed')],
         })
       ).refused,
+    ).toBeUndefined();
+  });
+
+  /**
+   * What the flight videos add to space one (`flyability.videos`): the copy of flight `aaaa` with
+   * its `video` layer, a thermal copy that has no layer, half a copy, the plan file, and the rest
+   * an import keeps beside it (the clouds record, the pose file of a video without a layer yet).
+   */
+  const video = (id: string, sp: string, file: string, pose: string): Layer => ({
+    kind: 'video',
+    id,
+    name: id,
+    visible: true,
+    src: { path: `video/flyability/${sp}/${file}` },
+    flight: { src: { path: `imports/flyability/${sp}/poses/${pose}` }, startUtcMs: 0 },
+    lens: { model: 'ftheta', hfovDeg: 114, aspect: 1.7778 },
+    offsetMs: 0,
+    space: sp,
+  });
+  const withVideos = async () => {
+    await twoSpaces();
+    await addLayers(
+      video('fly-1-aaaa-video', 'fly-1', 'aaaa.mp4', 'aaaa.flight.json'),
+      video('fly-2-cccc-video', 'fly-2', 'cccc.mp4', 'cccc.flight.json'),
+    );
+    for (const f of [
+      'video/flyability/fly-1/aaaa.mp4',
+      'video/flyability/fly-1/aaaa-thermal.mp4',
+      'video/flyability/fly-1/bbbb.mp4.part',
+      'imports/flyability/fly-1/videos.json',
+      'imports/flyability/fly-1/clouds.json',
+      'imports/flyability/fly-1/poses/aaaa.flight.json',
+      'imports/flyability/fly-1/poses/bbbb.video.flight.json',
+      'video/flyability/fly-2/cccc.mp4',
+      'imports/flyability/fly-2/videos.json',
+      'imports/flyability/fly-2/poses/cccc.flight.json',
+    ])
+      await put(f);
+  };
+
+  it('a space goes with its flight videos: the copies, the plan file and the video layers', async () => {
+    await withVideos();
+    const p = await planRemoval(root, [{ space: 'fly-1' }]);
+    expect(p.refused).toBeUndefined();
+    expect(ids(p.layers)).toEqual(['cloud-1', 'finds-1', 'fly-1-aaaa-video']);
+    // both folders whole: nothing of the space stays behind, nothing of the other space goes
+    expect([...p.files].sort()).toEqual(['imports/flyability/fly-1', 'video/flyability/fly-1']);
+    // the nine files of space one, one byte each
+    expect(p.bytes).toBe(9);
+  });
+
+  it("a file in the space's folders that a kept dataset uses stays, the rest goes", async () => {
+    await withVideos();
+    // datasets outside the spaces that read a file from the folders of space one
+    await addLayers(
+      {
+        kind: 'pointcloud',
+        id: 'kept-cloud',
+        name: 'kept-cloud',
+        visible: true,
+        src: { path: 'imports/flyability/fly-1/kept.copc.laz' },
+        format: 'copc',
+      },
+      { ...video('kept-video', 'fly-1', 'kept.mp4', 'kept.flight.json'), space: undefined },
+    );
+    await put('imports/flyability/fly-1/kept.copc.laz');
+    await put('imports/flyability/fly-1/poses/kept.flight.json');
+    await put('video/flyability/fly-1/kept.mp4');
+    const p = await planRemoval(root, [{ space: 'fly-1' }]);
+    expect(p.refused).toBeUndefined();
+    expect([...p.files].sort()).toEqual([
+      'imports/flyability/fly-1/cloud-1.copc.laz',
+      'imports/flyability/fly-1/clouds.json',
+      'imports/flyability/fly-1/photos',
+      'imports/flyability/fly-1/poses/aaaa.flight.json',
+      'imports/flyability/fly-1/poses/bbbb.video.flight.json',
+      'imports/flyability/fly-1/videos.json',
+      'video/flyability/fly-1/aaaa-thermal.mp4',
+      'video/flyability/fly-1/aaaa.mp4',
+      'video/flyability/fly-1/bbbb.mp4.part',
+    ]);
+  });
+
+  it('refuses while the flight videos of the space are being prepared', async () => {
+    await withVideos();
+    const job = (inspections: string[], status = 'running') => ({
+      id: 'v1',
+      pipeline: 'flyability.videos',
+      status,
+      params: { src: 'D:/export', inspections },
+    });
+    for (const status of ['starting', 'running', 'cancelling']) {
+      const p = await planRemoval(root, [{ space: 'fly-1' }], {
+        jobs: [job(['insp-2', 'insp-1'], status)],
+      });
+      expect(p.refused).toBe(
+        'Preparing the flight videos of "Tank 1" is still running. Cancel it first.',
+      );
+    }
+    // the videos of another space, or a copy job that has ended, do not stand in the way
+    for (const j of [job(['insp-2']), job(['insp-1'], 'done'), job(['insp-1'], 'interrupted')])
+      expect(
+        (await planRemoval(root, [{ space: 'fly-1' }], { jobs: [j] })).refused,
+      ).toBeUndefined();
+    // a single dataset of the space is not held by the copy job, unless the job names it
+    expect(
+      (await planRemoval(root, [{ layer: 'cloud-1' }], { jobs: [job(['insp-1'])] })).refused,
     ).toBeUndefined();
   });
 });

@@ -11,7 +11,7 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readManifestFile, writeManifestFile } from './manifestFile';
 import { MANIFEST_BEFORE, removeItems, stuckMessage } from './remove';
@@ -506,6 +506,46 @@ describe('removing a space', () => {
       JSON.parse(await readFile(at('.trash', entry, 'removed.json'), 'utf8')),
     );
     expect(rec.targets).toEqual([{ space: 'fly-1' }]);
+  });
+
+  it('takes the flight videos of the space: the copies, the plan file and the video layers', async () => {
+    await twoSpaces();
+    const m = await readManifestFile(root);
+    const video = (sp: string) => ({
+      kind: 'video' as const,
+      id: `${sp}-aaaa-video`,
+      name: 'Flight #1 video',
+      visible: true,
+      src: { path: `video/flyability/${sp}/aaaa.mp4` },
+      flight: { src: { path: `imports/flyability/${sp}/poses/aaaa.flight.json` }, startUtcMs: 0 },
+      lens: { model: 'ftheta' as const, hfovDeg: 114, aspect: 1.7778 },
+      offsetMs: 0,
+      space: sp,
+    });
+    await writeManifestFile(root, { ...m, layers: [...m.layers, video('fly-1'), video('fly-2')] });
+    const files = (sp: string) => [
+      ['video', 'flyability', sp, 'aaaa.mp4'],
+      // a copy no layer names yet, and half a copy
+      ['video', 'flyability', sp, 'aaaa-thermal.mp4'],
+      ['video', 'flyability', sp, 'bbbb.mp4.part'],
+      ['imports', 'flyability', sp, 'videos.json'],
+      ['imports', 'flyability', sp, 'clouds.json'],
+      ['imports', 'flyability', sp, 'poses', 'aaaa.flight.json'],
+    ];
+    for (const f of [...files('fly-1'), ...files('fly-2')]) {
+      await mkdir(dirname(at(...f)), { recursive: true });
+      await writeFile(at(...f), 'x');
+    }
+    const r = await removeItems(root, [{ space: 'fly-1' }], () => NOW);
+    expect(r.manifest.layers.map((l) => l.id).filter((id) => id.endsWith('-video'))).toEqual([
+      'fly-2-aaaa-video',
+    ]);
+    // nothing of space one is left in the project; all of it is in the trash entry
+    expect(await exists(at('video', 'flyability', 'fly-1'))).toBe(false);
+    expect(await exists(at('imports', 'flyability', 'fly-1'))).toBe(false);
+    const entry = r.trash ?? '';
+    for (const f of files('fly-1')) expect(await exists(at('.trash', entry, ...f))).toBe(true);
+    for (const f of files('fly-2')) expect(await exists(at(...f))).toBe(true);
   });
 
   it('an empty space leaves the manifest and nothing in the trash', async () => {

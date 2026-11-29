@@ -404,3 +404,114 @@ def test_a_ready_copy_stands_when_the_export_is_out_of_reach(tmp_path, filmed, t
     assert _copies(root, syn, "v2")[0]["status"] == "done"
     assert _states(root) == {"main": "ready", "thermal": "ready"}
     assert len(_video_layers(root)) == 2
+
+
+# ------------------------------------------------- a space that is deleted or renamed (seam A)
+
+
+def _fake_copies(monkeypatch, root: Path, during=None) -> list[str]:
+    """Copies without ffmpeg: ``make_copy`` writes ten bytes where the copy goes, after ``during``
+    ran (what happens in the project while a real copy is being encoded). Answers the layers a
+    copy was made for, in order."""
+    made: list[str] = []
+
+    def fake(ctx, exe, src, item, span, live):
+        made.append(item["layer"])
+        if during is not None:
+            during()
+        out = root / item["rel"]
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(b"0123456789")
+        return "ready", {
+            "source": fv._signature([src / f for f in item["files"]]),
+            "bytes": 10,
+            "encoder": "x",
+        }
+
+    monkeypatch.setattr(ff, "find_ffmpeg", lambda: "ffmpeg")
+    monkeypatch.setattr(fv, "make_copy", fake)
+    return made
+
+
+def _delete_space(root: Path, sid: str) -> None:
+    """What the app's Delete space leaves: the space and its layers out of the manifest, and its
+    two folders moved out of the project."""
+    manifest = _manifest(root)
+    manifest["spaces"] = [s for s in manifest["spaces"] if s["id"] != sid]
+    manifest["layers"] = [x for x in manifest["layers"] if x.get("space") != sid]
+    (root / "manifest.json").write_text(json.dumps(manifest), "utf-8")
+    for folder in (root / "imports/flyability" / sid, root / "video/flyability" / sid):
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def _nothing_of(root: Path, sid: str) -> None:
+    assert not (root / "video/flyability" / sid).exists()
+    assert not (root / "imports/flyability" / sid).exists()
+    manifest = _manifest(root)
+    assert manifest["spaces"] == []
+    assert [x["id"] for x in manifest["layers"] if x.get("space") == sid or x["kind"] == "video"] == []
+
+
+def test_a_copy_that_ends_after_its_space_was_deleted_brings_nothing_back(tmp_path, unfilmed, monkeypatch):
+    root = _project(tmp_path)
+    sid = _import(root, unfilmed)["register"]["spaces"][0]["id"]
+    made = _fake_copies(monkeypatch, root, during=lambda: _delete_space(root, sid))
+    result, lines = _copies(root, unfilmed)
+    assert result["status"] == "done", result
+    assert len(made) == 1
+    # no copy, no folder, no plan file and no layer of the deleted space came back
+    _nothing_of(root, sid)
+    assert result["outputs"]["copies"]["copies"]["ready"] == 0
+
+
+@needs_ffmpeg
+def test_no_further_copy_is_made_for_a_space_deleted_meanwhile(tmp_path, filmed, monkeypatch):
+    root = _project(tmp_path)
+    sid = _import(root, filmed)["register"]["spaces"][0]["id"]
+    assert len(fv.read_plan(root, sid)) == 2
+    made = _fake_copies(monkeypatch, root, during=lambda: _delete_space(root, sid))
+    result, _ = _copies(root, filmed)
+    assert result["status"] == "done", result
+    assert len(made) == 1, "the second video of the deleted space was still copied"
+    _nothing_of(root, sid)
+
+
+def test_a_copy_job_that_starts_after_its_space_was_deleted_makes_nothing(tmp_path, unfilmed, monkeypatch):
+    # a job that waited in the line, or one that goes on after the app closed
+    root = _project(tmp_path)
+    sid = _import(root, unfilmed)["register"]["spaces"][0]["id"]
+    made = _fake_copies(monkeypatch, root)
+    _delete_space(root, sid)
+    result, _ = _copies(root, unfilmed)
+    assert result["status"] == "done", result
+    assert made == []
+    _nothing_of(root, sid)
+
+
+def test_a_renamed_space_keeps_its_videos(tmp_path, unfilmed, monkeypatch):
+    root = _project(tmp_path)
+    sid = _import(root, unfilmed)["register"]["spaces"][0]["id"]
+    # Rename space: the name changes, nothing else
+    manifest = _manifest(root)
+    manifest["spaces"][0]["name"] = "North tank"
+    (root / "manifest.json").write_text(json.dumps(manifest), "utf-8")
+    made = _fake_copies(monkeypatch, root)
+    # "Prepare the videos" names the inspection, never the space's name
+    assert _copies(root, unfilmed)[0]["status"] == "done"
+    item = fv.read_plan(root, sid)[0]
+    assert made == [item["layer"]] and "done" in item
+    assert _space(root)["name"] == "North tank" and _space(root)["id"] == sid
+    assert _states(root) == {"main": "ready"}
+    (layer,) = _video_layers(root)
+    assert (layer["id"], layer["space"]) == (item["layer"], sid)
+    assert layer["src"]["path"] == f"video/flyability/{sid}/{unfilmed.flight_ids[0][:8]}.mp4"
+    assert (root / layer["src"]["path"]).is_file()
+    # a finding of the flight still names that layer
+    named = {i["external"]["video"]["layer"] for i in _issues(root) if "video" in i.get("external", {})}
+    assert named <= {item["layer"]}
+    # the import again finds the renamed space by its inspection: the copy stands, the name stays
+    again = _import(root, unfilmed, "j2")["register"]["spaces"][0]["id"]
+    assert again == sid and _space(root)["name"] == "North tank"
+    assert _states(root) == {"main": "ready"} and len(_video_layers(root)) == 1
+    assert _copies(root, unfilmed, "v2")[0]["status"] == "done"
+    assert made == [item["layer"]], "a finished copy was made again after the rename"

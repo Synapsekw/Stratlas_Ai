@@ -34,7 +34,8 @@ import { walkFolder, walkIdOfRecord } from './walkPaths';
  * `detections/*.json`, `issues.json`, `volumes.json`, `survey/qa/` and `survey/measurements.json`.
  * The set grows to a fixed point; issues, walk pins and measurements are kept and only counted.
  * A space is the exception (29 Nov 2026): it goes with everything in it, so the findings and the
- * saved measurements of a removed space go too (`planRemovalDetailed` names them).
+ * saved measurements of a removed space go too (`planRemovalDetailed` names them), and so do the
+ * two folders an Inspector import and its flight videos keep for it (`SPACE_FOLDERS`).
  * Pure data: the dialog shows it and `removeItems` plans again from disk before it moves anything.
  */
 
@@ -71,6 +72,15 @@ const JOB_WORDS: Readonly<Record<string, string>> = {
   'change.surface': 'Comparing the surfaces',
 };
 const INSPECTOR_IMPORT = 'flyability.import';
+/** The copies of an Inspector import's flight videos; `params.inspections` are plain ids. */
+const INSPECTOR_VIDEOS = 'flyability.videos';
+/**
+ * What an Inspector import keeps per space, by the space's id: `imports/flyability/<space>/` (the
+ * clouds record, the pose files, the finding pictures and `videos.json`, the plan of the flight
+ * videos) and `video/flyability/<space>/` (the smaller copies, also one no layer names yet and
+ * half a copy). A removed space takes both whole, save a file a kept dataset still reads.
+ */
+export const SPACE_FOLDERS: readonly string[] = ['imports/flyability', 'video/flyability'];
 /** Never moved, whatever names them. */
 const NEVER = ['manifest.json', TRASH_DIR, 'assets', 'journal'];
 
@@ -372,6 +382,23 @@ async function leadsOutside(root: string, realRoot: string, rel: string): Promis
   return r === '' || r.startsWith('..') || isAbsolute(r);
 }
 
+/**
+ * `rel` whole when no kept path lies in it, else what is in it that no kept path names (a link is
+ * never walked into).
+ */
+async function unkept(root: string, rel: string, kept: readonly string[]): Promise<string[]> {
+  if (!kept.some((k) => overlaps(rel, k))) return [rel];
+  const folder = await lstat(abs(root, rel)).then(
+    (s) => s.isDirectory(),
+    () => false,
+  );
+  if (!folder) return [];
+  const out: string[] = [];
+  for (const n of await names(abs(root, rel)))
+    out.push(...(await unkept(root, `${rel}/${n}`, kept)));
+  return out;
+}
+
 /** What a removed space takes out of the project's record files, by id. */
 export interface RemovedRecords {
   /** Issues of a removed space (`issues.json`). */
@@ -527,6 +554,18 @@ export async function planRemovalDetailed(
       if (hit)
         return refuse(`The Inspector import into "${hit.name}" is still running. Cancel it first.`);
     }
+    // the copies of a space's flight videos are still being made: the job would write the copy,
+    // its layer and the plan file back
+    if (j.pipeline === INSPECTOR_VIDEOS && spaces.size > 0) {
+      const reads = new Set(asStrings(j.params.inspections));
+      const hit = [...spaces.values()].find(
+        (s) => s.source?.kind === 'flyability' && reads.has(s.source.inspectionId),
+      );
+      if (hit)
+        return refuse(
+          `Preparing the flight videos of "${hit.name}" is still running. Cancel it first.`,
+        );
+    }
     const words = JOB_WORDS[j.pipeline] ?? `The ${j.pipeline} job`;
     const run = str(j.params.run);
     if (run !== undefined && runIds.has(run))
@@ -578,6 +617,12 @@ export async function planRemovalDetailed(
   const candidates = new Set<string>();
   for (const id of runIds) candidates.add(`${PHOTO_DIR}/${id}`);
   for (const l of removed) for (const p of ownedPaths(l)) candidates.add(p);
+  // a space's own folders, with what no layer names (the plan of its flight videos, a copy
+  // without a layer yet); never a space id that is not one plain folder name
+  for (const id of spaces.keys())
+    if (!id.includes('/') && !id.includes('\\') && id !== '.' && id !== '..')
+      for (const base of SPACE_FOLDERS)
+        for (const p of await unkept(root, `${base}/${id}`, kept)) candidates.add(p);
   for (const t of tilesets) {
     const folder = `${TILES_DIR}/${t.id}`;
     candidates.add(

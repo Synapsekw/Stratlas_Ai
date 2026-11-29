@@ -100,6 +100,24 @@ describe('a finding in its flight video', () => {
     expect(clockAt(at.layer, at.t)).toBe(1_732_600_030_000 - 29_000 + 39_000);
   });
 
+  it('a renamed space changes nothing: the layer, the copies and the moment go by id', () => {
+    const rename = (m: ProjectManifest): ProjectManifest => ({
+      ...m,
+      spaces: (m.spaces ?? []).map((sp) => ({ ...sp, name: 'North tank' })),
+    });
+    for (const [state, withLayer, copying] of [
+      ['ready', true, false],
+      ['waiting', false, true],
+      ['waiting', false, false],
+      ['failed', false, false],
+    ] as const) {
+      const m = manifest(state, withLayer);
+      expect(rename(m).spaces?.[0]?.name).not.toBe(m.spaces?.[0]?.name);
+      for (const f of [finding({ layer: LAYER, t: 39 }), finding(null)])
+        expect(videoMoment(rename(m), f, copying)).toEqual(videoMoment(m, f, copying));
+    }
+  });
+
   it('says the copy is being prepared while a copy job is at work, and stopped while none is', () => {
     const m = manifest('waiting', false);
     expect(videoMoment(m, finding({ layer: LAYER, t: 39 }), true)).toEqual({ state: 'preparing' });
