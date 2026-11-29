@@ -32,7 +32,7 @@ Start in a **Confined space inspection** project (see [Create a project](08-buil
 
 ### Which folder to pick
 
-Pick the top folder of the export: the one that holds `flights`, `inspections`, `maps`, `pois` and `snapshots`.
+Pick the top folder of the export: the one that holds `assets`, `flights`, `inspections`, `maps`, `orgs`, `pois` and `snapshots`.
 
 - **A folder inside an export** works too, for example `inspections` or the folder of one flight. {product} reads the export around it, and the picker says so: "Read the export in ...: the folder you picked is inside it."
 - **A folder that holds several exports** lists every export in it. Each becomes a space named after its own folder.
@@ -90,8 +90,8 @@ After an import the card reads "Imported: 7 point clouds, 6 flight lines, ..." w
 
 Per space it lists, each with **Show**:
 
-- **Point clouds**: "In the Layers column. Only the merged one is shown at first." Without a merged cloud, the point cloud of every flight is shown. The Layers column is the list headed **Datasets** in the left sidebar.
-- **Flight lines**: "In the Flight lines group of the Layers column."
+- **Point clouds**: "Under Datasets. Only the merged one is shown at first." Without a merged cloud, the point cloud of every flight is shown. **Datasets** is the list in the left sidebar.
+- **Flight lines**: "In the Flight lines group under Datasets."
 - **Findings**: "In Issues, and as pins in 3D."
 - **Pictures**: "On each finding, and in the Finding photos layer."
 - **Videos**: "In the footage strip. A finding opens its video at its moment."
@@ -220,7 +220,9 @@ The videos of an export are large: tens of gigabytes are common. {product} does 
 - **One video per flight and camera.** A main camera recording split in two files plays as one.
 - **You can work while the copies are made.** Findings, point clouds and measurements are there as soon as the import ends. Each video plays once its own copy is made. The job is listed in **Processing**.
 
-The videos of a space are in the footage strip, named "Flight #1 video" and "Flight #1 thermal video". The strip, the video tile and the video picked when the project opens follow the space on screen.
+The videos of a space are in the footage strip, named "Flight #1 video" and "Flight #1 thermal video". The strip, the video tile and the video picked when the project opens follow the space on screen. A space without a video has no footage strip.
+
+A flight video is a dataset like any other and can be removed from **Datasets**. While the videos of its space are still being prepared that is refused: "Preparing the flight videos of ... is still running. Cancel it first." Once a video dataset is removed, **What arrived** counts it as not prepared, and **Prepare the videos** makes its copy again.
 
 ### Open in video
 
@@ -245,7 +247,7 @@ If the import job is no longer in **Processing**, {product} does not know where 
 
 ### Video tools that need a map
 
-The video of a confined space flight lies in the space's frame, not on the map. **Calibrate video...** and **Align camera to map...** are greyed for it, with the reason as a line of text in the row, and so are **Align camera to map** and **Copy position (lat, lon, height)** in the drone's menu. The clip card prints **Local frame of ...** in place of a map position. The map does not draw such a flight.
+The video of a confined space flight lies in the space's frame, not on the map. **Calibrate video...** and **Align camera to map...** are greyed for it, with the reason as a line of text in the row, and so are **Align camera to map** and **Copy position (lat, lon, height)** in the drone's menu. The card of a video, a photo or a panorama of the space prints **Local frame of ...** with X, Y and Z in place of a map position. The map does not draw such a flight, and it has no pin for a finding of a space with its own frame.
 
 ## Measure in a space
 
@@ -318,7 +320,7 @@ In **Tools**, **Measure**, **Site data**, **Export survey data** exports the mea
 - The formats are **CSV** and **DXF**. They hold the space's own X, Y and Z.
 - The file says "Local frame of ..." where another export names its coordinate system.
 - The file name ends in `_local_m`, for example `Tank-A_local_m.csv`. With feet chosen as the unit it ends in `_local_ft` or `_local_usft`.
-- Every other choice is greyed, with this line under them: "A space with its own frame exports its measurements as CSV or DXF, in local metres. Everything else here needs map coordinates." That covers surfaces, point clouds, sections, GeoJSON, SHP, KMZ, LandXML, WGS 84 and an EPSG code.
+- Every other choice is greyed, with this line under them: "A space with its own frame exports its measurements as CSV or DXF, in the space's own coordinates and the unit chosen here. Everything else here needs map coordinates." That covers surfaces, point clouds, sections, GeoJSON, SHP, KMZ, LandXML, WGS 84 and an EPSG code.
 - Measurements of two spaces cannot go into one file: "The chosen measurements are in different spaces, each with its own coordinates. Switch to one space and export its measurements."
 
 Do not load such a file into a map or a GIS project as if it were georeferenced: its numbers are metres inside the space.
@@ -336,9 +338,9 @@ Import an export a second time when the inspector has added findings, when you w
 
 ## The Demo chamber
 
-The library holds a synthetic project to try all of this on, the **Demo chamber**. It has two spaces, each a plain room with flight lines, a merged point cloud and three findings, one of them placed where the point cloud disagrees with the drone's reading. It holds no real inspection data, and your changes to it stay on this computer.
+The library holds a synthetic project to try all of this on, the **Demo chamber**. It has two spaces, **North room** and **South room**, each a plain box room with two flight lines, the point cloud of each flight and a merged one, and three findings with their pictures: the original, the annotated one and a thermal one. In each room one finding is placed where the point cloud disagrees with the drone's reading, and one has no point on the point cloud. The north room also has the videos of one flight, a main camera video and a thermal one; the south room has none, so it shows no footage strip. The pictures are drawn and the videos are a test pattern: nothing in it was flown or filmed, it holds no real inspection data, and your changes to it stay on this computer.
 
-Use it to switch spaces, read a location line, move a point, measure, and make the issue register for one space and for all spaces.
+Use it to switch spaces, read a location line, open a finding in its video, move a point, measure, and make the issue register for one space and for all spaces. It was imported from a generated export that is not on your computer, so **Prepare the videos** has nothing to read there; its videos are all prepared.
 
 ## Known limitations
 
