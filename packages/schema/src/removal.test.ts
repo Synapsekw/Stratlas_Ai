@@ -49,6 +49,38 @@ describe('removal contract', () => {
     expect(TrashRecord.safeParse({ ...rec, schema: 'aio.trash/2' }).success).toBe(false);
   });
 
+  it('takes a space as a target', () => {
+    expect(RemoveTarget.safeParse({ space: 's-a' }).success).toBe(true);
+    expect(RemoveTarget.safeParse({ space: '' }).success).toBe(false);
+    expect(RemoveTarget.safeParse({ space: 's-a', layer: 'a' }).success).toBe(false);
+  });
+
+  it('a plan names the spaces it removes and the measurements it touches; an older one has neither', () => {
+    const older = emptyRemovalPlan();
+    expect(older.spaces).toBeUndefined();
+    expect(RemovalPlan.parse(older).touches).toEqual({ issues: 0, walkPins: 0 });
+    const plan = {
+      ...emptyRemovalPlan(),
+      spaces: [{ id: 's-a', name: 'Tank 1' }],
+      touches: { issues: 3, walkPins: 0, measurements: 2 },
+    };
+    expect(RemovalPlan.parse(plan)).toEqual(plan);
+    expect(RemovalPlan.safeParse({ ...plan, spaces: [{ id: 's-a' }] }).success).toBe(false);
+  });
+
+  it('builder:renameSpace takes a project, a space and a trimmed name', () => {
+    const req = ipc['builder:renameSpace'].request;
+    expect(req.parse({ projectId: 'p', spaceId: 's-a', name: '  Tank 1  ' }).name).toBe('Tank 1');
+    expect(req.safeParse({ projectId: 'p', spaceId: 's-a', name: '   ' }).success).toBe(false);
+    const long = 'x'.repeat(201);
+    expect(req.safeParse({ projectId: 'p', spaceId: 's-a', name: long }).success).toBe(false);
+    expect(req.safeParse({ projectId: 'p', spaceId: 's-a', name: 'T', more: 1 }).success).toBe(
+      false,
+    );
+    const res = ipc['builder:renameSpace'].response;
+    expect(res.safeParse({ ok: false, error: 'No such space.' }).success).toBe(true);
+  });
+
   it('has the four channels', () => {
     for (const c of ['builder:removePlan', 'builder:remove', 'builder:trash', 'builder:emptyTrash'])
       expect(Object.keys(ipc)).toContain(c);

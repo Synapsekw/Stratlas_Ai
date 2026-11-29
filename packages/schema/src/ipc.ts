@@ -156,6 +156,7 @@ import { WalkFile } from './walks';
 import { Fact, FactHistory, FactIndexStatus, FactQuery, FactsUnavailable } from './facts';
 import { WalkProcessSummary } from './walkProcess';
 import { RemovalPlan, RemoveTarget } from './removal';
+import { SPACE_NAME_MAX } from './spaces';
 import {
   OdmGpuSetting,
   OdmInstallProgress,
@@ -2107,9 +2108,9 @@ export const ipc = {
     response: z.object({ ok: z.boolean(), error: z.string().optional() }),
   },
   /**
-   * Read a folder for Flyability Inspector exports: the folder itself or a mission folder with
-   * chambers some levels down (9 Nov 2026), each with its inspections, flights and findings.
-   * Reads only.
+   * Read a folder for Flyability Inspector exports: the folder itself or a folder of exports some
+   * levels down (9 Nov 2026), each with its inspections, flights and findings. A folder inside an
+   * export is taken as that export (`mission.exportAbove`, 29 Nov 2026). Reads only.
    */
   'builder:inspectorScan': {
     request: z
@@ -2121,7 +2122,7 @@ export const ipc = {
     ]),
   },
   /**
-   * Take a project's Flyability chambers that wait their turn out of the line (9 Nov 2026): the
+   * Take a project's Flyability imports that wait their turn out of the line (9 Nov 2026): the
    * project was closed. `dropped`: how many left; each is also sent as `builder:inspectorQueue`.
    */
   'builder:cancelInspectorQueue': {
@@ -2165,6 +2166,12 @@ export const ipc = {
         exclude: z.array(z.string().min(1).max(2048)).max(20_000).optional(),
         /** Flyability Inspector export: which inspections (and flights) to import. */
         inspector: InspectorSelection.optional(),
+        /**
+         * The space on screen (29 Nov 2026): every layer this import adds, also those its queued
+         * jobs add later, is put in it. Absent or `main`: the layers name no space, as before. An
+         * Inspector import ignores it: each inspection has its own space.
+         */
+        space: Id.optional(),
       })
       .strict(),
     response: z.discriminatedUnion('ok', [
@@ -2475,6 +2482,23 @@ export const ipc = {
       .strict(),
     response: z.discriminatedUnion('ok', [
       z.object({ ok: z.literal(true), plan: RemovalPlan }),
+      z.object({ ok: z.literal(false), error: z.string() }),
+    ]),
+  },
+  /**
+   * Give a listed space another name (29 Nov 2026). The name is trimmed; a name another space of
+   * the project has is refused, as is `main` (it carries the project's name) and a package.
+   */
+  'builder:renameSpace': {
+    request: z
+      .object({
+        projectId: z.string().min(1),
+        spaceId: Id,
+        name: z.string().trim().min(1).max(SPACE_NAME_MAX),
+      })
+      .strict(),
+    response: z.discriminatedUnion('ok', [
+      z.object({ ok: z.literal(true), manifest: ProjectManifest }),
       z.object({ ok: z.literal(false), error: z.string() }),
     ]),
   },
@@ -5059,14 +5083,21 @@ export const ipcEvents = {
    * waiting run that did not start when its turn came, and why.
    */
   /**
-   * What became of a Flyability chamber that waited its turn (9 Nov 2026): it started (`jobId`),
+   * What became of a Flyability import that waited its turn (9 Nov 2026): it started (`jobId`),
    * left the line because an Inspector import of its project was cancelled or the project was
    * closed or deleted (`reason`), or could not start (`error`). `project` is the project folder,
-   * `src` the chamber's export folder, `inspections` the inspections it imports (the import card
-   * row's). `tidied`: chamber spaces made ahead were removed or settled in the project's manifest
-   * (`removed`), so the window reads its spaces again.
+   * `src` the export folder, `inspections` the inspections it imports (the import card row's).
+   * `tidied`: spaces made ahead were removed or settled in the project's manifest (`removed`), so
+   * the window reads its spaces again. `line` (29 Nov 2026): how many Inspector imports of the
+   * project main still has in its line, waiting or running (`left`), sent whenever that number
+   * changes; 0 says the line has ended, and is sent once.
    */
   'builder:inspectorQueue': z.discriminatedUnion('state', [
+    z.object({
+      project: z.string(),
+      state: z.literal('line'),
+      left: z.number().int().nonnegative(),
+    }),
     z.object({
       project: z.string(),
       state: z.literal('tidied'),

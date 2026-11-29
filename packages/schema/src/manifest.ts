@@ -4,6 +4,7 @@ import { CaptureLineUp, CaptureLineUpTurn } from './dateShift';
 import { Layer } from './layers';
 import { ClassCatalogue, SeverityModel } from './severity';
 import { AiPolicy } from './package';
+import { InspectorImportSummary } from './inspectorImport';
 import { DEFAULT_SPACE_ID } from './spaces';
 import { ProjectPurpose, ProjectType, ToolSet, VerticalDatum } from './builder';
 
@@ -66,6 +67,11 @@ export const SpaceSource = z.object({
    * once the space holds layers; only a pending space with no layers is ever removed.
    */
   pending: z.boolean().optional(),
+  /**
+   * What the last import of this inspection brought and left out (29 Nov 2026), written by
+   * `flyability.import`. A summary this build cannot read counts as absent.
+   */
+  summary: InspectorImportSummary.optional().catch(undefined),
 });
 
 /**
@@ -78,6 +84,8 @@ export const Space = z.object({
   crs: Crs,
   origin: Vec3,
   source: SpaceSource.optional(),
+  /** What the space is, in the words of its source (an inspection's description); 29 Nov 2026. */
+  description: z.string().max(4000).optional(),
 });
 
 export const ProjectManifest = z

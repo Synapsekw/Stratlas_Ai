@@ -64,9 +64,12 @@ describe('space model', () => {
     expect(activeSpaceOf(one, 's-gone')).toBe('main');
   });
 
-  it('a pref naming a gone space falls back to the first', () => {
+  it('a pref naming a gone space falls back to the first listed space, never to main', () => {
     expect(activeSpaceOf(two, 's-a')).toBe('s-a');
-    expect(activeSpaceOf(two, 'gone')).toBe('main');
+    expect(activeSpaceOf(two, 'gone')).toBe('s-a');
+    expect(activeSpaceOf(two, undefined)).toBe('s-a');
+    // main is still there to choose
+    expect(activeSpaceOf(two, 'main')).toBe('main');
   });
 
   it('a local space has no map view', () => {

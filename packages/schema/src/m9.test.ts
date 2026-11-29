@@ -100,6 +100,9 @@ describe('M9 additive rule: no new field inside existing records', () => {
       'severityModelId',
       'sightings',
       'source',
+      // space: the space an issue keeps when its layers go, safe for an older build to strip: the
+      // issue then follows its layers as before (29 Nov 2026)
+      'space',
       'status',
       'title',
       'track',

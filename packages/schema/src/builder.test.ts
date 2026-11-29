@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   CapturePatch,
   ImportItem,
+  InspectorMission,
+  InspectorScan,
+  InspectorSelection,
   ipc,
+  ipcEvents,
   LayerPatch,
   NewProjectRequest,
   PhotoEstimate,
@@ -411,5 +415,92 @@ describe('flyability import', () => {
     expect(
       req.safeParse({ projectId: 'p', paths: ['x'], inspector: { inspections: [] } }).success,
     ).toBe(false);
+  });
+
+  it('builder:import takes the space on screen for what it adds', () => {
+    const req = ipc['builder:import'].request;
+    expect(req.safeParse({ projectId: 'p', paths: ['x'], space: 's-a' }).success).toBe(true);
+    expect(req.safeParse({ projectId: 'p', paths: ['x'] }).success).toBe(true);
+    expect(req.safeParse({ projectId: 'p', paths: ['x'], space: '' }).success).toBe(false);
+  });
+
+  it('a selection can leave the flight videos of an inspection out', () => {
+    const sel = InspectorSelection.parse({ inspections: [{ id: 'i1', videos: false }] });
+    expect(sel.inspections[0]?.videos).toBe(false);
+    expect(InspectorSelection.parse({ inspections: [{ id: 'i1' }] }).inspections[0]?.videos).toBe(
+      undefined,
+    );
+  });
+
+  const scan = {
+    root: 'C:/export',
+    generation: '2025-mcap',
+    asset: 'Tank',
+    inspections: [
+      {
+        id: 'i1',
+        name: 'Tank 1',
+        mergedCloud: true,
+        findings: 3,
+        photos: 3,
+        importedAs: null,
+        flights: [{ id: 'f1', name: 'Flight 1', cloud: true, path: true, aligned: 'reference' }],
+      },
+    ],
+  };
+
+  it('a scan as an older build made it still parses', () => {
+    expect(InspectorScan.parse(scan)).toEqual(scan);
+  });
+
+  it('a scan says what will arrive and what the export holds beside it', () => {
+    const full = {
+      ...scan,
+      inspections: [
+        {
+          ...scan.inspections[0],
+          description: 'After cleaning',
+          pictures: { original: 3, annotated: 3, thermal: 2 },
+          videos: { main: 2, thermal: 1, bytes: 4096 },
+          poisWithoutSnapshot: 1,
+          flights: [
+            {
+              ...scan.inspections[0]?.flights[0],
+              startedAt: '2026-11-20T08:00:00Z',
+              durationS: 512,
+              videos: 2,
+            },
+          ],
+        },
+      ],
+    };
+    expect(InspectorScan.parse(full)).toEqual(full);
+  });
+
+  it('a mission says which export it read when the picked folder lies inside one', () => {
+    const mission = {
+      root: 'C:/export/inspections',
+      exports: [{ path: 'C:/export', name: 'export', scan }],
+      skipped: { folders: [], files: 0 },
+      capped: false,
+    };
+    expect(InspectorMission.parse(mission).exportAbove).toBeUndefined();
+    expect(InspectorMission.parse({ ...mission, exportAbove: 'C:/export' }).exportAbove).toBe(
+      'C:/export',
+    );
+  });
+
+  it('the line of Inspector imports tells the window how many are left', () => {
+    const ev = ipcEvents['builder:inspectorQueue'];
+    expect(ev.parse({ project: 'C:/p', state: 'line', left: 2 })).toEqual({
+      project: 'C:/p',
+      state: 'line',
+      left: 2,
+    });
+    expect(ev.safeParse({ project: 'C:/p', state: 'line', left: 0 }).success).toBe(true);
+    expect(ev.safeParse({ project: 'C:/p', state: 'line', left: -1 }).success).toBe(false);
+    expect(ev.safeParse({ project: 'C:/p', state: 'line' }).success).toBe(false);
+    // the states an older build sends are unchanged
+    expect(ev.safeParse({ project: 'C:/p', state: 'tidied', removed: [] }).success).toBe(true);
   });
 });

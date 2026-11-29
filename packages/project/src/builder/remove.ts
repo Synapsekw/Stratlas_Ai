@@ -50,7 +50,13 @@ const present = (p: string) =>
   );
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const slugOf = (t: RemoveTarget) =>
-  'layer' in t ? t.layer : 'run' in t ? `run-${t.run}` : `date-${t.capture}`;
+  'layer' in t
+    ? t.layer
+    : 'run' in t
+      ? `run-${t.run}`
+      : 'space' in t
+        ? `space-${t.space}`
+        : `date-${t.capture}`;
 
 /** Refuses when `.trash` exists and is a link, a junction or a file: nothing is moved through it. */
 async function checkTrashFolder(root: string): Promise<void> {

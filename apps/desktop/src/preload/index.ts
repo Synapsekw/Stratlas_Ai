@@ -176,6 +176,7 @@ const CHANNELS = {
   'builder:updateClasses': true,
   'builder:addSeverityModel': true,
   'builder:removeCapture': true,
+  'builder:renameSpace': true,
   'builder:ensureCapture': true,
   'builder:addDrawingPage': true,
   'builder:closeDrawing': true,

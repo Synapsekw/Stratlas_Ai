@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { Id, IsoDate, Mat4, Vec3 } from './common';
+import { Id, IsoDate, IsoTime, Mat4, Vec3 } from './common';
 import { CaptureLineUp, CaptureLineUpTurn } from './dateShift';
 import { Georef, Placement } from './georef';
 import { CameraOrientation, LensModel, MediaPin } from './layers';
@@ -192,8 +192,34 @@ export const InspectorScan = z.object({
           cloud: z.boolean(),
           path: z.boolean(),
           aligned: z.enum(['relocalised', 'transform', 'reference']),
+          /** When the flight started and how long it lasted, as the export records them. */
+          startedAt: IsoTime.optional(),
+          durationS: z.number().nonnegative().optional(),
+          /** Main camera video files of the flight (one or two; 0 or absent: none). */
+          videos: z.number().int().nonnegative().optional(),
         }),
       ),
+      // ---- what will arrive and what the export holds beside it (29 Nov 2026); all optional ----
+      /** The inspection's description, kept on its space. */
+      description: z.string().max(4000).optional(),
+      /** The pictures an import brings, by kind: what the summary counts afterwards. */
+      pictures: z
+        .object({
+          original: z.number().int().nonnegative(),
+          annotated: z.number().int().nonnegative(),
+          thermal: z.number().int().nonnegative(),
+        })
+        .optional(),
+      /** The flight videos: main camera and thermal items, and the size of their files. */
+      videos: z
+        .object({
+          main: z.number().int().nonnegative(),
+          thermal: z.number().int().nonnegative(),
+          bytes: z.number().int().nonnegative(),
+        })
+        .optional(),
+      /** Points of interest no snapshot names: they are left out, and the picker says so. */
+      poisWithoutSnapshot: z.number().int().nonnegative().optional(),
     }),
   ),
 });
@@ -201,7 +227,7 @@ export type InspectorScan = z.infer<typeof InspectorScan>;
 
 /**
  * What `builder:inspectorScan` finds in a picked folder (9 Nov 2026): every Inspector export a
- * bounded walk of it meets (the folder itself, or chambers some levels down in a mission folder),
+ * bounded walk of it meets (the folder itself, or exports some levels down in a folder of exports),
  * and what it left out.
  */
 export const InspectorMission = z.object({
@@ -211,7 +237,7 @@ export const InspectorMission = z.object({
     z.object({
       /** The export folder, absolute. */
       path: z.string(),
-      /** The chamber's name: the export folder's, or its sole inspection's when it is `root`. */
+      /** The name its space gets: the export folder's, or its sole inspection's when it is `root`. */
       name: z.string(),
       scan: InspectorScan,
     }),
@@ -224,6 +250,11 @@ export const InspectorMission = z.object({
   }),
   /** The walk stopped at its folder cap: there may be exports it did not reach. */
   capped: z.boolean(),
+  /**
+   * The export folder that was read when the picked folder lies inside one (its `inspections`
+   * folder, one flight; 29 Nov 2026). Absent when the picked folder is or holds the exports.
+   */
+  exportAbove: z.string().optional(),
 });
 export type InspectorMission = z.infer<typeof InspectorMission>;
 
@@ -236,9 +267,14 @@ export const InspectorSelection = z.object({
         flights: z.array(z.string()).optional(),
         /**
          * Name of the space made for the inspection when it has none yet (9 Nov 2026: the
-         * chamber's folder name in a mission folder). Not passed to the job.
+         * export's folder name in a folder of exports). Not passed to the job.
          */
         space: z.string().min(1).max(200).optional(),
+        /**
+         * False leaves the inspection's flight videos out (29 Nov 2026). Absent: they are brought,
+         * as smaller copies made in the background.
+         */
+        videos: z.boolean().optional(),
       }),
     )
     .min(1),
@@ -275,7 +311,7 @@ export const ImportItem = z.object({
   message: z.string().optional(),
   layerId: z.string().optional(),
   jobId: z.string().optional(),
-  /** Flyability: the inspections this row's chamber imports (its lane notices name them). */
+  /** Flyability: the inspections this row's export imports (its lane notices name them). */
   inspections: z.array(z.string()).optional(),
   /** Altitude the camera heights came from (`mixed`: some frames fell back to the other one). */
   heightSource: z.enum(['absolute', 'relative', 'none', 'mixed']).optional(),

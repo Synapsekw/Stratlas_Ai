@@ -9,6 +9,8 @@ export * from './aiRequest';
 // Findings on a model: the point selection file (selections/<name>.sel)
 export * from './selection';
 export * from './manifest';
+// What a Flyability Inspector import brought into a space (29 Nov 2026)
+export * from './inspectorImport';
 // Spaces: helpers over the manifest's spaces (data-conventions section 40)
 export * from './spaces';
 export * from './road';

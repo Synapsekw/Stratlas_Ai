@@ -135,6 +135,12 @@ export const ExternalFinding = z.object({
   wallDistanceM: z.number().nullable(),
   hitDistanceM: z.number().nullable(),
   locationCheck: z.enum(['agrees', 'disagrees', 'no-hit', 'unchecked', 'moved']),
+  /**
+   * The moment of the flight's video the finding was taken at (29 Nov 2026): the video layer of
+   * the flight's main camera and the second in it. Absent when no video of the flight was
+   * imported, and on every finding of an older import.
+   */
+  video: z.object({ layer: Id, t: z.number().nonnegative() }).optional(),
 });
 
 export const Issue = z.object({
@@ -166,6 +172,12 @@ export const Issue = z.object({
   fields: z.array(FieldValue).max(14).optional(),
   /** The Flyability Inspector point this finding was imported from; absent otherwise. */
   external: ExternalFinding.optional(),
+  /**
+   * The space the issue belongs to (29 Nov 2026), written by an import and when an issue is made
+   * in a space. Read only when none of the sightings' layers is left (`spaceOfIssue`); absent on
+   * older issues, which follow their layers.
+   */
+  space: Id.optional(),
 });
 
 export type ImageGeom = z.infer<typeof ImageGeom>;

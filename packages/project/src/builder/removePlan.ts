@@ -1,5 +1,6 @@
 import {
   CHANGE_DIR,
+  DEFAULT_SPACE_ID,
   MEASUREMENTS_FILE,
   PHOTO_DIR,
   SURFACES_DIR,
@@ -392,6 +393,13 @@ export async function planRemoval(
       if (!PhotoRunId.safeParse(t.run).success || !pf.runs.some((r) => r.id === t.run))
         return refuse(`There is no run "${t.run}" in this project.`);
       runWhy.set(t.run, 'asked');
+    } else if ('space' in t) {
+      if (t.space === DEFAULT_SPACE_ID)
+        return refuse("The project's own space cannot be deleted. Delete its datasets instead.");
+      if (!(m.spaces ?? []).some((s) => s.id === t.space))
+        return refuse(`There is no space "${t.space}" in this project.`);
+      // the plan of a listed space (its layers, findings and measurements) is not built yet
+      return refuse('Deleting a space is not part of this build yet.');
     } else {
       if (!m.captures.some((c) => c.id === t.capture))
         return refuse(`There is no survey date "${t.capture}" in this project.`);

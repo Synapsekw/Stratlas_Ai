@@ -5,7 +5,7 @@ import { builder } from '../builder/state';
 import { followImport } from './followImport';
 
 type LaneNotice = IpcEvent<'builder:inspectorQueue'>;
-type ChamberNotice = Exclude<LaneNotice, { state: 'tidied' }>;
+type ChamberNotice = Exclude<LaneNotice, { state: 'tidied' | 'line' }>;
 
 const folderKey = (p: string) => p.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
 
@@ -74,6 +74,8 @@ export function setSpacesReload(fn: (projectId: string) => Promise<void>): void 
 
 /** A notice from main: the open project's import card and spaces follow it. */
 export function onLaneNotice(n: LaneNotice): void {
+  // how many imports main's line still holds: no row changes with it (the follow reads it, T3)
+  if (n.state === 'line') return;
   if (n.state === 'failed') sayFailed(n);
   const project = workspace.getState().project;
   if (!project || folderKey(project.root) !== folderKey(n.project)) return;

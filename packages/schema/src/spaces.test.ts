@@ -2,14 +2,22 @@ import { describe, expect, test } from 'vitest';
 import {
   Crs,
   DEFAULT_SPACE_ID,
+  InspectorImportSummary,
   Issue,
   Layer,
   ProjectManifest,
+  SurveyMeasurement,
+  defaultSpaceId,
+  isLocalCrs,
+  isLocalFrame,
+  isLocalSpace,
   layerFrame,
   layersOfSpace,
   spaceFrame,
   spaceOfIssue,
+  spaceOfMeasurement,
   spacesOf,
+  uniqueSpaceName,
 } from './index';
 
 const photos = (id: string, space?: string) => ({
@@ -83,10 +91,164 @@ describe('spaces', () => {
     expect(ProjectManifest.parse(JSON.parse(JSON.stringify(m))).layers[0]?.space).toBe('s-a');
   });
 
-  test('main stays listed while a layer has no space', () => {
+  test('main is listed last and is not the default when a listed space exists', () => {
     const m = ProjectManifest.parse(withSpacesAndOneLooseLayer);
-    expect(spacesOf(m).map((s) => s.id)).toEqual(['main', 's-a', 's-b']);
+    expect(spacesOf(m).map((s) => s.id)).toEqual(['s-a', 's-b', 'main']);
     expect(layersOfSpace(m, DEFAULT_SPACE_ID).map((l) => l.id)).toEqual(['lm']);
+    expect(defaultSpaceId(m)).toBe('s-a');
+    // every layer in a listed space: the first listed one
+    expect(defaultSpaceId(ProjectManifest.parse(withSpaces))).toBe('s-a');
+    // no listed space: the project's own
+    expect(defaultSpaceId(ProjectManifest.parse(baseManifest))).toBe('main');
+  });
+
+  test('an issue whose layer is gone keeps its space', () => {
+    const m = ProjectManifest.parse(withSpacesAndOneLooseLayer);
+    const base = issueOn('gone');
+    // the space recorded on it
+    expect(spaceOfIssue(m, Issue.parse({ ...base, space: 's-b' }))).toBe('s-b');
+    // a later sighting's layer comes before the recorded space
+    const two = {
+      ...base,
+      space: 's-b',
+      sightings: [...base.sightings, ...issueOn('la').sightings],
+    };
+    expect(spaceOfIssue(m, Issue.parse(two))).toBe('s-a');
+    // a layer that exists wins over what was recorded
+    expect(spaceOfIssue(m, Issue.parse({ ...issueOn('lb'), space: 's-a' }))).toBe('s-b');
+    // a recorded space the project no longer lists reads as main
+    expect(spaceOfIssue(m, Issue.parse({ ...base, space: 's-zz' }))).toBe('main');
+    expect(Issue.safeParse({ ...base, space: '' }).success).toBe(false);
+  });
+
+  test('a local frame is local in a local project too', () => {
+    const at = (m: ProjectManifest, id: string): Layer => {
+      const l = m.layers.find((x) => x.id === id);
+      if (!l) throw new Error(`no layer ${id}`);
+      return l;
+    };
+    // a project made in the wizard: a map frame of its own, with local spaces
+    const wizard = ProjectManifest.parse(withSpacesAndOneLooseLayer);
+    expect(isLocalFrame(wizard, at(wizard, 'la'))).toBe(true);
+    expect(isLocalFrame(wizard, at(wizard, 'lm'))).toBe(false);
+    expect(isLocalSpace(wizard, 's-a')).toBe(true);
+    expect(isLocalSpace(wizard, 'main')).toBe(false);
+    expect(isLocalSpace(wizard, 'nope')).toBe(false);
+    // a project made by a drop: its own frame is local as well
+    const dropped = ProjectManifest.parse({
+      ...withSpacesAndOneLooseLayer,
+      crs: { local: 'site' },
+    });
+    expect(isLocalFrame(dropped, at(dropped, 'la'))).toBe(true);
+    expect(isLocalFrame(dropped, at(dropped, 'lm'))).toBe(true);
+    expect(isLocalSpace(dropped, 'main')).toBe(true);
+    // a layer of a space the project does not list is read in the project's frame
+    expect(isLocalFrame(wizard, { space: 's-zz' })).toBe(false);
+    expect(isLocalFrame(dropped, { space: 's-zz' })).toBe(true);
+    expect(isLocalCrs({ local: 'x' })).toBe(true);
+    expect(isLocalCrs({ epsg: 32636 })).toBe(false);
+    expect(isLocalCrs({ wkt: 'PROJCS[]' })).toBe(false);
+  });
+
+  test('a measurement carries an optional space, and one without it is in main', () => {
+    const meas = {
+      id: 'm1',
+      family: 'line',
+      tool: 'distance',
+      label: 'Wall',
+      scope: { kind: 'site' },
+      points: [
+        [0, 0, 0],
+        [1, 0, 0],
+      ],
+      items: [],
+      results: [],
+      createdAt: '2026-11-29T10:00:00Z',
+    };
+    const old = SurveyMeasurement.parse(meas);
+    expect(old.space).toBeUndefined();
+    expect(spaceOfMeasurement(old)).toBe('main');
+    const placed = SurveyMeasurement.parse({ ...meas, space: 's-a' });
+    expect(spaceOfMeasurement(placed)).toBe('s-a');
+    expect(SurveyMeasurement.safeParse({ ...meas, space: '' }).success).toBe(false);
+  });
+
+  test('a space keeps a description and what its import brought', () => {
+    const summary = {
+      at: '2026-11-29T10:00:00Z',
+      clouds: { flights: 6, merged: 1 },
+      flightLines: 6,
+      flights: [{ id: 'f-1', name: 'Flight 1', startedAt: '2026-11-20T08:00:00Z', durationS: 512 }],
+      findings: { total: 95, unrated: 95, unplaced: 4, differ: 30 },
+      pictures: { original: 95, annotated: 95, thermal: 95 },
+      videos: { main: 9, thermal: 6, bytes: 1024, missing: 0 },
+      leftOut: {
+        poisWithoutSnapshot: 13,
+        adjustedPictures: 95,
+        cameraFrames: 60,
+        thumbnails: 95,
+        invalidPoses: 0,
+      },
+    };
+    const space = {
+      ...localSpace('s-a'),
+      description: 'North tank, after cleaning',
+      source: { kind: 'flyability' as const, inspectionId: 'insp-1', summary },
+    };
+    const m = ProjectManifest.parse({ ...withSpaces, spaces: [space, localSpace('s-b')] });
+    expect(m.spaces?.[0]?.description).toBe('North tank, after cleaning');
+    expect(m.spaces?.[0]?.source?.summary).toEqual(summary);
+    expect(InspectorImportSummary.parse(summary)).toEqual(summary);
+    // the videos and the flight list are optional: an import that brought none
+    const plain = { ...summary, videos: undefined, flights: undefined };
+    expect(InspectorImportSummary.safeParse(plain).success).toBe(true);
+    // a summary this build cannot read is dropped, never the project
+    const odd = { ...space, source: { ...space.source, summary: { at: 'yesterday' } } };
+    const read = ProjectManifest.parse({ ...withSpaces, spaces: [odd, localSpace('s-b')] });
+    expect(read.spaces?.[0]?.source?.summary).toBeUndefined();
+    expect(read.spaces?.[0]?.source?.inspectionId).toBe('insp-1');
+  });
+
+  test('an imported finding carries the moment of its flight video', () => {
+    const external = {
+      source: 'flyability',
+      poi: 'poi-1',
+      snapshots: ['snap-1'],
+      wallDistanceM: 1.2,
+      hitDistanceM: 1.3,
+      locationCheck: 'agrees',
+    };
+    const withVideo = {
+      ...issueOn('la'),
+      external: { ...external, video: { layer: 'vid-1', t: 12.5 } },
+    };
+    expect(Issue.parse(withVideo).external?.video).toEqual({ layer: 'vid-1', t: 12.5 });
+    expect(Issue.parse({ ...issueOn('la'), external }).external?.video).toBeUndefined();
+    const before = { ...external, video: { layer: 'vid-1', t: -1 } };
+    expect(Issue.safeParse({ ...issueOn('la'), external: before }).success).toBe(false);
+  });
+
+  test('a space name the project already has is made distinct', () => {
+    expect(uniqueSpaceName('Tank 1', [])).toBe('Tank 1');
+    expect(uniqueSpaceName('Tank 1', ['Tank 2'])).toBe('Tank 1');
+    // the export folder's name in brackets first
+    expect(uniqueSpaceName('Tank 1', ['Tank 1'], 'export-b')).toBe('Tank 1 (export-b)');
+    // then a number
+    expect(uniqueSpaceName('Tank 1', ['Tank 1', 'Tank 1 (export-b)'], 'export-b')).toBe(
+      'Tank 1 (2)',
+    );
+    expect(uniqueSpaceName('Tank 1', ['Tank 1', 'Tank 1 (2)'])).toBe('Tank 1 (3)');
+    // names are compared as a person reads them: case and outer blanks do not tell two apart
+    expect(uniqueSpaceName(' tank 1 ', ['Tank 1'])).toBe('tank 1 (2)');
+    // a folder that says nothing new is skipped
+    expect(uniqueSpaceName('Tank 1', ['Tank 1'], 'Tank 1')).toBe('Tank 1 (2)');
+    expect(uniqueSpaceName('Tank 1', ['Tank 1'], '  ')).toBe('Tank 1 (2)');
+    // never longer than a space name may be
+    const long = 'x'.repeat(200);
+    const made = uniqueSpaceName(long, [long]);
+    expect(made.length).toBeLessThanOrEqual(200);
+    expect(made.endsWith(' (2)')).toBe(true);
+    expect(uniqueSpaceName('', ['Space'])).toBe('Space (2)');
   });
 
   test('a local CRS parses and duplicate space ids are refused', () => {

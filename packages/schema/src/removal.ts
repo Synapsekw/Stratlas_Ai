@@ -4,11 +4,15 @@ import { PhotoRun, PhotoRunId } from './photogrammetry';
 
 export const TRASH_SCHEMA = 'aio.trash/1';
 
-/** What a removal names: a manifest layer, a photogrammetry run, or a survey date. */
+/**
+ * What a removal names: a manifest layer, a photogrammetry run, a survey date, or a listed space
+ * with everything in it (29 Nov 2026; never the implicit `main`).
+ */
 export const RemoveTarget = z.union([
   z.object({ layer: Id }).strict(),
   z.object({ run: PhotoRunId }).strict(),
   z.object({ capture: Id }).strict(),
+  z.object({ space: Id }).strict(),
 ]);
 
 /** Why a thing is in a plan: asked for, used by, made by, or filed under another removed thing. */
@@ -47,6 +51,8 @@ export const RemovalPlan = z
     detections: z.array(ProjectPath),
     jobs: z.array(z.string()),
     captures: z.array(Id),
+    /** Spaces the removal takes out of the manifest. Absent on a plan made before 29 Nov 2026. */
+    spaces: z.array(z.object({ id: Id, name: z.string() }).strict()).optional(),
     keptCaptures: z.array(KeptCapture),
     /** Folders a removed run reads in place: never moved. */
     keptOutside: z.array(z.string()),
@@ -55,7 +61,12 @@ export const RemovalPlan = z
     bytes: z.number().int().nonnegative(),
     refused: z.string().optional(),
     touches: z
-      .object({ issues: z.number().int().nonnegative(), walkPins: z.number().int().nonnegative() })
+      .object({
+        issues: z.number().int().nonnegative(),
+        walkPins: z.number().int().nonnegative(),
+        /** Saved measurements made in a removed space. Absent on a plan made before 29 Nov 2026. */
+        measurements: z.number().int().nonnegative().optional(),
+      })
       .strict(),
   })
   .strict();

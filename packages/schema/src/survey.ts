@@ -565,6 +565,11 @@ export const SurveyMeasurement = z.looseObject({
   scope: MeasurementScope,
   /** The layer it was measured, or last re-measured, on. Absent on older files. */
   source: MeasurementSource.optional(),
+  /**
+   * The space it was made in (29 Nov 2026), set when it is saved; its points are in that space's
+   * frame. Absent on every older file: such a measurement is in `main` (`spaceOfMeasurement`).
+   */
+  space: Id.optional(),
   /** Pick kind per vertex, same length as `points`; a bad one is dropped on read. */
   pickedOn: z.array(PickedOn).max(100_000).optional(),
   /** Vertices (E, N, Z) in the project CRS; a polygon is closed implicitly. */

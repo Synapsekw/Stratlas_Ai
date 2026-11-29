@@ -2390,6 +2390,10 @@ function registerIpc(): void {
   handle('walks:remove', (req) => removeWalkAnswer(req, removalDeps));
   handle('builder:removePlan', (req) => removalPlanAnswer(req, removalDeps));
   handle('builder:remove', (req) => removeAnswer(req, removalDeps));
+  // the contract exists ahead of its handler (confined-space plan, T0): the rename itself is T1
+  handle('builder:renameSpace', () =>
+    Promise.resolve({ ok: false, error: 'Renaming a space is not part of this build yet.' }),
+  );
   handle('builder:trash', (req) => trashAnswer(req, removalDeps));
   handle('builder:emptyTrash', (req) => emptyTrashAnswer(req, removalDeps));
   handle(

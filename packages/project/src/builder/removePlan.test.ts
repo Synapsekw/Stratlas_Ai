@@ -360,6 +360,15 @@ describe('planRemoval', () => {
     expect((await planRemoval(root, [{ capture: 'nope' }])).refused).toMatch(/no survey date/);
   });
 
+  it('refuses a space the project does not list, and the project own space', async () => {
+    expect((await planRemoval(root, [{ space: 'nope' }])).refused).toBe(
+      'There is no space "nope" in this project.',
+    );
+    expect((await planRemoval(root, [{ space: 'main' }])).refused).toMatch(
+      /own space cannot be deleted/,
+    );
+  });
+
   it('refuses a run id that is not a plain folder name, before it reaches the disk', async () => {
     // a run folder one level up, which '../x' would name if it were joined
     await writeFile(join(dir, 'run.json'), JSON.stringify({ id: 'x', status: 'failed' }));
