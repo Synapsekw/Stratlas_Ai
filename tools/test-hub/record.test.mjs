@@ -406,6 +406,90 @@ describe('recording an export', () => {
   });
 });
 
+describe('an approval on the page after a verdict recorded per section', () => {
+  // The real telecom section: approved by a backfilled verdict that lists every step, with the
+  // steps nobody ran as not run. He then passes those on the page, his own steps only, and
+  // approves. The steps the first verdict passed must stay passed.
+  const telecom = (name) => {
+    const root = join(dir, name, 'checkout');
+    for (const folder of [PATHS.sections, PATHS.results]) {
+      mkdirSync(join(root, folder), { recursive: true });
+      copyFileSync(join(repoRoot, folder, 'telecom.json'), join(root, folder, 'telecom.json'));
+    }
+    return { root, privateDir: join(dir, name, 'private') };
+  };
+  const RUN = 'telecom-20261201T090000';
+  const pageRun = (ids, extra = {}) => ({
+    format: 'quadrion-test-hub-results/1',
+    savedAt: '2026-12-01T10:00:00Z',
+    source: 'page',
+    runs: [
+      {
+        id: RUN,
+        section: 'telecom',
+        build: '0a1b2c3d4',
+        app: '0.32.0',
+        pack: '0.36.0',
+        startedAt: '2026-12-01T09:00:00Z',
+        scope: 'mine',
+        verdict: 'approved',
+        approvedAt: '2026-12-01T09:30:00Z',
+        steps: Object.fromEntries(
+          ids.map((id, i) => [
+            id,
+            { s: 'pass', c: '', t: `2026-12-01T09:0${i + 1}:00Z`, rev: '0123456789ab', assets: [] },
+          ]),
+        ),
+        ...extra,
+      },
+    ],
+  });
+
+  it('keeps what the earlier verdict passed, and adds what he ran since', async () => {
+    const { root, privateDir } = telecom('after-backfill');
+    const before = readLedger(root, 'telecom');
+    const [backfill] = before.verdicts;
+    expect(backfill.run && before.runs.find((run) => run.id === backfill.run).granularity).toBe(
+      'section',
+    );
+    const owed = backfill.notRun;
+    expect(owed.length).toBeGreaterThan(0);
+    const all = readJson(join(root, PATHS.sections, 'telecom.json'))
+      .groups.flatMap((group) => group.steps)
+      .map((step) => step.id);
+
+    const result = await record({ exported: pageRun(owed), privateDir, root, commits: noCommits });
+    expect(result.problems).toEqual([]);
+    const [verdict] = result.verdicts;
+    expect(verdict).toMatchObject({ via: 'page', run: RUN, skipped: [], notRun: [] });
+    expect(verdict.passed).toEqual(all);
+    expect(validateLedger(readLedger(root, 'telecom'))).toEqual([]);
+  });
+
+  it('leaves a step the earlier verdict did not run as not run, and keeps its skips', async () => {
+    const { root, privateDir } = telecom('after-backfill-partly');
+    const file = join(root, PATHS.results, 'telecom.json');
+    const ledger = readJson(file);
+    const [backfill] = ledger.verdicts;
+    const [first, ...rest] = backfill.notRun;
+    const skipped = backfill.passed.pop();
+    backfill.skipped.push(skipped);
+    writeFileSync(file, JSON.stringify(ledger));
+
+    const result = await record({
+      exported: pageRun([first]),
+      privateDir,
+      root,
+      commits: noCommits,
+    });
+    const [verdict] = result.verdicts;
+    expect(verdict.notRun).toEqual(rest);
+    expect(verdict.skipped).toEqual([skipped]);
+    expect(verdict.passed).toContain(first);
+    expect(verdict.passed).toHaveLength(backfill.passed.length + 1);
+  });
+});
+
 describe('a verdict given in chat', () => {
   it('lists every step as passed, skipped or never run, and approves the section copy', async () => {
     const { root } = place('chat');

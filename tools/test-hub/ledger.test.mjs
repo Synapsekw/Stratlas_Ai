@@ -14,6 +14,7 @@ import {
   openFix,
   openFixes,
   settleFixes,
+  standingAnswers,
 } from './ledger.mjs';
 import { FORMATS, validateLedger } from './schema.mjs';
 
@@ -272,6 +273,67 @@ describe('fix items', () => {
   it('leaves the fixture ledger as it is', () => {
     const ledger = fixture('ledger-valid');
     expect(settleFixes(ledger)).toEqual(ledger);
+  });
+});
+
+describe('standingAnswers', () => {
+  const perSection = () => ({
+    ...empty(),
+    runs: [
+      {
+        id: 'sample-rooms-20261128T000000',
+        granularity: 'section',
+        scope: 'all',
+        build: 'fbe83c150',
+        app: '0.32.0',
+        pack: '0.36.0',
+        startedAt: '2026-11-28T00:00:00Z',
+        recordedAt: '2026-11-29T12:00:00Z',
+        steps: {},
+      },
+    ],
+    verdicts: [
+      {
+        outcome: 'approved',
+        on: '2026-11-28',
+        via: 'backfill',
+        run: 'sample-rooms-20261128T000000',
+        build: 'fbe83c150',
+        app: '0.32.0',
+        pack: '0.36.0',
+        passed: ['sr-setup-build', 'sr-import-one'],
+        skipped: ['sr-import-again'],
+        notRun: ['sr-real-import'],
+      },
+    ],
+  });
+
+  it('takes from a verdict what no run answered, and nothing it left out', () => {
+    const answers = standingAnswers(sound(perSection()));
+    expect(latestAnswers(perSection()).size).toBe(0);
+    expect(Object.fromEntries([...answers].map(([id, a]) => [id, a.s]))).toEqual({
+      'sr-setup-build': 'pass',
+      'sr-import-one': 'pass',
+      'sr-import-again': 'skip',
+    });
+    expect(answers.get('sr-setup-build')).toEqual({
+      s: 'pass',
+      t: null,
+      run: 'sample-rooms-20261128T000000',
+    });
+  });
+
+  it('lets a later answer of a run outrank the verdict, a fail included', () => {
+    const ledger = sound(record(perSection(), first()));
+    const answers = standingAnswers(ledger);
+    expect(answers.get('sr-import-one')).toMatchObject({ s: 'fail', t: '2026-11-29T10:20:00Z' });
+    expect(answers.get('sr-import-again').t).toBe('2026-11-29T10:21:00Z');
+    // up to a moment before those answers, the verdict is the last word
+    const before = standingAnswers(ledger, { until: '2026-11-29T00:00:00Z' });
+    expect(before.get('sr-import-one')).toMatchObject({ s: 'pass', t: null });
+    // and the verdict of the run that is being approved is not its own source
+    expect(standingAnswers(ledger, { except: 'sample-rooms-20261128T000000' }).size).toBe(3);
+    expect(standingAnswers(perSection(), { except: 'sample-rooms-20261128T000000' }).size).toBe(0);
   });
 });
 

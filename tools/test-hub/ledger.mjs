@@ -16,7 +16,7 @@
 /** @typedef {import('./schema.mjs').LedgerRun} LedgerRun */
 /** @typedef {import('./schema.mjs').Verdict} Verdict */
 /** @typedef {import('./schema.mjs').FixItem} FixItem */
-import { sameCommit } from './schema.mjs';
+import { sameCommit, verdictTime } from './schema.mjs';
 
 /**
  * Whether a pass on `passBuild` can close an item that failed on `failBuild`. Without git this
@@ -295,6 +295,40 @@ export function latestAnswers(ledger, until) {
   for (const event of events)
     answers.set(event.step, { s: event.s, t: event.t, run: event.run.id });
   return answers;
+}
+
+/**
+ * What stands for every step when a new verdict is written: the last answer of the step-by-step
+ * runs (`latestAnswers`), and for a step without a later answer of its own what an earlier
+ * verdict said of it, passed or skipped. A verdict recorded per section holds no answers, so
+ * without this a later approval would list as never run what the earlier one had passed. A
+ * verdict counts from `verdictTime`, the rule the page and the retest list share; `except` names
+ * a run whose own verdict is left out (the run that is being approved).
+ * @param {Ledger} ledger
+ * @param {{ until?: string, except?: string | null }} [options]
+ * @returns {Map<string, { s: 'pass' | 'fail' | 'skip', t: string | null, run: string | null }>}
+ */
+export function standingAnswers(ledger, { until, except = null } = {}) {
+  const limit = until === undefined ? Infinity : ms(until);
+  /** @type {Map<string, { s: string, t: string | null, run: string | null, at: number }>} */
+  const found = new Map();
+  for (const verdict of ledger.verdicts) {
+    if (except !== null && verdict.run === except) continue;
+    const at = ms(verdictTime(verdict, ledger));
+    if (at > limit) continue;
+    for (const [list, s] of [
+      ['passed', 'pass'],
+      ['skipped', 'skip'],
+    ])
+      for (const id of verdict[list])
+        if (!found.has(id) || at >= found.get(id).at)
+          found.set(id, { s, t: null, run: verdict.run, at });
+  }
+  // an answer of a run outranks a verdict of the same moment: it is the more exact record
+  for (const [id, answer] of latestAnswers(ledger, until))
+    if (!found.has(id) || ms(answer.t) >= found.get(id).at)
+      found.set(id, { ...answer, at: ms(answer.t) });
+  return new Map([...found].map(([id, { s, t, run }]) => [id, { s, t, run }]));
 }
 
 /**

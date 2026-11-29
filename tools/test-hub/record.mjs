@@ -46,11 +46,11 @@ import {
   accountFor,
   addRun,
   addVerdict,
-  latestAnswers,
   ledgerRun,
   markFixed,
   mergeSteps,
   openFixes,
+  standingAnswers,
 } from './ledger.mjs';
 import {
   ARCHIVED,
@@ -340,9 +340,10 @@ export async function record({
     const section = sections.get(run.section);
     const ledger = ledgers.get(section.id);
     const mine = ledger.runs.find((entry) => entry.id === run.id).steps;
-    // What this run did not answer is taken from the runs before it, a fail excepted.
+    // What this run did not answer is taken from the runs and the verdicts before it, a fail
+    // excepted: a verdict recorded per section holds no answers, and what it passed stays passed.
     const answers = new Map(
-      [...latestAnswers(ledger, run.approvedAt)].filter(
+      [...standingAnswers(ledger, { until: run.approvedAt, except: run.id })].filter(
         ([id, a]) => a.s !== 'fail' && !Object.hasOwn(mine, id),
       ),
     );
@@ -450,7 +451,7 @@ export async function approve(options) {
 
   const ledger = readLedger(root, section.id) ?? emptyLedger(section.id);
   const { failed, ...lists } = accountFor(steps, {
-    answers: latestAnswers(ledger),
+    answers: standingAnswers(ledger),
     rest: 'passed',
     notRun,
     skipped,
