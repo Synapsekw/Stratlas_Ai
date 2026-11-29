@@ -46,8 +46,61 @@ export interface SummaryView {
   leftOut: string[];
   /** Every count of what was left out is zero and the videos came. */
   nothingLeftOut: boolean;
-  /** Fewer videos are in the space than were brought: their copies are still being made. */
+  /** Copies of the flight videos are still to be made, and a copy job is making them. */
   videosPreparing: boolean;
+  /** Where the smaller copies of the flight videos stand: one line per state that has any. */
+  videoLines: VideoLine[];
+  /** A copy is not made and nothing is making it: **Prepare the videos** is offered. */
+  videosRetry: boolean;
+}
+
+/** One state of the video copies, said in a line; `warn`: the person has to act on it. */
+export interface VideoLine {
+  state: 'preparing' | 'stopped' | 'failed' | 'gone' | 'space';
+  text: string;
+  warn: boolean;
+}
+
+/**
+ * The lines for the copies of a summary's flight videos. `copying`: a copy job of the project is
+ * at work, `percent` how far it is. While one is at work the copies that wait read as being
+ * prepared, with how many are ready; with none at work they read as stopped. A copy that
+ * failed, whose original is gone or that had no room is counted and said, each with its reason.
+ */
+export function videoLines(
+  s: InspectorImportSummary,
+  t: T,
+  opts: { copying?: boolean; percent?: number } = {},
+): VideoLine[] {
+  const copies = s.videos?.copies ?? [];
+  const count = (state: (typeof copies)[number]['state']) =>
+    copies.filter((c) => c.state === state).length;
+  const waiting = count('waiting');
+  const lines: VideoLine[] = [];
+  if (waiting > 0 && opts.copying === true)
+    lines.push({
+      state: 'preparing',
+      warn: false,
+      text: t('fly.summary.videosProgress', {
+        ready: count('ready'),
+        total: copies.length,
+        percent: Math.round(Math.min(1, Math.max(0, opts.percent ?? 0)) * 100),
+      }),
+    });
+  else if (waiting > 0)
+    lines.push({
+      state: 'stopped',
+      warn: true,
+      text: t('fly.summary.videosStopped', { count: waiting }),
+    });
+  const ended = [
+    ['failed', 'fly.summary.videosFailed'],
+    ['gone', 'fly.summary.videosGone'],
+    ['space', 'fly.summary.videosNoRoom'],
+  ] as const;
+  for (const [state, key] of ended)
+    if (count(state) > 0) lines.push({ state, warn: true, text: t(key, { count: count(state) }) });
+  return lines;
 }
 
 /** Whether a space came from an Inspector import, so that "What arrived" can be asked of it. */
@@ -93,14 +146,14 @@ function leftOutLines(s: InspectorImportSummary, t: T): string[] {
 }
 
 /**
- * The summary of one space as the window lists it. `videoLayers`: how many videos the space holds
- * now, when the caller counted them; the videos read as "being prepared" only while that is fewer
- * than the import brought.
+ * The summary of one space as the window lists it. `copying`: a job is making the smaller copies
+ * of the project's flight videos, `percent` how far it is (0 to 1); the videos read as "being
+ * prepared" only while such a job is at work and a copy of this space still waits.
  */
 export function summaryView(
   space: Pick<Space, 'source' | 'description'>,
   t: T,
-  opts: { videoLayers?: number } = {},
+  opts: { copying?: boolean; percent?: number } = {},
 ): SummaryView {
   const s = space.source?.summary;
   const description = space.description?.trim() ? space.description.trim() : null;
@@ -114,6 +167,8 @@ export function summaryView(
       leftOut: [],
       nothingLeftOut: false,
       videosPreparing: false,
+      videoLines: [],
+      videosRetry: false,
     };
   const note = (
     key: 'fly.summary.unrated' | 'fly.summary.unplaced' | 'fly.summary.differ',
@@ -176,6 +231,7 @@ export function summaryView(
       : []),
   ];
   const leftOut = leftOutLines(s, t);
+  const lines = videoLines(s, t, opts);
   return {
     known: true,
     pending: false,
@@ -184,7 +240,9 @@ export function summaryView(
     flights: (s.flights ?? []).map((f) => flightLine(f, t)),
     leftOut,
     nothingLeftOut: leftOut.length === 0,
-    videosPreparing: opts.videoLayers !== undefined && opts.videoLayers < videosOf(s),
+    videosPreparing: lines.some((l) => l.state === 'preparing'),
+    videoLines: lines,
+    videosRetry: opts.copying !== true && lines.length > 0,
   };
 }
 

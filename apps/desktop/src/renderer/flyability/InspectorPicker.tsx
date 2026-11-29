@@ -11,7 +11,6 @@ import {
   missionTotals,
   spaceNames,
   videosOn,
-  VIDEOS_ARRIVE,
   type Choice,
   type SpacePlan,
 } from './pickerModel';
@@ -53,8 +52,8 @@ function flightLabel(t: T, f: Flight): string {
 function arrivalLines(t: T, i: Inspection, choice: Choice): { key: string; text: string }[] {
   const c = choice.inspections[i.id];
   const flights = c?.on ? c.flights : i.flights.filter(importable).map((f) => f.id);
-  // an import brings no video yet: none is listed among what arrives (the row says so below)
-  const a = arrivals(i, { flights }, VIDEOS_ARRIVE && videosOn(choice, i.id));
+  // the videos come as smaller copies made after the import, unless their tick is taken off
+  const a = arrivals(i, { flights }, videosOn(choice, i.id));
   const lines = [
     { key: 'clouds', text: t('fly.count.clouds', { count: a.clouds }) },
     { key: 'lines', text: t('fly.count.flightLines', { count: a.flightLines }) },
@@ -179,12 +178,7 @@ function InspectionRow({
           {t('fly.picker.noCloud')}
         </p>
       )}
-      {!VIDEOS_ARRIVE && i.videos && hasVideos(i) && (
-        <p className="fly-insp-note" data-testid={`inspector-videos-not-brought-${i.id}`}>
-          {t('fly.picker.videosNotBrought', { size: formatBytes(i.videos.bytes) })}
-        </p>
-      )}
-      {VIDEOS_ARRIVE && i.videos && hasVideos(i) && (
+      {i.videos && hasVideos(i) && (
         <div className="fly-videos">
           <label className="fly-videos-label">
             <input

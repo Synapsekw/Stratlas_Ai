@@ -18,6 +18,12 @@ const h = vi.hoisted(() => ({
     toggleSidebar: vi.fn(() => Promise.resolve()),
   },
   chooseStrip: vi.fn(),
+  copying: { copying: false, percent: 0 },
+  retryVideos: vi.fn<(space: unknown) => Promise<boolean>>(() => Promise.resolve(true)),
+}));
+vi.mock('./videoRetry', () => ({
+  useVideoCopying: () => h.copying,
+  retryVideos: h.retryVideos,
 }));
 vi.mock('../shell', () => ({ shell: { getState: () => h.shell } }));
 vi.mock('../store', () => ({ isSidebarFolded: () => h.shell.folded }));
@@ -146,11 +152,51 @@ describe('What arrived', () => {
     expect(left).not.toContain(t('fly.summary.leftOut.none'));
   });
 
-  it('says the videos are still being prepared while the space holds fewer than were brought', () => {
-    open(two, 's-a');
-    expect(byId('import-summary-videos-preparing')?.textContent).toBe(
-      t('fly.summary.videosPreparing'),
+  const withCopies = (...states: ('waiting' | 'ready' | 'failed' | 'gone' | 'space')[]) => [
+    space('s-a', 'North tank', INSP_A, {
+      ...summary,
+      videos: {
+        main: states.length,
+        thermal: 0,
+        bytes: 1024 ** 3,
+        missing: 0,
+        copies: states.map((state, n) => ({
+          flight: `f-${String(n)}`,
+          kind: 'main' as const,
+          layer: `s-a-f${String(n)}-video`,
+          state,
+        })),
+      },
+    }),
+  ];
+
+  it('says how far the videos are while their copies are being made, and offers no second start', () => {
+    h.copying = { copying: true, percent: 0.5 };
+    open(withCopies('ready', 'waiting', 'waiting'), 's-a');
+    const line = byId('import-summary-videos-preparing');
+    expect(line?.textContent).toBe(
+      '1 of 3 videos are ready, and the copies are 50 % made. Each video plays once its copy is made.',
     );
+    expect(line?.getAttribute('role')).toBe('status');
+    expect(byId('import-summary-videos-retry')).toBeNull();
+    h.copying = { copying: false, percent: 0 };
+  });
+
+  it('says when copies failed, lost their original or had no room, and prepares them again', () => {
+    open(withCopies('ready', 'failed', 'gone', 'space', 'waiting'), 's-a');
+    expect(byId('import-summary-videos-stopped')?.textContent).toContain('1 video is not prepared');
+    expect(byId('import-summary-videos-failed')?.textContent).toContain('could not be made');
+    expect(byId('import-summary-videos-gone')?.textContent).toContain('no longer where it was');
+    expect(byId('import-summary-videos-space')?.textContent).toContain('too little free room');
+    expect(byId('import-summary-videos-failed')?.getAttribute('data-tone')).toBe('warn');
+    click('import-summary-videos-retry');
+    expect(h.retryVideos).toHaveBeenCalledTimes(1);
+    expect(h.retryVideos.mock.calls[0]?.[0]).toMatchObject({ id: 's-a' });
+  });
+
+  it('says nothing of copies once every video is ready', () => {
+    open(withCopies('ready', 'ready'), 's-a');
+    expect(byId('import-summary-videos')).toBeNull();
   });
 
   it('each line opens where the thing is', () => {

@@ -1,0 +1,136 @@
+import type { IpcRequest, JobEvent, JobRecord } from '@aio/schema';
+import { describe, expect, it } from 'vitest';
+import { filmedInspections, inspectorVideoLane } from './inspectorVideos';
+
+type Start = IpcRequest<'jobs:start'>;
+
+function record(over: Partial<JobRecord>): JobRecord {
+  return {
+    id: 'j1',
+    pipeline: 'flyability.import',
+    project: 'C:/projects/tank',
+    params: { src: 'D:/export', inspections: [{ id: 'i1' }] },
+    status: 'done',
+    progress: 1,
+    steps: [],
+    artifacts: [],
+    createdAt: '2026-11-29T10:00:00.000Z',
+    updatedAt: '2026-11-29T10:00:00.000Z',
+    ...over,
+  };
+}
+const ended = (over: Partial<JobRecord>): JobEvent => ({ type: 'update', job: record(over) });
+
+function lane(refuse: (req: Start) => string | null = () => null) {
+  const started: Start[] = [];
+  const logged: string[] = [];
+  let n = 0;
+  const l = inspectorVideoLane({
+    start: (req) => {
+      started.push(req);
+      const error = refuse(req);
+      if (error !== null) return Promise.resolve({ ok: false as const, error });
+      n += 1;
+      return Promise.resolve({
+        ok: true as const,
+        job: record({ id: `v${String(n)}`, pipeline: 'flyability.videos', status: 'running' }),
+      });
+    },
+    log: (line) => logged.push(line),
+  });
+  return { l, started, logged };
+}
+
+describe('the flight videos of an Inspector import', () => {
+  it('start when the import ends well, for the inspections whose videos were not left out', async () => {
+    const { l, started } = lane();
+    await l.settled(
+      ended({
+        params: { src: 'D:/export', inspections: [{ id: 'i1' }, { id: 'i2', videos: false }] },
+      }),
+    );
+    expect(started).toEqual([
+      {
+        pipeline: 'flyability.videos',
+        project: 'C:/projects/tank',
+        params: { src: 'D:/export', inspections: ['i1'] },
+      },
+    ]);
+  });
+
+  it('do not start after an import that failed, was cancelled or left every video out', async () => {
+    const { l, started } = lane();
+    await l.settled(ended({ status: 'failed' }));
+    await l.settled(ended({ status: 'cancelled' }));
+    await l.settled(ended({ status: 'running' }));
+    await l.settled(
+      ended({ params: { src: 'D:/export', inspections: [{ id: 'i1', videos: false }] } }),
+    );
+    await l.settled(ended({ pipeline: 'pointcloud.to_copc' }));
+    expect(started).toEqual([]);
+  });
+
+  it('are copied one job at a time, and two imports of one export wait as one job', async () => {
+    const { l, started } = lane();
+    await l.settled(ended({ id: 'j1' }));
+    await l.settled(ended({ id: 'j2', params: { src: 'D:/export', inspections: [{ id: 'i2' }] } }));
+    await l.settled(ended({ id: 'j3', params: { src: 'D:/export', inspections: [{ id: 'i3' }] } }));
+    await l.settled(ended({ id: 'j4', project: 'C:/projects/other' }));
+    expect(started).toHaveLength(1);
+    expect(l.state().waiting).toEqual([
+      { project: 'C:/projects/tank', src: 'D:/export', inspections: ['i2', 'i3'] },
+      { project: 'C:/projects/other', src: 'D:/export', inspections: ['i1'] },
+    ]);
+    // another copy job ending does not move the line; the running one does, whatever its end
+    await l.settled(ended({ id: 'x9', pipeline: 'flyability.videos', status: 'done' }));
+    expect(started).toHaveLength(1);
+    await l.settled(ended({ id: 'v1', pipeline: 'flyability.videos', status: 'cancelled' }));
+    expect(started).toHaveLength(2);
+    expect(started[1]).toMatchObject({ params: { inspections: ['i2', 'i3'] } });
+    await l.settled(ended({ id: 'v2', pipeline: 'flyability.videos', status: 'done' }));
+    expect(started[2]).toMatchObject({ project: 'C:/projects/other' });
+    expect(l.state()).toEqual({ waiting: [], running: 'v3' });
+  });
+
+  it('a start that is refused is logged and the next one has its turn', async () => {
+    const { l, started, logged } = lane((req) =>
+      'project' in req && req.project.endsWith('tank') ? 'no processing tools' : null,
+    );
+    await l.settled(ended({ id: 'j1' }));
+    expect(logged).toEqual([
+      'The flight videos of C:/projects/tank were not started: no processing tools',
+    ]);
+    await l.settled(ended({ id: 'j2', project: 'C:/projects/other' }));
+    expect(started).toHaveLength(2);
+    expect(l.state().running).toBe('v1');
+  });
+
+  it('on app start the newest copy job the closing interrupted goes on, and no other', async () => {
+    const { l, started } = lane();
+    await l.startUp([
+      record({ id: 'v1', pipeline: 'flyability.videos', status: 'interrupted' }),
+      record({
+        id: 'v2',
+        pipeline: 'flyability.videos',
+        status: 'interrupted',
+        createdAt: '2026-11-29T11:00:00.000Z',
+      }),
+      // cancelled by the person: it stays as it is
+      record({
+        id: 'v3',
+        pipeline: 'flyability.videos',
+        status: 'cancelled',
+        project: 'C:/projects/other',
+      }),
+      record({ id: 'j9', status: 'interrupted' }),
+    ]);
+    expect(started).toEqual([{ resume: 'v2' }]);
+  });
+
+  it('reads the inspections of an import whose videos are brought', () => {
+    expect(
+      filmedInspections({ inspections: [{ id: 'a' }, { id: 'b', videos: false }, 7] }),
+    ).toEqual(['a']);
+    expect(filmedInspections({})).toEqual([]);
+  });
+});

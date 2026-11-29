@@ -162,23 +162,88 @@ describe('summaryView', () => {
     );
   });
 
-  it('an import brings no video yet, and says so without a signal that one is on its way', () => {
+  it('videos that were left out are said so, without a signal that one is on its way', () => {
     const v = summaryView(space('s-a', INSP_A, { ...summary, videos: undefined }), t, {
-      videoLayers: 0,
+      copying: true,
     });
-    expect(v.leftOut).toContain('No flight video was brought: imports do not bring videos yet.');
+    expect(v.leftOut).toContain('No flight video was brought: they were left out of this import.');
     expect(v.videosPreparing).toBe(false);
+    expect(v.videoLines).toEqual([]);
+    expect(v.videosRetry).toBe(false);
     expect(v.nothingLeftOut).toBe(false);
   });
 
-  it('the videos read as being prepared only while fewer of them are in the space than were brought', () => {
-    const s = space('s-a', INSP_A, summary);
-    expect(summaryView(s, t, { videoLayers: 3 }).videosPreparing).toBe(true);
-    expect(summaryView(s, t, { videoLayers: 15 }).videosPreparing).toBe(false);
-    // not counted: nothing is claimed
-    expect(summaryView(s, t).videosPreparing).toBe(false);
-    const noVideo = space('s-a', INSP_A, { ...summary, videos: undefined });
-    expect(summaryView(noVideo, t, { videoLayers: 0 }).videosPreparing).toBe(false);
+  const copies = (...states: ('waiting' | 'ready' | 'failed' | 'gone' | 'space')[]) =>
+    space('s-a', INSP_A, {
+      ...summary,
+      videos: {
+        main: states.length,
+        thermal: 0,
+        bytes: 1,
+        missing: 0,
+        copies: states.map((state, n) => ({
+          flight: `f-${String(n)}`,
+          kind: 'main' as const,
+          layer: `s-a-f${String(n)}-video`,
+          state,
+        })),
+      },
+    });
+
+  it('the videos read as being prepared, with how many are ready, while a copy job is at work', () => {
+    const v = summaryView(copies('ready', 'waiting', 'waiting'), t, {
+      copying: true,
+      percent: 0.416,
+    });
+    expect(v.videosPreparing).toBe(true);
+    expect(v.videoLines).toEqual([
+      {
+        state: 'preparing',
+        warn: false,
+        text: '1 of 3 videos are ready, and the copies are 42 % made. Each video plays once its copy is made.',
+      },
+    ]);
+    // a job at work is not started again
+    expect(v.videosRetry).toBe(false);
+  });
+
+  it('copies that wait while nothing makes them read as stopped, and can be prepared', () => {
+    const v = summaryView(copies('ready', 'waiting'), t, { copying: false });
+    expect(v.videosPreparing).toBe(false);
+    expect(v.videoLines).toEqual([
+      {
+        state: 'stopped',
+        warn: true,
+        text: '1 video is not prepared yet, and nothing is preparing it now.',
+      },
+    ]);
+    expect(v.videosRetry).toBe(true);
+  });
+
+  it('a copy that failed, an original that is gone and a drive without room are each said', () => {
+    const v = summaryView(copies('ready', 'failed', 'gone', 'gone', 'space'), t);
+    expect(v.videoLines.map((l) => [l.state, l.warn, l.text])).toEqual([
+      ['failed', true, 'The copy of 1 video could not be made. The original stays in the export.'],
+      [
+        'gone',
+        true,
+        '2 videos were not copied: the export folder is no longer where it was. Connect it again, then prepare the videos.',
+      ],
+      [
+        'space',
+        true,
+        '1 video was not copied: the drive of this project has too little free room. Free some room, then prepare the videos.',
+      ],
+    ]);
+    expect(v.videosRetry).toBe(true);
+  });
+
+  it('every copy made: nothing is said and nothing is offered', () => {
+    const v = summaryView(copies('ready', 'ready'), t, { copying: false });
+    expect(v.videoLines).toEqual([]);
+    expect(v.videosRetry).toBe(false);
+    // a summary of a pack that recorded no copies claims nothing
+    expect(summaryView(space('s-a', INSP_A, summary), t, { copying: true }).videoLines).toEqual([]);
   });
 
   it('an old project with no summary says only that nothing was recorded', () => {

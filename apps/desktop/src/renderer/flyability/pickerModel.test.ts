@@ -20,7 +20,6 @@ import {
   toggleFlight,
   toggleInspection,
   toggleVideos,
-  VIDEOS_ARRIVE,
 } from './pickerModel';
 
 const flight = (id: string, cloud = true, path = true) => ({
@@ -295,15 +294,15 @@ describe('picker model, what will arrive', () => {
     expect(leftOutPois(scan)).toBe(0);
   });
 
-  it('an import brings no video yet: the totals of a folder count none', () => {
-    expect(VIDEOS_ARRIVE).toBe(false);
+  it('the totals of a folder count the flight videos an import brings', () => {
     const m: InspectorMission = {
       root: '/x',
       exports: [{ path: '/x', name: 'A', scan: { ...scan, inspections: [insp()] } }],
       skipped: { folders: [], files: 0 },
       capped: false,
     };
-    expect(missionTotals(m).videos).toBe(0);
+    // two main camera items and two thermal ones
+    expect(missionTotals(m).videos).toBe(4);
   });
 });
 

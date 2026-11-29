@@ -1,0 +1,259 @@
+// @vitest-environment jsdom
+import { ProjectManifest, type Issue, type JobRecord } from '@aio/schema';
+import { workspace } from '@aio/workspace';
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const h = vi.hoisted(() => ({
+  jobs: [] as unknown[],
+  openVideoAt: vi.fn<(layer: unknown, t: number) => boolean>(() => true),
+  start: vi.fn<(req: unknown) => Promise<string | null>>(() => Promise.resolve(null)),
+}));
+vi.mock('../shell', () => ({
+  useJobs: (pick: (s: { jobs: unknown[] }) => unknown) => pick({ jobs: h.jobs }),
+  jobs: { getState: () => ({ jobs: h.jobs, start: h.start }) },
+}));
+vi.mock('./videoOpen', () => ({ openVideoAt: h.openVideoAt }));
+
+import { FindingVideoRow, momentClock } from './FindingVideoRow';
+import { copyEnded } from './videoAt';
+import { copyJob, retryVideos, sourceOf } from './videoRetry';
+
+const ROOT = 'E:/projects/tank';
+const FLIGHT = 'f1f1f1f1-0000-4000-8000-000000000001';
+const LAYER = 'fly-aaaaaaaa-f1f1f1f1-video';
+type State = 'waiting' | 'ready' | 'failed' | 'gone' | 'space';
+
+const manifest = (state: State, withLayer: boolean) =>
+  ProjectManifest.parse({
+    schema: 'aio.project/1',
+    id: 'p1',
+    name: 'Tank',
+    crs: { epsg: 32640 },
+    origin: [0, 0, 0],
+    captures: [],
+    severityModels: [],
+    classCatalogues: [],
+    spaces: [
+      {
+        id: 'fly-aaaaaaaa',
+        name: 'Tank 1',
+        crs: { local: 'flyability' },
+        origin: [0, 0, 0],
+        source: {
+          kind: 'flyability',
+          inspectionId: 'insp-a',
+          summary: {
+            at: '2026-11-29T10:00:00Z',
+            clouds: { flights: 1, merged: 1 },
+            flightLines: 1,
+            findings: { total: 1, unrated: 0, unplaced: 0, differ: 0 },
+            pictures: { original: 1, annotated: 1, thermal: 0 },
+            videos: {
+              main: 1,
+              thermal: 0,
+              bytes: 10,
+              missing: 0,
+              copies: [{ flight: FLIGHT, kind: 'main', layer: LAYER, state }],
+            },
+            leftOut: {
+              poisWithoutSnapshot: 0,
+              adjustedPictures: 0,
+              cameraFrames: 0,
+              thumbnails: 0,
+              invalidPoses: 0,
+            },
+          },
+        },
+      },
+    ],
+    layers: withLayer
+      ? [
+          {
+            kind: 'video',
+            id: LAYER,
+            name: 'Flight #1 video',
+            src: { path: 'video/flyability/fly-aaaaaaaa/f1f1f1f1.mp4' },
+            flight: { src: { path: 'imports/f.flight.json' }, startUtcMs: 1000 },
+            lens: { model: 'ftheta', hfovDeg: 114, aspect: 1.7778 },
+            space: 'fly-aaaaaaaa',
+          },
+        ]
+      : [],
+  });
+
+const issue = {
+  id: 'fly-1',
+  external: {
+    source: 'flyability',
+    poi: 'p1',
+    snapshots: ['s1'],
+    flight: FLIGHT,
+    wallDistanceM: null,
+    hitDistanceM: null,
+    locationCheck: 'unchecked',
+    video: { layer: LAYER, t: 99.4 },
+  },
+} as unknown as Issue;
+
+const job = (over: Partial<JobRecord>): JobRecord => ({
+  id: 'v1',
+  pipeline: 'flyability.videos',
+  project: ROOT,
+  params: { src: 'D:/export', inspections: ['insp-a'] },
+  status: 'running',
+  progress: 0.25,
+  steps: [],
+  artifacts: [],
+  createdAt: '2026-11-29T10:00:00Z',
+  updatedAt: '2026-11-29T10:00:00Z',
+  ...over,
+});
+
+let root: Root | undefined;
+let host: HTMLElement | undefined;
+const show = (state: State, withLayer: boolean, shown: Issue = issue) => {
+  workspace.getState().openProject({ id: 'p1', root: ROOT, manifest: manifest(state, withLayer) });
+  host = document.createElement('div');
+  document.body.append(host);
+  root = createRoot(host);
+  act(() => {
+    root?.render(<FindingVideoRow issue={shown} />);
+  });
+};
+const row = () => document.querySelector<HTMLElement>('[data-testid="fly-video-row"]');
+
+afterEach(() => {
+  act(() => {
+    root?.unmount();
+  });
+  host?.remove();
+  h.jobs = [];
+  vi.clearAllMocks();
+  workspace.getState().closeProject();
+});
+
+describe('the flight video on a finding card', () => {
+  it('offers Open in video with the moment once the copy is made, and opens it there', () => {
+    show('ready', true);
+    const button = document.querySelector<HTMLElement>('[data-testid="fly-video-open"]');
+    expect(button?.textContent).toBe('Open in video1:39');
+    act(() => {
+      button?.click();
+    });
+    expect(h.openVideoAt).toHaveBeenCalledTimes(1);
+    expect(h.openVideoAt.mock.calls[0]?.[0]).toMatchObject({ id: LAYER });
+    expect(h.openVideoAt.mock.calls[0]?.[1]).toBe(99.4);
+  });
+
+  it('says the video is still being prepared while a copy job is at work', () => {
+    h.jobs = [job({})];
+    show('waiting', false);
+    expect(row()?.textContent).toBe('The video of this flight is still being prepared.');
+    expect(row()?.getAttribute('data-state')).toBe('preparing');
+    expect(row()?.getAttribute('role')).toBe('status');
+    expect(document.querySelector('[data-testid="fly-video-open"]')).toBeNull();
+  });
+
+  it.each([
+    ['waiting', 'stopped', 'The video of this flight is not prepared yet. See What arrived.', null],
+    ['failed', 'failed', 'The copy of the video of this flight could not be made.', 'warn'],
+    [
+      'gone',
+      'gone',
+      'The video of this flight was not copied: the export folder is no longer where it was.',
+      'warn',
+    ],
+    [
+      'space',
+      'space',
+      'The video of this flight was not copied: the drive has too little free room.',
+      'warn',
+    ],
+  ] as const)('a copy that is %s reads as %s', (state, shown, text, tone) => {
+    show(state, false);
+    expect(row()?.textContent).toBe(text);
+    expect(row()?.getAttribute('data-state')).toBe(shown);
+    expect(row()?.getAttribute('data-tone')).toBe(tone);
+  });
+
+  it('shows nothing on an issue that is no imported finding', () => {
+    show('ready', true, { id: 'i1' } as unknown as Issue);
+    expect(row()).toBeNull();
+  });
+
+  it('writes the moment as minutes and seconds', () => {
+    expect([momentClock(0), momentClock(39), momentClock(231.77), momentClock(-2)]).toEqual([
+      '0:00',
+      '0:39',
+      '3:51',
+      '0:00',
+    ]);
+  });
+});
+
+describe('the copies of the flight videos', () => {
+  it('a copy that ends inside its job is noticed, for the open project only', () => {
+    const before = [job({ live: { detail: { label: 'Flight #1 video', done: 0, total: 2 } } })];
+    const next = [
+      job({ live: { detail: { label: 'Flight #1 thermal video', done: 1, total: 2 } } }),
+    ];
+    expect(copyEnded(before, next, ROOT)).toBe(true);
+    expect(copyEnded(before, before, ROOT)).toBe(false);
+    expect(copyEnded(before, next, 'E:/projects/other')).toBe(false);
+    // the list of finished copies grew
+    const listed = [job({ artifacts: [{ path: 'video/a.mp4', kind: 'file' }] })];
+    expect(copyEnded([job({})], listed, ROOT)).toBe(true);
+    // progress alone, or another pipeline, is no ended copy
+    expect(copyEnded([job({})], [job({ progress: 0.9 })], ROOT)).toBe(false);
+    expect(copyEnded([], [job({ pipeline: 'flyability.import' })], ROOT)).toBe(false);
+  });
+
+  it('finds the job at work and the export folder an inspection came from', () => {
+    const list = [
+      job({ id: 'v1', status: 'done' }),
+      job({
+        id: 'j2',
+        pipeline: 'flyability.import',
+        status: 'done',
+        params: { src: 'D:/newer', inspections: [{ id: 'insp-a' }] },
+        createdAt: '2026-11-29T12:00:00Z',
+      }),
+      job({
+        id: 'j3',
+        project: 'E:/projects/other',
+        params: { src: 'D:/x', inspections: ['insp-a'] },
+      }),
+    ];
+    expect(copyJob(list, ROOT)).toBeNull();
+    expect(copyJob([job({ status: 'starting' })], ROOT)?.id).toBe('v1');
+    expect(sourceOf(list, ROOT, 'insp-a')).toBe('D:/newer');
+    expect(sourceOf(list, ROOT, 'insp-b')).toBeNull();
+  });
+
+  it('Prepare the videos starts the copy job for the inspection, and not a second one', async () => {
+    workspace
+      .getState()
+      .openProject({ id: 'p1', root: ROOT, manifest: manifest('waiting', false) });
+    const space = workspace.getState().project?.manifest.spaces?.[0];
+    if (!space) throw new Error('fixture');
+    h.jobs = [job({ status: 'cancelled' })];
+    expect(await retryVideos(space)).toBe(true);
+    expect(h.start).toHaveBeenCalledWith({
+      pipeline: 'flyability.videos',
+      project: ROOT,
+      params: { src: 'D:/export', inspections: ['insp-a'] },
+    });
+    h.start.mockClear();
+    h.jobs = [job({ status: 'running' })];
+    expect(await retryVideos(space)).toBe(true);
+    expect(h.start).not.toHaveBeenCalled();
+    // no job names the export any more: nothing is started
+    h.jobs = [];
+    expect(await retryVideos(space)).toBe(false);
+    expect(h.start).not.toHaveBeenCalled();
+  });
+});

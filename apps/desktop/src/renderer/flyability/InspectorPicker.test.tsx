@@ -282,27 +282,41 @@ describe('inspector picker', () => {
       '2 flight lines',
       '95 findings',
       '288 pictures: 96 original, 96 annotated, 96 thermal',
+      '3 videos: 2 main camera, 1 thermal, 5.0 GB',
     ]);
     expect(byId('inspector-summary')?.textContent).toBe(
-      '1 space, 3 point clouds, 2 flight lines, 95 findings, 288 pictures',
+      '1 space, 3 point clouds, 2 flight lines, 95 findings, 288 pictures, 3 videos',
     );
   });
 
-  it('an import brings no video yet: none is promised, no tick is offered, and the row says so', () => {
+  it('the flight videos are offered with their size and say how they come', () => {
     openRich();
-    // the export holds videos; the import's summary will say none was brought, and so does the row
-    expect(texts('inspector-arrive-a').join(' ')).not.toMatch(/video/i);
-    expect(byId('inspector-summary')?.textContent).not.toMatch(/video/i);
-    expect(byId('inspector-videos-a')).toBeNull();
-    expect(byId('inspector-videos-not-brought-a')?.textContent).toBe(
-      'Flight videos, 5.0 GB: imports do not bring videos yet.',
+    const tick = byId('inspector-videos-a') as HTMLInputElement | null;
+    expect(tick?.checked).toBe(true);
+    expect(tick?.closest('label')?.textContent).toBe('Flight videos, 5.0 GB');
+    expect(byId('inspector-row-a')?.textContent).toContain(
+      'The app makes a smaller copy of each video in the background. The originals stay in the export.',
     );
-    expect(byId('inspector-row-a')?.textContent).not.toContain('smaller copy');
+    expect(byId('inspector-row-a')?.textContent).not.toContain('do not bring videos');
     act(() => {
       byId('inspector-import')?.click();
     });
     expect(h.importFiles).toHaveBeenCalledWith(['/exp'], undefined, {
       inspector: { inspections: [{ id: 'a' }] },
+    });
+  });
+
+  it('the videos tick taken off leaves them out of the list and of the import', () => {
+    openRich();
+    act(() => {
+      byId('inspector-videos-a')?.click();
+    });
+    expect(texts('inspector-arrive-a').join(' ')).not.toMatch(/video/i);
+    act(() => {
+      byId('inspector-import')?.click();
+    });
+    expect(h.importFiles).toHaveBeenCalledWith(['/exp'], undefined, {
+      inspector: { inspections: [{ id: 'a', videos: false }] },
     });
   });
 
@@ -316,6 +330,8 @@ describe('inspector picker', () => {
       '1 flight line',
       '95 findings',
       '288 pictures: 96 original, 96 annotated, 96 thermal',
+      // of the flights still ticked, one has a main camera video
+      '1 video',
     ]);
   });
 
@@ -343,7 +359,6 @@ describe('inspector picker', () => {
     });
     expect(texts('inspector-arrive-a').at(-1)).toBe('No flight video in this export');
     expect(byId('inspector-videos-a')).toBeNull();
-    expect(byId('inspector-videos-not-brought-a')).toBeNull();
   });
 
   it('shows the description and when each flight was flown', () => {

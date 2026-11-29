@@ -1,5 +1,5 @@
-import type { Layer, Space } from '@aio/schema';
-import { Button, Dialog, useT } from '@aio/ui';
+import type { Space } from '@aio/schema';
+import { Button, Dialog, Icon, useT } from '@aio/ui';
 import { useWorkspace } from '@aio/workspace';
 import { showArrived } from './summaryGo';
 import {
@@ -17,6 +17,7 @@ import {
   useImportSummary,
   type ArrivedSpace,
 } from './summaryStore';
+import { retryVideos, useVideoCopying } from './videoRetry';
 import './importSummary.css';
 
 /*
@@ -30,7 +31,6 @@ import './importSummary.css';
  * `openImportSummary(spaceId)` (summaryStore.ts) from the space itself at any later time.
  */
 
-const NO_LAYERS: readonly Layer[] = [];
 const NO_SPACES: readonly Space[] = [];
 
 function Row({ row, onShow }: { row: ArrivedRow; onShow: (kind: ArrivedKind) => void }) {
@@ -68,22 +68,28 @@ function Row({ row, onShow }: { row: ArrivedRow; onShow: (kind: ArrivedKind) => 
 }
 
 /**
- * The summary of one space. `videoLayers`: the videos the space holds now. `onShow` leads to where
- * a line's things are. `named`: the space's name heads it (several spaces are listed together).
+ * The summary of one space. `copying`: the smaller copies of the project's flight videos are being
+ * made now, `percent` how far that job is. `onShow` leads to where a line's things are, `onRetry`
+ * prepares the videos again. `named`: the space's name heads it (several spaces are listed
+ * together).
  */
 export function ImportSummary({
   space,
-  videoLayers,
+  copying = false,
+  percent = 0,
   named = false,
   onShow,
+  onRetry,
 }: {
   space: Space;
-  videoLayers?: number;
+  copying?: boolean;
+  percent?: number;
   named?: boolean;
   onShow: (kind: ArrivedKind) => void;
+  onRetry?: () => void;
 }) {
   const t = useT();
-  const v = summaryView(space, t, videoLayers === undefined ? {} : { videoLayers });
+  const v = summaryView(space, t, { copying, percent });
   return (
     <section className="fly-arrived" data-testid="import-summary-space" data-space={space.id}>
       {named && (
@@ -114,14 +120,26 @@ export function ImportSummary({
               ))}
             </tbody>
           </table>
-          {v.videosPreparing && (
-            <p
-              className="fly-arrived-quiet"
-              role="status"
-              data-testid="import-summary-videos-preparing"
-            >
-              {t('fly.summary.videosPreparing')}
-            </p>
+          {v.videoLines.length > 0 && (
+            <div className="fly-arrived-videos" data-testid="import-summary-videos">
+              {v.videoLines.map((l) => (
+                <p
+                  key={l.state}
+                  className="fly-arrived-video"
+                  role={l.state === 'preparing' ? 'status' : undefined}
+                  data-tone={l.warn ? 'warn' : undefined}
+                  data-testid={`import-summary-videos-${l.state}`}
+                >
+                  {l.warn && <Icon name="warn" size={14} />}
+                  <span>{l.text}</span>
+                </p>
+              ))}
+              {v.videosRetry && onRetry && (
+                <Button size="sm" data-testid="import-summary-videos-retry" onClick={onRetry}>
+                  {t('fly.summary.videosRetry')}
+                </Button>
+              )}
+            </div>
           )}
           {v.flights.length > 0 && (
             <div className="fly-arrived-block" data-testid="import-summary-flights">
@@ -158,7 +176,7 @@ export function ImportSummaryHost() {
   const open = useImportSummary((s) => s.open);
   const projectId = useWorkspace((s) => s.project?.id ?? null);
   const spaces = useWorkspace((s) => s.project?.manifest.spaces ?? NO_SPACES);
-  const layers = useWorkspace((s) => s.project?.manifest.layers ?? NO_LAYERS);
+  const { copying, percent } = useVideoCopying();
   if (!open) return null;
   if (open.projectId !== projectId) return null;
   const shown = open.spaceIds.flatMap((id) => spaces.filter((s) => s.id === id));
@@ -183,7 +201,11 @@ export function ImportSummaryHost() {
             key={space.id}
             space={space}
             named={shown.length > 1}
-            videoLayers={layers.filter((l) => l.kind === 'video' && l.space === space.id).length}
+            copying={copying}
+            percent={percent}
+            onRetry={() => {
+              void retryVideos(space);
+            }}
             onShow={(kind) => {
               if (showArrived(kind, space.id)) closeImportSummary();
             }}

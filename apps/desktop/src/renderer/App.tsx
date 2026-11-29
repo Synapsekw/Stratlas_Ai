@@ -62,6 +62,7 @@ import {
   mergeDiskIssues,
   sameFolder,
 } from './jobs';
+import { copyEnded } from './flyability/videoAt';
 import { connectFollowImport, followImport, importFinished } from './flyability/followImport';
 import { compareStore, engineClient, isStale, seriesStale } from './survey/compareStore';
 import { convertAfterJob, knownTemplates, measureStore } from './survey/measureStore';
@@ -570,7 +571,15 @@ export function App() {
     });
     const stopJobReload = jobs.subscribe((s, prev) => {
       const project = workspace.getState().project;
-      if (!project || !finishedManifestJob(prev.jobs, s.jobs, project.root)) return;
+      // also when one copy of a flight video ends inside its job: that video plays from then on
+      if (
+        !project ||
+        !(
+          finishedManifestJob(prev.jobs, s.jobs, project.root) ||
+          copyEnded(prev.jobs, s.jobs, project.root)
+        )
+      )
+        return;
       // the road builder also rewrites issues.json and road.json: reopen the project whole
       const whole = finishedProjectJob(prev.jobs, s.jobs, project.root);
       const imported = importFinished(prev.jobs, s.jobs, project.root);

@@ -35,6 +35,7 @@ import {
 import { assetUrl, dateShiftOf, useWorkspace, workspace } from '@aio/workspace';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { frameImage, type FrameImage } from '../detections/prepare';
+import { FindingVideoRow } from '../flyability/FindingVideoRow';
 import { LocationCheckRow } from '../flyability/LocationCheckRow';
 import { FieldsList } from '../inspect/FieldsForm';
 import { shell } from '../shell';
@@ -554,6 +555,7 @@ export function IssueCard({
             <span>{flight}</span>
           </div>
         )}
+        <FindingVideoRow issue={issue} />
         <LocationCheckRow issue={issue} />
         {facts.action && (
           <div className="ic-block">

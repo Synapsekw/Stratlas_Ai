@@ -54,8 +54,6 @@ export const enFlyability = {
   'fly.picker.videosHint':
     'The app makes a smaller copy of each video in the background. The originals stay in the export.',
   'fly.picker.noVideos': 'No flight video in this export',
-  // an import brings no video yet: the picker says so in the words of the summary
-  'fly.picker.videosNotBrought': 'Flight videos, {size}: imports do not bring videos yet.',
   'fly.picker.description.label': 'Description',
   'fly.picker.flightDate': '{name}, {date}',
   // what arrives, counted the same way before the import (picker) and after it (summary)
@@ -224,9 +222,36 @@ export const enFlyability = {
   // the same sentence as the picker's (`fly.picker.neverRead`)
   'fly.summary.neverRead':
     'Never read: flight logs and raw sensor files. Never brought: the adjusted pictures and the extra camera frames, which repeat the originals.',
-  'fly.summary.videosPreparing':
-    'The videos are being prepared in the background. Each plays once its copy is made.',
-  'fly.summary.noVideos': 'No flight video was brought: imports do not bring videos yet.',
+  'fly.summary.noVideos': 'No flight video was brought: they were left out of this import.',
+  // the smaller copies of the flight videos (T12): how far they are, and each way one can end
+  'fly.summary.videosProgress':
+    '{ready} of {total} videos are ready, and the copies are {percent} % made. Each video plays once its copy is made.',
+  'fly.summary.videosStopped_one':
+    '{count} video is not prepared yet, and nothing is preparing it now.',
+  'fly.summary.videosStopped_other':
+    '{count} videos are not prepared yet, and nothing is preparing them now.',
+  'fly.summary.videosFailed_one':
+    'The copy of {count} video could not be made. The original stays in the export.',
+  'fly.summary.videosFailed_other':
+    'The copies of {count} videos could not be made. The originals stay in the export.',
+  'fly.summary.videosGone_one':
+    '{count} video was not copied: the export folder is no longer where it was. Connect it again, then prepare the videos.',
+  'fly.summary.videosGone_other':
+    '{count} videos were not copied: the export folder is no longer where it was. Connect it again, then prepare the videos.',
+  'fly.summary.videosNoRoom_one':
+    '{count} video was not copied: the drive of this project has too little free room. Free some room, then prepare the videos.',
+  'fly.summary.videosNoRoom_other':
+    '{count} videos were not copied: the drive of this project has too little free room. Free some room, then prepare the videos.',
+  'fly.summary.videosRetry': 'Prepare the videos',
+  'fly.summary.videosRetryFailed': 'The videos could not be prepared: {error}',
+  'fly.summary.videosNoSource':
+    'To prepare the videos, import the export again: the copies that are made are kept.',
+  'fly.video.stopped': 'The video of this flight is not prepared yet. See What arrived.',
+  'fly.video.failed': 'The copy of the video of this flight could not be made.',
+  'fly.video.gone':
+    'The video of this flight was not copied: the export folder is no longer where it was.',
+  'fly.video.noRoom':
+    'The video of this flight was not copied: the drive has too little free room.',
   'fly.summary.pending':
     'This space is still being imported. What arrived is listed here when its import ends.',
   'fly.summary.unknown':

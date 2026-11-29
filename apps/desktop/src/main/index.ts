@@ -98,6 +98,7 @@ import { convertMedia } from './convertMedia';
 import { rotateProjectPhoto } from './rotatePhoto';
 import { builderPipelineJobs } from './builderJobs';
 import { INSPECTOR_QUEUED, inspectorLane } from './inspectorLane';
+import { inspectorVideoLane } from './inspectorVideos';
 import { jobSpaceFiler, noteJobSpace } from './jobSpaces';
 import {
   listProjectWalks,
@@ -1166,6 +1167,10 @@ const jobs = new JobRunner({
     void inspectorQueue.settled(event).catch((e: unknown) => {
       appLog.write('warn', [`The Inspector import queue did not move on: ${String(e)}`]);
     });
+    // an Inspector import ended well: the smaller copies of its flight videos start (F4)
+    void videoQueue.settled(event).catch((e: unknown) => {
+      appLog.write('warn', [`The flight videos did not start: ${String(e)}`]);
+    });
     // a GPU job ended: the next waiting detector run starts, or the model server stops
     void detectQueue.settled(event).catch((e: unknown) => {
       appLog.write('warn', [`The detector queue did not move on: ${String(e)}`]);
@@ -1232,6 +1237,13 @@ const inspectorQueue = inspectorLane({
           : [],
       ),
   record: (id) => jobs.get(id),
+});
+/** The smaller copies of an Inspector import's flight videos: after the import, one job at a time. */
+const videoQueue = inspectorVideoLane({
+  start: (req) => jobs.start(req),
+  log: (line) => {
+    appLog.write('warn', [line]);
+  },
 });
 /** Drone panorama stitches run one at a time on this computer; the others wait in line. */
 const panoLane = stitchLane({
@@ -3351,6 +3363,10 @@ if (restore) {
     // chamber spaces made ahead whose import never ran (a quit mid-line) are tidied away
     // (a drop waits for it before it makes chamber spaces ahead)
     void inspectorQueue.startUp(jobStore.all());
+    // the copies of flight videos the app's closing interrupted go on
+    void videoQueue.startUp(jobStore.all()).catch((e: unknown) => {
+      appLog.write('warn', [`The flight videos were not resumed: ${String(e)}`]);
+    });
     // a detector model server left by a crashed or killed app would hold the graphics memory and
     // refuse every run as too busy; only this first instance looks (starts wait for it)
     void vlmServer.sweep();
