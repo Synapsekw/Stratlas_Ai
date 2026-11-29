@@ -1,0 +1,9 @@
+// A stand-in label catalogue for the check's tests. It is a text file here so that no compiler
+// picks it up; the tests copy it to packages/ui/src/i18n/en/rooms.ts of a temporary repository.
+export const enRooms = {
+  'rooms.settings': 'Settings',
+  'rooms.about': 'About',
+  'rooms.tools': 'Processing tools',
+  'rooms.import': 'Import',
+  'rooms.imported': 'Already imported',
+} as const;

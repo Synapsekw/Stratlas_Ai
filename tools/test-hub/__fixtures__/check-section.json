@@ -1,0 +1,138 @@
+{
+  "format": "quadrion-test-section/1",
+  "id": "check-rooms",
+  "prefix": "ck",
+  "title": "Check rooms",
+  "order": 91,
+  "state": "ready",
+  "data": {
+    "X": "A generated export folder of two rooms.",
+    "R": "Your own export. Pick its top folder."
+  },
+  "groups": [
+    {
+      "id": "setup",
+      "phase": "setup",
+      "title": "Before anything else",
+      "steps": [
+        {
+          "id": "ck-setup-build",
+          "title": "The page and the app are the same build",
+          "kind": "eye",
+          "where": "{{rooms.settings}} > **About**",
+          "do": "Compare the commit in the top bar of this page with the one the app shows.",
+          "expect": "Both read the same commit, and the app version is {{app}}.",
+          "needs": [],
+          "after": [],
+          "proof": [{ "type": "eye", "why": "Only the tester sees the app in front of him." }]
+        },
+        {
+          "id": "ck-setup-pack",
+          "title": "The processing tools are the current ones",
+          "kind": "eye",
+          "where": "{{rooms.settings}} > {{rooms.tools}}",
+          "do": "Open the page and read the version of the processing tools.",
+          "expect": "The version reads {{pack}}.",
+          "needs": [{ "pack": "current" }],
+          "after": ["ck-setup-build"],
+          "proof": [
+            {
+              "type": "unit",
+              "file": "packages/sample/src/rooms.test.ts",
+              "test": "refuses an import on tools below the current version"
+            },
+            { "type": "eye", "why": "Only the tester sees his own two apps." }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "import",
+      "phase": "import",
+      "title": "Import",
+      "steps": [
+        {
+          "id": "ck-import-one",
+          "title": "Import one export",
+          "kind": "recheck",
+          "where": "Layers header, right-click",
+          "do": "Pick one room of X, then {{rooms.import}}.",
+          "expect": "The room arrives as a space.",
+          "needs": [{ "data": "X" }, { "pack": "current" }],
+          "after": ["ck-setup-pack"],
+          "proof": [
+            {
+              "type": "e2e",
+              "spec": "check-flow.spec.ts",
+              "test": "imports a generated export as a space"
+            }
+          ]
+        },
+        {
+          "id": "ck-import-again",
+          "title": "Import again",
+          "kind": "recheck",
+          "where": "Layers header, right-click",
+          "do": "Import the same room again with `Ctrl+I`.",
+          "expect": "The picker marks it {{rooms.imported}}. Nothing is doubled.",
+          "needs": [{ "data": "X" }],
+          "after": ["ck-import-one"],
+          "proof": [
+            {
+              "type": "e2e",
+              "spec": "check-flow.spec.ts",
+              "test": "moving a finding point survives a second import"
+            },
+            {
+              "type": "run",
+              "on": "2026-11-29",
+              "what": "The import job twice on the generated export, outside the app."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "view",
+      "phase": "view",
+      "title": "Look at it",
+      "steps": [
+        {
+          "id": "ck-view-room",
+          "title": "The room reads well",
+          "kind": "eye",
+          "where": "The project **Two rooms**",
+          "do": "Turn the room around.",
+          "expect": "The walls are closed and nothing flickers.",
+          "names": ["Two rooms"],
+          "needs": [{ "demo": "Two rooms" }],
+          "after": ["ck-import-one"],
+          "proof": [{ "type": "eye", "why": "How it looks is judged by a person." }]
+        }
+      ]
+    },
+    {
+      "id": "own-data",
+      "phase": "own-data",
+      "title": "On real data (once)",
+      "steps": [
+        {
+          "id": "ck-real-import",
+          "title": "Your own export imports, and everything is there",
+          "kind": "data",
+          "where": "The first screen of the app",
+          "do": "Drop the top folder of R on the screen, then {{rooms.import}}.",
+          "expect": "The numbers in the summary match what the vendor's own tool shows.",
+          "asks": "Which number differs, if one does?",
+          "needs": [{ "data": "R" }],
+          "after": ["ck-setup-pack"],
+          "proof": [
+            { "type": "run", "on": "2026-11-29", "what": "The import job on R outside the app." },
+            { "type": "eye", "why": "The comparison with the vendor's tool." }
+          ]
+        }
+      ]
+    }
+  ],
+  "retired": ["ck-import-legacy"]
+}

@@ -1,0 +1,32 @@
+{
+  "format": "quadrion-test-ledger/1",
+  "section": "check-rooms",
+  "runs": [
+    {
+      "id": "check-rooms-20261128T090000",
+      "granularity": "section",
+      "scope": "all",
+      "build": "112f7b456",
+      "app": "0.32.0",
+      "pack": "0.36.0",
+      "startedAt": "2026-11-28T09:00:00Z",
+      "recordedAt": "2026-11-29T10:00:00Z",
+      "steps": {}
+    }
+  ],
+  "verdicts": [
+    {
+      "outcome": "approved",
+      "on": "2026-11-28",
+      "via": "backfill",
+      "run": "check-rooms-20261128T090000",
+      "build": "112f7b456",
+      "app": "0.32.0",
+      "pack": "0.36.0",
+      "passed": ["ck-setup-build", "ck-setup-pack", "ck-import-one", "ck-import-again"],
+      "skipped": ["ck-view-room"],
+      "notRun": ["ck-real-import"]
+    }
+  ],
+  "fixes": []
+}

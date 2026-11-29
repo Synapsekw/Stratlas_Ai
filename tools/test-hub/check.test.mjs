@@ -1,0 +1,560 @@
+import { execFileSync } from 'node:child_process';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterAll, describe, expect, it } from 'vitest';
+import { approvalIssues, checkRepo, orderIssues, parseArgs, report } from './check.mjs';
+import { ledgerFile, PATHS, repoRoot } from './files.mjs';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const fixtures = join(here, '__fixtures__');
+const fixture = (name) => JSON.parse(readFileSync(join(fixtures, `${name}.json`), 'utf8'));
+const clone = (value) => structuredClone(value);
+const base = fixture('check-section');
+const baseLedger = fixture('check-ledger');
+
+// A small repository: one e2e spec, one unit test file, a label catalogue. Each check gets its
+// own docs/testing in it.
+const root = mkdtempSync(join(tmpdir(), 'test-hub-check-'));
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+const copy = (name, to) => {
+  mkdirSync(dirname(join(root, to)), { recursive: true });
+  cpSync(join(fixtures, name), join(root, to));
+};
+copy('check-e2e-spec.txt', 'apps/desktop/e2e/check-flow.spec.ts');
+copy('check-unit-test.txt', 'packages/sample/src/rooms.test.ts');
+copy('check-labels.txt', `${PATHS.catalogue}/rooms.ts`);
+
+const write = (file, value) => {
+  mkdirSync(dirname(join(root, file)), { recursive: true });
+  writeFileSync(
+    join(root, file),
+    typeof value === 'string' ? value : `${JSON.stringify(value, null, 2)}\n`,
+  );
+};
+/** Lays out docs/testing afresh: sections by id (or `{ file, section }`), ledgers by section id. */
+function layout(sections, ledgers = {}, extra = {}) {
+  rmSync(join(root, 'docs'), { recursive: true, force: true });
+  for (const entry of sections) {
+    const { file, section } = entry.section ? entry : { file: `${entry.id}.json`, section: entry };
+    write(`${PATHS.sections}/${file}`, section);
+  }
+  for (const [id, ledger] of Object.entries(ledgers)) write(ledgerFile(id), ledger);
+  for (const [file, value] of Object.entries(extra)) write(file, value);
+}
+async function check(sections, ledgers, options = {}, extra = {}) {
+  layout(sections, ledgers, extra);
+  return checkRepo({ root, ...options });
+}
+/** `level path code` per finding, sorted, so a list reads as a table. */
+const lines = (result) => result.findings.map((f) => `${f.level} ${f.path} ${f.code}`).sort();
+
+/** The fixture with one change. */
+const changed = (change) => {
+  const section = clone(base);
+  change(section);
+  return section;
+};
+const step = (section, id) => section.groups.flatMap((g) => g.steps).find((s) => s.id === id);
+/** Another sound section that shares nothing with the fixture. */
+const other = (state = 'approved') => {
+  const section = changed((s) => Object.assign(s, { id: 'other-rooms', prefix: 'or', order: 92 }));
+  section.state = state;
+  section.retired = ['or-import-legacy'];
+  for (const s of section.groups.flatMap((g) => g.steps)) {
+    s.id = s.id.replace(/^ck-/, 'or-');
+    s.after = s.after.map((id) => id.replace(/^ck-/, 'or-'));
+  }
+  return section;
+};
+const otherLedger = () => {
+  const ledger = JSON.parse(
+    JSON.stringify(baseLedger).replaceAll('check-rooms', 'other-rooms').replaceAll('"ck-', '"or-'),
+  );
+  return ledger;
+};
+
+describe('a sound section', () => {
+  it('passes as ready with nothing to report', async () => {
+    const result = await check([base]);
+    expect(result.findings).toEqual([]);
+    expect(result.sections).toEqual([
+      {
+        file: 'docs/testing/sections/check-rooms.json',
+        id: 'check-rooms',
+        state: 'ready',
+        strict: true,
+        steps: 6,
+      },
+    ]);
+  });
+
+  it('passes as approved with a verdict that accounts for every step', async () => {
+    const result = await check([changed((s) => (s.state = 'approved'))], {
+      'check-rooms': baseLedger,
+    });
+    expect(result.findings).toEqual([]);
+  });
+
+  it('passes when there is no section at all, and none of the folders', async () => {
+    rmSync(join(root, 'docs'), { recursive: true, force: true });
+    const result = await checkRepo({ root });
+    expect(result).toEqual({ findings: [], errors: [], warnings: [], sections: [] });
+    expect(report(result).join('\n')).toContain('No section files');
+  });
+});
+
+describe('shape and identity, an error in every state', () => {
+  it('reports the issues of the contract with the file, and stops there for that section', async () => {
+    const section = changed((s) => {
+      s.state = 'building';
+      s.groups[0].steps[0].kind = 'auto';
+      s.groups[1].phase = 'setup-again';
+    });
+    const result = await check([section]);
+    expect(lines(result)).toEqual([
+      'error groups[0].steps[0].kind enum',
+      'error groups[1].phase unknown-phase',
+    ]);
+    expect(result.errors[0].file).toBe('docs/testing/sections/check-rooms.json');
+    expect(result.sections[0]).toMatchObject({ strict: false, steps: 0 });
+  });
+
+  it('reports a file that is not JSON', async () => {
+    const result = await check([base], {}, {}, { [`${PATHS.sections}/torn.json`]: '{ "id": ' });
+    expect(lines(result)).toEqual(['error (file) unreadable']);
+    expect(result.errors[0].file).toBe('docs/testing/sections/torn.json');
+  });
+
+  it('reports a section whose id is not its file name', async () => {
+    const result = await check([{ file: 'rooms.json', section: base }]);
+    expect(lines(result)).toEqual(['error id file-name']);
+    expect(result.errors[0].message).toContain('check-rooms.json');
+  });
+
+  it('reports an order, a prefix and a step id that two sections share', async () => {
+    const twin = other('ready');
+    twin.order = base.order;
+    twin.prefix = base.prefix;
+    for (const s of twin.groups.flatMap((g) => g.steps)) {
+      s.id = s.id.replace(/^or-/, 'ck-twin-');
+      s.after = s.after.map((id) => id.replace(/^or-/, 'ck-twin-'));
+    }
+    twin.groups[2].steps[0].id = 'ck-view-room';
+    const result = await check([base, twin]);
+    expect(lines(result)).toEqual([
+      'error groups[2].steps[0].id duplicate-id',
+      'error order duplicate-order',
+      'error prefix duplicate-prefix',
+    ]);
+    expect(result.errors.every((f) => f.file.endsWith('other-rooms.json'))).toBe(true);
+    expect(result.errors.every((f) => !f.message.startsWith('other-rooms'))).toBe(true);
+  });
+
+  it('reports a ledger that is broken or belongs to another section, in every state', async () => {
+    const noted = clone(baseLedger);
+    noted.runs[0].note = 'A note has no place here.';
+    let result = await check([changed((s) => (s.state = 'building'))], { 'check-rooms': noted });
+    expect(lines(result)).toEqual(['error runs[0].note unknown-field']);
+    expect(result.errors[0].file).toBe('docs/testing/results/check-rooms.json');
+
+    result = await check([base], { 'check-rooms': otherLedger() });
+    expect(lines(result)).toEqual(['error section ledger-section']);
+  });
+
+  it('reports a broken occasional failures file', async () => {
+    const result = await check(
+      [base],
+      {},
+      {},
+      {
+        [PATHS.flaky]: { format: 'quadrion-test-flaky/1', items: [{ spec: 'a.spec.ts' }] },
+      },
+    );
+    expect(result.errors.map((f) => `${f.file} ${f.code}`)).toEqual([
+      'docs/testing/known-flaky.json required',
+      'docs/testing/known-flaky.json required',
+      'docs/testing/known-flaky.json required',
+    ]);
+  });
+});
+
+describe('order, an error in every state', () => {
+  const building = (change) =>
+    changed((s) => {
+      s.state = 'building';
+      change(s);
+    });
+
+  it('reports a phase out of order, naming both phases', async () => {
+    const section = building((s) => {
+      s.groups[2].phase = 'setup';
+    });
+    const result = await check([section]);
+    expect(lines(result)).toEqual(['error groups[2].phase phase-order']);
+    expect(result.errors[0].message).toMatch(/"setup" comes before "import"/);
+  });
+
+  it('lets two groups share a phase', async () => {
+    const section = building((s) => {
+      s.groups[2].phase = 'import';
+    });
+    expect((await check([section])).findings).toEqual([]);
+  });
+
+  it('reports a section that does not start with a setup group', async () => {
+    const section = building((s) => {
+      s.groups[0].phase = 'import';
+    });
+    expect(lines(await check([section]))).toEqual(['error groups[0].phase setup-first']);
+  });
+
+  it('reports a first step that does not compare the build', async () => {
+    const section = building((s) => {
+      const [build, pack] = s.groups[0].steps;
+      build.after = ['ck-setup-pack'];
+      pack.after = [];
+      s.groups[0].steps = [pack, build];
+    });
+    const result = await check([section]);
+    expect(lines(result)).toEqual(['error groups[0].steps[0] setup-build']);
+    expect(result.errors[0].step).toBe('ck-setup-pack');
+  });
+
+  it('reports a setup group that never checks the processing tools version', async () => {
+    const section = building((s) => {
+      const pack = step(s, 'ck-setup-pack');
+      pack.expect = 'The version is the newest.';
+      pack.needs = [];
+    });
+    expect(lines(await check([section]))).toEqual(['error groups[0].steps setup-pack']);
+  });
+
+  it('takes a needed pack, or a printed {{pack}}, as the tools check', async () => {
+    const needsOnly = building((s) => {
+      step(s, 'ck-setup-pack').expect = 'The version is the newest.';
+    });
+    const printOnly = building((s) => {
+      step(s, 'ck-setup-pack').needs = [];
+    });
+    expect((await check([needsOnly])).findings).toEqual([]);
+    expect((await check([printOnly])).findings).toEqual([]);
+  });
+
+  it('reports a dependency on a later step, on itself, on a retired and on an unknown step', async () => {
+    const section = building((s) => {
+      step(s, 'ck-import-one').after = ['ck-import-again', 'ck-import-one'];
+      step(s, 'ck-view-room').after = ['ck-import-legacy', 'ck-import-nowhere'];
+    });
+    const result = await check([section]);
+    expect(lines(result)).toEqual([
+      'error groups[1].steps[0].after[0] after-later',
+      'error groups[1].steps[0].after[1] after-self',
+      'error groups[2].steps[0].after[0] after-retired',
+      'error groups[2].steps[0].after[1] after-unknown',
+    ]);
+    expect(result.errors[0].message).toBe(
+      'groups[1].steps[0].after[0] (ck-import-one): "ck-import-again" is step 4 and this is ' +
+        'step 3; a step depends only on earlier ones.',
+    );
+  });
+
+  it('allows a dependency on a step of an approved section only', async () => {
+    const section = building((s) => {
+      step(s, 'ck-import-one').after = ['or-import-one', 'or-import-legacy'];
+    });
+    const approved = await check([section, other('approved')], { 'other-rooms': otherLedger() });
+    expect(lines(approved)).toEqual(['error groups[1].steps[0].after[1] after-retired']);
+
+    const ready = await check([section, other('ready')]);
+    expect(lines(ready)).toEqual([
+      'error groups[1].steps[0].after[0] after-unapproved',
+      'error groups[1].steps[0].after[1] after-retired',
+    ]);
+    expect(ready.errors[0].message).toContain('other-rooms');
+  });
+
+  it('is a pure function of the section and the steps of the others', () => {
+    const section = changed((s) => (s.groups[1].phase = 'edge'));
+    expect(
+      orderIssues(section, { steps: new Map(), retired: new Map() }).map((i) => i.code),
+    ).toEqual(['phase-order']);
+  });
+});
+
+/** The same defects in a `building` and in a `ready` section. */
+async function bothStates(change) {
+  const draft = await check([
+    changed((s) => {
+      s.state = 'building';
+      change(s);
+    }),
+  ]);
+  const handed = await check([changed(change)]);
+  expect(lines(handed)).toEqual(lines(draft).map((line) => line.replace(/^warning/, 'error')));
+  expect(draft.errors).toEqual([]);
+  expect(handed.warnings).toEqual([]);
+  return { draft, handed, table: lines(draft) };
+}
+
+describe('proofs: a warning while building, an error from ready', () => {
+  it('reports a spec and a unit test file that are not there', async () => {
+    const { table, handed } = await bothStates((s) => {
+      step(s, 'ck-import-one').proof[0].spec = 'gone.spec.ts';
+      step(s, 'ck-setup-pack').proof[0].file = 'packages/sample/src/gone.test.ts';
+    });
+    expect(table).toEqual([
+      'warning groups[0].steps[1].proof[0] proof-file',
+      'warning groups[1].steps[0].proof[0] proof-file',
+    ]);
+    expect(handed.errors[1].message).toBe(
+      'groups[1].steps[0].proof[0] (ck-import-one): there is no file ' +
+        'apps/desktop/e2e/gone.spec.ts.',
+    );
+  });
+
+  it('reports a renamed test title, with the nearest title of the file', async () => {
+    const { table, handed } = await bothStates((s) => {
+      step(s, 'ck-import-again').proof[0].test = 'moving a finding point survives a re-import';
+      step(s, 'ck-setup-pack').proof[0].test = 'refuses an import on old tools';
+    });
+    expect(table).toEqual([
+      'warning groups[0].steps[1].proof[0] proof-test',
+      'warning groups[1].steps[1].proof[0] proof-test',
+    ]);
+    expect(handed.errors[1].message).toContain(
+      'The nearest is "moving a finding point survives a second import"',
+    );
+  });
+
+  it('reports a cited test that is switched off', async () => {
+    const { table } = await bothStates((s) => {
+      step(s, 'ck-import-one').proof[0].test = 'a test that is switched off';
+    });
+    expect(table).toEqual(['warning groups[1].steps[0].proof[0] proof-test-skipped']);
+  });
+
+  it('reports a step without any proof', async () => {
+    const { table } = await bothStates((s) => {
+      step(s, 'ck-view-room').proof = [];
+    });
+    expect(table).toEqual(['warning groups[2].steps[0].proof proof-missing']);
+  });
+
+  it('reports a recheck step that no test or run drove', async () => {
+    const { table } = await bothStates((s) => {
+      step(s, 'ck-import-one').proof = [{ type: 'eye', why: 'It looks right.' }];
+    });
+    expect(table).toEqual(['warning groups[1].steps[0].proof proof-recheck']);
+  });
+
+  it('reports an eye and a data step that do not say why', async () => {
+    const { table } = await bothStates((s) => {
+      step(s, 'ck-setup-pack').proof.pop();
+      step(s, 'ck-real-import').proof.pop();
+    });
+    expect(table).toEqual([
+      'warning groups[0].steps[1].proof proof-eye',
+      'warning groups[3].steps[0].proof proof-eye',
+    ]);
+  });
+
+  it('reports a planned proof, also next to a real one', async () => {
+    const { table, draft } = await bothStates((s) => {
+      step(s, 'ck-import-one').proof.push({ type: 'planned', task: 'T5', what: 'The list.' });
+      step(s, 'ck-import-again').proof = [{ type: 'planned', task: 'T6', what: 'The mark.' }];
+    });
+    expect(table).toEqual([
+      'warning groups[1].steps[0].proof[1] proof-planned',
+      'warning groups[1].steps[1].proof proof-recheck',
+      'warning groups[1].steps[1].proof[0] proof-planned',
+    ]);
+    expect(draft.warnings[0].message).toContain('task T5');
+  });
+});
+
+describe('labels: a warning while building, an error from ready', () => {
+  it('reports a key the catalogue no longer has, in each text field', async () => {
+    const { table, handed } = await bothStates((s) => {
+      const real = step(s, 'ck-real-import');
+      real.where = 'On {{rooms.gone}}';
+      real.do = 'Click {{rooms.gone}} and {{rooms.gone}}, then {{rooms.import}}.';
+      real.expect = 'It reads {{rooms.lost}}, on {{pack}} and {{app}}.';
+      real.asks = 'Does {{rooms.asked}} show?';
+    });
+    expect(table).toEqual([
+      'warning groups[3].steps[0].asks label-key',
+      'warning groups[3].steps[0].do label-key',
+      'warning groups[3].steps[0].expect label-key',
+      'warning groups[3].steps[0].where label-key',
+    ]);
+    expect(handed.errors.map((f) => f.message)).toContain(
+      'groups[3].steps[0].where (ck-real-import): the catalogue has no label {{rooms.gone}}.',
+    );
+  });
+
+  it('reports bold text that is neither a catalogue text nor one of the names', async () => {
+    const { table, handed } = await bothStates((s) => {
+      step(s, 'ck-view-room').where = 'The project **Two rooms**, under **Projects**';
+      step(s, 'ck-setup-build').where = '**Settings** > **about**';
+    });
+    expect(table).toEqual([
+      'warning groups[0].steps[0].where label-bold',
+      'warning groups[2].steps[0].where label-bold',
+    ]);
+    expect(handed.errors[0].message).toContain('"about" in bold');
+    expect(handed.errors[1].message).toContain('"Projects" in bold');
+  });
+});
+
+describe('approved', () => {
+  const approved = () => changed((s) => (s.state = 'approved'));
+
+  it('reports an approved section without a ledger', async () => {
+    const result = await check([approved()]);
+    expect(lines(result)).toEqual(['error state ledger-missing']);
+    expect(result.errors[0].message).toContain('docs/testing/results/check-rooms.json');
+  });
+
+  it('reports an approved section whose ledger has no verdict', async () => {
+    const ledger = clone(baseLedger);
+    ledger.verdicts = [];
+    expect(lines(await check([approved()], { 'check-rooms': ledger }))).toEqual([
+      'error state verdict-missing',
+    ]);
+  });
+
+  it('reports the steps no verdict accounts for, such as a step added after the approval', async () => {
+    const section = approved();
+    section.groups[2].steps.push({
+      ...clone(step(section, 'ck-view-room')),
+      id: 'ck-view-added',
+      after: [],
+    });
+    const result = await check([section], { 'check-rooms': baseLedger });
+    expect(lines(result)).toEqual(['error state verdict-steps']);
+    expect(result.errors[0].message).toMatch(/"notRun": ck-view-added\.$/);
+  });
+
+  it('is satisfied by any one verdict that accounts for every step', () => {
+    const ledger = clone(baseLedger);
+    const partial = { ...clone(ledger.verdicts[0]), passed: ['ck-setup-build'] };
+    ledger.verdicts = [partial, ledger.verdicts[0], partial];
+    expect(approvalIssues(approved(), ledger)).toEqual([]);
+  });
+
+  it('does not ask a ready section for a ledger, and applies the strict rules to an approved one', async () => {
+    expect((await check([base])).findings).toEqual([]);
+    const section = approved();
+    step(section, 'ck-import-one').proof[0].test = 'a test that was renamed';
+    const result = await check([section], { 'check-rooms': baseLedger });
+    expect(lines(result)).toEqual(['error groups[1].steps[0].proof[0] proof-test']);
+  });
+});
+
+describe('the hand-over gate', () => {
+  const draft = () =>
+    changed((s) => {
+      s.state = 'building';
+      step(s, 'ck-import-one').proof.push({ type: 'planned', task: 'T5', what: 'The list.' });
+    });
+
+  it('checks a building section by the strict rules when it is named ready', async () => {
+    expect(lines(await check([draft()]))).toEqual([
+      'warning groups[1].steps[0].proof[1] proof-planned',
+    ]);
+    const gated = await check([draft()], {}, { ready: ['check-rooms'] });
+    expect(lines(gated)).toEqual(['error groups[1].steps[0].proof[1] proof-planned']);
+    expect(gated.sections[0]).toMatchObject({ state: 'building', strict: true });
+    expect(report(gated, ['check-rooms'])[0]).toBe(
+      'FAIL  docs/testing/sections/check-rooms.json (building, checked as ready, 6 steps)',
+    );
+  });
+
+  it('leaves the other building sections with warnings', async () => {
+    const second = other('building');
+    step(second, 'or-view-room').proof = [];
+    const gated = await check([draft(), second], {}, { ready: ['check-rooms'] });
+    expect(gated.findings.map((f) => `${f.level} ${f.section} ${f.code}`)).toEqual([
+      'error check-rooms proof-planned',
+      'warning other-rooms proof-missing',
+    ]);
+  });
+
+  it('reports a section id that is not there', async () => {
+    const gated = await check([base], {}, { ready: ['no-rooms'] });
+    expect(lines(gated)).toEqual(['error --ready unknown-section']);
+  });
+});
+
+describe('report', () => {
+  it('lists each file with its findings as path, step, text and code, and counts at the end', async () => {
+    const section = changed((s) => {
+      s.state = 'building';
+      step(s, 'ck-view-room').proof = [];
+    });
+    expect(report(await check([section, other('ready')]))).toEqual([
+      'warn  docs/testing/sections/check-rooms.json (building, 6 steps)',
+      '  warning  groups[2].steps[0].proof (ck-view-room): a step says what drove it before the hand-over. [proof-missing]',
+      'ok    docs/testing/sections/other-rooms.json (ready, 6 steps)',
+      '2 section(s): 0 error(s), 1 warning(s).',
+    ]);
+  });
+});
+
+describe('the command', () => {
+  it('reads --ready, more than once, and --root', () => {
+    expect(parseArgs([])).toEqual({ ready: [], root: repoRoot });
+    expect(parseArgs(['--ready', 'a', '--root', root, '--ready', 'b'])).toEqual({
+      ready: ['a', 'b'],
+      root,
+    });
+    expect(() => parseArgs(['--ready'])).toThrow(/needs a value/);
+    expect(() => parseArgs(['--ready', '--root'])).toThrow(/needs a value/);
+    expect(() => parseArgs(['telecom'])).toThrow(/Unknown argument/);
+  });
+
+  const run = (...args) => {
+    try {
+      const out = execFileSync(
+        process.execPath,
+        [join(here, 'check.mjs'), '--root', root, ...args],
+        {
+          encoding: 'utf8',
+          stdio: ['ignore', 'pipe', 'pipe'],
+        },
+      );
+      return { status: 0, out };
+    } catch (error) {
+      return { status: error.status, out: `${error.stdout}${error.stderr}` };
+    }
+  };
+
+  it('exits 0 with warnings, 1 with an error, and 1 at the gate for a draft that is not ready', () => {
+    layout([
+      changed((s) => {
+        s.state = 'building';
+        step(s, 'ck-import-one').proof[0].test = 'a test that was renamed';
+      }),
+    ]);
+    const plain = run();
+    expect(plain.status).toBe(0);
+    expect(plain.out).toContain('warning  groups[1].steps[0].proof[0] (ck-import-one)');
+    expect(plain.out).toContain('1 section(s): 0 error(s), 1 warning(s).');
+
+    const gated = run('--ready', 'check-rooms');
+    expect(gated.status).toBe(1);
+    expect(gated.out).toContain('checked as ready');
+    expect(gated.out).toContain('[proof-test]');
+
+    expect(run('--ready').status).toBe(2);
+  });
+
+  it('exits 0 at the gate for a draft that is ready', () => {
+    layout([changed((s) => (s.state = 'building'))]);
+    const gated = run('--ready', 'check-rooms');
+    expect(gated.out).toContain('1 section(s): 0 error(s), 0 warning(s).');
+    expect(gated.status).toBe(0);
+  });
+});
