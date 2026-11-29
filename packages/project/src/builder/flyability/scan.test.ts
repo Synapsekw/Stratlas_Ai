@@ -187,6 +187,23 @@ describe('scanInspectorExport, what will arrive', () => {
     expect(insp?.pictures).toEqual({ original: 3, annotated: 3, thermal: 1 });
   });
 
+  it('a file is a picture or a video by its extension, not by the letters its name ends in', async () => {
+    const ids = await writeInspectorFixture(dir);
+    const [s0 = ''] = ids.snapshotIds;
+    const [a = ''] = ids.flightIds;
+    // names that end in the letters of an extension with no dot before them: the import reads
+    // the suffix (python flyability/pipeline.py, `PHOTO_SUFFIXES`) and takes neither
+    await pictures(dir, s0, ['scan_png', 'notajpg'], {
+      original_rbg: 'scan_png',
+      result_annotated: 'notajpg',
+    });
+    await writeFile(join(dir, 'flights', a, 'footage_mov'), 'x'.repeat(300));
+    await writeFile(join(dir, 'flights', a, 'summp4'), 'x'.repeat(300));
+    const insp = (await scanInspectorExport(dir, null)).inspections[0];
+    expect(insp?.pictures).toEqual({ original: 0, annotated: 0, thermal: 0 });
+    expect(insp?.videos).toEqual({ main: 0, thermal: 0, bytes: 0 });
+  });
+
   it('an export without picture files brings no picture', async () => {
     await writeInspectorFixture(dir);
     const insp = (await scanInspectorExport(dir, null)).inspections[0];

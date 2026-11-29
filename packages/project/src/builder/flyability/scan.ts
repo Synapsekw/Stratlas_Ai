@@ -93,9 +93,9 @@ export function byCodePoint(a: string, b: string): number {
 }
 
 /** The picture files the import takes (python flyability/pipeline.py, `PHOTO_SUFFIXES`). */
-const PICTURE = /.(jpe?g|png)$/i;
+const PICTURE = /\.(jpe?g|png)$/i;
 /** The video files of a flight folder; one whose name says thermal is the thermal camera's. */
-const VIDEO = /.(mov|mp4|m4v|avi|mkv)$/i;
+const VIDEO = /\.(mov|mp4|m4v|avi|mkv)$/i;
 const THERMAL_VIDEO = /thermal/i;
 
 /** The file names in a folder, lower case (a missing folder holds none). */
