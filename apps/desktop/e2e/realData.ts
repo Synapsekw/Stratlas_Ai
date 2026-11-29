@@ -67,21 +67,76 @@ export function missingRealProject(id: string): string {
 
 const fold = (p: string) => (process.platform === 'win32' ? p.toLowerCase() : p);
 
+/**
+ * A real Flyability Inspector export, for the `@realdata` import cases. Read only: it is the
+ * picker's input, never copied and never the app's data root. It is found in one of two places:
+ *
+ * - the folder named `inspector-export` under the real data root (the export itself, or a
+ *   junction to it): its top folder, the one that holds `flights`, `inspections`, `maps`, `pois`
+ *   and `snapshots`;
+ * - the folder QUADRION_REAL_INSPECTOR_EXPORT names, when the export lies somewhere else. That
+ *   folder is protected like the root: no data root, profile or copy may lie in it, and the app a
+ *   test starts refuses every write under it (`realDataEnv`, `src/main/realDataGuard.ts`).
+ *
+ * Neither the folder nor anything in it is named in a spec, a title or a log line.
+ */
+export const REAL_INSPECTOR_FOLDER = 'inspector-export';
+
+/** The folder QUADRION_REAL_INSPECTOR_EXPORT names, whether or not it is there. */
+const POINTED_EXPORT = ((): string | null => {
+  const v = fromEnv('REAL_INSPECTOR_EXPORT');
+  return v === undefined ? null : resolve(v);
+})();
+
+/**
+ * The real Inspector export on this machine, or null (the cases skip). A variable that names a
+ * folder that is not there gives null too: a run never falls back to another export in silence.
+ */
+export function realInspectorExport(): string | null {
+  if (POINTED_EXPORT !== null) return existsSync(POINTED_EXPORT) ? POINTED_EXPORT : null;
+  const named = realDataPath(REAL_INSPECTOR_FOLDER);
+  return existsSync(named) ? named : null;
+}
+
+/** The skip reason of a real-data import case. */
+export const NO_REAL_INSPECTOR_EXPORT = `no real Inspector export: the folder ${REAL_INSPECTOR_FOLDER} under the real data root, or QUADRION_REAL_INSPECTOR_EXPORT`;
+
+/** What the app a test starts is told of the real data, so its own guard protects the same. */
+export function realDataEnv(): Record<string, string> {
+  return {
+    QUADRION_REAL_DATA_ROOT: REAL_DATA_ROOT,
+    ...(POINTED_EXPORT !== null ? { QUADRION_REAL_INSPECTOR_EXPORT: POINTED_EXPORT } : {}),
+  };
+}
+
 /** The founder's folder stays off limits also when QUADRION_REAL_DATA_ROOT names another. */
 const PROTECTED =
   process.platform === 'win32' ? [REAL_DATA_ROOT, resolve('E:\\Stratlas Data')] : [REAL_DATA_ROOT];
 
-/** Is `p` the real data root (or the founder's folder) or inside it? */
-export function isUnderRealData(p: string): boolean {
+const within = (root: string, p: string): boolean => {
   const q = fold(resolve(p));
-  return PROTECTED.some((root) => {
-    const r = fold(root);
-    return q === r || q.startsWith(r.endsWith(sep) ? r : r + sep);
-  });
+  const r = fold(root);
+  return q === r || q.startsWith(r.endsWith(sep) ? r : r + sep);
+};
+
+/** Is `p` inside the real Inspector export the variable names? */
+const isUnderPointedExport = (p: string): boolean =>
+  POINTED_EXPORT !== null && within(POINTED_EXPORT, p);
+
+/**
+ * Is `p` the real data root (or the founder's folder) or inside it, or inside the real Inspector
+ * export the variable names?
+ */
+export function isUnderRealData(p: string): boolean {
+  return PROTECTED.some((root) => within(root, p)) || isUnderPointedExport(p);
 }
 
-/** Throw unless `p` is outside the real data root. */
+/** Throw unless `p` is outside the real data root and the real Inspector export. */
 export function assertNotRealData(p: string, what: string): void {
+  if (isUnderPointedExport(p))
+    throw new Error(
+      `${what} ${p} is inside the real Inspector export (QUADRION_REAL_INSPECTOR_EXPORT): it is only read (realData.ts)`,
+    );
   if (isUnderRealData(p))
     throw new Error(
       `${what} ${p} is inside the real data root ${REAL_DATA_ROOT}: e2e tests run on a copy (realData.ts)`,

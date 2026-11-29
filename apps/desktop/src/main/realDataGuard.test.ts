@@ -98,6 +98,32 @@ describe('the guard refuses writes into a fake real data root', () => {
     expect(realDataRefusals()[0]).toContain('writeJsonAtomic');
   });
 
+  it('protects a named Inspector export outside the root the same way', async () => {
+    // the export lies beside the real data root, on its own
+    const exportDir = join(base, 'An Export');
+    await mkdir(join(exportDir, 'flights'), { recursive: true });
+    await writeFile(join(exportDir, 'flights', 'log.json'), '{}');
+    expect(installRealDataGuard(env({ QUADRION_REAL_INSPECTOR_EXPORT: exportDir }))).toBe(real);
+    const file = join(exportDir, 'flights', 'log.json');
+    await expect(writeFile(file, '{"changed":true}')).rejects.toBeInstanceOf(
+      RealDataWriteRefusedError,
+    );
+    await expect(writeFile(join(exportDir, 'new.txt'), 'x')).rejects.toBeInstanceOf(
+      RealDataWriteRefusedError,
+    );
+    expect(await readFile(file, 'utf8')).toBe('{}');
+    // the root stays protected, the copy stays writable
+    await expect(
+      writeFile(join(real, 'projects', 'p', 'issues.json'), '{}'),
+    ).rejects.toBeInstanceOf(RealDataWriteRefusedError);
+    await writeFile(join(copy, 'projects', 'p', 'ok.json'), '{}');
+    // without the variable, or outside a test run, the folder is not looked at
+    uninstallRealDataGuard();
+    installRealDataGuard(env());
+    await writeFile(join(exportDir, 'new.txt'), 'x');
+    expect(await readFile(join(exportDir, 'new.txt'), 'utf8')).toBe('x');
+  });
+
   it('allows the same write in the copy', async () => {
     installRealDataGuard(env());
     const file = join(copy, 'projects', 'p', 'issues.json');

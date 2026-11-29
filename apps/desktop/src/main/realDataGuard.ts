@@ -13,7 +13,8 @@
  *
  * The real data root is QUADRION_REAL_DATA_ROOT, else `E:\Stratlas Data` (the founder's
  * workstation); on Windows that default stays protected, by name only, when the variable names
- * another folder. Copies hard-link large binaries to save time; a write in place to a file with
+ * another folder. A real Inspector export that lies outside the root
+ * (QUADRION_REAL_INSPECTOR_EXPORT, set by the fixtures) is protected the same way. Copies hard-link large binaries to save time; a write in place to a file with
  * more than one link could change the real file through its other name, so under the guard those
  * are refused wherever they are. Atomic replacements (temp file, rename) only swap the copy's link and
  * stay allowed.
@@ -316,7 +317,12 @@ export function installRealDataGuard(
   if (root === null) return null;
   // a test pointing QUADRION_REAL_DATA_ROOT elsewhere still never writes the founder's folder
   const founder = resolve(DEFAULT_REAL_DATA_ROOT);
-  setRealDataRoot(root, process.platform === 'win32' && founder !== root ? [founder] : []);
+  // a real Inspector export that lies outside the root (e2e/realData.ts) is only ever read
+  const pointed = env.QUADRION_REAL_INSPECTOR_EXPORT;
+  setRealDataRoot(root, [
+    ...(process.platform === 'win32' && founder !== root ? [founder] : []),
+    ...(pointed !== undefined && pointed !== '' ? [resolve(pointed)] : []),
+  ]);
   realDataRefusals();
   (globalThis as GuardGlobal).__stratlasAssertWritable = (p, op) => {
     assertWritable(p, op);

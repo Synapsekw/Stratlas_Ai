@@ -16,7 +16,7 @@ import {
 } from './fixtures';
 import { stageModeButton } from './island';
 import { packEnv } from './photoPack';
-import { hasRealData, REALDATA, realDataPath } from './realData';
+import { NO_REAL_INSPECTOR_EXPORT, REALDATA, realInspectorExport } from './realData';
 
 /**
  * The Flyability Inspector import end to end, on a synthetic export (python/tests/flyability_synth.py,
@@ -40,7 +40,9 @@ import { hasRealData, REALDATA, realDataPath } from './realData';
  *
  * Without the pipeline Python or PDAL the specs skip with the reason. Run them the CI way
  * (CONTRIBUTING.md, "End to end the way CI runs it") with QUADRION_E2E_PYTHON set to the venv
- * Python. The real-data case needs a real export in `<real data root>/flyability`.
+ * Python. The real-data case needs a real export on the machine: the folder `inspector-export`
+ * under the real data root, or the one QUADRION_REAL_INSPECTOR_EXPORT names (realData.ts, which
+ * alone reads either). It is only read, as the picker's input.
  */
 const SYNTH = join(import.meta.dirname, '..', '..', '..', 'python', 'tests', 'flyability_synth.py');
 const REPO = join(import.meta.dirname, '..', '..', '..');
@@ -982,7 +984,8 @@ test.describe('Flyability Inspector import', () => {
 });
 
 test.describe(`${REALDATA} Flyability Inspector real export`, () => {
-  test.skip(!hasRealData('flyability'), 'no real export under <real data root>/flyability');
+  const real = realInspectorExport();
+  test.skip(real === null, NO_REAL_INSPECTOR_EXPORT);
   test.skip(!hasPipelinePython(), `no Python with aio_pipelines at ${VENV_PYTHON}`);
   test.skip(!hasPdal(), 'the clouds need PDAL (AIO_PDAL)');
   test.use({ appEnv: PIPELINE_ENV });
@@ -996,7 +999,7 @@ test.describe(`${REALDATA} Flyability Inspector real export`, () => {
     // the export is only read: the folder is the picker's input, the project is the temp one
     await app.evaluate(({ dialog }, path) => {
       dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [path] });
-    }, realDataPath('flyability'));
+    }, real ?? '');
     await win.locator('.sb-tree .tree-h .caps').click({ button: 'right' });
     await win.getByTestId('ctx-item-project.addInspector').click();
     await expect(win.getByTestId('inspector-list')).toBeVisible({ timeout: 60_000 });

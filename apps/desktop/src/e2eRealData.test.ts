@@ -23,7 +23,7 @@ const LITERAL_ROOT = /[A-Za-z]:[\\/]+Stratlas Data/;
  * QUADRION_ prefix or the legacy STRATLAS_ one.
  */
 const ROOT_ENV =
-  /process\.env\.(QUADRION|STRATLAS)_(REAL_DATA_ROOT|DATA|DATA_ROOT|REAL_DATA|(HCL|EBSM|MASAFI|RINGROAD|COMPARE|PROJECTS|A1)_DATA|HCL)\b/;
+  /process\.env\.(QUADRION|STRATLAS)_(REAL_DATA_ROOT|REAL_INSPECTOR_EXPORT|DATA|DATA_ROOT|REAL_DATA|(HCL|EBSM|MASAFI|RINGROAD|COMPARE|PROJECTS|A1)_DATA|HCL)\b/;
 /** A spec reaching real projects through the gate. */
 const USES_REAL_PROJECTS =
   /\b(copyRealProjects|realProject|realDataTest|realProjectDir|hasRealProject|missingRealProject)\b|\b(copyRealData|hasRealData|realDataPath)\(\s*\[?\s*'projects'/;
@@ -87,6 +87,7 @@ describe('e2e specs reach the real data only through realData.ts', () => {
     expect(ROOT_ENV.test('process.env.QUADRION_HCL_DATA ?? x')).toBe(true);
     expect(ROOT_ENV.test('process.env.QUADRION_DATA ?? x')).toBe(true);
     expect(ROOT_ENV.test('process.env.STRATLAS_REAL_DATA_ROOT')).toBe(true);
+    expect(ROOT_ENV.test('process.env.QUADRION_REAL_INSPECTOR_EXPORT')).toBe(true);
     expect(ROOT_ENV.test('process.env.QUADRION_SHOTS')).toBe(false);
     expect(USES_REAL_PROJECTS.test(`copyRealData(['projects', 'hcl', d], x)`)).toBe(true);
     expect(USES_REAL_PROJECTS.test(`copyRealData(['packs', f], x)`)).toBe(false);
@@ -182,6 +183,43 @@ describe('copyRealProjects on a fake real data root', () => {
     } finally {
       await copy.dispose();
     }
+  });
+
+  it('finds the real Inspector export by its neutral folder name, or where the variable says', async () => {
+    // none on this machine: the real-data import cases skip
+    expect(gate.realInspectorExport()).toBeNull();
+    // the folder of that name under the real data root
+    const named = join(real, gate.REAL_INSPECTOR_FOLDER);
+    await mkdir(join(named, 'flights'), { recursive: true });
+    expect(gate.REAL_INSPECTOR_FOLDER).toBe('inspector-export');
+    expect(gate.realInspectorExport()).toBe(named);
+    // a folder elsewhere, named by the variable, wins and is protected like the root
+    const elsewhere = join(base, 'elsewhere', 'an export');
+    await mkdir(elsewhere, { recursive: true });
+    vi.stubEnv('QUADRION_REAL_INSPECTOR_EXPORT', elsewhere);
+    vi.resetModules();
+    const pointed = await import('../e2e/realData');
+    expect(pointed.realInspectorExport()).toBe(elsewhere);
+    expect(pointed.isUnderRealData(join(elsewhere, 'flights'))).toBe(true);
+    expect(() => {
+      pointed.assertNotRealData(elsewhere, 'The e2e data root');
+    }).toThrow(/real Inspector export/);
+    await expect(
+      pointed.copyRealData(['packs', 'kuwait.json'], join(elsewhere, 'x.json')),
+    ).rejects.toThrow(/real Inspector export/);
+    // the app a test starts is told the folder, so its own guard refuses writes there
+    expect(pointed.realDataEnv()).toEqual({
+      QUADRION_REAL_DATA_ROOT: real,
+      QUADRION_REAL_INSPECTOR_EXPORT: elsewhere,
+    });
+    // a variable that names no folder gives none: the cases skip, they never fall back in silence
+    vi.stubEnv('QUADRION_REAL_INSPECTOR_EXPORT', join(base, 'not-there'));
+    vi.resetModules();
+    expect((await import('../e2e/realData')).realInspectorExport()).toBeNull();
+    vi.stubEnv('QUADRION_REAL_INSPECTOR_EXPORT', '');
+    vi.resetModules();
+    expect(gate.realDataEnv()).toEqual({ QUADRION_REAL_DATA_ROOT: real });
+    await rm(named, { recursive: true, force: true });
   });
 
   it('refuses to copy into the real data', async () => {

@@ -47,8 +47,8 @@ import {
 import {
   assertNotRealData,
   copyRealProjects,
-  REAL_DATA_ROOT,
   REALDATA,
+  realDataEnv,
   type RealCopyOptions,
   type RealDataCopy,
 } from './realData';
@@ -379,7 +379,7 @@ export async function launchApp(
     env: {
       ...(process.env as Record<string, string>),
       QUADRION_E2E: '1',
-      QUADRION_REAL_DATA_ROOT: REAL_DATA_ROOT,
+      ...realDataEnv(),
       QUADRION_DATA: dataRoot.root,
       QUADRION_USER_DATA: dataRoot.userData,
       ...env,
