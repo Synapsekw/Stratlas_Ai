@@ -8,6 +8,8 @@ import { t } from '@aio/ui';
 import { describe, expect, it } from 'vitest';
 import { sampleIssues, sampleManifest } from '../../../../../packages/project/src/export/fixtures';
 import {
+  SHORTENED_THERMAL,
+  shortenedThermal,
   spacesIssues,
   spacesManifest,
 } from '../../../../../packages/project/src/export/spaceFixtures';
@@ -312,6 +314,19 @@ describe('the register of a project with spaces', () => {
     expect(hot).toContain(`<figcaption>${t('fly.card.thermal')}</figcaption>`);
     expect(hot).not.toContain('Photo snap-1-thermal');
     expect(t('fly.card.thermal')).toBe('Thermal');
+  });
+
+  it('captions a thermal picture Thermal when its id was shortened and no longer says so', () => {
+    const { manifest, issues } = shortenedThermal();
+    const [f1] = issues;
+    if (!f1) throw new Error('fixture');
+    const thermal = {
+      ...f1,
+      sightings: f1.sightings.filter((s) => s.on !== 'image' || s.photo === SHORTENED_THERMAL),
+    };
+    const hot = html(tanks([thermal], manifest));
+    expect(hot).toContain(`<figcaption>${t('fly.card.thermal')}</figcaption>`);
+    expect(hot).not.toContain(SHORTENED_THERMAL);
   });
 
   it('prints the flight and the capture time of an imported finding', () => {

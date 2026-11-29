@@ -84,6 +84,14 @@ export const PhotoRef = z.object({
   q: Quat.optional(),
   lens: LensModel.optional(),
   pin: MediaPin.optional(),
+  /**
+   * True on the picture of a thermal camera that an import brought beside the ordinary picture of
+   * the same view (29 Nov 2026): the third picture of a Flyability Inspector snapshot. It decides
+   * the caption "Thermal"; it says nothing about temperatures in the file (the thermal analysis
+   * finds those itself). Absent on every other photo and on a project imported before the field,
+   * where the id ending in `-thermal` is read instead (`isThermalPhoto` in @aio/project).
+   */
+  thermal: z.boolean().optional(),
 });
 
 export const PanoRef = z.object({

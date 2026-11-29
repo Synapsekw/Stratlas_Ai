@@ -221,8 +221,10 @@ function Evidence({ issue, color }: { issue: Issue; color: string }) {
   const photos = photoEvidence(evidence);
   const videos = evidence.filter((e): e is VideoEvidence => e.kind === 'video');
   const [first, ...rest] = photos;
-  // a picture is captioned by its name; the thermal picture of an imported finding says what it is
-  const caption = (photo: string) => (isThermalPhoto(photo) ? t('fly.card.thermal') : photo);
+  // a picture is captioned by its name; the thermal picture of an imported finding says what it
+  // is, by the mark on its photo record (its id may be shortened and not say it)
+  const caption = (ev: PhotoEvidence) =>
+    isThermalPhoto(project.manifest, ev.layer, ev.photo) ? t('fly.card.thermal') : ev.photo;
   if (!first && videos.length === 0) {
     return removedLayersOf(project.manifest, issue).length > 0 ? (
       <p
@@ -251,7 +253,7 @@ function Evidence({ issue, color }: { issue: Issue; color: string }) {
         >
           <PhotoPreview projectId={project.id} ev={first} color={color} />
           <span className="ic-cap mono">
-            {caption(first.photo)}
+            {caption(first)}
             {photos.length > 1 ? ` · 1/${String(photos.length)}` : ''}
           </span>
           <span className="ic-zoom" aria-hidden="true">
@@ -273,7 +275,7 @@ function Evidence({ issue, color }: { issue: Issue; color: string }) {
               }}
             >
               <PhotoPreview projectId={project.id} ev={ev} color={color} />
-              <span className="ic-cap mono">{caption(ev.photo)}</span>
+              <span className="ic-cap mono">{caption(ev)}</span>
             </button>
           ))}
         </div>

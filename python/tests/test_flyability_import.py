@@ -701,6 +701,68 @@ def test_long_ids_are_capped_and_still_linked(tmp_path, exports, what):
         shutil.rmtree(short, ignore_errors=True)
 
 
+def test_a_thermal_picture_whose_id_is_shortened_is_still_marked_thermal(tmp_path, exports):
+    # A snapshot id of 125 characters makes the thermal picture's id 133 long: it is shortened to
+    # 128 with a hash at the end, so its spelling no longer says "thermal". The photo record says
+    # it instead. The project sits in a short folder (the Windows path limit).
+    syn = exports()
+    src = tmp_path / "export"
+    shutil.copytree(syn.root, src)
+    long_snap = "s" * 125
+    snap_json = src / "snapshots" / syn.snapshot_ids[0] / "snapshot.json"
+    snap = json.loads(snap_json.read_text("utf-8"))
+    snap["id"] = long_snap
+    snap_json.write_text(json.dumps(snap), "utf-8")
+    short = Path(tempfile.mkdtemp(prefix="fl"))
+    try:
+        root = _project(short)
+        params = {**_params(syn), "src": str(src)}
+        _run(root, params)
+
+        def photo_items() -> list[dict]:
+            return next(layer for layer in _manifest(root)["layers"] if layer["kind"] == "photos")["items"]
+
+        items = photo_items()
+        marked = [item for item in items if item.get("thermal") is True]
+        # one thermal picture per snapshot, and no other picture says it is one
+        assert len(marked) == len(syn.snapshot_ids)
+        assert all("thermal" not in item for item in items if item not in marked)
+        hashed = [item for item in marked if not item["id"].endswith("-thermal")]
+        assert len(hashed) == 1 and len(hashed[0]["id"]) == 128
+        assert hashed[0]["id"].startswith("s" * 119 + "-") and "lens" not in hashed[0]
+        assert (root / hashed[0]["src"]["path"]).is_file()
+        # its finding shows it, as the third picture
+        issue = next(i for i in _issues(root) if long_snap in i["external"]["snapshots"])
+        seen = list(dict.fromkeys(s["photo"] for s in issue["sightings"] if s["on"] == "image"))
+        assert seen[-1] == hashed[0]["id"] and len(seen) == 3
+
+        # as an import before the marker left it (no marker), with the finding edited and without
+        # its thermal sighting: a second import marks the same pictures again, adds none, and the
+        # edited finding gets the shortened id back
+        path = root / "manifest.json"
+        m = json.loads(path.read_text("utf-8"))
+        for layer in m["layers"]:
+            for item in layer.get("items") or []:
+                item.pop("thermal", None)
+        path.write_text(json.dumps(m), "utf-8")
+        ipath = root / "issues.json"
+        doc = json.loads(ipath.read_text("utf-8"))
+        for i in doc["issues"]:
+            if i["id"] == issue["id"]:
+                i["sightings"] = [s for s in i["sightings"] if s.get("photo") != hashed[0]["id"]]
+                i["updatedAt"] = "2027-01-01T00:00:00Z"
+        ipath.write_text(json.dumps(doc), "utf-8")
+        _run(root, params, job_id="j2")
+        again = photo_items()
+        assert sorted(item["id"] for item in again) == sorted(item["id"] for item in items)
+        assert {item["id"] for item in again if item.get("thermal") is True} == {i["id"] for i in marked}
+        kept = next(i for i in _issues(root) if i["id"] == issue["id"])
+        assert kept["updatedAt"] == "2027-01-01T00:00:00Z"
+        assert [s["photo"] for s in kept["sightings"] if s["on"] == "image"][-1] == hashed[0]["id"]
+    finally:
+        shutil.rmtree(short, ignore_errors=True)
+
+
 def _renamed_export(tmp_path: Path, names: list[str | None]) -> fs.SynthExport:
     syn = fs.make_export(tmp_path / "export", points=POINTS)
     for fid, name in zip(syn.flight_ids, names, strict=True):
@@ -865,6 +927,9 @@ def test_the_thermal_original_is_the_third_picture_of_its_finding(tmp_path, expo
         # it sits where the snapshot was taken, without the main camera's lens
         assert thermal["pos"] == items[snap]["pos"] and thermal["q"] == items[snap]["q"]
         assert thermal["takenAt"] == items[snap]["takenAt"] and "lens" not in thermal
+        # the record says it is the thermal picture (its id may be shortened); the others do not
+        assert thermal["thermal"] is True
+        assert "thermal" not in items[snap] and "thermal" not in items[f"{snap}-annotated"]
     # the pictures the import leaves out are not copied
     copied = {p.name for p in (root / "imports" / "flyability" / sid / "photos").iterdir()}
     assert len(copied) == 12 and not copied & {"result.jpg", "thumbnail.jpg", "001_0001.JPG"}

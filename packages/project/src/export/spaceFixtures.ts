@@ -173,3 +173,37 @@ export function spacesIssues(): Issue[] {
     },
   ];
 }
+
+/**
+ * The id an import gives a thermal picture whose snapshot has a long id: cut to 128 characters
+ * with a hash at the end (`cap_id` in the Flyability pipeline), so it does not end in `-thermal`.
+ */
+export const SHORTENED_THERMAL = `${'s'.repeat(119)}-0a1b2c3d`;
+
+/**
+ * The project and issues above as an import writes them for such a snapshot: the thermal picture
+ * of F01 under `SHORTENED_THERMAL`, marked `thermal` on its photo record.
+ */
+export function shortenedThermal(): { manifest: ProjectManifest; issues: Issue[] } {
+  const m = spacesManifest();
+  const manifest: ProjectManifest = {
+    ...m,
+    layers: m.layers.map((l) =>
+      l.kind === 'photos'
+        ? {
+            ...l,
+            items: l.items.map((p) =>
+              p.id === 'snap-1-thermal' ? { ...p, id: SHORTENED_THERMAL, thermal: true } : p,
+            ),
+          }
+        : l,
+    ),
+  };
+  const issues = spacesIssues().map((i) => ({
+    ...i,
+    sightings: i.sightings.map((s) =>
+      s.on === 'image' && s.photo === 'snap-1-thermal' ? { ...s, photo: SHORTENED_THERMAL } : s,
+    ),
+  }));
+  return { manifest, issues };
+}

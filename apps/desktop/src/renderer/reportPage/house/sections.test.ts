@@ -9,6 +9,8 @@ import { ProjectManifest, type FieldValue } from '@aio/schema';
 import { t } from '@aio/ui';
 import { describe, expect, it } from 'vitest';
 import {
+  SHORTENED_THERMAL,
+  shortenedThermal,
   spacesIssues,
   spacesManifest,
 } from '../../../../../../packages/project/src/export/spaceFixtures';
@@ -384,9 +386,39 @@ describe('the findings map of a project with spaces', () => {
     expect(issuePageHtml(f1, { photo: 'blob:p' }, extra)).toContain(
       `<p class="caption">${source}</p>`,
     );
-    const thermal = { ...f1, photo: { ...f1.photo, photo: 'snap-1-thermal' } };
+    // a finding whose only picture is the thermal one, in a project imported before the picture
+    // was marked: its id says it
+    const only = (photo: string) =>
+      spacesIssues().map((i) => ({
+        ...i,
+        sightings: i.sightings.filter((s) => s.on !== 'image' || s.photo === photo),
+      }));
+    const old = houseReportModel({
+      manifest: spacesManifest(),
+      issues: only('snap-1-thermal'),
+      branding,
+    });
+    const thermal = old.base.rows.find((r) => r.code === 'F01');
+    if (!thermal?.photo) throw new Error('fixture');
     expect(issuePageHtml(thermal, { photo: 'blob:p' }, extra)).toContain(
       `<p class="caption">${t('fly.card.thermal')}. ${source}</p>`,
+    );
+  });
+
+  it('says so too when the id of the thermal picture was shortened', () => {
+    const { manifest, issues } = shortenedThermal();
+    const [f1] = issues;
+    if (!f1) throw new Error('fixture');
+    const only = {
+      ...f1,
+      sightings: f1.sightings.filter((s) => s.on !== 'image' || s.photo === SHORTENED_THERMAL),
+    };
+    const h = houseReportModel({ manifest, issues: [only], branding });
+    const row = h.base.rows.find((r) => r.code === 'F01');
+    if (!row?.photo) throw new Error('fixture');
+    expect(row.photo.photo).toBe(SHORTENED_THERMAL);
+    expect(issuePageHtml(row, { photo: 'blob:p' }, extra)).toContain(
+      `<p class="caption">${t('fly.card.thermal')}. ${t('house.issue.source')}</p>`,
     );
   });
 });

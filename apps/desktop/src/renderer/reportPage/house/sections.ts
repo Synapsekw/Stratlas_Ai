@@ -3,7 +3,6 @@
 import {
   fieldTables,
   formatFieldValue,
-  isThermalPhoto,
   noDashes,
   type HouseModel,
   type PlanPoint,
@@ -777,10 +776,9 @@ export function issuePageHtml(r: ReportRow, img: IssueImages, extra: IssueExtra)
       ? `<div class="ip-loc">${img.locator}</div><figcaption>${txt(tk('house.issue.locator'))}</figcaption>`
       : `<div class="noimg">${txt(r.position ? tk('house.issue.noView') : tk('house.issue.noPosition'))}</div>`;
   // the thermal picture of an imported finding says so, as its card does
-  const source =
-    r.photo && isThermalPhoto(r.photo.photo)
-      ? `${tk('fly.card.thermal')}. ${tk('house.issue.source')}`
-      : tk('house.issue.source');
+  const source = r.photo?.thermal
+    ? `${tk('fly.card.thermal')}. ${tk('house.issue.source')}`
+    : tk('house.issue.source');
   const photo = img.photo
     ? `<div class="ip-photo"><img src="${esc(img.photo)}" alt=""></div><p class="caption">${txt(source)}</p>`
     : `<div class="ip-photo"><div class="noimg">${txt(tk('house.issue.noPhoto'))}</div></div>`;

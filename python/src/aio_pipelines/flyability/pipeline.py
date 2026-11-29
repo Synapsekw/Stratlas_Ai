@@ -695,8 +695,11 @@ class FlyabilityImport:
                                     "src": {"path": rel},
                                     **({"takenAt": taken} if taken else {}),
                                     **pose,
-                                    # LENS is the main camera's: the thermal camera has its own
-                                    **({} if kind == "thermal" else {"lens": dict(LENS)}),
+                                    # LENS is the main camera's: the thermal camera has its own.
+                                    # The record says it is the thermal picture (`thermal` on a
+                                    # PhotoRef in @aio/schema), since a long id is shortened and
+                                    # then no longer ends in "-thermal"; the caption reads this.
+                                    **({"thermal": True} if kind == "thermal" else {"lens": dict(LENS)}),
                                 }
                             )
             return {"photos": list(layers.values())}

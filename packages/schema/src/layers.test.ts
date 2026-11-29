@@ -159,4 +159,10 @@ describe('pinned media', () => {
       }).success,
     ).toBe(true);
   });
+  it('a photo keeps the mark of a thermal picture, and has none unless it is written', () => {
+    const photo = { id: 'a', src: { path: 'photos/a.jpg' } };
+    expect(PhotoRef.parse({ ...photo, thermal: true }).thermal).toBe(true);
+    expect('thermal' in PhotoRef.parse(photo)).toBe(false);
+    expect(PhotoRef.safeParse({ ...photo, thermal: 'yes' }).success).toBe(false);
+  });
 });

@@ -2,7 +2,6 @@
 import {
   fieldTables,
   formatFieldValue,
-  isThermalPhoto,
   noDashes,
   type CountRow,
   type ReportBranding,
@@ -394,7 +393,7 @@ function positionText(r: ReportRow): string {
  */
 export function photoCaption(r: ReportRow): string {
   if (!r.photo) return 'Photo';
-  return isThermalPhoto(r.photo.photo) ? t('fly.card.thermal') : `Photo ${r.photo.photo}`;
+  return r.photo.thermal ? t('fly.card.thermal') : `Photo ${r.photo.photo}`;
 }
 
 function issuePage(r: ReportRow, img: IssueImages | undefined, space: string | null): string {

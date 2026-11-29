@@ -12,6 +12,8 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sampleIssues, sampleManifest } from '../../../../../packages/project/src/export/fixtures';
 import {
+  SHORTENED_THERMAL,
+  shortenedThermal,
   spacesIssues,
   spacesManifest,
 } from '../../../../../packages/project/src/export/spaceFixtures';
@@ -114,6 +116,16 @@ describe('the card of a finding in a space', () => {
     show(spacesManifest(), [only], 'fly-1');
     const lead = host.querySelector('[data-testid="issue-card-photo"] .ic-cap');
     expect(lead?.textContent).toBe(t('fly.card.thermal'));
+  });
+
+  it('captions a thermal picture Thermal when its id was shortened and no longer says so', () => {
+    const { manifest, issues } = shortenedThermal();
+    show(manifest, issues, 'fly-1');
+    const captions = [...host.querySelectorAll('.ic-ev .ic-photo .ic-cap')].map(
+      (c) => c.textContent,
+    );
+    expect(captions).toEqual(['snap-1 · 1/3', 'snap-1-annotated', t('fly.card.thermal')]);
+    expect(captions.join(' ')).not.toContain(SHORTENED_THERMAL);
   });
 });
 

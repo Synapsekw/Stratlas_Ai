@@ -153,7 +153,8 @@
           "src": {
             "path": "imports/flyability/fly-bbdc79ef/photos/c5db956e-2ec2-4fa5-b99d-b6559031fb3e-thermal.jpg"
           },
-          "takenAt": "2024-11-26T05:48:30Z"
+          "takenAt": "2024-11-26T05:48:30Z",
+          "thermal": true
         },
         {
           "id": "abdc9cc7-df83-4fa0-a0c4-d484f5ce5038",
@@ -217,7 +218,8 @@
           "src": {
             "path": "imports/flyability/fly-bbdc79ef/photos/abdc9cc7-df83-4fa0-a0c4-d484f5ce5038-thermal.jpg"
           },
-          "takenAt": "2024-11-26T05:46:50Z"
+          "takenAt": "2024-11-26T05:46:50Z",
+          "thermal": true
         },
         {
           "id": "3d581895-9d1f-4841-8daf-9df15c1216c8",
@@ -281,7 +283,8 @@
           "src": {
             "path": "imports/flyability/fly-bbdc79ef/photos/3d581895-9d1f-4841-8daf-9df15c1216c8-thermal.jpg"
           },
-          "takenAt": "2024-11-26T05:47:00Z"
+          "takenAt": "2024-11-26T05:47:00Z",
+          "thermal": true
         },
         {
           "id": "28c9ad96-6c67-4ad3-8abd-5d711b2641b3",
@@ -345,7 +348,8 @@
           "src": {
             "path": "imports/flyability/fly-bbdc79ef/photos/28c9ad96-6c67-4ad3-8abd-5d711b2641b3-thermal.jpg"
           },
-          "takenAt": "2024-11-26T05:47:10Z"
+          "takenAt": "2024-11-26T05:47:10Z",
+          "thermal": true
         }
       ],
       "kind": "photos",

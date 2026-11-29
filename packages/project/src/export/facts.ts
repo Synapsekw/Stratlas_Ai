@@ -393,16 +393,24 @@ export function boundsOf(pts: readonly (readonly number[])[]): [number, number, 
 }
 
 /**
- * Whether a photo is the thermal picture of an imported finding. An Inspector import names the
- * third picture of a snapshot `<snapshot>-thermal` (`_thermal_id` in the Flyability pipeline).
+ * Whether a photo is the thermal picture of an imported finding: its photo record says so
+ * (`thermal` on the item of its photos layer, written by the Inspector import). The id is not
+ * asked first, because a long id is cut to 128 characters with a hash at the end (`cap_id` in the
+ * Flyability pipeline) and then no longer ends in `-thermal`. A record without the mark, or one
+ * that is gone with its layer, belongs to a project imported before the mark was written: there
+ * the id ending in `-thermal` is read, as it always was (`_thermal_id` in the pipeline).
  */
-export function isThermalPhoto(photo: string): boolean {
-  return photo.endsWith('-thermal');
+export function isThermalPhoto(m: ProjectManifest, layer: string, photo: string): boolean {
+  const l = m.layers.find((x) => x.id === layer);
+  const item = l?.kind === 'photos' ? l.items.find((i) => i.id === photo) : undefined;
+  return item?.thermal ?? photo.endsWith('-thermal');
 }
 
 export interface PhotoPick {
   layer: string;
   photo: string;
+  /** The thermal picture of an imported finding (`isThermalPhoto`); captioned "Thermal". */
+  thermal: boolean;
   /** Project-relative path of the review copy. */
   src: string | null;
   /** Marked region [x, y, w, h] in review-copy pixels; null when only a mask marks it. */
@@ -430,7 +438,13 @@ export function bestPhoto(m: ProjectManifest, issue: Issue): PhotoPick | null {
     const area = box ? Math.max(1, box[2] * box[3]) : 0;
     if (area > bestArea) {
       bestArea = area;
-      best = { layer: s.layer, photo: s.photo, src: photoSrc(m, s.layer, s.photo), box };
+      best = {
+        layer: s.layer,
+        photo: s.photo,
+        thermal: isThermalPhoto(m, s.layer, s.photo),
+        src: photoSrc(m, s.layer, s.photo),
+        box,
+      };
     }
   }
   return best;

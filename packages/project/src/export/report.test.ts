@@ -1,3 +1,4 @@
+import { toWgs84 } from '@aio/geo';
 import type { Issue } from '@aio/schema';
 import { describe, expect, it } from 'vitest';
 import { sampleIssues, sampleManifest } from './fixtures';
@@ -17,7 +18,7 @@ import {
   reportModel,
   resolveReportBranding,
 } from './index';
-import { spacesIssues, spacesManifest } from './spaceFixtures';
+import { SHORTENED_THERMAL, shortenedThermal, spacesIssues, spacesManifest } from './spaceFixtures';
 
 const branding = resolveReportBranding(undefined, 'Quadrion AI');
 const now = new Date('2026-11-29T12:00:00Z');
@@ -351,15 +352,123 @@ describe('GeoJSON of a project with local frames', () => {
   it('leaves a project with map coordinates as it was', () => {
     const ctx = { manifest: sampleManifest(), issues: sampleIssues() };
     expect(geoJsonRefusal(ctx)).toBeNull();
-    expect(issuesGeoJson(ctx).features.length).toBeGreaterThan(0);
+    const fc = issuesGeoJson(ctx);
+    expect(fc.features.length).toBeGreaterThan(0);
+    // no feature names a coordinate system of its own: the file's one is the project's
+    for (const f of fc.features) expect(f.properties).not.toHaveProperty('crs');
+  });
+
+  it('is refused by the function itself for one local finding among map ones', () => {
+    const { manifest, issues, outside } = mixed();
+    const local = issues.find((i) => i.code === 'F02');
+    if (!local) throw new Error('fixture');
+    // called directly, with no window and no export job in front of it
+    expect(() => issuesGeoJson({ manifest, issues: [outside, local] })).toThrow(
+      'Needs map coordinates. Tank B has its own frame.',
+    );
+  });
+});
+
+describe('GeoJSON of a space in a map frame with its own origin', () => {
+  const PROJECT_ORIGIN: [number, number, number] = [245714, 3179542, 100];
+  const YARD_ORIGIN: [number, number, number] = [246714, 3180542, 40];
+  /** A space on the map: `crs` its coordinate system, its files start at `YARD_ORIGIN`. */
+  const yard = (crs: { epsg: number }) => {
+    const base = spacesManifest();
+    const manifest = {
+      ...base,
+      spaces: [
+        ...(base.spaces ?? []).filter((s) => s.id === 'tank-a'),
+        { id: 'yard', name: 'Yard', crs, origin: YARD_ORIGIN },
+      ],
+      layers: base.layers.map((l) => (l.id === 'cloud-b' ? { ...l, space: 'yard' } : l)),
+    };
+    const issue = spacesIssues().find((i) => i.code === 'F02');
+    if (!issue) throw new Error('fixture');
+    // F02 sits on cloud-b at [1, 2, -3]: 1 m east, 3 m north and 2 m up from the space's origin
+    return { manifest, issue: { ...issue, space: 'yard' } };
+  };
+  const point = (fc: ReturnType<typeof issuesGeoJson>): number[] => {
+    const g = fc.features[0]?.geometry;
+    if (g?.type !== 'Point') throw new Error('expected a point');
+    return g.coordinates;
+  };
+
+  it('reads the finding against the origin of its space, not the project', () => {
+    const { manifest, issue } = yard({ epsg: 32639 });
+    const fc = issuesGeoJson({ manifest, issues: [issue] });
+    const [e, n, h] = [YARD_ORIGIN[0] + 1, YARD_ORIGIN[1] + 3, YARD_ORIGIN[2] + 2];
+    const [lon, lat] = toWgs84([e, n, h], 32639);
+    const at = point(fc);
+    expect(at[0]).toBeCloseTo(lon, 8);
+    expect(at[1]).toBeCloseTo(lat, 8);
+    expect(at[2]).toBeCloseTo(h, 3);
+    // and not where the project's origin would put it, a kilometre off
+    const [wrongLon] = toWgs84([PROJECT_ORIGIN[0] + 1, PROJECT_ORIGIN[1] + 3, 0], 32639);
+    expect(Math.abs((at[0] ?? 0) - wrongLon)).toBeGreaterThan(0.005);
+    const props = fc.features[0]?.properties;
+    expect(props?.easting).toBeCloseTo(e, 3);
+    expect(props?.northing).toBeCloseTo(n, 3);
+    expect(props?.height).toBeCloseTo(h, 3);
+    // the same coordinate system as the project: the file's one line says it
+    expect(props).not.toHaveProperty('crs');
+  });
+
+  it('reads the finding in the coordinate system of its space and names it', () => {
+    const { manifest, issue } = yard({ epsg: 32640 });
+    const fc = issuesGeoJson({ manifest, issues: [issue] });
+    const [e, n, h] = [YARD_ORIGIN[0] + 1, YARD_ORIGIN[1] + 3, YARD_ORIGIN[2] + 2];
+    const [lon, lat] = toWgs84([e, n, h], 32640);
+    const at = point(fc);
+    expect(at[0]).toBeCloseTo(lon, 8);
+    expect(at[1]).toBeCloseTo(lat, 8);
+    // the easting and northing are in the space's system, so the feature says which
+    expect(fc.project.crs).toBe('EPSG:32639');
+    expect(fc.features[0]?.properties.crs).toBe('EPSG:32640');
+  });
+
+  it('moves a lined-up date in the frame of the space', () => {
+    const { manifest, issue } = yard({ epsg: 32639 });
+    const shiftOf = (layer: string) => (layer === 'cloud-b' ? { eastM: 5, northM: 0 } : null);
+    const still = point(issuesGeoJson({ manifest, issues: [issue] }));
+    const moved = point(issuesGeoJson({ manifest, issues: [issue], shiftOf }));
+    const [lon] = toWgs84([YARD_ORIGIN[0] + 6, YARD_ORIGIN[1] + 3, 0], 32639);
+    expect(moved[0]).toBeCloseTo(lon, 8);
+    expect(moved[0]).not.toBeCloseTo(still[0] ?? 0, 6);
   });
 });
 
 describe('the thermal picture of a finding', () => {
-  it('is known by the id the import gives it', () => {
-    expect(isThermalPhoto('snap-1-thermal')).toBe(true);
-    expect(isThermalPhoto('snap-1')).toBe(false);
-    expect(isThermalPhoto('snap-1-annotated')).toBe(false);
-    expect(isThermalPhoto('thermal-snap')).toBe(false);
+  it('is known by the mark on its photo record, whatever its id reads', () => {
+    const { manifest, issues } = shortenedThermal();
+    expect(SHORTENED_THERMAL.endsWith('-thermal')).toBe(false);
+    expect(isThermalPhoto(manifest, 'photos-a', SHORTENED_THERMAL)).toBe(true);
+    expect(isThermalPhoto(manifest, 'photos-a', 'snap-1')).toBe(false);
+    expect(isThermalPhoto(manifest, 'photos-a', 'snap-1-annotated')).toBe(false);
+    // the photo a report row shows says so too
+    const [f1] = issues;
+    if (!f1) throw new Error('fixture');
+    const only = {
+      ...f1,
+      sightings: f1.sightings.filter((s) => s.on !== 'image' || s.photo === SHORTENED_THERMAL),
+    };
+    expect(model(manifest, [only]).rows[0]?.photo).toMatchObject({
+      photo: SHORTENED_THERMAL,
+      thermal: true,
+    });
+    expect(model(manifest, issues).rows[0]?.photo).toMatchObject({
+      photo: 'snap-1',
+      thermal: false,
+    });
+  });
+
+  it('is known by its id in a project imported before the mark was written', () => {
+    const m = spacesManifest();
+    expect(isThermalPhoto(m, 'photos-a', 'snap-1-thermal')).toBe(true);
+    expect(isThermalPhoto(m, 'photos-a', 'snap-1')).toBe(false);
+    expect(isThermalPhoto(m, 'photos-a', 'snap-1-annotated')).toBe(false);
+    expect(isThermalPhoto(m, 'photos-a', 'thermal-snap')).toBe(false);
+    // also when its layer was removed since
+    expect(isThermalPhoto(m, 'gone', 'snap-1-thermal')).toBe(true);
   });
 });
