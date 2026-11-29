@@ -1,12 +1,19 @@
 // @vitest-environment jsdom
+import { issueSaver } from '@aio/annotate';
 import type { ProjectManifest } from '@aio/schema';
 import { defaultSurveySettings } from '@aio/schema';
+import { t } from '@aio/ui';
 import { workspace } from '@aio/workspace';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  spacesIssues,
+  spacesManifest,
+} from '../../../../../packages/project/src/export/spaceFixtures';
 import { volumetricView } from '../report/volumetric/editorView';
 import { bridge } from '../shell';
+import { setActiveSpace } from '../spaces/activeSpace';
 import { ReportsScreen } from './Reports';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -155,5 +162,80 @@ describe('Reports screen', () => {
     expect(host.querySelector('[data-testid="customer-reports"]')?.textContent).toContain(
       'The hand-over for a customer: the piles with their figures and pictures, and texts you can edit. Export it as a PDF or as one HTML file that opens offline. The full survey record is the Project report above.',
     );
+  });
+});
+
+describe('the issue register on the Reports screen', () => {
+  const register = () => host.querySelector('[data-testid="register-report"]');
+  const scope = () => host.querySelector<HTMLSelectElement>('[data-testid="register-scope"]');
+  const exportButton = () =>
+    [...(register()?.querySelectorAll('button') ?? [])].find((b) =>
+      b.textContent.includes('Export issue register PDF'),
+    );
+  /** The `export:run` requests sent so far. */
+  const runs = () =>
+    vi
+      // eslint-disable-next-line @typescript-eslint/unbound-method
+      .mocked(bridge.call)
+      .mock.calls.filter(([channel]) => channel === 'export:run')
+      .map(([, req]) => req as { format: string; issueIds?: string[] });
+  const press = async () => {
+    await act(async () => {
+      exportButton()?.click();
+      await new Promise((r) => setTimeout(r, 0));
+    });
+  };
+  const tanks = async (space: string) => {
+    vi.spyOn(issueSaver, 'flush').mockResolvedValue(undefined);
+    setActiveSpace('tanks', space);
+    workspace.setState({
+      project: { id: 'tanks', root: 'C:/tanks', manifest: spacesManifest() },
+      issues: spacesIssues(),
+    } as never);
+    await remount();
+  };
+
+  it('has no choice of scope in a project without spaces, and exports every issue', async () => {
+    vi.spyOn(issueSaver, 'flush').mockResolvedValue(undefined);
+    workspace.setState({ issues: spacesIssues() } as never);
+    await remount();
+    expect(scope()).toBeNull();
+    expect(register()?.textContent).not.toContain(t('fly.report.scope'));
+    await press();
+    expect(runs()).toHaveLength(1);
+    expect(runs()[0]?.format).toBe('report-pdf');
+    expect(Object.keys(runs()[0] ?? {})).not.toContain('issueIds');
+  });
+
+  it('offers the space on screen and all spaces, and starts on all spaces', async () => {
+    await tanks('tank-a');
+    expect(register()?.textContent).toContain(t('fly.report.scope'));
+    expect([...(scope()?.options ?? [])].map((o) => o.textContent)).toEqual([
+      'This space: Tank A, 2 issues',
+      'All spaces, 3 issues',
+    ]);
+    expect(scope()?.value).toBe('all');
+    await press();
+    expect(Object.keys(runs()[0] ?? {})).not.toContain('issueIds');
+  });
+
+  it('exports the issues of the chosen space', async () => {
+    await tanks('tank-a');
+    const select = scope();
+    if (!select) throw new Error('no scope choice');
+    act(() => {
+      select.value = 'tank-a';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(scope()?.value).toBe('tank-a');
+    await press();
+    expect(runs()).toHaveLength(1);
+    expect(runs()[0]).toMatchObject({ format: 'report-pdf', issueIds: ['fly-1', 'fly-3'] });
+  });
+
+  it('follows the space on screen: the other space, with its own issues', async () => {
+    await tanks('tank-b');
+    expect(scope()?.options[0]?.textContent).toBe('This space: Tank B, 1 issue');
+    expect(scope()?.options[0]?.value).toBe('tank-b');
   });
 });

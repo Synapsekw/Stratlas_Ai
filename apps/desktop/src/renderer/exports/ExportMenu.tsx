@@ -1,9 +1,58 @@
-import { Icon, Menu, type MenuEntry } from '@aio/ui';
+import { Icon, Menu, t, type MenuEntry } from '@aio/ui';
 import { useRef, useState } from 'react';
 import { useWorkspace } from '@aio/workspace';
 import { useShell } from '../shell';
-import { allowedActions, exportUnavailable } from './exportModel';
+import {
+  allowedActions,
+  exportUnavailable,
+  type ExportAction,
+  type ExportActionId,
+  type ReportScope,
+} from './exportModel';
 import { runExportAction } from './exports';
+import { useReportScopes } from './useReportScopes';
+
+/**
+ * The rows of the Export menu. An export that cannot run is greyed with its reason (as on
+ * Reports). In a project with several spaces the issue register opens a submenu with its scopes:
+ * the space on screen, or all spaces; a project without spaces keeps the one plain row.
+ */
+export function exportMenuItems(
+  actions: readonly ExportAction[],
+  why: (id: ExportActionId) => string | null,
+  scopes: readonly ReportScope[],
+  run: (id: ExportActionId, issueIds?: string[]) => void,
+): MenuEntry[] {
+  return actions.map((a) => {
+    const reason = why(a.id);
+    const base = {
+      id: a.id,
+      label: a.label,
+      icon: a.icon,
+      hint: reason ?? a.hint,
+      ...(reason ? { disabledReason: reason } : {}),
+    };
+    if (a.id !== 'report-pdf' || scopes.length === 0)
+      return {
+        ...base,
+        onSelect: () => {
+          run(a.id);
+        },
+      };
+    return {
+      ...base,
+      children: scopes.map((s) => ({
+        id: `${a.id}:${s.id}`,
+        label: s.label,
+        hint: t('fly.report.issues', { count: s.count }),
+        testId: `export-scope-${s.id}`,
+        onSelect: () => {
+          run(a.id, s.issueIds);
+        },
+      })),
+    };
+  });
+}
 
 /**
  * "Export" button with every export format (Issues screen header); inside a package only the
@@ -14,27 +63,20 @@ export function ExportMenu() {
   const actions = allowedActions(pkg);
   const manifest = useWorkspace((s) => s.project?.manifest);
   const issues = useWorkspace((s) => s.issues);
-  const why = (id: (typeof actions)[number]['id']) =>
-    manifest ? exportUnavailable(id, manifest, issues) : null;
+  const scopes = useReportScopes();
   const [open, setOpen] = useState(false);
   const [legend, setLegend] = useState(true);
   const button = useRef<HTMLButtonElement>(null);
 
   if (!actions.length) return null;
-  const items: MenuEntry[] = actions.map((a) => {
-    // greyed with its reason where it would make an empty report (as on Reports)
-    const reason = why(a.id);
-    return {
-      id: a.id,
-      label: a.label,
-      icon: a.icon,
-      hint: reason ?? a.hint,
-      ...(reason ? { disabledReason: reason } : {}),
-      onSelect: () => {
-        runExportAction(a.id, { legend });
-      },
-    };
-  });
+  const items = exportMenuItems(
+    actions,
+    (id) => (manifest ? exportUnavailable(id, manifest, issues) : null),
+    scopes,
+    (id, issueIds) => {
+      runExportAction(id, { legend, issueIds });
+    },
+  );
   if (actions.some((a) => a.id === 'snapshot'))
     items.push('separator', {
       id: 'legend',

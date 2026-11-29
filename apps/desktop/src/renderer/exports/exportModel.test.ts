@@ -1,3 +1,4 @@
+import { geoJsonRefusal } from '@aio/project/export';
 import type { Issue, PackageInfo, ProjectManifest } from '@aio/schema';
 import { t } from '@aio/ui';
 import { describe, expect, it } from 'vitest';
@@ -9,12 +10,14 @@ import {
 import {
   actionAllowed,
   actionLabel,
+  ALL_SPACES,
   createToastStore,
   doneMessage,
   EXPORT_ACTIONS,
   exportUnavailable,
   legendEntries,
   reportScopes,
+  scopeChoice,
   snapshotName,
 } from './exportModel';
 
@@ -220,5 +223,59 @@ describe('the scope of the issue register', () => {
     expect(reportScopes(spacesManifest(), spacesIssues(), 'gone').map((x) => x.id)).toEqual([
       'all',
     ]);
+  });
+
+  it('starts on all spaces and keeps a chosen space while it is offered', () => {
+    const scopes = reportScopes(spacesManifest(), spacesIssues(), 'tank-a');
+    expect(scopeChoice(scopes, undefined)?.id).toBe(ALL_SPACES);
+    expect(scopeChoice(scopes, ALL_SPACES)?.issueIds).toBeUndefined();
+    expect(scopeChoice(scopes, 'tank-a')?.issueIds).toEqual(['fly-1', 'fly-3']);
+    // the space on screen changed since the choice: back to all spaces, never another space unasked
+    const moved = reportScopes(spacesManifest(), spacesIssues(), 'tank-b');
+    expect(scopeChoice(moved, 'tank-a')?.id).toBe(ALL_SPACES);
+    // nothing to choose in a project without spaces
+    expect(
+      scopeChoice(reportScopes(sampleManifest(), sampleIssues(), 'main'), 'tank-a'),
+    ).toBeNull();
+  });
+
+  it('offers Outside the spaces for an issue that no listed space holds', () => {
+    // its layer was deleted and it names no space: every layer of the project is in a space
+    const [f1, ...rest] = spacesIssues();
+    if (!f1) throw new Error('fixture');
+    const lost: Issue = { ...f1, id: 'lost', code: 'F09', sightings: [] };
+    delete lost.space;
+    const issues = [f1, ...rest, lost];
+    const [mine, all] = reportScopes(spacesManifest(), issues, 'main');
+    expect(mine).toEqual({
+      id: 'main',
+      label: t('fly.report.thisSpace', { name: t('fly.space.main') }),
+      count: 1,
+      issueIds: ['lost'],
+    });
+    expect(all).toMatchObject({ id: ALL_SPACES, count: 4 });
+    // a finding whose layer was deleted keeps the space it names
+    const kept: Issue = { ...f1, id: 'kept', sightings: [] };
+    expect(reportScopes(spacesManifest(), [kept], 'tank-a')[0]?.issueIds).toEqual(['kept']);
+  });
+});
+
+describe('the main process and the window on GeoJSON of a local frame', () => {
+  const [f1, f2] = spacesIssues();
+  const cases: [string, ProjectManifest, Issue[]][] = [
+    ['two local spaces', spacesManifest(), spacesIssues()],
+    ['one local space', spacesManifest(), f2 ? [f2] : []],
+    ['no finding yet, every space local', spacesManifest(), []],
+    ['a project that is local itself', spacesManifest({ local: 'flyability' }), f1 ? [f1] : []],
+    ['map coordinates', sampleManifest(), sampleIssues()],
+    ['map coordinates, no issue', sampleManifest(), []],
+  ];
+  it.each(cases)('refuse the same exports, for the same reason: %s', (_name, manifest, issues) => {
+    const window = exportUnavailable('geojson', manifest, issues);
+    const main = geoJsonRefusal({ manifest, issues });
+    expect(main === null).toBe(window === null);
+    // main says the window's reason and names the spaces, which it cannot point at
+    const [reason] = t('fly.local.noMapTools').split('. ');
+    if (main !== null) expect(main.startsWith(`${reason ?? ''}. `)).toBe(true);
   });
 });

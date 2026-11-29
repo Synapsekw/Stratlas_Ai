@@ -15,8 +15,9 @@ import { assetUrl, useWorkspace } from '@aio/workspace';
 import { useRef, useState } from 'react';
 import { useStore } from 'zustand';
 import { FocusZone } from '../FocusZone';
-import { actionAllowed, exportUnavailable } from '../exports/exportModel';
+import { actionAllowed, ALL_SPACES, exportUnavailable, scopeChoice } from '../exports/exportModel';
 import { runExportAction } from '../exports/exports';
+import { useReportScopes } from '../exports/useReportScopes';
 import { AuditScreen } from '../audit/AuditScreen';
 import { closeAuditTrail, openAuditTrail, useAuditOpen } from '../audit/auditView';
 import { NarrativeEditor } from '../report/NarrativeEditor';
@@ -133,6 +134,66 @@ function ProjectReport(props: {
           <p className="faint small">This package does not allow PDF exports.</p>
         )}
       </div>
+    </section>
+  );
+}
+
+/**
+ * The issue register report and its export. In a project with several spaces it asks what the
+ * report covers: the space on screen, or all spaces (the report then groups the issues by space).
+ * It starts on all spaces, so no issue is left out unasked; a project without spaces has no
+ * choice and exports every issue, as it always did.
+ */
+function IssueRegister(props: { allowed: boolean }) {
+  const issues = useWorkspace((s) => s.issues);
+  const scopes = useReportScopes();
+  const [chosen, setChosen] = useState<string>(ALL_SPACES);
+  const scope = scopeChoice(scopes, chosen);
+  const count = scope?.count ?? issues.length;
+  return (
+    <section className="sblock" data-testid="register-report">
+      <h2>
+        Issue register <span className="sub">{issues.length} issues</span>
+      </h2>
+      <p className="muted rep-note">
+        A PDF report: cover, charts by severity, class and zone, the register, and one page per
+        issue with its best photo and a 3D view.
+      </p>
+      <p className="faint small rep-note">{t('reports.brandingHint')}</p>
+      {props.allowed && scope && (
+        <label className="rep-pages">
+          <span className="caps">{t('fly.report.scope')}</span>
+          <select
+            className="input"
+            data-testid="register-scope"
+            value={scope.id}
+            onChange={(e) => {
+              setChosen(e.target.value);
+            }}
+          >
+            {scopes.map((s) => (
+              <option key={s.id} value={s.id}>
+                {t('fly.report.scopeCount', { label: s.label, count: s.count })}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {props.allowed ? (
+        <button
+          type="button"
+          className="btn primary"
+          disabled={count === 0}
+          onClick={() => {
+            runExportAction('report-pdf', { issueIds: scope?.issueIds });
+          }}
+        >
+          <Icon name="download" size={14} />
+          Export issue register PDF
+        </button>
+      ) : (
+        <p className="faint small">This package does not allow PDF exports.</p>
+      )}
     </section>
   );
 }
@@ -317,31 +378,7 @@ export function ReportsScreen() {
             </button>
           </section>
           <SignOff readOnly={Boolean(pkg)} />
-          <section className="sblock">
-            <h2>
-              Issue register <span className="sub">{issues.length} issues</span>
-            </h2>
-            <p className="muted rep-note">
-              A PDF report: cover, charts by severity, class and zone, the register, and one page
-              per issue with its best photo and a 3D view.
-            </p>
-            <p className="faint small rep-note">{t('reports.brandingHint')}</p>
-            {actionAllowed('report-pdf', pkg) ? (
-              <button
-                type="button"
-                className="btn primary"
-                disabled={issues.length === 0}
-                onClick={() => {
-                  runExportAction('report-pdf');
-                }}
-              >
-                <Icon name="download" size={14} />
-                Export issue register PDF
-              </button>
-            ) : (
-              <p className="faint small">This package does not allow PDF exports.</p>
-            )}
-          </section>
+          <IssueRegister allowed={actionAllowed('report-pdf', pkg)} />
           {!pkg && (
             <section className="sblock">
               <h2>Customer package</h2>

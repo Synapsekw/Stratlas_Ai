@@ -33,8 +33,20 @@ const jobId = () => globalThis.crypto.randomUUID().slice(0, 32);
 /** How an export ended: saved, the save dialog cancelled, or failed (the toast says why). */
 export type ExportOutcome = 'done' | 'cancelled' | 'error';
 
-/** Export the open project's issues: native save dialog, then a job with a progress toast. */
-export async function exportIssues(format: ExportFormat): Promise<ExportOutcome> {
+/** What an export covers. */
+export interface ExportScope {
+  /** Only these issues (a report of one space); every issue of the project when absent. */
+  issueIds?: readonly string[] | undefined;
+}
+
+/**
+ * Export the open project's issues: native save dialog, then a job with a progress toast. With
+ * `issueIds` the export holds those issues only (`reportScopes` gives the ids of a space).
+ */
+export async function exportIssues(
+  format: ExportFormat,
+  scope: ExportScope = {},
+): Promise<ExportOutcome> {
   const project = workspace.getState().project;
   if (!project) return 'error';
   listenExportProgress();
@@ -44,7 +56,12 @@ export async function exportIssues(format: ExportFormat): Promise<ExportOutcome>
   const t = toasts.getState();
   t.start(id, actionLabel(format));
   t.progress(id, 'Choose where to save', 0, 0);
-  const r = await bridge.call('export:run', { jobId: id, projectId: project.id, format });
+  const r = await bridge.call('export:run', {
+    jobId: id,
+    projectId: project.id,
+    format,
+    ...(scope.issueIds ? { issueIds: [...scope.issueIds] } : {}),
+  });
   if (!r.ok) {
     t.finish(id, 'error', r.error);
     return 'error';
@@ -200,8 +217,14 @@ export async function saveSnapshot(legend: boolean): Promise<void> {
   else t.finish(id, 'done', doneMessage('snapshot', { path: r.value.path }));
 }
 
-/** Run a menu or palette export action. */
-export function runExportAction(id: ExportActionId, opts: { legend?: boolean } = {}): void {
+/**
+ * Run a menu or palette export action. `issueIds` narrows an issue export to those issues (the
+ * issue register of one space); the checks before it still read the whole project.
+ */
+export function runExportAction(
+  id: ExportActionId,
+  opts: { legend?: boolean } & ExportScope = {},
+): void {
   if (!actionAllowed(id, shell.getState().pkg)) return;
   // from the palette or a menu: say why it does not run instead of making an empty report
   const { project, issues } = workspace.getState();
@@ -215,5 +238,5 @@ export function runExportAction(id: ExportActionId, opts: { legend?: boolean } =
   if (id === 'snapshot') void saveSnapshot(opts.legend ?? true);
   // the volumetric report takes its own pictures first when it has none or they are stale
   else if (id === 'volumetric-pdf' || id === 'volumetric-html') void exportVolumetric(id);
-  else void exportIssues(id);
+  else void exportIssues(id, { issueIds: opts.issueIds });
 }

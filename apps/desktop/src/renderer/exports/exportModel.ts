@@ -10,6 +10,7 @@ import {
   type Issue,
   type PackageInfo,
   type ProjectManifest,
+  type Space,
 } from '@aio/schema';
 import { t, type IconName } from '@aio/ui';
 import { createStore } from 'zustand/vanilla';
@@ -188,17 +189,24 @@ export interface ReportScope {
 /**
  * What the issue register can be made for in a project with several spaces: the space on screen,
  * or all spaces (the report then groups the issues by space). Empty when the project has one
- * space only: there is nothing to choose and the report covers every issue.
+ * space only: there is nothing to choose and the report covers every issue. An issue held outside
+ * the listed spaces makes "Outside the spaces" one of them, as the report groups it.
  */
 export function reportScopes(
   manifest: ProjectManifest,
   issues: readonly Issue[],
   activeSpace: string,
 ): ReportScope[] {
-  const spaces = spacesOf(manifest);
+  const listed = spacesOf(manifest);
+  const outside =
+    !listed.some((s) => s.id === DEFAULT_SPACE_ID) &&
+    issues.some((i) => spaceOfIssue(manifest, i) === DEFAULT_SPACE_ID);
+  const spaces: Pick<Space, 'id' | 'name'>[] = outside
+    ? [...listed, { id: DEFAULT_SPACE_ID, name: manifest.name }]
+    : listed;
   if (spaces.length < 2) return [];
   const all: ReportScope = {
-    id: 'all',
+    id: ALL_SPACES,
     label: t('fly.space.all'),
     count: issues.length,
     issueIds: undefined,
@@ -216,6 +224,21 @@ export function reportScopes(
     },
     all,
   ];
+}
+
+/** The scope a report is made for when none is chosen: all spaces, so no issue is left out unasked. */
+export const ALL_SPACES = 'all';
+
+/**
+ * The scope in force: the chosen one while it is still offered (the space on screen may have
+ * changed since), else all spaces. Null when there is nothing to choose (`reportScopes` is empty):
+ * the report then covers every issue, as in a project without spaces.
+ */
+export function scopeChoice(
+  scopes: readonly ReportScope[],
+  chosen: string | undefined,
+): ReportScope | null {
+  return scopes.find((s) => s.id === chosen) ?? scopes.find((s) => s.id === ALL_SPACES) ?? null;
 }
 
 /** The export actions offered for the open project (menu, palette). */
