@@ -1,16 +1,18 @@
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   PUSHED,
   VERSION_FILES,
   appVersion,
   gatherFacts,
-  gitRunner,
   packVersion,
   parseLog,
   tryGit,
   utcTime,
 } from './facts.mjs';
-import { repoRoot } from './files.mjs';
 import { buildStanding } from './logic.mjs';
 import { validatePageModel } from './schema.mjs';
 
@@ -94,12 +96,6 @@ describe('gatherFacts', () => {
     });
   });
 
-  it('asks git for the commit the way the app build stamps it', () => {
-    const git = fakeGit(GIT);
-    gatherFacts({ git, read });
-    expect(git.calls).toContain('rev-parse --short HEAD');
-  });
-
   it('has nothing to compare with when the pushed main is not known', () => {
     const rest = Object.fromEntries(
       Object.entries(GIT).filter(([key]) => !key.startsWith('rev-parse --short --verify')),
@@ -114,19 +110,93 @@ describe('gatherFacts', () => {
     expect(facts.branch).toBe('detached');
   });
 
-  it('gives facts the page model accepts, on this checkout', () => {
-    const facts = gatherFacts();
-    const model = {
-      format: 'quadrion-test-page/1',
-      builtAt: '2026-11-29T12:00:00Z',
-      private: false,
-      facts,
-      sections: [],
-      flaky: [],
-    };
-    expect(validatePageModel(model)).toEqual([]);
-    expect(facts.commit).toBe(gitRunner(repoRoot)(['rev-parse', '--short', 'HEAD']));
-  });
+  it('reads a real checkout: its commit, its day, its branch and what the pushed main lacks', () => {
+    // A checkout of its own, with dates and a pushed main this test sets, so every value is known
+    // without asking git the question the code asks.
+    const root = mkdtempSync(join(tmpdir(), 'test-hub-facts-'));
+    try {
+      const git = (args, date) =>
+        execFileSync('git', ['-C', root, ...args], {
+          encoding: 'utf8',
+          windowsHide: true,
+          env: date
+            ? { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date }
+            : process.env,
+        }).trim();
+      const as = ['-c', 'user.name=t', '-c', 'user.email=t@example.com'];
+      git(['init', '-q', '-b', 'main']);
+      for (const [file, text] of Object.entries(FILES)) {
+        mkdirSync(dirname(join(root, file)), { recursive: true });
+        writeFileSync(join(root, file), text);
+      }
+      git(['add', '.']);
+      git([...as, 'commit', '-q', '-m', 'feat: the first'], '2026-11-28T10:00:00+04:00');
+      const first = git(['log', '-1', '--format=%H']);
+      writeFileSync(join(root, 'more.txt'), 'more');
+      git(['add', '.']);
+      git([...as, 'commit', '-q', '-m', 'fix: the second'], '2026-11-29T12:30:00+04:00');
+      const second = git(['log', '-1', '--format=%H']);
+      expect(second).not.toBe(first);
+
+      // no pushed main yet
+      const alone = gatherFacts({ root });
+      expect(second.startsWith(alone.commit)).toBe(true);
+      expect(alone.commit.length).toBeGreaterThanOrEqual(7);
+      expect(alone).toMatchObject({
+        commitDate: '2026-11-29T08:30:00Z',
+        branch: 'main',
+        app: '0.32.0',
+        pack: '0.36.0',
+        unpushed: [],
+        lastPushed: null,
+      });
+      expect(buildStanding(alone).standing).toBe('unknown');
+
+      // the pushed main is one commit behind
+      git(['update-ref', 'refs/remotes/origin/main', first]);
+      const ahead = gatherFacts({ root });
+      expect(first.startsWith(ahead.lastPushed)).toBe(true);
+      expect(ahead.unpushed).toEqual([{ sha: ahead.commit, subject: 'fix: the second' }]);
+      expect(buildStanding(ahead)).toEqual({
+        standing: 'ahead',
+        label: 'On local main, not pushed',
+        value: '1 commit',
+      });
+      const model = {
+        format: 'quadrion-test-page/1',
+        builtAt: '2026-11-29T12:00:00Z',
+        private: false,
+        facts: ahead,
+        sections: [],
+        flaky: [],
+      };
+      expect(validatePageModel(model)).toEqual([]);
+
+      // the same commit on a feature branch is not "local main"
+      git(['checkout', '-q', '-b', 'feat/thing']);
+      expect(buildStanding(gatherFacts({ root }))).toEqual({
+        standing: 'branch',
+        label: 'Branch feat/thing, not on origin main',
+        value: '1 commit',
+      });
+
+      // pushed: main and the pushed main are one commit
+      git(['checkout', '-q', 'main']);
+      git(['update-ref', 'refs/remotes/origin/main', second]);
+      const pushed = gatherFacts({ root });
+      expect(pushed.unpushed).toEqual([]);
+      expect(buildStanding(pushed).label).toBe('On origin main');
+
+      // a detached commit has no branch
+      git(['checkout', '-q', '--detach', first]);
+      const detached = gatherFacts({ root });
+      expect(detached.branch).toBe('detached');
+      expect(first.startsWith(detached.commit)).toBe(true);
+      expect(buildStanding(detached).label).toBe('No branch (a detached commit)');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 60_000);
 });
 
 describe('what the overview says the build is', () => {
@@ -201,15 +271,6 @@ describe('what the overview says the build is', () => {
       label: 'On local main',
       value: 'origin main is not known here',
     });
-  });
-
-  it('reads the facts of this checkout', () => {
-    const facts = gatherFacts();
-    const said = buildStanding(facts);
-    expect(said.label).toContain(facts.branch === 'main' ? 'main' : facts.branch);
-    expect(said.label === 'On local main, not pushed').toBe(
-      facts.branch === 'main' && facts.unpushed.length > 0,
-    );
   });
 });
 
