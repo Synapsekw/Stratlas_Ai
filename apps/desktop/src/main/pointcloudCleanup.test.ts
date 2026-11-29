@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { collectHandlers } from './notYet';
 import {
+  cleanLayerInSpace,
   cleanPackRefusal,
   readNoiseRun,
   registerPointcloudCleanupIpc,
@@ -294,5 +295,77 @@ describe('the pack gate', () => {
     expect(cleanPackRefusal('pointcloud.clean', 'dev')).toBeNull();
     expect(cleanPackRefusal('pointcloud.clean', null)).toBeNull();
     expect(cleanPackRefusal('pointcloud.to_copc', '0.9.0')).toBeNull();
+  });
+
+  it('refuses a clean-up in a space on a pack that would file its copy outside the spaces', () => {
+    // 0.12.0 to 0.36.x clean a cloud, but write the cleaned copy without its space
+    expect(cleanPackRefusal('pointcloud.clean', '0.36.0', true)).toBe(
+      'Clean up on a point cloud in a space needs processing tools 0.37.0 or later (these are 0.36.0). Update them in Settings, Processing tools.',
+    );
+    expect(cleanPackRefusal('pointcloud.clean', '0.37.0', true)).toBeNull();
+    expect(cleanPackRefusal('pointcloud.clean', 'dev', true)).toBeNull();
+    expect(cleanPackRefusal('pointcloud.clean', null, true)).toBeNull();
+    // a cloud outside the spaces is cleaned as before
+    expect(cleanPackRefusal('pointcloud.clean', '0.36.0', false)).toBeNull();
+    expect(cleanPackRefusal('pointcloud.clean', '0.36.0')).toBeNull();
+    // a pack too old for any clean-up says that first
+    expect(cleanPackRefusal('pointcloud.clean', '0.9.0', true)).toMatch(/0\.12\.0 or later/);
+    expect(cleanPackRefusal('survey.export', '0.36.0', true)).toBeNull();
+  });
+});
+
+describe('whether a clean-up works on a cloud in a space', () => {
+  let root = '';
+  const cloud = (id: string, space?: string) => ({
+    kind: 'pointcloud',
+    id,
+    name: id,
+    visible: true,
+    src: { path: `clouds/${id}.copc.laz` },
+    format: 'copc',
+    ...(space ? { space } : {}),
+  });
+  beforeEach(async () => {
+    root = await mkdtemp(join(tmpdir(), 'pcclean-space-'));
+    await writeFile(
+      join(root, 'manifest.json'),
+      JSON.stringify({
+        schema: 'aio.project/1',
+        id: 'p',
+        name: 'Tank survey',
+        crs: { epsg: 32636 },
+        origin: [0, 0, 0],
+        captures: [],
+        severityModels: [],
+        classCatalogues: [],
+        spaces: [{ id: 's-a', name: 'Tank', crs: { local: 'flyability' }, origin: [0, 0, 0] }],
+        layers: [cloud('in-space', 's-a'), cloud('outside'), cloud('lost', 's-gone')],
+      }),
+    );
+  });
+  afterEach(async () => {
+    await rm(root, { recursive: true, force: true });
+  });
+
+  it('says yes for a layer that names a listed space, in either mode', async () => {
+    for (const mode of ['noise', 'save'])
+      expect(await cleanLayerInSpace('pointcloud.clean', root, { mode, layerId: 'in-space' })).toBe(
+        true,
+      );
+  });
+
+  it('says no for a layer outside the spaces, an unknown layer and another job', async () => {
+    const no = (pipeline: string, project: string | undefined, params: unknown) =>
+      cleanLayerInSpace(pipeline, project, params);
+    expect(await no('pointcloud.clean', root, { mode: 'save', layerId: 'outside' })).toBe(false);
+    // a space the project no longer lists: the layer is outside the spaces
+    expect(await no('pointcloud.clean', root, { mode: 'save', layerId: 'lost' })).toBe(false);
+    expect(await no('pointcloud.clean', root, { mode: 'save', layerId: 'nope' })).toBe(false);
+    expect(await no('pointcloud.clean', root, {})).toBe(false);
+    expect(await no('pointcloud.clean', undefined, { layerId: 'in-space' })).toBe(false);
+    expect(await no('pointcloud.clean', join(root, 'missing'), { layerId: 'in-space' })).toBe(
+      false,
+    );
+    expect(await no('survey.export', root, { layerId: 'in-space' })).toBe(false);
   });
 });

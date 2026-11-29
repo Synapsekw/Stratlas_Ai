@@ -225,6 +225,7 @@ import { registerSurveyOverlaysIpc } from './surveyOverlays';
 import { registerSurveyHydroIpc } from './surveyHydro';
 import {
   CLEAN_PACK_FEATURE,
+  cleanLayerInSpace,
   cleanPackRefusal,
   registerPointcloudCleanupIpc,
 } from './pointcloudCleanup';
@@ -2067,7 +2068,16 @@ function registerIpc(): void {
         ) ??
         rfPackRefusal(pipeline, version) ??
         thermalPackRefusal(pipeline, version) ??
-        cleanPackRefusal(pipeline, version) ??
+        cleanPackRefusal(
+          pipeline,
+          version,
+          // a cloud in a space: an older pack would file the cleaned copy outside the spaces
+          await cleanLayerInSpace(
+            pipeline,
+            'project' in req ? req.project : jobs.get(req.resume)?.project,
+            'params' in req ? req.params : jobs.get(req.resume)?.params,
+          ),
+        ) ??
         flyabilityPackRefusal(pipeline, version) ??
         walkTrackPackRefusal(pipeline, version) ??
         detectPackRefusal(

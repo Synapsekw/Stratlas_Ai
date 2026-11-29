@@ -82,6 +82,7 @@ function jobsStart(
     walkPackRefusal: () => null,
     panoPackRefusal: () => null,
     cleanPackRefusal: () => null,
+    cleanLayerInSpace: () => Promise.resolve(false),
     flyabilityPackRefusal,
     antennaPackRefusal: () => null,
     readAntennaInventory: () => Promise.resolve(null),

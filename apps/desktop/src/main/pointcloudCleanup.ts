@@ -20,6 +20,8 @@ import {
   liftResultPath,
   noiseCopyPath,
   noiseRunPath,
+  spaceOfLayer,
+  DEFAULT_SPACE_ID,
   type IpcResponse,
 } from '@aio/schema';
 import { mkdir, readdir } from 'node:fs/promises';
@@ -41,11 +43,52 @@ export const CLEAN_PACK_FEATURE = {
   minVersion: POINTCLOUD_CLEAN_MIN_PACK,
 };
 
-/** Why `jobs:start` refuses `pointcloud.clean` on the installed pack, or null. */
-export function cleanPackRefusal(pipeline: string, packVersion: string | null): string | null {
+/**
+ * The first pack whose clean-up keeps the cleaned copy in the space of its source (0.37.0, the
+ * confined-space round). An older one files the copy without its space, so it shows outside the
+ * spaces, read against the project's frame instead of the space's own.
+ */
+export const CLEAN_SPACE_MIN_PACK = '0.37.0';
+export const CLEAN_SPACE_FEATURE = 'Clean up on a point cloud in a space';
+
+/**
+ * Why `jobs:start` refuses `pointcloud.clean` on the installed pack, or null. `inSpace`: the
+ * cloud is in a space of the project (`cleanLayerInSpace`), which needs a newer pack than a
+ * clean-up as such; the refusal names both versions, as the import's does.
+ */
+export function cleanPackRefusal(
+  pipeline: string,
+  packVersion: string | null,
+  inSpace = false,
+): string | null {
   if (pipeline !== 'pointcloud.clean' || packVersion === null || packVersion === 'dev') return null;
-  if (compareVersions(packVersion, POINTCLOUD_CLEAN_MIN_PACK) >= 0) return null;
-  return `${POINTCLOUD_CLEAN_FEATURE} needs processing tools ${POINTCLOUD_CLEAN_MIN_PACK} or later (these are ${packVersion}). Update them in Settings, Processing tools.`;
+  if (compareVersions(packVersion, POINTCLOUD_CLEAN_MIN_PACK) < 0)
+    return `${POINTCLOUD_CLEAN_FEATURE} needs processing tools ${POINTCLOUD_CLEAN_MIN_PACK} or later (these are ${packVersion}). Update them in Settings, Processing tools.`;
+  if (inSpace && compareVersions(packVersion, CLEAN_SPACE_MIN_PACK) < 0)
+    return `${CLEAN_SPACE_FEATURE} needs processing tools ${CLEAN_SPACE_MIN_PACK} or later (these are ${packVersion}). Update them in Settings, Processing tools.`;
+  return null;
+}
+
+/**
+ * Whether the cloud a `pointcloud.clean` job works on (`params.layerId`) is in a space the
+ * project lists. False for any other job, and when the project or the layer cannot be read: the
+ * job then says what is wrong with them itself.
+ */
+export async function cleanLayerInSpace(
+  pipeline: string,
+  project: string | undefined,
+  params: unknown,
+): Promise<boolean> {
+  if (pipeline !== 'pointcloud.clean' || !project) return false;
+  const layerId = (params as { layerId?: unknown } | null | undefined)?.layerId;
+  if (typeof layerId !== 'string') return false;
+  try {
+    const m = await (await lib()).readManifestFile(project);
+    const layer = m.layers.find((l) => l.id === layerId);
+    return layer !== undefined && spaceOfLayer(layer, m) !== DEFAULT_SPACE_ID;
+  } catch {
+    return false;
+  }
 }
 
 const isRecipeName = (n: string) =>
