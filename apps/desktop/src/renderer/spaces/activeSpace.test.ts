@@ -1,7 +1,14 @@
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
+import { ProjectManifest } from '@aio/schema';
+import { workspace } from '@aio/workspace';
 import { describe, expect, it } from 'vitest';
-import { createActiveSpaceStore, useActiveSpace } from './activeSpace';
+import {
+  activeSpaceNow,
+  createActiveSpaceStore,
+  setActiveSpace,
+  useActiveSpace,
+} from './activeSpace';
 
 function memoryStorage(initial: Record<string, string> = {}): Storage {
   const m = new Map(Object.entries(initial));
@@ -68,5 +75,42 @@ describe('active space store', () => {
     expect(createActiveSpaceStore(broken).getState().byProject).toEqual({});
     const wrong = memoryStorage({ 'stratlas.activeSpace': '{"p":7}' });
     expect(createActiveSpaceStore(wrong).getState().byProject).toEqual({});
+  });
+
+  it('the space on screen is read now: the one chosen, else the first, none with no project', () => {
+    expect(activeSpaceNow()).toBeNull();
+    const space = (id: string) => ({
+      id,
+      name: id,
+      crs: { local: 'flyability' },
+      origin: [0, 0, 0],
+      source: { kind: 'flyability', inspectionId: `00000000-0000-4000-8000-${id}` },
+    });
+    const manifest = ProjectManifest.parse({
+      schema: 'aio.project/1',
+      id: 'p-now',
+      name: 'Tank survey',
+      crs: { epsg: 32640 },
+      origin: [0, 0, 0],
+      captures: [],
+      severityModels: [],
+      classCatalogues: [],
+      spaces: [space('aaaaaaaaaaaa'), space('bbbbbbbbbbbb')],
+      layers: [
+        { kind: 'photos', id: 'a1', name: 'a1', items: [], space: 'aaaaaaaaaaaa' },
+        { kind: 'photos', id: 'b1', name: 'b1', items: [], space: 'bbbbbbbbbbbb' },
+      ],
+    });
+    workspace.getState().openProject({ id: manifest.id, root: 'E:/now', manifest });
+    try {
+      expect(activeSpaceNow()).toBe('aaaaaaaaaaaa');
+      setActiveSpace('p-now', 'bbbbbbbbbbbb');
+      expect(activeSpaceNow()).toBe('bbbbbbbbbbbb');
+      // a space the project no longer has is not on screen
+      setActiveSpace('p-now', 'gone');
+      expect(activeSpaceNow()).toBe('aaaaaaaaaaaa');
+    } finally {
+      workspace.getState().closeProject();
+    }
   });
 });

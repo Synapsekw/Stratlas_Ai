@@ -72,6 +72,13 @@ export function setActiveSpace(projectId: string, spaceId: string): void {
   activeSpace().getState().set(projectId, spaceId);
 }
 
+/** The space of the open project that is on screen, read now; null with no project open. */
+export function activeSpaceNow(): string | null {
+  const project = workspace.getState().project;
+  if (!project) return null;
+  return activeSpaceOf(project.manifest, activeSpace().getState().byProject[project.id]);
+}
+
 /** Whether the open project's active space has a map, read now (for a key handler). */
 export function mapAvailableNow(): boolean {
   const project = workspace.getState().project;
