@@ -6,7 +6,7 @@ import { builder } from '../builder/state';
 import { isActive, sameFolder } from '../jobs';
 import { activeSpaceNow } from '../spaces/activeSpace';
 import { switcherShown } from '../spaces/spaceModel';
-import { switchSpace } from '../spaces/switchGuard';
+import { spaceHoldsUnsaved, switchSpace } from '../spaces/switchGuard';
 
 /*
  * Each Inspector import fills a space of its own, and the app shows one space at a time. Without
@@ -15,7 +15,9 @@ import { switchSpace } from '../spaces/switchGuard';
  * notice names it. Imports queued one after the other switch once, when none is left.
  *
  * While a tool is open the space on screen stays (`switchGuard.ts`, decision D1): the notice then
- * names the space that was imported and offers the switch ("Show it").
+ * names the space that was imported and offers the switch ("Show it"). "Show it" never throws
+ * away unsaved work: while the open tool holds some, the space stays, the notice says to finish
+ * or close the tool first, and it stays up so the person can press it again.
  *
  * The follow runs only because an Inspector import ended or its line changed: after the manifest
  * reload of a finished import (`App.tsx`), when an import job stops another way, and when main
@@ -248,12 +250,21 @@ function follow(lineDropped: boolean): void {
     });
     return;
   }
+  offerSpace(projectId, space, false);
+}
+
+/**
+ * The notice that names an imported space and offers the switch. `waiting`: "Show it" was pressed
+ * while the open tool held unsaved work, so the notice also says what to do first.
+ */
+function offerSpace(projectId: string, space: Pick<Space, 'id' | 'name'>, waiting: boolean): void {
   toast(t('fly.space.imported', { name: space.name }), {
     tone: 'ok',
     // the person is at work in a tool: the offer waits until it is taken or closed
     ttlMs: 0,
     id: 'fly-import-space',
     testId: 'fly-import-space',
+    ...(waiting ? { detail: t('fly.space.busy') } : {}),
     action: {
       label: t('fly.space.show'),
       testId: 'fly-import-show',
@@ -263,6 +274,13 @@ function follow(lineDropped: boolean): void {
         if (now?.id !== projectId || !(now.manifest.spaces ?? []).some((x) => x.id === space.id)) {
           return;
         }
+        // unsaved work is never given up for this: the notice comes back (pressing its button
+        // closed it) with what to do first, and can be pressed again
+        if (spaceHoldsUnsaved()) {
+          offerSpace(projectId, space, true);
+          return;
+        }
+        // a tool that holds nothing yet is closed by the switch
         switchSpace(projectId, space.id, { force: true });
       },
     },

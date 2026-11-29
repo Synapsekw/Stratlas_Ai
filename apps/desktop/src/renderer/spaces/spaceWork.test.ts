@@ -3,7 +3,15 @@ import { createStore } from 'zustand/vanilla';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({ set: vi.fn() }));
-vi.mock('./activeSpace', () => ({ setActiveSpace: h.set }));
+// the switch itself is only watched; the store of the space on screen is the real one
+vi.mock('./activeSpace', async (orig: () => Promise<Record<string, unknown>>) => ({
+  ...(await orig()),
+  setActiveSpace: h.set,
+}));
+
+import { ProjectManifest } from '@aio/schema';
+import { workspace } from '@aio/workspace';
+import { activeSpace } from './activeSpace';
 
 import { alignCamera, photoAlign, positionEdit } from '../builder/alignSession';
 import { moveSession } from '../flyability/movePoint';
@@ -12,8 +20,8 @@ import { cleanup } from '../pointcloud/cleanupStore';
 import { roadStore } from '../road/store';
 import { shell } from '../shell';
 import { measureStore } from '../survey/measureStore';
-import { connectSpaceWork, endSpaceWork, readSpaceBusy } from './spaceWork';
-import { spaceBusy, switchSpace } from './switchGuard';
+import { connectSpaceWork, endSpaceWork, readSpaceBusy, readSpaceUnsaved } from './spaceWork';
+import { spaceBusy, spaceHoldsUnsaved, switchSpace } from './switchGuard';
 
 /** Each tool that counts as open, by the state its own panel reads, and how to open it here. */
 const OPENERS: Record<string, [string, () => void]> = {
@@ -38,7 +46,7 @@ const OPENERS: Record<string, [string, () => void]> = {
   "the road's measure on the map": [
     'measure',
     () => {
-      roadStore.setState({ measure: { mode: 'distance' as never, vertices: [] } });
+      roadStore.setState({ measure: { mode: 'distance' as never, vertices: [[1, 2]] as never } });
     },
   ],
   'the annotation tools': [
@@ -132,6 +140,8 @@ afterEach(() => {
   stop();
   closeAll();
   lineUpApp.setState({ store: null });
+  workspace.setState({ project: null } as never);
+  activeSpace().setState({ byProject: {} });
 });
 
 describe('what counts as an open tool', () => {
@@ -172,10 +182,113 @@ describe('what counts as an open tool', () => {
     expect(cleanup.store.getState().busy).toBe('noise');
   });
 
+  it('nothing unsaved is held in an app at rest', () => {
+    expect(readSpaceUnsaved()).toBe(false);
+    expect(spaceHoldsUnsaved()).toBe(false);
+  });
+
+  // a tool that is open and holds nothing yet may be closed by a switch the person asked for
+  it.each(['a measuring tool', 'Move point', 'the clean-up panel'])(
+    '%s holds nothing unsaved',
+    (name) => {
+      OPENERS[name]?.[1]();
+      expect(readSpaceBusy()).not.toBeNull();
+      expect(spaceHoldsUnsaved()).toBe(false);
+    },
+  );
+
+  it.each(
+    Object.keys(OPENERS).filter(
+      (name) => !['a measuring tool', 'Move point', 'the clean-up panel'].includes(name),
+    ),
+  )('%s holds unsaved work', (name) => {
+    OPENERS[name]?.[1]();
+    expect(spaceHoldsUnsaved()).toBe(true);
+  });
+
+  it("the road's measure before its first point holds nothing, with a point it does", () => {
+    roadStore.setState({ measure: { mode: 'distance' as never, vertices: [] } });
+    expect(spaceHoldsUnsaved()).toBe(false);
+    roadStore.setState({ measure: { mode: 'distance' as never, vertices: [[1, 2]] as never } });
+    expect(spaceHoldsUnsaved()).toBe(true);
+  });
+
   it('after the stop nothing counts again', () => {
     OPENERS['Move point']?.[1]();
     stop();
     expect(spaceBusy()).toBeNull();
     expect(switchSpace('p1', 's-b')).toBe(true);
+  });
+});
+
+describe('a space that leaves the project while it is on screen', () => {
+  const space = (id: string, pending = false) => ({
+    id,
+    name: id,
+    crs: { local: 'flyability' },
+    origin: [0, 0, 0],
+    source: {
+      kind: 'flyability' as const,
+      inspectionId: `insp-${id}`,
+      ...(pending && { pending }),
+    },
+  });
+  const cloud = (id: string, sp: string) => ({
+    kind: 'photos' as const,
+    id,
+    name: id,
+    items: [],
+    space: sp,
+  });
+  const manifest = (spaces: ReturnType<typeof space>[]) =>
+    ProjectManifest.parse({
+      schema: 'aio.project/1',
+      id: 'p1',
+      name: 'Tank survey',
+      crs: { epsg: 32636 },
+      origin: [0, 0, 0],
+      captures: [],
+      severityModels: [],
+      classCatalogues: [],
+      layers: [cloud('a1', 's-a')],
+      spaces,
+    });
+  const open = (m: ProjectManifest) => {
+    workspace.setState({ project: { id: 'p1', root: 'x', manifest: m } } as never);
+  };
+
+  it('main tidies the empty space on screen: the open tool does not go on over another space', () => {
+    activeSpace().setState({ byProject: { p1: 's-b' } });
+    open(manifest([space('s-a'), space('s-b', true)]));
+    stop();
+    stop = connectSpaceWork();
+    OPENERS['a drawing under way']?.[1]();
+    OPENERS['Move point']?.[1]();
+    // the import of s-b never ran: main takes its empty space out of the manifest
+    open(manifest([space('s-a')]));
+    expect(readSpaceBusy()).toBeNull();
+    expect(measureStore.getState().draw).toBeNull();
+    expect(moveSession.getState().issueId).toBeNull();
+  });
+
+  it('a manifest change that keeps the space on screen ends nothing', () => {
+    activeSpace().setState({ byProject: { p1: 's-a' } });
+    open(manifest([space('s-a'), space('s-b', true)]));
+    stop();
+    stop = connectSpaceWork();
+    OPENERS['a drawing under way']?.[1]();
+    open(manifest([space('s-a')]));
+    expect(readSpaceBusy()).toBe('measure');
+  });
+
+  it('a switch the person made ends nothing by itself', () => {
+    activeSpace().setState({ byProject: { p1: 's-a' } });
+    open(manifest([space('s-a'), space('s-b')]));
+    stop();
+    stop = connectSpaceWork();
+    OPENERS['Move point']?.[1]();
+    activeSpace().setState({ byProject: { p1: 's-b' } });
+    open(manifest([space('s-a'), space('s-b')]));
+    expect(readSpaceBusy()).toBe('move-point');
   });
 });

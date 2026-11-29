@@ -1,5 +1,5 @@
 import { ProjectManifest, type ImportItem, type JobRecord } from '@aio/schema';
-import { clearToasts, toastQueue } from '@aio/ui';
+import { clearToasts, dismissToast, toastQueue } from '@aio/ui';
 import { workspace } from '@aio/workspace';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createStore } from 'zustand/vanilla';
@@ -20,7 +20,7 @@ vi.mock('../spaces/spaceWork', () => ({ connectSpaceWork: () => () => undefined 
 
 import { activeSpace, setActiveSpace } from '../spaces/activeSpace';
 import { activeSpaceOf, scopedManifest } from '../spaces/spaceModel';
-import { setSpaceBusyProbe } from '../spaces/switchGuard';
+import { setSpaceBusyProbe, setSpaceUnsavedProbe, setSpaceWorkEnder } from '../spaces/switchGuard';
 import {
   connectFollowImport,
   followImport,
@@ -128,6 +128,8 @@ beforeEach(() => {
   clearToasts();
   resetFollow();
   setSpaceBusyProbe(null);
+  setSpaceUnsavedProbe(null);
+  setSpaceWorkEnder(null);
   h.state.importResult = null;
   jobs.setState({ jobs: [] });
   open(onlyA);
@@ -231,7 +233,11 @@ describe('while a tool is open', () => {
   const offer = () => toastQueue().find((x) => x.id === 'fly-import-space');
 
   it('with a measuring tool open the space stays and the notice offers Show it', () => {
+    const ended = vi.fn();
     setSpaceBusyProbe(() => 'measure');
+    // the tool is open and no point is set yet: nothing unsaved is held
+    setSpaceUnsavedProbe(() => false);
+    setSpaceWorkEnder(ended);
     jobsChange([job('j-b', INSP_B, 'running')]);
     jobsChange([job('j-b', INSP_B, 'done')], withB);
     expect(shown()).toEqual({ id: A.id, layers: ['a1'] });
@@ -240,7 +246,50 @@ describe('while a tool is open', () => {
     // the offer waits for the person, who is at work
     expect(offer()?.ttlMs).toBe(0);
     offer()?.action?.run();
+    // the tool held nothing: it is closed, and the space shows
+    expect(ended).toHaveBeenCalledWith('measure');
     expect(shown()).toEqual({ id: B.id, layers: ['b1', 'b2'] });
+  });
+
+  it('Show it never throws away unsaved work: the space stays and the notice can be pressed again', () => {
+    const ended = vi.fn();
+    let unsaved = true;
+    setSpaceBusyProbe(() => 'measure');
+    setSpaceUnsavedProbe(() => unsaved);
+    setSpaceWorkEnder(ended);
+    jobsChange([job('j-b', INSP_B, 'running')]);
+    jobsChange([job('j-b', INSP_B, 'done')], withB);
+    // as the notice's button does: the notice closes, then its action runs
+    const press = () => {
+      const run = offer()?.action?.run;
+      dismissToast('fly-import-space');
+      run?.();
+    };
+    press();
+    // a half-drawn measurement is held: nothing is closed, nothing switches
+    expect(ended).not.toHaveBeenCalled();
+    expect(shown().id).toBe(A.id);
+    // the notice is up again, with what to do first and the same offer
+    expect(notices()).toEqual(['Imported Space B.']);
+    expect(offer()?.detail).toBe(
+      'A tool is open in this space. Finish or close it, then switch space.',
+    );
+    expect(offer()?.action?.label).toBe('Show it');
+    expect(offer()?.ttlMs).toBe(0);
+    // the measurement is finished: the same button now shows the space
+    unsaved = false;
+    press();
+    expect(shown()).toEqual({ id: B.id, layers: ['b1', 'b2'] });
+    expect(notices()).toEqual([]);
+  });
+
+  it('with no word on what is held, an open tool counts as holding unsaved work', () => {
+    setSpaceBusyProbe(() => 'annotate');
+    setSpaceUnsavedProbe(null);
+    jobsChange([job('j-b', INSP_B, 'running')]);
+    jobsChange([job('j-b', INSP_B, 'done')], withB);
+    offer()?.action?.run();
+    expect(shown().id).toBe(A.id);
   });
 
   it('every kind of open tool keeps the space', () => {
@@ -283,6 +332,7 @@ describe('while a tool is open', () => {
 
   it('Show it does nothing once the space is gone or another project is open', () => {
     setSpaceBusyProbe(() => 'measure');
+    setSpaceUnsavedProbe(() => false);
     jobsChange([job('j-b', INSP_B, 'running')]);
     jobsChange([job('j-b', INSP_B, 'done')], withB);
     const run = offer()?.action?.run;
