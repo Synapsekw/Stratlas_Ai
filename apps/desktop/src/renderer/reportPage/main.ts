@@ -16,9 +16,11 @@ import { z } from 'zod';
 import {
   brandingFromQuery,
   cropRect,
+  noViewLine,
   pageGroups,
   reportHtml,
   spaceManifest,
+  wantedIds,
   type IssueImages,
 } from './layout';
 import { createSnapshotter, type Snapshotter } from './snapshots';
@@ -97,9 +99,8 @@ async function photoCrop(projectId: string, row: ReportRow): Promise<string | un
  * of another space would stand in the wrong place. `space` is null for a report that does not
  * name spaces (every layer of the project, as before).
  *
- * The views come from mesh layers today, so a space that holds only point clouds has none: that
- * is the place where the view from the point cloud goes (`createSnapshotter` in `snapshots.ts`
- * gets the space's manifest and decides what it can draw).
+ * `createSnapshotter` gets the space's manifest and decides what it can draw: the space's models,
+ * or its point clouds when it holds no model (a confined space).
  */
 async function spaceSnapshotter(
   projectId: string,
@@ -118,14 +119,13 @@ async function run(): Promise<void> {
   const params = new URLSearchParams(location.search);
   const projectId = params.get('project');
   if (!projectId) throw new Error('No project given to the report.');
-  const ids = params.get('ids');
   const parsed = parseManifest(await json(assetUrl(projectId, { path: 'manifest.json' })));
   if (!parsed.ok) throw new Error(parsed.error);
   const manifest: ProjectManifest = parsed.value;
   const file = z
     .object({ issues: z.array(Issue) })
     .parse(await json(assetUrl(projectId, { path: 'issues.json' })));
-  const wanted = ids ? new Set(ids.split(',')) : null;
+  const wanted = wantedIds(params);
   const issues = wanted ? file.issues.filter((i) => wanted.has(i.id)) : file.issues;
   // Branding is the person's own (Settings, Report branding), never the project's client brand.
   const branding = resolveReportBranding(
@@ -143,8 +143,16 @@ async function run(): Promise<void> {
   // one space after the other: each has its own frame, so each gets its own 3D views
   for (const group of pageGroups(model)) {
     const snap = await spaceSnapshotter(projectId, manifest, group.space);
+    // a view from the point cloud shows the other issues of the space at their places
+    snap?.marks?.(
+      group.rows.flatMap((r) =>
+        r.position ? [{ position: r.position, color: r.severityColor }] : [],
+      ),
+    );
+    const noView = snap ? undefined : noViewLine(manifest, group.space);
     for (const row of group.rows) {
       const entry: IssueImages = {};
+      if (noView) entry.noView = noView;
       try {
         const photo = await photoCrop(projectId, row);
         if (photo) entry.photo = photo;
@@ -154,6 +162,7 @@ async function run(): Promise<void> {
       if (snap && row.position) {
         const view = blobUrl(await snap.shoot(row.position, row.normal, row.severityColor));
         if (view) entry.view = view;
+        if (view && snap.kind === 'cloud') entry.cloud = true;
       }
       images.set(row.id, entry);
       done++;

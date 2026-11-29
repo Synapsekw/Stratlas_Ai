@@ -237,4 +237,13 @@ export const enFlyability = {
   'fly.display.oneColour': 'One colour',
   'fly.display.selectHint': 'Select a flight in the project list to show only that one.',
   'fly.display.activeOnly': 'Show the selected flight only',
+  // the report's 3D view from the point cloud, and exports in a local frame (T8)
+  'fly.report.viewCloud': '3D view from the point cloud, cut open in front of the finding',
+  'fly.report.viewNoCloud': 'No 3D view: {space} has no point cloud to draw it from',
+  'fly.report.viewUnread': 'No 3D view: the point cloud of {space} could not be read',
+  'fly.report.scopeEmpty': 'No issues to report here',
+  'fly.local.exportOnly':
+    'A space with its own frame exports its measurements as CSV or DXF, in local metres. Everything else here needs map coordinates.',
+  'fly.local.exportSpaces':
+    'The chosen measurements are in different spaces, each with its own coordinates. Switch to one space and export its measurements.',
 } as const satisfies Record<string, string>;

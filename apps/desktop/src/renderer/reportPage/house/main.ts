@@ -43,7 +43,7 @@ import { t } from '@aio/ui';
 import { assetUrl, dateShiftOf } from '@aio/workspace';
 import { z } from 'zod';
 import { longDate, templateNarrative } from '../../report/narrativeTemplate';
-import { brandingFromQuery, spaceManifest, viewSpace } from '../layout';
+import { brandingFromQuery, spaceManifest, viewSpace, wantedIds } from '../layout';
 import { createSnapshotter, type Snapshotter } from '../snapshots';
 import { locatorMap } from './charts';
 import { issuePhotos } from './images';
@@ -208,7 +208,6 @@ async function run(): Promise<void> {
   const params = new URLSearchParams(location.search);
   const projectId = params.get('project');
   if (!projectId) throw new Error('No project given to the report.');
-  const ids = params.get('ids');
   const pm = parseManifest(await json(assetUrl(projectId, { path: 'manifest.json' })));
   if (!pm.ok) throw new Error(pm.error);
   const manifest = pm.value;
@@ -241,7 +240,7 @@ async function run(): Promise<void> {
   const file = z
     .object({ issues: z.array(Issue) })
     .parse(await json(assetUrl(projectId, { path: 'issues.json' })));
-  const wanted = ids ? new Set(ids.split(',')) : null;
+  const wanted = wantedIds(params);
   const issues = wanted ? file.issues.filter((i) => wanted.has(i.id)) : file.issues;
   const [narrativeRaw, roadRaw, qaRaw] = await Promise.all([
     optional(projectId, 'report/narrative.json'),
@@ -424,8 +423,9 @@ async function run(): Promise<void> {
   // One 3D scene per space, made when its first view is asked for: an issue's position is in the
   // frame of its space, so the models of another space would stand in the wrong place (as in the
   // issue register, `reportPage/main.ts`). `main` is the whole project in a project without
-  // spaces. A space that holds only point clouds has no view yet: `createSnapshotter` gets the
-  // space's manifest and decides what it can draw.
+  // spaces. `createSnapshotter` gets the space's manifest and decides what it can draw: its models,
+  // or its point clouds when it holds no model (a view from a cloud also shows the other issues of
+  // the space at their places).
   const views = new Map<string, Snapshotter | null>();
   const snapOf = async (space: string): Promise<Snapshotter | null> => {
     // the accuracy and survey reports draw no 3D view
@@ -442,6 +442,13 @@ async function run(): Promise<void> {
     } catch (e) {
       console.warn('Report: no 3D views', e);
     }
+    made?.marks?.(
+      h.base.rows.flatMap((r) =>
+        r.position && (viewSpace(r) ?? DEFAULT_SPACE_ID) === space
+          ? [{ position: r.position, color: r.severityColor }]
+          : [],
+      ),
+    );
     views.set(space, made);
     return made;
   };
@@ -597,6 +604,7 @@ async function run(): Promise<void> {
                 await views3d.shoot(row.position, row.normal, row.severityColor),
               );
               if (view) images.view = view;
+              if (view && views3d.kind === 'cloud') images.cloud = true;
             } catch (e) {
               console.warn(`Report: 3D view of ${row.code}`, e);
             }

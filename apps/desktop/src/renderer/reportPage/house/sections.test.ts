@@ -172,6 +172,58 @@ describe('register fields', () => {
   });
 });
 
+describe('the register of a project with spaces', () => {
+  const branding = resolveReportBranding(undefined, 'Quadrion AI');
+  const lay = (c: HouseContext) => {
+    const root = document.createElement('div');
+    const p = new Pager({
+      root,
+      frame: () => {
+        const page = document.createElement('div');
+        const body = document.createElement('div');
+        page.appendChild(body);
+        root.appendChild(page);
+        return { page, body };
+      },
+      overflows: () => false,
+    });
+    p.start('register');
+    const cells = layoutRegister(p, c, '1');
+    return { root, cells };
+  };
+  const spaces = (root: HTMLElement) =>
+    [...root.querySelectorAll<HTMLElement>('[data-space]')].map((e) => [
+      e.dataset.space,
+      e.textContent,
+    ]);
+  const codes = (table: Element | null | undefined) =>
+    [...(table?.querySelectorAll('tbody tr td:first-child') ?? [])].map((td) => td.textContent);
+
+  it('lists the issues space by space, each under the name of its space', () => {
+    const h = houseReportModel({ manifest: spacesManifest(), issues: spacesIssues(), branding });
+    const { root, cells } = lay({ ...ctx(), h });
+    expect(spaces(root)).toEqual([
+      ['tank-a', t('fly.report.group', { name: 'Tank A' })],
+      ['tank-b', t('fly.report.group', { name: 'Tank B' })],
+    ]);
+    const tables = [...root.querySelectorAll('table.register')];
+    expect(tables).toHaveLength(2);
+    expect(codes(tables[0])).toEqual(['F01', 'F03']);
+    expect(codes(tables[1])).toEqual(['F02']);
+    // every issue still gets its page number filled in
+    expect([...cells.keys()].sort()).toEqual(h.base.rows.map((r) => r.id).sort());
+  });
+
+  it('keeps the one list of a project without spaces', () => {
+    const c = ctx();
+    c.h.base.total = 1;
+    c.h.base.rows = [row];
+    const { root } = lay(c);
+    expect(spaces(root)).toEqual([]);
+    expect(root.querySelectorAll('table.register')).toHaveLength(1);
+  });
+});
+
 describe('walk rows', () => {
   it('shows the amount of a walk as minutes', () => {
     expect(layerAmount({ kind: 'walk', count: 3 })).toBe('3 min');

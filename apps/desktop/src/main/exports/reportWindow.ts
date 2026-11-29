@@ -87,7 +87,9 @@ export interface ReportWindowOptions {
 
 /**
  * Query of the report page: the project, the chosen issues, the person's branding and (house
- * report) the chosen sections.
+ * report) the chosen sections. A list of issues that is given but empty (the register of a space
+ * that holds none) asks for no issue: `none` says so in words of its own, since an empty `ids`
+ * alone reads as "no list given", which is every issue of the project.
  */
 export function reportQuery(
   args: { projectId: string; issueIds?: string[] | undefined },
@@ -96,7 +98,10 @@ export function reportQuery(
   audit?: AuditSummary | null,
 ): Record<string, string> {
   const query: Record<string, string> = { project: args.projectId };
-  if (args.issueIds) query.ids = args.issueIds.join(',');
+  if (args.issueIds) {
+    query.ids = args.issueIds.join(',');
+    if (args.issueIds.length === 0) query.none = '1';
+  }
   if (branding && Object.keys(branding).length > 0) query.branding = JSON.stringify(branding);
   if (contents && Object.keys(contents).length > 0) query.contents = JSON.stringify(contents);
   if (audit) query.audit = JSON.stringify(audit);

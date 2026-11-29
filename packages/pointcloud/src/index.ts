@@ -121,3 +121,5 @@ export {
   type RayPointOptions,
 } from './rayMath';
 export { refineAround, type LodFocus, type RefineResult } from './refine';
+// the report page draws its 3D views of a point cloud with the same decoder (`reportPage/cloudView`)
+export { createWorkerPool, type Decoder } from './pool';

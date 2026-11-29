@@ -1,6 +1,10 @@
-// 3D views of issues for the report: the project's meshes in a small offscreen three.js scene.
+// 3D views of issues for the report, in a small offscreen three.js scene: the project's meshes,
+// or the point clouds of a space that holds no model (a confined space).
+import { createWorkerPool, type Decoder } from '@aio/pointcloud';
 import {
+  cloudFrameOrigin,
   drawnTransform,
+  layerFrame,
   type Layer,
   type Mat4,
   type ProjectManifest,
@@ -10,15 +14,20 @@ import { assetUrl, dateShiftOf } from '@aio/workspace';
 import {
   AmbientLight,
   Box3,
+  BufferAttribute,
+  BufferGeometry,
   Color,
   DirectionalLight,
   DoubleSide,
+  Fog,
   Group,
   HemisphereLight,
   Matrix4,
   Mesh,
   MeshBasicMaterial,
   PerspectiveCamera,
+  Points,
+  PointsMaterial,
   RingGeometry,
   Scene,
   SphereGeometry,
@@ -28,13 +37,37 @@ import {
 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import {
+  CLOUD_BUDGET,
+  chunkColours,
+  cloudPose,
+  loadCloud,
+  pointSize,
+  robustBounds,
+  viewLayers,
+  type CloudChunk,
+  type CloudLayer,
+} from './cloudView';
 import { exteriorPose, snapshotPose } from './layout';
 
+/** Another issue of the same space, drawn small in a view so the reader sees where the rest lie. */
+export interface ViewMark {
+  position: Vec3;
+  color: string;
+}
+
 export interface Snapshotter {
+  /** What the views show: the project's models, or a point cloud cut open at each finding. */
+  kind: 'model' | 'cloud';
   /** JPEG blob of the view at an issue, marked with its severity colour. */
   shoot(position: Vec3, normal: Vec3 | null, color: string): Promise<Blob | null>;
   /** JPEG blob of the whole model from a compass bearing (0 north, 90 east) and an elevation. */
   overview(azimuthDeg: number, elevationDeg: number): Promise<Blob | null>;
+  /**
+   * The other issues to show at their places in every view. A view from a point cloud draws them;
+   * a view of a model is as it always was and has no such marks.
+   */
+  marks?(others: readonly ViewMark[]): void;
   dispose(): void;
 }
 
@@ -52,17 +85,37 @@ export function snapshotTransform(
   return drawnTransform(layer.transform, dateShiftOf(manifest, layer.id));
 }
 
-/** Load the visible mesh layers once; null when the project has no mesh. */
+export interface SnapshotOptions {
+  width?: number;
+  height?: number;
+  quality?: number;
+  /** The decoder of point clouds; the app's pool of workers when left out. */
+  decoder?: () => Decoder;
+}
+
+/**
+ * Load what the views are drawn from once (`viewLayers`): the shown mesh layers, or with no mesh
+ * the point clouds. Null when the project (or the one space the manifest was cut down to) has
+ * neither, or none of it could be read.
+ */
 export async function createSnapshotter(
   projectId: string,
   manifest: ProjectManifest,
-  opts: { width?: number; height?: number; quality?: number } = {},
+  opts: SnapshotOptions = {},
 ): Promise<Snapshotter | null> {
   const width = opts.width ?? VIEW_W;
   const height = opts.height ?? VIEW_H;
   const quality = opts.quality ?? 0.8;
-  const meshes = manifest.layers.filter((l) => l.kind === 'mesh' && l.visible);
-  if (meshes.length === 0) return null;
+  const { meshes, clouds } = viewLayers(manifest);
+  if (meshes.length === 0) {
+    if (clouds.length === 0) return null;
+    return cloudSnapshotter(projectId, manifest, clouds, {
+      width,
+      height,
+      quality,
+      decoder: opts.decoder ?? (() => createWorkerPool(2)),
+    });
+  }
   const loader = new GLTFLoader();
   loader.setMeshoptDecoder(MeshoptDecoder);
   const scene = new Scene();
@@ -71,7 +124,6 @@ export async function createSnapshotter(
   scene.add(content);
   const materials = new Set<Material>();
   for (const layer of meshes) {
-    if (layer.kind !== 'mesh') continue;
     try {
       const gltf = await loader.loadAsync(assetUrl(projectId, layer.src));
       const g = new Group();
@@ -124,6 +176,7 @@ export async function createSnapshotter(
 
   const c = [center.x, center.y, center.z] as Vec3;
   return {
+    kind: 'model',
     async shoot(position, normal, color) {
       // A finding inside a hollow asset (a tank) is seen from outside, through the walls.
       let pose = snapshotPose(position, normal, c, radius);
@@ -186,6 +239,162 @@ export async function createSnapshotter(
       });
     },
     dispose() {
+      renderer.dispose();
+    },
+  };
+}
+
+/**
+ * Where a cloud layer's file coordinates are taken from, so that its points land where the 3D
+ * view draws them: the origin of its space, its height offset and the line-up of its date.
+ */
+export function cloudOriginOf(manifest: ProjectManifest, layer: CloudLayer): Vec3 {
+  return cloudFrameOrigin(
+    layerFrame(manifest, layer).origin,
+    layer,
+    dateShiftOf(manifest, layer.id),
+  );
+}
+
+const GROUND = '#dfe5ec';
+
+/**
+ * Views of a space from its point clouds. Each view is a cutaway (`cloudPose`): the part of the
+ * cloud between the camera and the finding is cut off by the near plane, and the far part fades
+ * into the ground colour, so the finding reads on its own surface. Null when no cloud could be
+ * read.
+ */
+async function cloudSnapshotter(
+  projectId: string,
+  manifest: ProjectManifest,
+  clouds: readonly CloudLayer[],
+  opts: Required<SnapshotOptions>,
+): Promise<Snapshotter | null> {
+  const decoder = opts.decoder();
+  const chunks: CloudChunk[] = [];
+  try {
+    const share = Math.floor(CLOUD_BUDGET / clouds.length);
+    for (const layer of clouds) {
+      try {
+        const url = assetUrl(projectId, layer.src);
+        chunks.push(...(await loadCloud(decoder, url, cloudOriginOf(manifest, layer), share)));
+      } catch (e) {
+        console.warn(`Report: point cloud "${layer.name}" could not be read`, e);
+      }
+    }
+  } finally {
+    decoder.dispose();
+  }
+  const bounds = robustBounds(chunks);
+  if (!bounds) return null;
+  const box = new Box3(new Vector3(...bounds.min), new Vector3(...bounds.max));
+  const center = box.getCenter(new Vector3());
+  const radius = Math.max(box.getSize(new Vector3()).length() / 2, 0.5);
+
+  const scene = new Scene();
+  scene.background = new Color(GROUND);
+  const fog = new Fog(GROUND, 1, 100);
+  scene.fog = fog;
+  const material = new PointsMaterial({
+    size: pointSize(
+      chunks.reduce((n, chunk) => n + chunk.count, 0),
+      opts.width,
+      opts.height,
+    ),
+    sizeAttenuation: false,
+    vertexColors: true,
+    fog: true,
+  });
+  const geometries: BufferGeometry[] = [];
+  chunkColours(chunks).forEach((colours, i) => {
+    const chunk = chunks[i];
+    if (!chunk) return;
+    const g = new BufferGeometry();
+    g.setAttribute('position', new BufferAttribute(chunk.position, 3));
+    g.setAttribute('color', new BufferAttribute(colours, 3, true));
+    const pts = new Points(g, material);
+    pts.position.set(...chunk.quant.offset);
+    pts.scale.set(...chunk.quant.scale);
+    pts.frustumCulled = false;
+    geometries.push(g);
+    scene.add(pts);
+  });
+
+  const canvas = document.createElement('canvas');
+  canvas.width = opts.width;
+  canvas.height = opts.height;
+  const renderer = new WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+  renderer.setSize(opts.width, opts.height, false);
+  const camera = new PerspectiveCamera(50, opts.width / opts.height, 0.05, radius * 20);
+
+  // pins are drawn over the cloud and never faded: they are what the picture is for
+  const flat = { depthTest: false, transparent: true, fog: false };
+  const dotMat = new MeshBasicMaterial(flat);
+  const ringMat = new MeshBasicMaterial({ ...flat, side: DoubleSide });
+  const haloMat = new MeshBasicMaterial({ ...flat, color: '#ffffff', opacity: 0.9 });
+  const ball = new SphereGeometry(1, 20, 14);
+  const pin = new Group();
+  const halo = new Mesh(new SphereGeometry(1.35, 20, 14), haloMat);
+  const dot = new Mesh(ball, dotMat);
+  const ring = new Mesh(new RingGeometry(1.9, 2.4, 40), ringMat);
+  halo.renderOrder = 9;
+  dot.renderOrder = 10;
+  ring.renderOrder = 10;
+  pin.add(halo, dot, ring);
+  scene.add(pin);
+  const others = new Group();
+  scene.add(others);
+  const otherMats: MeshBasicMaterial[] = [];
+
+  const c = [center.x, center.y, center.z] as Vec3;
+  return {
+    kind: 'cloud',
+    marks(list) {
+      others.clear();
+      for (const m of otherMats.splice(0)) m.dispose();
+      for (const o of list) {
+        const mat = new MeshBasicMaterial({ ...flat, color: o.color, opacity: 0.75 });
+        otherMats.push(mat);
+        const mesh = new Mesh(ball, mat);
+        mesh.position.set(...o.position);
+        mesh.renderOrder = 8;
+        others.add(mesh);
+      }
+    },
+    async shoot(position, normal, color) {
+      const pose = cloudPose(position, normal, c, radius);
+      const eye = new Vector3(...pose.eye);
+      const at = new Vector3(...position);
+      camera.up.set(0, 1, 0);
+      camera.position.copy(eye);
+      camera.near = pose.cut;
+      camera.far = pose.far + radius * 4;
+      camera.lookAt(new Vector3(...pose.target));
+      camera.updateProjectionMatrix();
+      fog.near = pose.cut;
+      fog.far = pose.far + radius;
+      dotMat.color.set(color);
+      ringMat.color.set(color);
+      const size = eye.distanceTo(at) * 0.011;
+      pin.position.copy(at);
+      pin.scale.setScalar(size);
+      // the ring lies in the pin's XY plane: face it to the camera
+      pin.quaternion.copy(camera.quaternion);
+      for (const o of others.children) {
+        // the finding of this view is drawn by its pin alone
+        o.visible = o.position.distanceTo(at) > 1e-6;
+        o.scale.setScalar(size * 0.55);
+      }
+      renderer.render(scene, camera);
+      return new Promise<Blob | null>((r) => {
+        canvas.toBlob(r, 'image/jpeg', opts.quality);
+      });
+    },
+    // the site overview is a picture of the model; a point cloud alone gives none
+    overview: () => Promise.resolve(null),
+    dispose() {
+      for (const g of geometries) g.dispose();
+      for (const m of [material, dotMat, ringMat, haloMat, ...otherMats]) m.dispose();
       renderer.dispose();
     },
   };

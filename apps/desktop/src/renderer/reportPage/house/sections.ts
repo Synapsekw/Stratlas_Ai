@@ -13,7 +13,7 @@ import {
 import { DEFAULT_SPACE_ID, type NarrativeSectionId, type ReportSectionId } from '@aio/schema';
 import { t } from '@aio/ui';
 import { listOf, longDate, num, num1 } from '../../report/narrativeTemplate';
-import { barChart, esc, logoUrl } from '../layout';
+import { barChart, esc, logoUrl, spaceGroups } from '../layout';
 import { isFlat, planMap, sideView } from './charts';
 import type { Pager } from './pager';
 import { layoutHaul, layoutHydrology, type SiteRuns } from './runs';
@@ -623,7 +623,11 @@ function layoutRoad(p: Pager, h: HouseModel): void {
 
 /* --------------------------------------------------------------------------------- register */
 
-/** Lays out the register; returns each row's `td.page` cell so page numbers can be filled in. */
+/**
+ * Lays out the register; returns each row's `td.page` cell so page numbers can be filled in. In a
+ * project that lists spaces the issues are listed space by space, each list under the name of its
+ * space (as the issue register report groups them); a project without spaces has the one list.
+ */
 export function layoutRegister(p: Pager, ctx: HouseContext, n: string): Map<string, HTMLElement> {
   const { h } = ctx;
   const b = h.base;
@@ -640,7 +644,7 @@ export function layoutRegister(p: Pager, ctx: HouseContext, n: string): Map<stri
   }
   p.add(el(`<p class="caption">${txt(tk('house.register.intro'))}</p>`), true);
   const cells = new Map<string, HTMLElement>();
-  const rows = b.rows.map((r) => {
+  const line = (r: ReportRow) => {
     const tr = row(
       [
         `<b>${esc(r.code)}</b>`,
@@ -659,19 +663,29 @@ export function layoutRegister(p: Pager, ctx: HouseContext, n: string): Map<stri
       cells.set(r.id, last);
     }
     return tr;
-  });
-  p.table(
-    tableMaker('grid register', [
-      tk('house.col.code'),
-      tk('house.col.severity'),
-      tk('house.col.class'),
-      tk('house.col.title'),
-      tk('house.col.zone'),
-      tk('house.col.photos'),
-      tk('house.col.page'),
-    ]),
-    rows,
-  );
+  };
+  const list = (rows: readonly ReportRow[]) => {
+    p.table(
+      tableMaker('grid register', [
+        tk('house.col.code'),
+        tk('house.col.severity'),
+        tk('house.col.class'),
+        tk('house.col.title'),
+        tk('house.col.zone'),
+        tk('house.col.photos'),
+        tk('house.col.page'),
+      ]),
+      rows.map(line),
+    );
+  };
+  const groups = spaceGroups(b);
+  if (groups.length === 0) list(b.rows);
+  for (const g of groups) {
+    const name = g.main ? tk('fly.space.main') : tk('fly.report.group', { name: g.name });
+    // kept with the first rows of its list, as the findings map heads each plan
+    p.add(el(`<p class="caption" data-space="${esc(g.space)}"><b>${txt(name)}</b></p>`), true);
+    list(g.rows);
+  }
   layoutFieldTables(p, b.rows);
   return cells;
 }
@@ -724,6 +738,8 @@ export interface IssueImages {
   closeup?: string;
   /** 3D view at the issue. */
   view?: string;
+  /** The view was drawn from a point cloud, cut open in front of the issue: its caption says so. */
+  cloud?: boolean;
 }
 
 export interface IssueExtra {
@@ -756,7 +772,7 @@ export function issuePageHtml(r: ReportRow, img: IssueImages, extra: IssueExtra)
     [tk('house.issue.author'), `${r.author}${r.updatedAt ? `, ${r.updatedAt}` : ''}`],
   ];
   const view = img.view
-    ? `<img src="${esc(img.view)}" alt=""><figcaption>${txt(tk('house.issue.view'))}</figcaption>`
+    ? `<img src="${esc(img.view)}" alt=""><figcaption>${txt(tk(img.cloud ? 'fly.report.viewCloud' : 'house.issue.view'))}</figcaption>`
     : img.locator
       ? `<div class="ip-loc">${img.locator}</div><figcaption>${txt(tk('house.issue.locator'))}</figcaption>`
       : `<div class="noimg">${txt(r.position ? tk('house.issue.noView') : tk('house.issue.noPosition'))}</div>`;

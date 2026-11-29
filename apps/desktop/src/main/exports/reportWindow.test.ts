@@ -40,7 +40,8 @@ vi.mock('electron', () => ({
   },
 }));
 
-const { pageQuery, printReport, reportDeadlineMs, reportModel } = await import('./reportWindow');
+const { pageQuery, printReport, reportDeadlineMs, reportModel, reportQuery } =
+  await import('./reportWindow');
 
 const opts = { devUrl: undefined, devTools: false };
 const ready = { state: 'ready', phase: 'Done', done: 1, total: 1 };
@@ -186,5 +187,22 @@ describe('reportModel', () => {
     await expect(
       reportModel({ projectId: 'p' }, new AbortController().signal, opts),
     ).rejects.toThrow(/no model/);
+  });
+});
+
+describe('the issues a report is asked for', () => {
+  it('a list that is present but empty asks for no issue, never for every one', () => {
+    // the register of a space that holds no issue: an empty `ids` reads as "all" on the page
+    const q = reportQuery({ projectId: 'p', issueIds: [] }, undefined);
+    expect(q.ids).toBe('');
+    expect(q.none).toBe('1');
+  });
+
+  it('a list of issues is sent as it is, and no list asks for every issue', () => {
+    expect(reportQuery({ projectId: 'p', issueIds: ['a', 'b'] }, undefined)).toEqual({
+      project: 'p',
+      ids: 'a,b',
+    });
+    expect(reportQuery({ projectId: 'p' }, undefined)).toEqual({ project: 'p' });
   });
 });

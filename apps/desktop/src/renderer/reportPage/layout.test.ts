@@ -15,6 +15,7 @@ import {
   barChart,
   brandingFromQuery,
   cropRect,
+  noViewLine,
   esc,
   exteriorPose,
   pageGroups,
@@ -22,6 +23,7 @@ import {
   snapshotPose,
   spaceManifest,
   viewSpace,
+  wantedIds,
 } from './layout';
 
 describe('cropRect', () => {
@@ -399,5 +401,58 @@ describe('the 3D views of a report with spaces', () => {
     expect([whole.crs, whole.origin]).toEqual([manifest.crs, manifest.origin]);
     // a row that names no space (an older model): the project as it is
     for (const r of model().rows) expect(viewSpace(r)).toBeNull();
+  });
+});
+
+describe('the issues a report page is asked for', () => {
+  const ask = (query: string) => wantedIds(new URLSearchParams(query));
+
+  it('prints every issue when no list is given', () => {
+    expect(ask('project=p')).toBeNull();
+  });
+
+  it('prints the listed issues', () => {
+    expect([...(ask('project=p&ids=a,b') ?? [])]).toEqual(['a', 'b']);
+  });
+
+  it('prints none for a list that is present but empty', () => {
+    // a space with no issue: the empty list must not read as "every issue of the project"
+    expect(ask('project=p&ids=')?.size).toBe(0);
+    expect(ask('project=p&none=1')?.size).toBe(0);
+    expect(ask('project=p&ids=&none=1')?.size).toBe(0);
+  });
+});
+
+describe('the 3D view of a space with its own frame', () => {
+  const branding = resolveReportBranding(undefined, 'Quadrion AI');
+  const manifest = spacesManifest();
+  const m = reportModel({ manifest, issues: spacesIssues() }, { branding });
+  const placed = m.rows.find((r) => r.position !== null);
+  if (!placed) throw new Error('fixture');
+
+  it('says the view is cut from the point cloud', () => {
+    const view = t('fly.report.viewCloud');
+    expect(reportHtml(m, new Map([[placed.id, { view: 'blob:v', cloud: true }]]))).toContain(
+      `<figcaption>${view}</figcaption>`,
+    );
+    // a view of a model keeps its caption
+    expect(reportHtml(m, new Map([[placed.id, { view: 'blob:v' }]]))).not.toContain(view);
+  });
+
+  it('says why a space has no view: no point cloud, or one that could not be read', () => {
+    const unread = t('fly.report.viewUnread', { space: 'Tank B' });
+    expect(noViewLine(manifest, 'tank-b')).toBe(unread);
+    const bare = { ...manifest, layers: manifest.layers.filter((l) => l.space !== 'tank-b') };
+    const none = t('fly.report.viewNoCloud', { space: 'Tank B' });
+    expect(noViewLine(bare, 'tank-b')).toBe(none);
+    expect(reportHtml(m, new Map([[placed.id, { noView: none }]]))).toContain(
+      `<div class="noimg">${none}</div>`,
+    );
+  });
+
+  it('keeps the usual words for a project with map coordinates', () => {
+    expect(noViewLine(sampleManifest(), 'main')).toBeUndefined();
+    expect(noViewLine(manifest, null)).toBeUndefined();
+    expect(reportHtml(m, new Map())).toContain('3D view not available');
   });
 });

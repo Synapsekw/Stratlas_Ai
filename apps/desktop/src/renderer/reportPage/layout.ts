@@ -11,15 +11,18 @@ import {
   type ReportRow,
 } from '@aio/project/export';
 import {
+  isLocalSpace,
   layersOfSpace,
   ReportBrandingSettings,
   spaceFrame,
+  spacesOf,
   type FieldValue,
   type ProjectManifest,
   type Vec3,
 } from '@aio/schema';
 import { t } from '@aio/ui';
 import { flightLine } from '../issueCard/flightLine';
+import { viewLayers } from './cloudView';
 
 export function esc(s: string): string {
   return s
@@ -137,6 +140,22 @@ export function barChart(rows: readonly CountRow[], width = 520): string {
 export interface IssueImages {
   photo?: string;
   view?: string;
+  /** The view was drawn from a point cloud (a cutaway), not from a model: its caption says so. */
+  cloud?: boolean;
+  /** Why an issue with a position has no view, when the page knows it (`noViewLine`). */
+  noView?: string;
+}
+
+/**
+ * The line an issue page prints in place of the 3D view of a space with its own frame that could
+ * not be drawn: the space has no point cloud, or it has one that could not be read. Undefined for
+ * a space with map coordinates, whose page keeps its usual words.
+ */
+export function noViewLine(m: ProjectManifest, space: string | null): string | undefined {
+  if (space === null || !isLocalSpace(m, space)) return undefined;
+  const name = spacesOf(m).find((s) => s.id === space)?.name ?? m.name;
+  const has = viewLayers(spaceManifest(m, space)).clouds.length > 0;
+  return t(has ? 'fly.report.viewUnread' : 'fly.report.viewNoCloud', { space: name });
 }
 
 const FIELD_WORDS = { yes: 'Yes', no: 'No', unknown: 'Unknown', none: 'Not read' };
@@ -144,6 +163,17 @@ const fieldText = (v: FieldValue) => formatFieldValue(v, FIELD_WORDS);
 
 const chip = (color: string, label: string) =>
   `<span class="chip"><i style="background:${esc(color)}"></i>${txt(label)}</span>`;
+
+/**
+ * The issues a report page was asked for (main's `reportQuery`): null for every issue of the
+ * project (no list given), else the listed ones. A list that is given but empty asks for none,
+ * and so does `none`: the register of a space without issues is never the whole project's.
+ */
+export function wantedIds(params: URLSearchParams): Set<string> | null {
+  const ids = params.get('ids');
+  if (params.get('none') === '1') return new Set();
+  return ids === null ? null : new Set(ids.split(',').filter(Boolean));
+}
 
 /** The person's branding main passed in the page query (`branding`), when it is valid. */
 export function brandingFromQuery(raw: string | null): ReportBrandingSettings | undefined {
@@ -389,9 +419,9 @@ function issuePage(r: ReportRow, img: IssueImages | undefined, space: string | n
     ${fig(img?.photo, photoCaption(r), 'No photo')}
     ${fig(
       img?.view,
-      '3D view',
+      img?.view && img.cloud ? t('fly.report.viewCloud') : '3D view',
       r.position
-        ? '3D view not available'
+        ? (img?.noView ?? '3D view not available')
         : noPoint(r)
           ? t('fly.report.noPoint')
           : 'No 3D position',
