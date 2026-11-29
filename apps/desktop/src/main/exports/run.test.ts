@@ -4,6 +4,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { deflateSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import {
+  spacesIssues,
+  spacesManifest,
+} from '../../../../../packages/project/src/export/spaceFixtures';
 import { sampleIssue, sampleManifest, writeProject } from '../testing';
 import { defaultExportName, EXPORT_FILTERS, runExport, type ExportProgress } from './run';
 
@@ -261,5 +265,45 @@ describe('runExport', () => {
         /report window/,
       );
     expect(await readdir(dir)).toEqual(['project']);
+  });
+});
+
+describe('runExport of a project with local frames', () => {
+  const tanks = () =>
+    writeProject(join(dir, 'project'), spacesManifest(), {
+      'issues.json': JSON.stringify({ schema: 'aio.issues/1', issues: spacesIssues() }),
+    });
+
+  it('refuses GeoJSON with the reason and leaves no file behind', async () => {
+    const root = await tanks();
+    await expect(
+      runExport({ root, format: 'geojson', outPath: join(dir, 'out.geojson') }),
+    ).rejects.toThrow('Needs map coordinates. Tank A and Tank B have their own frames.');
+    // for the findings of one space as well
+    await expect(
+      runExport({
+        root,
+        format: 'geojson',
+        outPath: join(dir, 'out.geojson'),
+        issueIds: ['fly-2'],
+      }),
+    ).rejects.toThrow('Needs map coordinates. Tank B has its own frame.');
+    expect(await readdir(dir)).toEqual(['project']);
+  });
+
+  it('writes the CSV with X, Y, Z in the frame of each space', async () => {
+    const root = await tanks();
+    const out = join(dir, 'out.csv');
+    await runExport({ root, format: 'csv', outPath: out });
+    const [head, ...rows] = parseCsv(await readFile(out, 'utf8'));
+    const col = (name: string) => head?.indexOf(name) ?? -1;
+    const f2 = rows.find((r) => r[col('code')] === 'F02');
+    expect(f2?.[col('crs')]).toBe('Local frame of Tank B');
+    expect([f2?.[col('local_x')], f2?.[col('local_y')], f2?.[col('local_z')]]).toEqual([
+      '11.000',
+      '23.000',
+      '7.000',
+    ]);
+    expect(f2?.[col('easting')]).toBe('');
   });
 });

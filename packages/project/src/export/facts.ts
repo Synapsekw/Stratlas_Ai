@@ -330,6 +330,15 @@ export function issueLocalPlace(
 }
 
 /**
+ * How a local frame is named where a coordinate system would stand: "Local frame of Tank A". The
+ * app's own text (`fly.local.frameOf`) and the measurement export (`build_local_frame` in the
+ * pipelines) say the same.
+ */
+export function localFrameLabel(name: string): string {
+  return `Local frame of ${name}`;
+}
+
+/**
  * A local place as the reports print it. The app's own text (`fly.local.place`) says the same;
  * `layout.test.ts` holds the two to one wording.
  */
@@ -381,6 +390,14 @@ export function boundsOf(pts: readonly (readonly number[])[]): [number, number, 
   const x0 = Math.min(...xs);
   const y0 = Math.min(...ys);
   return [x0, y0, Math.max(...xs) - x0, Math.max(...ys) - y0];
+}
+
+/**
+ * Whether a photo is the thermal picture of an imported finding. An Inspector import names the
+ * third picture of a snapshot `<snapshot>-thermal` (`_thermal_id` in the Flyability pipeline).
+ */
+export function isThermalPhoto(photo: string): boolean {
+  return photo.endsWith('-thermal');
 }
 
 export interface PhotoPick {

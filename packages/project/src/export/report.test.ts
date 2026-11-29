@@ -1,11 +1,17 @@
+import type { Issue } from '@aio/schema';
 import { describe, expect, it } from 'vitest';
 import { sampleIssues, sampleManifest } from './fixtures';
 import {
+  CSV_COLUMNS,
+  geoJsonRefusal,
+  isThermalPhoto,
   issueFrame,
   issueLocalPlace,
   issueLocation,
   issuesCsv,
+  issuesGeoJson,
   issuesKitAssessment,
+  LOCAL_CSV_COLUMNS,
   localPlaceText,
   parseCsv,
   reportModel,
@@ -192,5 +198,168 @@ describe('the issue register of a project without spaces', () => {
     expect(pin?.local).toBeNull();
     expect(pin?.flight).toBeNull();
     expect(pin?.imported).toBe(false);
+  });
+});
+
+/** The tanks project with one more cloud outside the spaces, and a finding on it (map frame). */
+function mixed() {
+  const m = spacesManifest();
+  const [cloud] = m.layers;
+  const [f1, ...rest] = spacesIssues();
+  if (!f1 || !cloud) throw new Error('fixture');
+  const loose = { ...cloud, id: 'loose' };
+  delete loose.space;
+  const outside: Issue = {
+    ...f1,
+    id: 'out',
+    code: 'F09',
+    sightings: [{ on: 'pointcloud', layer: 'loose', geom: { type: 'point3', p: [1, 2, 3] } }],
+  };
+  delete outside.space;
+  return {
+    manifest: { ...m, layers: [...m.layers, loose] },
+    issues: [f1, ...rest, outside],
+    outside,
+  };
+}
+
+describe('the issues CSV of a project with local frames', () => {
+  const cells = (ctx: Parameters<typeof issuesCsv>[0]) => {
+    const [head, ...rows] = parseCsv(issuesCsv(ctx));
+    if (!head) throw new Error('no header');
+    return rows.map((r) => Object.fromEntries(head.map((h, i) => [h, r[i] ?? ''])));
+  };
+
+  it('writes X, Y, Z of a local finding under its own columns, named by its frame', () => {
+    const ctx = { manifest: spacesManifest(), issues: spacesIssues() };
+    const [head] = parseCsv(issuesCsv(ctx));
+    // the columns every issues CSV has, then the local ones (new columns are only appended)
+    expect(head).toEqual([...CSV_COLUMNS, ...LOCAL_CSV_COLUMNS]);
+    expect(LOCAL_CSV_COLUMNS).toEqual(['local_x', 'local_y', 'local_z']);
+    const by = new Map(cells(ctx).map((r) => [r.code, r]));
+    expect(by.get('F01')).toMatchObject({
+      crs: 'Local frame of Tank A',
+      local_x: '1.500',
+      local_y: '2.250',
+      local_z: '4.000',
+      easting: '',
+      lat: '',
+    });
+    // read against tank B's own origin
+    expect(by.get('F02')).toMatchObject({
+      crs: 'Local frame of Tank B',
+      local_x: '11.000',
+      local_y: '23.000',
+      local_z: '7.000',
+    });
+    // no point on the point cloud: the frame is named, the place stays empty
+    expect(by.get('F03')).toMatchObject({ crs: 'Local frame of Tank A', local_x: '', local_z: '' });
+  });
+
+  it('keeps a negative local coordinate a number', () => {
+    const [f1] = spacesIssues();
+    if (!f1) throw new Error('fixture');
+    const low: Issue = {
+      ...f1,
+      sightings: [{ on: 'pointcloud', layer: 'cloud-a', geom: { type: 'point3', p: [-1, -2, 3] } }],
+    };
+    expect(cells({ manifest: spacesManifest(), issues: [low] })[0]).toMatchObject({
+      local_x: '-1.000',
+      local_y: '-3.000',
+      local_z: '-2.000',
+    });
+  });
+
+  it('names the frame of a project that is local itself by the project', () => {
+    const m = spacesManifest({ local: 'flyability' });
+    const bare = {
+      ...m,
+      spaces: undefined,
+      layers: m.layers.map((l) => ({ ...l, space: undefined })),
+    };
+    const [f1] = spacesIssues();
+    if (!f1) throw new Error('fixture');
+    const loose = { ...f1, space: undefined, sightings: f1.sightings.slice(0, 1) };
+    expect(cells({ manifest: bare, issues: [loose] })[0]).toMatchObject({
+      crs: 'Local frame of Tank farm',
+      local_x: '245715.500',
+    });
+  });
+
+  it('gives each row of a mixed project its own frame', () => {
+    const { manifest, issues } = mixed();
+    const by = new Map(cells({ manifest, issues }).map((r) => [r.code, r]));
+    expect(by.get('F09')).toMatchObject({
+      crs: 'EPSG:32639',
+      easting: '245715.000',
+      local_x: '',
+      local_y: '',
+      local_z: '',
+    });
+    expect(by.get('F09')?.lat).not.toBe('');
+    expect(by.get('F01')?.crs).toBe('Local frame of Tank A');
+  });
+
+  it('leaves the file of a project with map coordinates byte for byte as it was', () => {
+    const text = issuesCsv({ manifest: sampleManifest(), issues: sampleIssues() });
+    const [head, ...rows] = parseCsv(text);
+    expect(head).toEqual([...CSV_COLUMNS]);
+    for (const r of rows) expect(r).toHaveLength(CSV_COLUMNS.length);
+    expect(text).not.toContain('local');
+    // a project with spaces and nothing to write yet has the plain header too
+    expect(issuesCsv({ manifest: spacesManifest(), issues: [] })).toBe(
+      issuesCsv({ manifest: sampleManifest(), issues: [] }),
+    );
+  });
+});
+
+describe('GeoJSON of a project with local frames', () => {
+  it('is refused with the reason: a local frame has no latitude and longitude', () => {
+    const ctx = { manifest: spacesManifest(), issues: spacesIssues() };
+    expect(geoJsonRefusal(ctx)).toBe(
+      'Needs map coordinates. Tank A and Tank B have their own frames.',
+    );
+    expect(() => issuesGeoJson(ctx)).toThrow('Needs map coordinates. Tank A and Tank B');
+    const one = { ...ctx, issues: spacesIssues().filter((i) => i.space === 'tank-b') };
+    expect(geoJsonRefusal(one)).toBe('Needs map coordinates. Tank B has its own frame.');
+  });
+
+  it('is refused for a mixed project too, naming the local spaces only', () => {
+    const { manifest, issues, outside } = mixed();
+    expect(geoJsonRefusal({ manifest, issues })).toBe(
+      'Needs map coordinates. Tank A and Tank B have their own frames.',
+    );
+    // the finding outside the spaces alone has map coordinates
+    expect(geoJsonRefusal({ manifest, issues: [outside] })).toBeNull();
+    expect(issuesGeoJson({ manifest, issues: [outside] }).features).toHaveLength(1);
+  });
+
+  it('is refused before the first finding in a project that is local throughout', () => {
+    // every layer lies in a local space: nothing of the project has map coordinates
+    expect(geoJsonRefusal({ manifest: spacesManifest(), issues: [] })).toBe(
+      'Needs map coordinates. Tank A and Tank B have their own frames.',
+    );
+    // a layer outside the spaces, in the project's own map frame: an empty file, as before
+    expect(geoJsonRefusal({ manifest: mixed().manifest, issues: [] })).toBeNull();
+    // unless the project's own frame is local as well
+    const local = { ...mixed().manifest, crs: { local: 'flyability' } };
+    expect(geoJsonRefusal({ manifest: local, issues: [] })).toBe(
+      'Needs map coordinates. Tank A, Tank B and Tank farm have their own frames.',
+    );
+  });
+
+  it('leaves a project with map coordinates as it was', () => {
+    const ctx = { manifest: sampleManifest(), issues: sampleIssues() };
+    expect(geoJsonRefusal(ctx)).toBeNull();
+    expect(issuesGeoJson(ctx).features.length).toBeGreaterThan(0);
+  });
+});
+
+describe('the thermal picture of a finding', () => {
+  it('is known by the id the import gives it', () => {
+    expect(isThermalPhoto('snap-1-thermal')).toBe(true);
+    expect(isThermalPhoto('snap-1')).toBe(false);
+    expect(isThermalPhoto('snap-1-annotated')).toBe(false);
+    expect(isThermalPhoto('thermal-snap')).toBe(false);
   });
 });

@@ -1,9 +1,10 @@
 import { localToProject, toWgs84 } from '@aio/geo';
-import type { Issue, Sighting, Vec3 } from '@aio/schema';
+import { isLocalCrs, spacesOf, type Issue, type Sighting, type Vec3 } from '@aio/schema';
 import {
   classInfo,
   drawnSighting,
   epsgOf,
+  issueFrame,
   issueLocation,
   issueZone,
   severityInfo,
@@ -113,10 +114,44 @@ function geometryOf(s: Sighting, toLonLat: ((p: Vec3) => Position) | null): GeoG
 }
 
 /**
+ * Why these issues cannot be written as GeoJSON, or null. GeoJSON is latitude and longitude by
+ * its standard, and a local frame (a confined space) has neither, so the file is refused when one
+ * of the issues lies in a local frame, or when there is no issue and every space of the project
+ * is local: the rule the window greys the export by (`exportUnavailable` in the app), in the
+ * words of its reason, with the spaces named. A project that mixes issues with map coordinates
+ * and local ones is refused as a whole, so a file never silently lacks some of the issues.
+ */
+export function geoJsonRefusal(ctx: ExportContext): string | null {
+  const m = ctx.manifest;
+  const spaces = spacesOf(m);
+  const local = new Map<string, string>();
+  if (ctx.issues.length === 0) {
+    if (spaces.every((s) => isLocalCrs(s.crs))) for (const s of spaces) local.set(s.id, s.name);
+  } else {
+    for (const issue of ctx.issues) {
+      const frame = issueFrame(m, issue);
+      if (frame.local) local.set(frame.space, frame.name);
+    }
+  }
+  if (local.size === 0) return null;
+  const order = spaces.map((s) => s.id);
+  const names = [...local]
+    .sort(([a], [b]) => order.indexOf(a) - order.indexOf(b))
+    .map(([, name]) => name);
+  const last = names.pop() ?? '';
+  return names.length === 0
+    ? `Needs map coordinates. ${last} has its own frame.`
+    : `Needs map coordinates. ${names.join(', ')} and ${last} have their own frames.`;
+}
+
+/**
  * RFC 7946 GeoJSON: one feature per sighting with a place on the ground or the model (map
  * drawings, mesh and point-cloud geometry), in WGS84 with ellipsoid-free heights in metres.
+ * Throws with `geoJsonRefusal` for issues of a local frame, which have no latitude and longitude.
  */
 export function issuesGeoJson(ctx: ExportContext): IssueFeatureCollection {
+  const refusal = geoJsonRefusal(ctx);
+  if (refusal !== null) throw new Error(refusal);
   const m = ctx.manifest;
   const epsg = epsgOf(m);
   const toLonLat =
