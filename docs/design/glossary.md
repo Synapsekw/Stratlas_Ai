@@ -46,6 +46,12 @@ The app speaks the user's language: surveying words (UTM, toe, chainage, PCI) an
 | A value a person typed | **Entered by you** | "entered by you" in a lower-case tag. Never "typed" or "set by you". |
 | A value that is missing | **Not measured**, **Not set** | Not measured: the app could not measure it. Not set: a person can type it and has not. |
 | The coverage tool, its tab, its section and its layer | **Coverage** | **RF settings** for one antenna's radio values; **Open in Coverage** on every link into it; **Auto-plan** for the proposal and **Auto-plan and run** for both at once (the review's button is "Apply and run"). |
+| One imported inspection, the thing the title bar switches (confined-space finalization, 29 Nov 2026) | **space** | "2 spaces", "Delete space", "This space has its own frame". Never "chamber" in the app's text; "inspection" stays the export's own word for what a space is made from, and "asset" for the thing inspected. |
+| What a confined-space import reads | **Flyability Inspector export**, **export** | The full name in titles and menu entries ("Flyability Inspector export..."), "export" inside a sentence after that. A folder that holds several is "a folder of exports". |
+| One defect that came from an export | **finding** | In the import's own text: the picker, the summary, Move point ("Finding moved"). The register and its tools stay **Issues**. "Point of interest" and "snapshot" are the export's records and appear only where the summary names what was left out. |
+| The line a flight flew | **flight line** | "Flight lines" is the Layers group. Never "flight path", "path" or "trajectory" in the import's text. |
+| A still of a finding | **picture** | "3 pictures: 1 original, 1 annotated, 1 thermal". The layer that holds them is "Finding photos". |
+| A place with coordinates of its own and no map | **its own frame**, **local frame** | "This space has its own frame" as the reason a map tool is greyed; "Local frame of [space]" where coordinates are printed. |
 
 ## Retired terms
 
@@ -88,6 +94,11 @@ The test reads this table. Each row is a term no UI string may use; the test hol
 | `RF coverage` | Coverage | One name for the tab, the section and the layer. |
 | `Coverage panel` | Coverage | One name for the tab, the section and the layer. |
 | `No size` | Size not measured | Telecom and Coverage text only: one wording for a size that was not measured. |
+| `chamber` | space | The title bar, the notices and the project file say space, and a space is not always a chamber (confined-space finalization, 29 Nov 2026). |
+| `mission folder` | a folder of exports, a folder that holds several exports | An app-invented name for a folder a person made. |
+| `Inspector export` | Flyability Inspector export, export | The full name in a title or a menu entry, "export" inside a sentence after that. Never "Inspector export" without the maker's name. |
+| `flight path` | flight line | Flyability import text only: the Layers group is "Flight lines". A drone video keeps its flight path. |
+| `path` | flight line | Flyability import text only, as a word for the line a flight flew. |
 
 ## Allowed exceptions
 
@@ -100,3 +111,5 @@ A retired word may appear where it means something else. The test keeps these in
 The test reads the English catalogue only. Some copy is still written inline in components and in the main process. Known leftovers: the task label "Agent chat" in Settings, AI providers (also "Provider for Agent chat"), the exported conversation title "Agent conversation", the annotation author "Agent", the annotate toolbar's own "Cloud point" and "Cloud box", and "Allow cloud AI" in Settings and package export (allowed wording, but inline). Those follow this glossary when they move into `packages/ui/src/i18n/en/`.
 
 Telecom leftovers (telecom finalization, 22 Nov 2026): the main process's telecom and Coverage messages (`apps/desktop/src/main/telecom.ts`, `rf.ts`) are inline English; only their "coverage settings" becomes "RF settings" now. The equipment check's messages in `packages/schema/src/rf.ts` still say "E-tilt" (a frozen package; they follow at its next change). The New project wizard's card texts (`apps/desktop/src/renderer/builder/model.ts`) are inline too; the Telecom towers card has its own test against the retired words.
+
+Confined-space leftovers (confined-space finalization, 29 Nov 2026): the main process's Inspector messages (`apps/desktop/src/main/inspectorLane.ts`, `builder.ts`, `library.ts`) and the import rows' texts in `packages/project/src/builder/raw.ts` are inline English; only their "chamber" became "import" now. The layer name "Finding photos" is written by the pipeline (`python/src/aio_pipelines/flyability/pipeline.py`), and the confined-space layout preset's texts (`apps/desktop/src/renderer/layout/presets.ts`) are inline. Test ids and style names in the picker still say `chamber`; they are code, not copy.

@@ -118,9 +118,7 @@ export function inspectorLane(deps: {
       // the window reads the project's spaces again
       if (r.changed) deps.notify?.({ project, state: 'tidied', removed: r.removed });
     } catch (e) {
-      deps.log?.(
-        `Empty chamber spaces were not tidied: ${e instanceof Error ? e.message : String(e)}`,
-      );
+      deps.log?.(`Empty spaces were not tidied: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
 

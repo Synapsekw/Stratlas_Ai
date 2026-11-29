@@ -117,7 +117,7 @@ describe('inspector picker', () => {
       root.render(<InspectorPickerHost />);
     });
     expect((byId('inspector-flight-g0') as HTMLInputElement).disabled).toBe(true);
-    expect(byId('inspector-note-g0')?.textContent).toBe('No point cloud or path');
+    expect(byId('inspector-note-g0')?.textContent).toBe('No point cloud or flight line');
     // the reason is tied to its checkbox for screen readers
     expect(byId('inspector-flight-g0')?.getAttribute('aria-describedby')).toBe('inspector-note-g0');
     expect(byId('inspector-tick-b')?.getAttribute('aria-describedby')).toBe('inspector-merge-b');
@@ -183,7 +183,7 @@ describe('inspector picker', () => {
   it('lists a mission folder as chambers with counts, the summary and what was skipped', () => {
     openMission(mission);
     // 6 flight clouds + merged in A, one in B: 8
-    expect(byId('inspector-summary')?.textContent).toBe('2 chambers, 100 photos, 8 point clouds');
+    expect(byId('inspector-summary')?.textContent).toBe('2 spaces, 100 photos, 8 point clouds');
     expect(byId('inspector-skipped')?.textContent).toContain(
       'Skipped 2 other folders, Skipped 3 loose files',
     );
@@ -210,7 +210,7 @@ describe('inspector picker', () => {
   it('a folder with no export says so, with a hint, and cannot import', () => {
     openMission({ ...mission, exports: [] });
     expect(byId('inspector-none-found')?.textContent).toContain(
-      'No Inspector export found in this folder',
+      'No Flyability Inspector export found in this folder',
     );
     expect(byId('inspector-list')).toBeNull();
     expect((byId('inspector-import') as HTMLButtonElement).disabled).toBe(true);

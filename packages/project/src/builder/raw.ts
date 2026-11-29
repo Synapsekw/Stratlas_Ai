@@ -263,8 +263,8 @@ const THUMB_PX = 480;
 export const INSPECTOR_CHOOSE = 'Choose the inspections to import.';
 /** A folder none of whose exports holds a chosen inspection. */
 export const INSPECTOR_NONE_CHOSEN = 'None of the chosen inspections is in this folder.';
-/** A chamber's import that starts when the one before it has ended. */
-export const INSPECTOR_WAITING = 'Waits for the chamber before it, then converts.';
+/** An Inspector import that starts when the one before it has ended. */
+export const INSPECTOR_WAITING = 'Waits for the import before it, then converts.';
 
 export const BENTLEY_NO_FOLDER =
   'No photos folder was chosen, so the Bentley block was not imported. Add the .xml again and choose the folder that holds its photos.';

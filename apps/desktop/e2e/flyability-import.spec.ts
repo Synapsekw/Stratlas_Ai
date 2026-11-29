@@ -457,7 +457,7 @@ test.describe('Flyability Inspector import', () => {
     await answerFolder(app, mission);
     await openPicker(win);
     // both chambers, named after their folders, ticked; what was found and what was left out
-    await expect(win.getByTestId('inspector-summary')).toContainText('2 chambers');
+    await expect(win.getByTestId('inspector-summary')).toContainText('2 spaces');
     await expect(win.getByTestId('inspector-summary')).toContainText('point clouds');
     await expect(win.getByTestId('inspector-skipped')).toContainText(
       'Skipped 2 other folders, Skipped 1 loose file',
@@ -524,7 +524,7 @@ test.describe('Flyability Inspector import', () => {
   }) => {
     await dropOnLibrary(win, first.root);
     await expect(win.getByTestId('inspector-list')).toBeVisible({ timeout: 60_000 });
-    await expect(win.getByTestId('inspector-summary')).toContainText('1 chamber');
+    await expect(win.getByTestId('inspector-summary')).toContainText('1 space');
     await expect(win.getByTestId('inspector-list')).toContainText(SPACE_NAME);
     expect(await madeProjects(dataRoot)).toHaveLength(1);
     // no import was asked of a project that is not open
@@ -541,7 +541,7 @@ test.describe('Flyability Inspector import', () => {
     await cloneAsSecond(first.root, join(mission, 'Chamber B'));
     await dropOnLibrary(win, mission);
     await expect(win.getByTestId('inspector-list')).toBeVisible({ timeout: 60_000 });
-    await expect(win.getByTestId('inspector-summary')).toContainText('2 chambers');
+    await expect(win.getByTestId('inspector-summary')).toContainText('2 spaces');
     for (const [k, name] of ['Chamber A', 'Chamber B'].entries())
       await expect(win.getByTestId(`inspector-chamber-${String(k)}`)).toContainText(name);
     expect(await madeProjects(dataRoot)).toEqual(['mission-2']);

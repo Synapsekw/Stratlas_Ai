@@ -17,6 +17,12 @@ const GLOSSARY = fileURLToPath(new URL('../../../../docs/design/glossary.md', im
 const TELECOM_KEYS =
   /^(telecom\.|rf\.|project\.(antennas|sectors|coverage)\.|project\.group\.(antennas|sectors|coverage)$|actions\.(antenna|rf)\.|actions\.header\.antennas|measureCat\.(tool|hint)\.(azimuth|tilt|clearance)$|keys\.antenna\.|settings\.toolSets\.telecom\.|wb\.tab\.rf$|wb\.sec\.coverage$|tree\.measure\.move\.telecom$)/;
 
+/**
+ * The keys of the Flyability Inspector import and its spaces. "Path" is retired there only: a
+ * drone video still has a flight path, and a file has a path.
+ */
+const FLY_KEYS = /^(fly\.|wb\.section\.flightlines$)/;
+
 const RETIRED: readonly { term: string; pattern: RegExp; keys?: RegExp }[] = [
   { term: 'agent', pattern: /\bagents?\b/i },
   // what is left once "point cloud" and "cloud AI" are taken out (see `scrub`)
@@ -56,6 +62,12 @@ const RETIRED: readonly { term: string; pattern: RegExp; keys?: RegExp }[] = [
   { term: 'RF coverage', pattern: /\bRF coverage\b/i },
   { term: 'Coverage panel', pattern: /\bcoverage panel\b/i },
   { term: 'No size', pattern: /\bno size\b/i, keys: TELECOM_KEYS },
+  // confined spaces, one word per idea (confined-space finalization, 29 Nov 2026)
+  { term: 'chamber', pattern: /\bchambers?\b/i },
+  { term: 'mission folder', pattern: /\bmission folders?\b/i },
+  { term: 'Inspector export', pattern: /(?<!Flyability )\bInspector exports?\b/i },
+  { term: 'flight path', pattern: /\bflight paths?\b/i, keys: FLY_KEYS },
+  { term: 'path', pattern: /\bpaths?\b/i, keys: FLY_KEYS },
 ];
 
 /** Whether a retired term counts for this key: a scoped term only in its own keys. */
@@ -174,6 +186,45 @@ describe('glossary', () => {
     expect(uses('rf.x', 'Open Coverage in the panel')).toEqual(['Open Coverage']);
     expect(uses('rf.x', 'No size measured: panel and radio on B3')).toEqual(['No size']);
     expect(uses('rf.x', 'Size not measured: panel and radio on B3')).toEqual([]);
+  });
+
+  it('retires the old confined-space words, the flight path in the import text only', () => {
+    const uses = (key: string, text: string) =>
+      RETIRED.filter((r) => applies(r, key) && r.pattern.test(scrub(text))).map((r) => r.term);
+    expect(uses('fly.x', '{count} chambers')).toEqual(['chamber']);
+    expect(uses('fly.x', 'Import every chamber at once')).toEqual(['chamber']);
+    expect(uses('project.x', 'A waiting chamber did not start.')).toEqual(['chamber']);
+    expect(uses('fly.x', 'Import every space at once')).toEqual([]);
+    expect(uses('fly.x', 'or the mission folder that holds those exports')).toEqual([
+      'mission folder',
+    ]);
+    expect(uses('fly.x', 'A folder that holds several exports works too.')).toEqual([]);
+    expect(uses('fly.x', 'No Inspector export found in this folder')).toEqual(['Inspector export']);
+    expect(uses('fly.x', 'Import a Flyability Inspector export')).toEqual([]);
+    expect(uses('fly.x', 'Show the flight path')).toEqual(['flight path', 'path']);
+    expect(uses('fly.x', 'No point cloud or path')).toEqual(['path']);
+    expect(uses('fly.x', 'No point cloud or flight line')).toEqual([]);
+    // a drone video keeps its flight path
+    expect(uses('actions.video.showPath', 'Show flight path')).toEqual([]);
+    expect(uses('wb.section.flightlines', 'Flight paths')).toEqual(['flight path', 'path']);
+  });
+
+  it('speaks the confined-space names of the glossary', () => {
+    const e = en as Record<string, string>;
+    expect(e['fly.picker.spaces_other']).toBe('{count} spaces');
+    expect(e['fly.picker.chambers_other']).toBeUndefined();
+    expect(e['fly.picker.chamber']).toBeUndefined();
+    expect(e['fly.picker.title']).toBe('Import a Flyability Inspector export');
+    expect(e['fly.addData']).toBe('Flyability Inspector export...');
+    expect(e['fly.picker.noData']).toBe('No point cloud or flight line');
+    expect(e['wb.section.flightlines']).toBe('Flight lines');
+    expect(e['fly.space.all']).toBe('All spaces');
+    expect(e['fly.space.show']).toBe('Show it');
+    expect(e['fly.local.reason']).toBe('This space has its own frame');
+    expect(e['fly.count.flightLines_other']).toBe('{count} flight lines');
+    expect(e['fly.video.open']).toBe('Open in video');
+    // the picker and the summary count in the same words
+    expect(e['fly.picker.neverRead']).toBe(e['fly.summary.neverRead']);
   });
 
   it('speaks the telecom names of the glossary', () => {

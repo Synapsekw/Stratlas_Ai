@@ -121,7 +121,7 @@ function ChamberBlock({
           onChange={() => {
             toggleChamberTick(chamber.path);
           }}
-          aria-label={t('fly.picker.chamber', { name: chamber.name })}
+          aria-label={t('fly.picker.space', { name: chamber.name })}
           data-testid={`inspector-chamber-tick-${String(index)}`}
         />
         <span className="fly-chamber-name" id={`inspector-chamber-name-${String(index)}`}>
@@ -168,7 +168,7 @@ function MissionSummary({ mission }: { mission: InspectorMission }) {
     <div className="fly-summary">
       <p className="fly-summary-found" data-testid="inspector-summary">
         {[
-          t('fly.picker.chambers', { count: totals.chambers }),
+          t('fly.picker.spaces', { count: totals.chambers }),
           t('fly.picker.photos', { count: totals.photos }),
           t('fly.picker.clouds', { count: totals.clouds }),
         ].join(', ')}

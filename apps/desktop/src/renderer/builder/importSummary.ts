@@ -22,7 +22,7 @@ const GROUP: Record<Layer['kind'], string> = {
   vector: 'Maps and rasters',
   video: 'Video',
   walk: '360 walks',
-  flightline: 'Models',
+  flightline: 'Flight lines',
   photos: 'Photos',
   panoramas: 'Panoramas',
 };

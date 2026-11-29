@@ -88,7 +88,7 @@ const waitingRow = (inspection: string, jobId?: string): ImportItem => ({
   file: 'Export',
   kind: 'flyability',
   status: 'queued',
-  message: 'Waits for the chamber before it, then converts.',
+  message: 'Waits for the import before it, then converts.',
   inspections: [inspection],
   ...(jobId !== undefined ? { jobId } : {}),
 });

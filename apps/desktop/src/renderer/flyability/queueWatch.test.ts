@@ -22,7 +22,7 @@ const waiting = (file: string, inspection: string): ImportItem => ({
   file,
   kind: 'flyability',
   status: 'queued',
-  message: 'Waits for the chamber before it, then converts.',
+  message: 'Waits for the import before it, then converts.',
   inspections: [inspection],
 });
 const row = (k: number) => h.state.importResult?.items[k];
@@ -90,8 +90,8 @@ describe('lane notices on the import card', () => {
     expect([row(0)?.status, row(1)?.status]).toEqual(['error', 'error']);
     // the other project's notice and one for this project, counting both chambers
     expect(toastQueue().map((x) => x.message)).toEqual([
-      'A waiting chamber did not start.',
-      '2 waiting chambers did not start.',
+      'A waiting import did not start.',
+      '2 waiting imports did not start.',
     ]);
   });
 
@@ -102,6 +102,17 @@ describe('lane notices on the import card', () => {
     expect(reload).not.toHaveBeenCalled();
     onLaneNotice({ project: 'E:/p', state: 'tidied', removed: ['fly-x'] });
     expect(reload).toHaveBeenCalledWith('p1');
+  });
+
+  it('the line state changes no row and reads nothing again', () => {
+    const reload = vi.fn(() => Promise.resolve());
+    setSpacesReload(reload);
+    const before = h.state.importResult;
+    onLaneNotice({ project: 'E:/p', state: 'line', left: 1 });
+    onLaneNotice({ project: 'E:/p', state: 'line', left: 0 });
+    expect(h.state.importResult).toBe(before);
+    expect(reload).not.toHaveBeenCalled();
+    expect(toastQueue()).toEqual([]);
   });
 });
 

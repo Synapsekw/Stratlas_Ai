@@ -24,6 +24,13 @@ describe('where each file went', () => {
     );
   });
 
+  it('a flight line goes under Flight lines, not Models', () => {
+    const line = { kind: 'flightline', id: 'fl-1', name: 'Flight 1' } as Layer;
+    expect(importDestination(row({ kind: 'flyability', layerId: 'fl-1' }), [line])).toBe(
+      'Added to Datasets, Flight lines',
+    );
+  });
+
   it('says why a file was skipped or failed, and what waits for processing', () => {
     expect(importDestination(row({ status: 'skipped', message: 'No DJI SRT.' }), [])).toBe(
       'Skipped: No DJI SRT.',

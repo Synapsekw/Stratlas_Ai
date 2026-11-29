@@ -55,7 +55,7 @@ export function applyMovePoint(
     return miss('not-cloud');
   }
   const stored = unshiftLocal(hit.point, dateShiftOf(manifest, layer.id));
-  const label = `Move point of ${issue.code}`;
+  const label = t('fly.move.undoLabel', { code: issue.code });
   const r = issueEditor.commitIssues([moveFindingPoint(issue, layer.id, stored, now)], label);
   if (!r.ok) {
     toast(r.error, { tone: 'error', id: 'fly-move-hit' });

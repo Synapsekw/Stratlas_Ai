@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { findingPoint, issueEditor } from '@aio/annotate';
 import type { Issue, ProjectManifest } from '@aio/schema';
-import { clearToasts, toastQueue } from '@aio/ui';
+import { clearToasts, t, toastQueue } from '@aio/ui';
 import { workspace } from '@aio/workspace';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { applyMovePoint, cancelMovePoint, moveSession, startMovePoint } from './movePoint';
@@ -83,7 +83,10 @@ describe('move point', () => {
     const commit = vi.spyOn(issueEditor, 'commitIssues');
     expect(applyMovePoint(hit, '2026-10-02T00:00:00.000Z')).toBe('moved');
     expect(commit).toHaveBeenCalledTimes(1);
-    const [issues] = commit.mock.calls[0] ?? [];
+    const [issues, label] = commit.mock.calls[0] ?? [];
+    // the undo step is named from the catalogue
+    expect(label).toBe(t('fly.move.undoLabel', { code: issues?.[0]?.code ?? '' }));
+    expect(label).toMatch(/^Move point of [A-Z]+\d+$/);
     expect(issues?.[0]?.external?.locationCheck).toBe('moved');
     expect(pointOf()).toEqual({ layer: 'cloud-a', p: [4, 5, 6] });
     expect(moveSession.getState().issueId).toBeNull();
