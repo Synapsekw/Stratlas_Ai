@@ -11,6 +11,7 @@
       "pack": "0.35.0",
       "startedAt": "2026-11-20T00:00:00Z",
       "recordedAt": "2026-11-29T15:00:00Z",
+      "reconstructed": true,
       "steps": {
         "vol-tab-actions": { "s": "fail", "t": "2026-11-20T00:00:00Z" },
         "vol-elevation-kit": { "s": "fail", "t": "2026-11-20T00:00:00Z" }
@@ -25,6 +26,7 @@
       "pack": "0.35.0",
       "startedAt": "2026-11-20T12:00:00Z",
       "recordedAt": "2026-11-29T15:00:00Z",
+      "reconstructed": true,
       "steps": {
         "vol-tab-actions": { "s": "pass", "t": "2026-11-20T12:00:00Z" },
         "vol-no-volume-history": { "s": "pass", "t": "2026-11-20T12:00:00Z" },
@@ -41,6 +43,7 @@
       "pack": "0.36.0",
       "startedAt": "2026-11-28T00:00:00Z",
       "recordedAt": "2026-11-29T12:00:00Z",
+      "reconstructed": true,
       "steps": {}
     }
   ],
@@ -50,11 +53,11 @@
       "on": "2026-11-28",
       "via": "backfill",
       "run": "volumetrics-20261128T000000",
+      "reconstructed": true,
       "build": "112f7b456",
       "app": "0.32.0",
       "pack": "0.36.0",
       "passed": [
-        "vol-setup-build",
         "vol-setup-pack",
         "vol-setup-projects",
         "vol-build-project",
@@ -101,7 +104,7 @@
         "vol-elevation-none"
       ],
       "skipped": [],
-      "notRun": ["vol-real-figures", "vol-adr-0013"]
+      "notRun": ["vol-setup-build", "vol-real-figures", "vol-adr-0013"]
     }
   ],
   "fixes": [

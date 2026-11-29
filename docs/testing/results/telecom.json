@@ -11,6 +11,7 @@
       "pack": "0.36.0",
       "startedAt": "2026-11-28T00:00:00Z",
       "recordedAt": "2026-11-29T12:00:00Z",
+      "reconstructed": true,
       "steps": {}
     }
   ],
@@ -20,11 +21,11 @@
       "on": "2026-11-28",
       "via": "backfill",
       "run": "telecom-20261128T000000",
+      "reconstructed": true,
       "build": "112f7b456",
       "app": "0.32.0",
       "pack": "0.36.0",
       "passed": [
-        "tel-setup-build",
         "tel-setup-pack",
         "tel-setup-demo",
         "tel-new-project",
@@ -52,7 +53,7 @@
         "tel-looks"
       ],
       "skipped": [],
-      "notRun": ["tel-label-ai", "tel-coverage-gis", "tel-real-tower"]
+      "notRun": ["tel-setup-build", "tel-label-ai", "tel-coverage-gis", "tel-real-tower"]
     }
   ],
   "fixes": []

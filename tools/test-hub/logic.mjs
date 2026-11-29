@@ -579,7 +579,9 @@ export function changedList(hub) {
 
 /**
  * One line per run, newest first, from the runs and the ledgers (a run in both is taken from the
- * runs). A run recorded per section takes its counts from its verdict.
+ * runs). A run recorded per section takes its counts from its verdict. `reconstructed` marks a
+ * run or a verdict that was written from session notes: its build and its time of day are not
+ * what a page recorded.
  */
 export function historyLines(model, runs) {
   const lines = new Map();
@@ -604,6 +606,7 @@ export function historyLines(model, runs) {
         counts,
         outcome: verdict ? 'approved' : counts.fail > 0 ? 'fixes' : 'open',
         recorded: true,
+        reconstructed: run.reconstructed === true || verdict?.reconstructed === true,
       });
     }
   }
@@ -624,6 +627,7 @@ export function historyLines(model, runs) {
       counts,
       outcome: approved ? 'approved' : counts.fail > 0 ? 'fixes' : 'open',
       recorded: lines.has(id),
+      reconstructed: lines.get(id)?.reconstructed ?? false,
     });
   }
   return [...lines.values()].sort(
@@ -665,6 +669,9 @@ export function earlierTesting(model) {
       pack: from?.pack ?? null,
       outcome: !ledger ? 'reported' : counts.fail > 0 ? 'fixes' : verdict ? 'approved' : 'recorded',
       note: section.note ?? null,
+      reconstructed: [...(ledger?.runs ?? []), ...(ledger?.verdicts ?? [])].some(
+        (item) => item.reconstructed === true,
+      ),
       counts,
       steps,
     });

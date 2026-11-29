@@ -11,6 +11,7 @@
       "pack": "0.2.0",
       "startedAt": "2026-10-06T00:00:00Z",
       "recordedAt": "2026-11-29T16:00:00Z",
+      "reconstructed": true,
       "steps": {}
     }
   ],
@@ -20,6 +21,7 @@
       "on": "2026-10-06",
       "via": "backfill",
       "run": "m7-release-20261006T000000",
+      "reconstructed": true,
       "build": "a4e76c1d1",
       "app": "0.7.0",
       "pack": "0.2.0",

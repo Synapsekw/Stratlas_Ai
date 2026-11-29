@@ -534,6 +534,20 @@ console.log(
     const rows = page.locator('#history .tbl tbody tr', { hasText: section.title });
     assert.equal(await rows.count(), section.ledger.runs.length + (section === AGAIN ? 1 : 0));
   }
+  // what was written from notes says so, and shows a day without a time of day
+  const fromNotes = LIVE.flatMap((section) => section.ledger?.runs ?? []).filter(
+    (run) => run.reconstructed,
+  );
+  assert.ok(fromNotes.length > 0, 'the backfilled rounds of the real ledgers are in this build');
+  const marked = page.locator('#history .tbl tbody tr[data-reconstructed]');
+  assert.equal(await marked.count(), fromNotes.length);
+  for (const text of await marked.allInnerTexts()) {
+    assert.match(text, /Reconstructed from notes/);
+    assert.doesNotMatch(text, /\d\d:\d\d/, 'no time of day on a reconstructed round');
+  }
+  const unmarked = page.locator('#history .tbl tbody tr:not([data-reconstructed])');
+  for (const text of await unmarked.allInnerTexts())
+    assert.doesNotMatch(text, /Reconstructed from notes/);
   const earlier = earlierTesting(MODEL);
   assert.equal(earlier.length, ARCHIVED.length);
   assert.equal(await page.locator('#history details.old').count(), ARCHIVED.length);
@@ -555,6 +569,10 @@ console.log(
       new RegExp(withSteps.note.replaceAll('.', '\\.')),
     );
     assert.equal(await block.locator('button, input, textarea').count(), 0, 'read-only');
+    assert.equal(
+      /Reconstructed from notes/.test(await block.locator('.body').innerText()),
+      withSteps.reconstructed,
+    );
     await block.scrollIntoViewIfNeeded();
     await page.screenshot({ path: shot('11-earlier-testing-open-dark.png') });
   }

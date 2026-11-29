@@ -11,6 +11,7 @@
       "pack": "0.36.0",
       "startedAt": "2026-11-28T09:00:00Z",
       "recordedAt": "2026-11-29T10:00:00Z",
+      "reconstructed": true,
       "steps": {}
     }
   ],
@@ -20,6 +21,7 @@
       "on": "2026-11-28",
       "via": "backfill",
       "run": "check-rooms-20261128T090000",
+      "reconstructed": true,
       "build": "112f7b456",
       "app": "0.32.0",
       "pack": "0.36.0",

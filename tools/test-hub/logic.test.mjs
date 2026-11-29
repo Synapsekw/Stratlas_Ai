@@ -748,12 +748,21 @@ describe('the overview lists', () => {
     expect(lines[0]).toMatchObject({ outcome: 'fixes', recorded: false, build: COMMIT });
     expect(lines[0].counts).toEqual({ pass: 1, fail: 1, skip: 0, notRun: null });
     expect(lines[1]).toMatchObject({ outcome: 'approved', recorded: true, pack: '0.36.0' });
+    // the verdict of that run was taken from notes; what the page recorded was not
+    expect(lines.map((l) => l.reconstructed)).toEqual([false, true]);
     expect(lines[1].counts).toEqual({ pass: 5, fail: 0, skip: 0, notRun: 1 });
 
     const h0 = historyLines(H0_MODEL, {});
     expect(h0[0].counts).toEqual({ pass: 2, fail: 1, skip: 1, notRun: null });
     expect(h0[0].outcome).toBe('fixes');
     expect(h0[1].outcome).toBe('approved');
+    expect(h0.map((l) => l.reconstructed)).toEqual([false, true]);
+    // a run of the store keeps the mark of its copy in the ledger
+    const [, backfilled] = h0;
+    const again = historyLines(H0_MODEL, {
+      [backfilled.id]: run(backfilled.section.id, {}, { build: backfilled.build }),
+    });
+    expect(again.find((l) => l.id === backfilled.id).reconstructed).toBe(true);
   });
 
   it('history: an approved run of the store, and runs of unknown sections left out', () => {
@@ -1100,6 +1109,7 @@ describe('an archived section', () => {
           pack: '0.20.0',
           startedAt: '2026-10-31T00:00:00Z',
           recordedAt: '2026-11-29T12:00:00Z',
+          reconstructed: true,
           steps: { [rename(ids[1])]: { s: 'fail', t: '2026-10-31T00:00:00Z' } },
         },
       ],
@@ -1109,6 +1119,7 @@ describe('an archived section', () => {
           on: '2026-10-31',
           via: 'backfill',
           run: 'old-yard-20261031T000000',
+          reconstructed: true,
           build: '0a1b2c3d4',
           app: '0.21.0',
           pack: '0.20.0',

@@ -36,11 +36,11 @@
  *
  * @typedef {{ s: 'pass' | 'fail' | 'skip', t: string, rev?: string }} LedgerStep
  * @typedef {{ id: string, granularity: 'step' | 'section', scope: 'mine' | 'all', build: string,
- *   app: string, pack: string, startedAt: string, recordedAt: string,
+ *   app: string, pack: string, startedAt: string, recordedAt: string, reconstructed?: boolean,
  *   steps: Record<string, LedgerStep> }} LedgerRun
  * @typedef {{ outcome: 'approved', on: string, via: 'page' | 'chat' | 'backfill',
- *   run: string | null, build: string, app: string, pack: string, passed: string[],
- *   skipped: string[], notRun: string[] }} Verdict
+ *   run: string | null, reconstructed?: boolean, build: string, app: string, pack: string,
+ *   passed: string[], skipped: string[], notRun: string[] }} Verdict
  * @typedef {{ step: string, openedOn: string, build: string, run: string, fixedIn: string | null,
  *   closedOn: string | null, closedBy: string | null }} FixItem
  * @typedef {{ format: string, section: string, runs: LedgerRun[], verdicts: Verdict[],
@@ -554,29 +554,36 @@ export function validateSectionSet(sections) {
 // ---- the ledger --------------------------------------------------------------------------------
 
 const ledgerStep = shape({ s: oneOf(RESULTS), t: time }, { rev });
-const ledgerRun = shape({
-  id: runId,
-  granularity: oneOf(RUN_GRANULARITIES),
-  scope: oneOf(RUN_SCOPES),
-  build: sha,
-  app: version,
-  pack: version,
-  startedAt: time,
-  recordedAt: time,
-  steps: mapOf(STEP_ID, 'a step id', ledgerStep),
-});
-const verdict = shape({
-  outcome: literal('approved'),
-  on: date,
-  via: oneOf(VERDICT_SOURCES),
-  run: nullable(runId),
-  build: sha,
-  app: version,
-  pack: version,
-  passed: arrayOf(stepId),
-  skipped: arrayOf(stepId),
-  notRun: arrayOf(stepId),
-});
+const ledgerRun = shape(
+  {
+    id: runId,
+    granularity: oneOf(RUN_GRANULARITIES),
+    scope: oneOf(RUN_SCOPES),
+    build: sha,
+    app: version,
+    pack: version,
+    startedAt: time,
+    recordedAt: time,
+    steps: mapOf(STEP_ID, 'a step id', ledgerStep),
+  },
+  // written from session notes after the fact: its build and its times are reconstructed
+  { reconstructed: bool },
+);
+const verdict = shape(
+  {
+    outcome: literal('approved'),
+    on: date,
+    via: oneOf(VERDICT_SOURCES),
+    run: nullable(runId),
+    build: sha,
+    app: version,
+    pack: version,
+    passed: arrayOf(stepId),
+    skipped: arrayOf(stepId),
+    notRun: arrayOf(stepId),
+  },
+  { reconstructed: bool },
+);
 const fixItem = shape({
   step: stepId,
   openedOn: date,
@@ -616,6 +623,24 @@ function ledgerAt(value, path, add) {
   for (const v of list('verdicts')) {
     const here = index('verdicts', v);
     knownRun(v.run, `${here}.run`);
+    // A verdict taken from session notes says so, and so does the run it stands on: the page
+    // prints "Reconstructed from notes" and no time of day for them.
+    if (v.via === 'backfill') {
+      if (v.reconstructed !== true)
+        add(
+          `${here}.reconstructed`,
+          'required',
+          'a backfilled verdict says "reconstructed": true.',
+        );
+      const run = list('runs').find((entry) => entry.id === v.run);
+      if (run && run.reconstructed !== true)
+        add(
+          `${index('runs', run)}.reconstructed`,
+          'required',
+          'the run of a backfilled verdict says "reconstructed": true.',
+        );
+    } else if (v.reconstructed === true && VERDICT_SOURCES.includes(v.via))
+      add(`${here}.reconstructed`, 'unexpected', 'only a backfilled verdict is reconstructed.');
     const counted = new Set();
     for (const key of ['passed', 'skipped', 'notRun']) {
       if (!Array.isArray(v[key])) continue;

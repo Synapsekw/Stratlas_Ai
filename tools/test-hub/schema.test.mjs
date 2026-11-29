@@ -388,10 +388,42 @@ describe('validateLedger', () => {
     ]);
   });
 
+  it('wants a verdict taken from notes, and its run, to say that they are reconstructed', () => {
+    expect(valid.verdicts[0]).toMatchObject({ via: 'backfill', reconstructed: true });
+    const run = valid.runs.findIndex((entry) => entry.id === valid.verdicts[0].run);
+    expect(valid.runs[run].reconstructed).toBe(true);
+
+    const silent = clone(valid);
+    delete silent.verdicts[0].reconstructed;
+    delete silent.runs[run].reconstructed;
+    expect(lines(validateLedger(silent))).toEqual([
+      `runs[${run}].reconstructed required`,
+      'verdicts[0].reconstructed required',
+    ]);
+    const denied = clone(valid);
+    denied.verdicts[0].reconstructed = false;
+    expect(lines(validateLedger(denied))).toEqual(['verdicts[0].reconstructed required']);
+    // a flag, not a place for words
+    const worded = clone(valid);
+    worded.verdicts[0].reconstructed = 'from the note of 28 Nov';
+    worded.runs[run].reconstructed = 'yes';
+    expect(lines(validateLedger(worded))).toEqual([
+      `runs[${run}].reconstructed required`,
+      `runs[${run}].reconstructed type`,
+      'verdicts[0].reconstructed required',
+      'verdicts[0].reconstructed type',
+    ]);
+    // what a page or his word in chat recorded is not reconstructed
+    const live = clone(valid);
+    live.verdicts[0].via = 'page';
+    expect(lines(validateLedger(live))).toEqual(['verdicts[0].reconstructed unexpected']);
+  });
+
   it('allows a verdict given in chat without a run', () => {
     const ledger = clone(valid);
     ledger.verdicts[0].run = null;
     ledger.verdicts[0].via = 'chat';
+    delete ledger.verdicts[0].reconstructed;
     expect(validateLedger(ledger)).toEqual([]);
   });
 });

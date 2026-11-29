@@ -2244,7 +2244,7 @@
             ? `Recorded at commit <span class="mono">${esc(short(entry.build))}</span> (app ${esc(entry.app)}, tools ${esc(entry.pack)}).`
             : '';
           return `<details class="old" data-old="${esc(entry.section.id)}"><summary><span class="when">${entry.on ? esc(dayText(entry.on)) : ''}</span><span class="t">${esc(entry.section.title)}<small>${entry.steps.length ? plural(entry.steps.length, 'step') : ''}</small></span>${outcome}</summary>
-            <div class="body"><p>${build} ${counted ? `${counted}. ` : ''}${entry.note ? `The record${entry.outcome === 'approved' ? ', with anything the verdict depended on' : ''}: <code>${esc(entry.note)}</code>` : ''}</p>${steps ? `<ol>${steps}</ol>` : entry.outcome === 'reported' ? '<p>You reported this while testing. The note says what you saw and what was done about it; no list of steps was kept.</p>' : '<p>The note records the outcome for the area as a whole; no list of steps was kept.</p>'}</div></details>`;
+            <div class="body"><p>${entry.reconstructed ? '<span class="recon">Reconstructed from notes.</span> ' : ''}${build} ${counted ? `${counted}. ` : ''}${entry.note ? `The record${entry.outcome === 'approved' ? ', with anything the verdict depended on' : ''}: <code>${esc(entry.note)}</code>` : ''}</p>${steps ? `<ol>${steps}</ol>` : entry.outcome === 'reported' ? '<p>You reported this while testing. The note says what you saw and what was done about it; no list of steps was kept.</p>' : '<p>The note records the outcome for the area as a whole; no list of steps was kept.</p>'}</div></details>`;
         })
         .join('');
       return `<h2 id="earlier" style="margin:22px 0 4px">Earlier testing</h2>
@@ -2270,7 +2270,8 @@
               : line.outcome === 'fixes'
                 ? plural(c.fail, 'fix item')
                 : 'No verdict yet';
-          return `<tr><td>${esc(dayTime(line.startedAt))}</td><td class="t">${esc(line.section.title)}</td><td class="mono">${esc(short(line.build))}</td><td class="mono">${esc(line.pack)}</td><td>${result}<div class="sub">${line.scope === 'mine' ? 'Your steps' : 'All steps'}</div></td><td>${outcome}<div class="sub">${line.recorded ? 'In the ledger' : 'On this page, not recorded yet'}</div></td></tr>`;
+          const when = line.reconstructed ? dayText(line.startedAt) : dayTime(line.startedAt);
+          return `<tr${line.reconstructed ? ' data-reconstructed' : ''}><td>${esc(when)}</td><td class="t">${esc(line.section.title)}</td><td class="mono">${esc(short(line.build))}</td><td class="mono">${esc(line.pack)}</td><td>${result}<div class="sub">${line.scope === 'mine' ? 'Your steps' : 'All steps'}</div></td><td>${outcome}<div class="sub">${line.reconstructed ? 'Reconstructed from notes' : line.recorded ? 'In the ledger' : 'On this page, not recorded yet'}</div></td></tr>`;
         })
         .join('');
       $('history').innerHTML = `<div class="wide"><h1>History</h1>
@@ -2281,7 +2282,7 @@
             ? `<table class="tbl"><thead><tr><th>Started</th><th>Section</th><th>Build</th><th>Tools</th><th>Result</th><th>Outcome</th></tr></thead><tbody>${rows}</tbody></table>`
             : '<div class="empty">No run yet. The first answer on a section starts one.</div>'
         }</div>
-        <p class="sub" style="margin-top:10px">A run recorded with its section only (before the hub) counts its steps as passed with the verdict.</p>
+        <p class="sub" style="margin-top:10px">A run recorded with its section only (before the hub) counts its steps as passed with the verdict. "Reconstructed from notes" marks a run that was written from the session notes afterwards: its build is the commit that records the result, and its time of day is not known.</p>
         ${earlierHtml()}</div>`;
     }
 
