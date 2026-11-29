@@ -1,0 +1,361 @@
+# Test hub: design
+
+Date: 29 Nov 2026. Status: design for founder review; nothing is built. The implementation plan is `2026-11-29-test-hub.md`. A static mock-up of the page exists outside the repository (the session that wrote this hands its path to the founder).
+
+## Intent
+
+The founder asked (29 Nov 2026) for one interactive test page through which he can go through every function in proper order, kept as a semi-permanent document: every section and every later batch that needs his testing goes through it, with a dashboard on top.
+
+Success means four past slips cannot happen again:
+
+1. Steps out of working order.
+2. Steps handed to him that nobody had driven first.
+3. Results recorded loosely (the session note of 28 Nov lists three telecom steps as "not recorded as run").
+4. The wrong processing tools version installed during a test.
+
+## 1. What exists today, and why it went stale
+
+| Piece                          | What it is                                                                                                                                                                                                                                                                                                       | State on 29 Nov 2026                                                                                                                                                                                                                                                    |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `docs/TESTING.md`              | One prose document, 1336 lines, 22 stages by milestone, checkbox lines.                                                                                                                                                                                                                                          | Still edited with every release, but it is a backlog of everything ever built. Its install line names installer 0.32.0 while the tools are at 0.36.0. The two finalized sections have only a short copy here; their real lists are in the plans.                        |
+| `tools/review-board`           | A local server (`pnpm review`) that shows `TESTING.md` and the 1.0 checklist with marks, comments and pasted screenshots; answers in git-ignored `.review-board/`.                                                                                                                                               | Works, unused. The only answers in the main checkout are from 7 Oct 2026 and no summary was ever submitted. Superseded three days later by the test board.                                                                                                              |
+| `tools/test-board`             | Builds `TESTING.md` into one self-contained page: a guided run (Works, Does not work, Skip, comment, keys 1 to 3), an overview with one column per tester, a results file. Published as a private claude.ai Artifact with the `db` store; a file copy for testers. Private names come from a folder outside git. | The code is sound and tested. The private build was last made on 12 Oct 2026. On 25 Oct the tester side moved to the website portal (`--json` content export, `export-artifact.mjs` to carry the Artifact's answers over), so the Artifact board has had no role since. |
+| Section test lists             | Section 5 of each finalize plan: numbered steps with a "Checked by" line (the e2e spec and test, a real run, "By eye"). Volumetrics has 36 steps, telecom 23, confined spaces 23 (on its branch).                                                                                                                | This is what the founder actually tests from. It works because the steps are ordered and carry proof. It is prose in a plan, so nothing checks that a cited test still exists, the result comes back in chat, and the verdict is one sentence in a session note.        |
+| "How to test" in session notes | A short numbered walkthrough per branch.                                                                                                                                                                                                                                                                         | Good as a summary. Several notes per section pile up until a finalize plan replaces them with one list.                                                                                                                                                                 |
+| Known occasional e2e failures  | A table in section 6 of the handover file.                                                                                                                                                                                                                                                                       | The handover file is git-ignored and lives only in the main checkout; the newest row was added on 28 Nov. Sessions in a worktree cannot read it from their tree.                                                                                                        |
+
+Why the two boards went stale, in order of weight:
+
+1. **The source was the wrong shape.** Both boards parse prose and give each line an id that is a hash of its text. A reworded line is a new line, so every fix round orphaned answers. There is no room for order rules, dependencies, proof or what a step needs.
+2. **The build was a manual step nobody owned.** The page had to be rebuilt with the private folder and republished by hand. After 12 Oct nobody did, while `TESTING.md` changed with every release.
+3. **Testing moved to sections.** Since the feature freeze of 18 Nov the founder tests one section at a time from a plan's list. Neither board knows what a section is, which build it applies to or whether it is approved.
+4. **Nothing came back to the repository.** Answers stayed in a store or a browser. The record of a test is whatever a session wrote in its note.
+
+What worked and is kept: the guided run with three answers and keys, a required comment on a fail, the run track that shows every step in its result colour, the private folder merged in with `--private`, a self-contained page that also opens from disk, and the Artifact's store surviving a republish.
+
+## 2. The design in short
+
+- **Steps are data in the repository**, one JSON file per section under `docs/testing/sections/`. A feature branch changes its steps in the same branch as the code.
+- **A check, part of `pnpm check`**, fails when a step has no proof, cites a test that no longer exists, quotes a label the app no longer has, or breaks the order rules.
+- **One page**, built from those files: an overview first, then a guided run per section, a retest view and a history. Published as a private claude.ai Artifact; the same file opens from disk as a fallback.
+- **Results live in the Artifact's store**, where any Claude session reads them directly. A small script turns them into a public ledger in the repository (step ids, results, build), private notes outside it, and fix items.
+- **A section is approved by a recorded verdict** on a named build, and the steps that were never run are listed with it instead of being forgotten.
+
+## 3. The data
+
+### Where and in what format
+
+```
+docs/testing/
+  README.md                     how to write a section (for sessions)
+  sections/<id>.json            the steps, in working order
+  results/<id>.json             the public ledger: runs, verdicts, fix items (no free text)
+  known-flaky.json              occasional e2e failures, moved out of the handover file
+```
+
+JSON, not YAML or Markdown. The repository has no YAML parser as a direct dependency and adding one changes the lockfile every branch shares. Markdown is what failed: a parser of prose guesses. JSON needs no parser, `prettier` already formats it, and sessions (who write these files) handle its quoting without trouble. The founder never reads the files; he reads the page.
+
+### A section file
+
+Shortened, real content from the confined-space list (the label keys are in the catalogue today):
+
+```json
+{
+  "format": "quadrion-test-section/1",
+  "id": "confined-spaces",
+  "title": "Confined spaces",
+  "order": 3,
+  "state": "building",
+  "plan": "docs/plans/2026-11-28-confined-space-finalize.md",
+  "covers": ["apps/desktop/src/renderer/flyability/**", "apps/desktop/src/renderer/spaces/**"],
+  "data": {
+    "X": "A generated export folder of two rooms, written by `pnpm demo:chamber --export <folder>`.",
+    "R": "Your own export. Pick its top folder."
+  },
+  "groups": [
+    {
+      "id": "setup",
+      "phase": "setup",
+      "title": "Before anything else",
+      "steps": [
+        {
+          "id": "cs-setup-pack",
+          "title": "The processing tools are the current ones",
+          "kind": "eye",
+          "where": "**Settings** > {{settings.page.tools}}",
+          "do": "Open the page. If the version is lower than {{pack}}, click {{tools.choose}} and pick the pack archive of this build. Do this in the development app and in the installed one.",
+          "expect": "The version reads {{pack}} in both.",
+          "needs": [{ "pack": "current" }],
+          "after": [],
+          "proof": [
+            {
+              "type": "unit",
+              "file": "apps/desktop/src/main/jobsStart.test.ts",
+              "test": "refuses flyability.import on a pack below 0.31.0"
+            },
+            { "type": "eye", "why": "Only the founder sees his own two apps." }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "import",
+      "phase": "import",
+      "title": "Import",
+      "steps": [
+        {
+          "id": "cs-import-one",
+          "title": "Import one export",
+          "kind": "recheck",
+          "where": "Layers header, right-click",
+          "do": "Choose {{fly.addData}}, pick one room of X, then {{fly.picker.import}}.",
+          "expect": "The picker says {{fly.picker.scanning}} first, then lists per space what will arrive. No space crumb, because there is one space.",
+          "needs": [{ "data": "X" }, { "pack": "current" }],
+          "after": ["cs-setup-pack"],
+          "proof": [
+            {
+              "type": "e2e",
+              "spec": "flyability-import.spec.ts",
+              "test": "imports a synthetic export as a space with clouds, paths and findings"
+            },
+            { "type": "planned", "task": "T5", "what": "the reading state and the picker's list" }
+          ]
+        },
+        {
+          "id": "cs-import-again",
+          "title": "Import again",
+          "kind": "recheck",
+          "where": "Layers header, right-click",
+          "do": "Import the same room again.",
+          "expect": "The picker marks it {{fly.picker.imported}}. Nothing is doubled, and a finding moved by hand stays moved.",
+          "needs": [{ "data": "X" }],
+          "after": ["cs-import-one"],
+          "proof": [
+            {
+              "type": "e2e",
+              "spec": "flyability-import.spec.ts",
+              "test": "moving a finding point survives a re-import"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "own-data",
+      "phase": "own-data",
+      "title": "On real data (once)",
+      "steps": [
+        {
+          "id": "cs-real-import",
+          "title": "Your own export imports, and everything is there",
+          "kind": "data",
+          "where": "**Projects** screen",
+          "do": "Drop the top folder of R on the screen, tick every inspection, then {{fly.picker.import}}.",
+          "expect": "The numbers in the summary match what the vendor's own tool shows for the same inspection.",
+          "asks": "Which number differs, if one does?",
+          "needs": [{ "data": "R" }, { "pack": "current" }],
+          "after": ["cs-setup-pack"],
+          "proof": [
+            {
+              "type": "run",
+              "on": "2026-11-29",
+              "what": "The import job on R outside the app; counts in section 8 of the plan."
+            },
+            { "type": "eye", "why": "The comparison with the vendor's tool." }
+          ]
+        }
+      ]
+    }
+  ],
+  "retired": []
+}
+```
+
+Field rules:
+
+- **`id`** of a step never changes and is never reused. A removed step's id moves to `retired`. Ids are short slugs with the section's prefix; they are what a fix item, a commit and the ledger name.
+- **`kind`** says why the founder is asked: `eye` (a person has to judge it), `data` (it needs his own data) or `recheck` (agents proved it; he confirms).
+- **`where`, `do`, `expect`** are the step. A label is written as `{{key}}` and the build prints the catalogue's current text for it, so the page cannot show a stale label and a removed key fails the check. `{{pack}}` and `{{app}}` print the versions of the build. Bold text (`**Settings**`) is for labels with no single key; it must equal a catalogue text, or be listed in the step's `names` (a demo project, a file).
+- **`needs`** lists a demo project, a data letter from `data`, or a pack. `"pack": "current"` is the version of this build, printed in the step.
+- **`after`** lists the steps this one depends on.
+- **`asks`** is a question for the founder; it shows on the overview until answered.
+- **`proof`** says what drove the step before the hand-over: `e2e` (spec and test title), `unit` (file and test title), `run` (a real run: date and what), `eye` (why no test can), or `planned` (the task that will add it).
+- **`covers`** (section, group or step) lists the source paths whose change makes a passed step due for a retest.
+
+### Order is a rule, not a habit
+
+Groups carry a `phase`, and phases have a fixed order: `setup`, `import`, `confirm`, `view`, `work`, `tools`, `report`, `edge`, `own-data`. The check fails when:
+
+- a group's phase comes before the phase of the group above it;
+- a section does not start with a `setup` group whose steps check the build and the processing tools version;
+- a step's `after` names a step that comes later, a retired step or a step of a section that is not `approved`;
+- a step needs a data letter or demo that no earlier step or the section's `data` introduces.
+
+`own-data` is last on purpose: the generated data proves the route first, so a failure on his data is about the data.
+
+On the page a failed step greys every step that depends on it, with the reason ("Waits for step 4, which failed"). A skipped step does not block.
+
+## 4. The check
+
+`tools/test-hub/check.mjs`, with `tools/test-hub/sections.test.mjs` running it over the real files. The `tools` Vitest project already picks up `**/*.test.mjs`, so it is part of `pnpm check` without touching `package.json`.
+
+| Rule                                                                                                  | `building` | `ready`, `approved` |
+| ----------------------------------------------------------------------------------------------------- | ---------- | ------------------- |
+| Shape, unique ids, no reused retired id, order rules                                                  | error      | error               |
+| An `e2e` or `unit` proof names a file that exists and a test title found in it                        | warning    | error               |
+| A `{{key}}` is in the catalogue; bold text equals a catalogue text or is in `names`                   | warning    | error               |
+| Every step has a proof; a `recheck` step has an `e2e`, `unit` or `run` proof; no `planned` proof left | warning    | error               |
+| An `eye` or `data` step says why in an `eye` proof                                                    | warning    | error               |
+| A section marked `approved` has a verdict in its ledger that accounts for every current step          | n/a        | error               |
+
+The catalogue is read by importing each file of `packages/ui/src/i18n/en/` (plain objects without imports; Node 24 loads them as they are, as `check-public-text.mjs` already does with a TypeScript file).
+
+`state` in the file has three values the sessions set: `building` (the list is a draft, warnings only), `ready` (handed over, strict) and `approved` (strict, and backed by the ledger). "In test" and "fixes needed" are not written anywhere; the page derives them from the results.
+
+The hand-over gate is `node tools/test-hub/check.mjs --ready <id>`: it runs the strict rules on a section still marked `building`, so a session sees what is missing before it flips the state. `finish-task.mjs` already runs the checks; the flip to `ready` is one line in the same branch as the code.
+
+This is what ends "steps that were never driven": a step cannot reach the founder without naming the test or the run that drove it, and the named test must exist on the commit he tests.
+
+## 5. The page
+
+One self-contained HTML file. The mock-up shows the three main views with working answers.
+
+**Overview (the dashboard).**
+
+- A strip with the build under test: the commit of local `main`, the app version, the processing tools version, how many branches are on local `main` and not pushed, and the last pushed commit.
+- One row per section, in section order: name, state (not ready, ready to test, in test, fixes needed, approved with date and build), a run track with one cell per step in working order, progress, fails, steps not run yet, and how many steps need his eye or his data.
+- "Waiting for you": failed steps without a note, open `asks`, and steps of approved sections that were never run.
+- "What changed since you last tested": per section, the steps due for a retest and why.
+- Known occasional test failures, from `known-flaky.json`.
+
+**Run (one section).** The step list on the left, grouped by phase, with the result of each. One step at a time on the right: where, what to do, what should happen, what drove it before the hand-over, what it needs. Three answers (keys 1, 2, 3), a note (required for a fail, a reason required for a skip), a pasted or dropped screenshot. J and K move, U jumps to the next unanswered step, N opens the note. The run reopens where he stopped. By default the run shows the `eye` and `data` steps first-class and the `recheck` steps marked as proven; a switch shows all or only his (founder decision F3). When every step has an answer and none failed, **Approve section** appears.
+
+**Retest.** Only steps that are due again, each with its reason: failed last time; a fix for it landed; its text changed (the build hashes the rendered step); code under its `covers` changed since the commit he passed it on (`git diff --name-only <that commit>..HEAD`); or never run. This is a coarse but honest signal: it can ask for a retest that was not needed, never hide one.
+
+**History.** One line per run: date, section, build, tools version, counts, outcome.
+
+**Look.** The app's own tokens from `packages/ui/src/tokens.css` (neutrals at hue 250, the mint accent, IBM Plex), dark and light, dense, readable at 1100 x 720 and narrower beside the app.
+
+## 6. How results come back
+
+```
+founder answers on the page
+        |  (db store of the Artifact, written per answer)
+        v
+runs/<run id>                 { section, build, app, pack, startedAt, verdict, approvedAt }
+runs/<run id>/steps/<step id> { s: pass|fail|skip, c: note, t: time, rev: step text hash, assets: [ids] }
+        |  a Claude session lists these with ArtifactData and saves the listing
+        v
+node tools/test-hub/record.mjs <listing.json> --private <folder>
+        |- docs/testing/results/<section>.json   public ledger: step id, result, time, build, verdict
+        |- <private folder>/runs/<run id>.json   the notes and screenshot ids, outside the repository
+        '- prints one fix item per failed step
+```
+
+- **No retyping.** The coordinating session reads the store with `ArtifactData`; the founder says "done" or nothing at all. If the store cannot be reached (opened from disk, or the capability is refused), the page keeps answers in the browser and offers **Save results file**; `record.mjs` reads that file too.
+- **A fix item** is the step id, its title, the founder's note, the proof it cites and the build it failed on. In the ledger it is `{ step, openedOn, build, fixedIn }` without the note. The session that fixes it names the step id in its commit body (`Test-step: cs-import-one`); when that commit is on the build, the step shows in Retest as "a fix landed", and a pass closes the item. A fix is not closed by the fixer.
+- **Approved** is a verdict on a run: the section, the date, the build commit, the app and tools versions, and the ids of steps that were skipped or never run. `record.mjs` writes it to the ledger and the section file's `state` goes to `approved` in the same commit. A verdict given in chat is recorded the same way (`record.mjs --approve <id> --build <sha> --not-run <ids>`), so the old habit still ends in the ledger. `/wrapup` reads the not-run list from the ledger instead of writing it from memory.
+- **The ledger commit** rides on the branch of the session that records it (the coordinator's housekeeping branch, or a fix branch). It costs no queue slot of its own.
+- **Notes stay private.** The founder's notes can name a site, so they never enter the repository. The session that turns a note into a fix writes the commit and the session note in its own public words.
+
+What the Artifact gives, checked against the runtime contract this session was served (0.2.99) and the old board's code:
+
+| Need                               | Capability  | Limits that matter                                                                                                                        |
+| ---------------------------------- | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Answers kept across republishes    | `db`        | Documents under access rules, live updates; Claude reads and writes them with `ArtifactData`. Signed-in viewers only.                     |
+| Screenshots and files on a step    | `assets`    | Editors and the owner only; 20 MiB per file.                                                                                              |
+| A results file out of the page     | `downloads` | The viewer confirms each save; never guaranteed.                                                                                          |
+| The build's commit, the batch, git | none        | A published page cannot see the PC. These facts are written into the page at build time, so the page says which commit it was built from. |
+| Staying current                    | none        | Someone with the Artifact tool has to republish. A script cannot.                                                                         |
+
+## 7. Privacy
+
+- The repository holds section files, the ledger and the tool. None of them names a client, a site, a tester or a person. `check-public-text.mjs` runs over `docs/testing/` in the hub's own test.
+- The private folder (outside the repository, next to the test board's) holds `config.json` with what each data letter means on the founder's PC (which project, which folder) and the saved runs with his notes. The build merges it in with `--private`, exactly as the test board does (`--private`, then `QUADRION_TEST_HUB_PRIVATE`).
+- Without the private folder the page builds with the generic words of the section file. That build is safe to show anyone.
+- The Artifact stays private to the founder's account and is never shared by public link. Testers keep using the portal.
+- Built pages go to the private folder's `dist`, or to `tools/test-hub/dist` (git-ignored) for the generic build.
+
+## 8. Where it lives
+
+**A fresh tool, `tools/test-hub`, not an extension of `tools/test-board`.** The test board's model is prose lines, hash ids, several testers and verticals placed by rules; its page is 2500 lines built around a tester matrix. The hub's model is structured steps with order, proof, dependencies, runs and verdicts for one person. Sharing a model would bend both. The hub copies the test board's proven parts (the private folder merge, the script-safe JSON embed, the write queue for the store, the results file) and leaves the test board as it is, since it still makes the portal's content file. `tools/review-board` is left alone too; it can be removed once the hub has carried one section.
+
+**The Artifact first, the same file from disk as fallback.**
+
+|                          | Private claude.ai Artifact                                     | Local page (`node tools/test-hub/serve.mjs`)       |
+| ------------------------ | -------------------------------------------------------------- | -------------------------------------------------- |
+| The founder's preference | He chose it on 10 Oct and asked for "this HTML artifact" again | He used the local review board for one day         |
+| Results to the sessions  | Any session reads the store; nothing to send                   | A file on his PC; only sessions on that PC read it |
+| Always current           | No: needs a republish after local `main` moves                 | Yes: reads the files on every request              |
+| Build facts              | Frozen at build time                                           | Live                                               |
+| Screenshots              | `assets`, 20 MiB each                                          | Files on disk, no limit                            |
+| Open anywhere            | Yes: second monitor, laptop, phone                             | That PC only                                       |
+| Works offline            | No                                                             | Yes                                                |
+
+The one real weakness of the Artifact is the republish, which is what killed the test board. The answer is to give the step an owner and a guard:
+
+- The merge coordinator rebuilds and republishes after every landing and before it tells the founder a section is ready (a line in `/coordinate`).
+- The page prints the commit it was built from in its top bar, and the first step of every section has him compare that with the app's **About** line. A stale page is caught at step 1, not at step 14.
+- `node tools/test-hub/build.mjs --check` exits 1 when the published build is older than the section files or the commit, for the coordinator and the SessionStart hook to call.
+
+A local server is not built now. If the republish proves a nuisance in practice, `serve.mjs` is a small addition on the same model and page.
+
+## 9. Backfill and the next sections
+
+- **Volumetrics (36 steps) and telecom (23 steps)** become section files from section 5 of their finalize plans, with `state: "approved"`. Each "Checked by" line becomes proofs; a cited test that no longer exists under that title is found by the check during the backfill and corrected or replaced by a `run` proof with its date. The ledger gets one backfilled run each: approved 28 Nov 2026 on the pushed commit with tools 0.36.0, granularity "section" (the verdict is recorded, single steps are not), and the steps the notes list as not run (three for telecom, the real-data volume check for volumetrics) carried as not run. They then show on the overview and in Retest until he runs or waives them.
+- **Confined spaces** is the first section written natively. The hub ships a draft from section 5 of its plan with `state: "building"`, so the check only warns and cannot break that branch or `main`. The confined-space session owns the file from then on: its documents task rewrites the steps against the app as built, its proof task fills the proofs and flips the state to `ready`.
+- **Vertical asset inspection** will need: its audit and finalize plan to write the section file instead of a section 5 in prose; a generated demo asset so that most steps run without client data; `own-data` steps for a real asset, named only in the private folder; screenshots on steps, since much of it is judged by eye; and its setup group to name the tools version its build needs.
+- **Older stages of `docs/TESTING.md`** are not migrated (founder decision F4). Under the freeze they are not being tested, and moving 1300 lines of prose would bring the staleness along. A stage moves into the hub when its section comes into focus.
+
+## 10. Beyond tests on the overview
+
+Shown, because each is cheap and true at build time:
+
+- the build under test (commit, app version, tools version, when built);
+- the batch on local `main` (branches landed since the last push, from `git log origin/main..main`);
+- known occasional e2e failures, from `docs/testing/known-flaky.json` (the coordinator adds a row when it reruns a job; the table moves out of the git-ignored handover file);
+- what is owed by the founder: the not-run steps and open questions, which today sit in a long "Owed" sentence of the north star.
+
+Left out:
+
+- live CI status (the page cannot fetch it, and a frozen copy misleads);
+- milestones and the roadmap (`docs/NORTH-STAR.md` and `/goal` own them);
+- tester results (the portal owns them);
+- what sessions are doing right now, test coverage figures, performance numbers.
+
+## 11. Decisions
+
+### Taken in this design
+
+| #   | Decision                                                                                       | Why                                                                         |
+| --- | ---------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| D1  | JSON section files under `docs/testing/sections/`                                              | No new dependency, no guessing parser, formatted by `prettier`              |
+| D2  | Explicit step ids that never change; removed ids are retired                                   | Hash ids lost answers on every rewording                                    |
+| D3  | Labels by catalogue key, printed at build time                                                 | Stronger than checking quoted text: the page always shows the app's wording |
+| D4  | Nine fixed phases; dependencies only point backwards                                           | Order becomes checkable                                                     |
+| D5  | Warnings while `building`, errors from `ready`                                                 | A draft list can exist during the build without breaking any branch         |
+| D6  | A fresh `tools/test-hub`; the test board and the review board stay untouched                   | Different model; the test board still feeds the portal                      |
+| D7  | The check rides in the `tools` Vitest project; no `package.json` script                        | Nothing shared with running builds                                          |
+| D8  | The public ledger carries ids, results and builds; notes and screenshots stay private          | The repository is public and notes can name a site                          |
+| D9  | A fixer never closes its own fix item; the founder's pass on a later build does                | The portal design's rule, kept                                              |
+| D10 | Retest is driven by text hash, `covers` paths and fix commits                                  | Coarse, but it can only over-ask                                            |
+| D11 | The confined-space draft ships with planned proofs only and belongs to that session afterwards | No file shared with the running build                                       |
+| D12 | The overview shows build, batch, occasional failures and what is owed; nothing live            | Only what is true at build time                                             |
+
+### The founder's
+
+| #   | Question                                                                                                                        | Recommendation                                                                                                                                                                      |
+| --- | ------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| F1  | Where the page lives: the private Artifact with the file as fallback, or a local page on the PC                                 | The Artifact. It is what he asked for and results reach every session. The coordinator republishes after each landing.                                                              |
+| F2  | How a section is approved: an **Approve section** button on the page, or his word in chat                                       | The button, shown only when every step has an answer and none failed. His word in chat still works and is recorded the same way.                                                    |
+| F3  | What a run walks by default: every step, or only the steps that need his eye or his data, with the proven ones listed as proven | His steps by default, with a switch to all. It follows his word of 22 Nov (hand him only what needs his eye or his data). Approval then means: his steps answered, the rest proven. |
+| F4  | The older stages of `docs/TESTING.md`: bring them into the hub, or leave them                                                   | Leave them. A stage moves when its section comes into focus.                                                                                                                        |
+| F5  | A fail needs a note and a skip needs a reason before the run moves on                                                           | Yes for both. One line is enough; it is what makes a fix item usable.                                                                                                               |
+| F6  | Whether testers get these sections later through the portal                                                                     | Later, after vertical asset inspection. The section files can produce the portal's content file.                                                                                    |
+
+## 12. Open points
+
+- The Artifact store's size limits are not stated in the contract. The old board read up to 1000 documents per tester in one query; the hub's runs stay far below that, and old runs can be folded into the ledger.
+- Whether `assets` and `downloads` are granted on the founder's account is only known at the first publish. Without them the page still works: notes without screenshots, and the store as the only way back.
+- The tools version of a build is read from `python/pyproject.toml` (0.36.0 today, matching the pack). The implementation confirms that this is the number the app shows under **Processing tools**.
+- `covers` paths are written by hand. A step with too narrow a list misses a retest. The section-level list is the default for that reason.
