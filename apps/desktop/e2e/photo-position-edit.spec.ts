@@ -174,8 +174,9 @@ test('edit one photo, shift two, undo and redo, reset on the map, pinned greyed'
   await pn.click({ button: 'right' });
   const greyed = win.getByTestId('ctx-item-photos.editPosition');
   await expect(greyed).toHaveAttribute('aria-disabled', 'true');
-  // the reason shows on hover (the menu's own tip)
-  await expect(greyed).toHaveAttribute('title', 'Pinned: use Move pin.');
+  // the reason is a line of text in the row, never a native tooltip
+  await expect(greyed.locator('.dmenu-note')).toHaveText('Pinned: use Move pin.');
+  await expect(greyed).not.toHaveAttribute('title');
   await win.keyboard.press('Escape');
 
   // (c) the map: both edited markers wear the ring; Reset to original on g2's marker puts it back

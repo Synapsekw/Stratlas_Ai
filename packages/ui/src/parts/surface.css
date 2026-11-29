@@ -186,7 +186,38 @@
   flex: none;
 }
 .dmenu-item > .faint:not(svg) {
-  flex: 0 1 auto; /* a long reason shrinks with the label; the item's title holds it whole */
+  flex: 0 1 auto;
+}
+/* a greyed row: its name, and under it why it cannot run. The reason wraps and stays readable,
+   so only the name, the icon and the shortcut are dimmed, never the whole row */
+.dmenu-item[data-note] {
+  align-items: start;
+  white-space: normal;
+  opacity: 1;
+}
+.dmenu-item[data-note] > .dmenu-text {
+  display: grid;
+  gap: 1px;
+  flex: 1 1 auto;
+  overflow: visible;
+}
+.dmenu-item[data-note] > svg,
+.dmenu-item[data-note] > .sw,
+.dmenu-item[data-note] > .dmenu-kbd,
+.dmenu-item[data-note] .dmenu-name {
+  opacity: 0.45;
+}
+.dmenu-name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.dmenu-note {
+  font-size: var(--t-11);
+  line-height: 1.35;
+  color: var(--fg-2);
+  overflow-wrap: anywhere;
 }
 .dmenu-item:hover:not(:disabled),
 .dmenu-item:focus-visible {

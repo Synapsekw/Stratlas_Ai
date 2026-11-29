@@ -67,17 +67,36 @@ function spreadsTitle(braces: string): boolean {
  * not count.
  */
 export function countDomTitleAttrs(source: string): number {
+  return domTitles(source, () => true);
+}
+
+/** A menu row: an element whose role is a menu item's, or that wears a menu row's class. */
+const MENU_ROW = /(?<![\w-])role=(?:"menuitem|\{)|(?<![\w-])dmenu-(?:item|pick)(?![\w-])/;
+
+/**
+ * Counts the native tooltips on menu rows: a `title` (written or spread) on an intrinsic element
+ * that has a `role` of `menuitem`, `menuitemradio` or `menuitemcheckbox` (or a computed role), or
+ * the class of a row of the right-click menu. A greyed row says why as text inside the row, so
+ * this count is zero and has no allow list.
+ */
+export function countMenuRowTitles(source: string): number {
+  return domTitles(source, (tag) => MENU_ROW.test(tag));
+}
+
+/** The `title` attributes of the intrinsic elements whose opening tag `counts` accepts. */
+function domTitles(source: string, counts: (openingTag: string) => boolean): number {
   const src = source.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/(^|[\s;{}(),])\/\/[^\n]*/g, '$1');
   let total = 0;
   for (const open of src.matchAll(/<[a-z][\w.:-]*/g)) {
     let i = open.index + open[0].length;
+    let titles = 0;
     while (i < src.length) {
       while (i < src.length && /\s/.test(src[i] ?? '')) i++;
       const c = src[i];
       if (c === undefined || c === '>' || c === '/') break;
       if (c === '{') {
         const end = skipBraces(src, i);
-        if (spreadsTitle(src.slice(i, end))) total++;
+        if (spreadsTitle(src.slice(i, end))) titles++;
         i = end;
         continue;
       }
@@ -86,13 +105,14 @@ export function countDomTitleAttrs(source: string): number {
       i += name.length;
       while (/\s/.test(src[i] ?? '')) i++;
       if (src[i] !== '=') continue;
-      if (name === 'title') total++;
+      if (name === 'title') titles++;
       i++;
       while (/\s/.test(src[i] ?? '')) i++;
       const v = src[i];
       if (v === '{') i = skipBraces(src, i);
       else if (v === '"' || v === "'") i = src.indexOf(v, i + 1) + 1 || src.length;
     }
+    if (titles && counts(src.slice(open.index, i))) total += titles;
   }
   return total;
 }
@@ -247,6 +267,18 @@ describe('css guard', () => {
     expect(fewer, 'lower the allow list (CSS_GUARD_WRITE=1)').toEqual([]);
   });
 
+  it('puts no native tooltip on a menu row: a greyed row says why as text', () => {
+    const offenders: string[] = [];
+    for (const root of ROOTS) {
+      for (const file of walk(root)) {
+        if (!file.endsWith('.tsx') || file.endsWith('.test.tsx')) continue;
+        const n = countMenuRowTitles(readFileSync(file, 'utf8'));
+        if (n) offenders.push(`${relative(REPO, file).split(sep).join('/')}: ${String(n)}`);
+      }
+    }
+    expect(offenders, 'a menu row shows its reason as a line of text, never a title').toEqual([]);
+  });
+
   it('uses amber as text only through --warn-ink, never --s3 or --warn', () => {
     // Stylesheets, and the CSS-in-JS strings and style objects of every package; a fallback
     // (`var(--s3, #f0a030)`) is still amber text.
@@ -355,6 +387,26 @@ describe('css metrics', () => {
         'a { transition: padding-left 1s, max-height 1s } b { transition: border-width 1s }',
       ),
     ).toBe(2);
+  });
+});
+
+describe('countMenuRowTitles', () => {
+  it('counts a title on an element with a menu item role, written or computed', () => {
+    expect(countMenuRowTitles('<button role="menuitem" title={why}>x</button>')).toBe(1);
+    expect(countMenuRowTitles('<button title="x" role="menuitemradio" />')).toBe(1);
+    expect(countMenuRowTitles('<div role={role} {...(why ? { title: why } : {})} />')).toBe(1);
+  });
+  it('counts a title on a row or a pick of the right-click menu', () => {
+    expect(countMenuRowTitles('<button className="dmenu-item" title={s.disabled} />')).toBe(1);
+    expect(
+      countMenuRowTitles("<a className={on ? 'dmenu-item danger' : 'dmenu-item'} title={x} />"),
+    ).toBe(1);
+    expect(countMenuRowTitles('<button className="dmenu-pick" title={s.label} />')).toBe(1);
+  });
+  it('does not count a menu row without a title, or a title on anything else', () => {
+    expect(countMenuRowTitles('<button role="menuitem" aria-describedby={id}>x</button>')).toBe(0);
+    expect(countMenuRowTitles('<button role="tab" title="x" /><i title="y" />')).toBe(0);
+    expect(countMenuRowTitles('<div className="dmenu-items" title="x" />')).toBe(0);
   });
 });
 

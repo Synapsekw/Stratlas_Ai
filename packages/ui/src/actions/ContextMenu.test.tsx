@@ -119,7 +119,17 @@ describe('ContextMenu', () => {
     act(() => q('ctx-item-no')?.click());
     expect(no.run).not.toHaveBeenCalled();
     expect(q('ctx-item-no')?.getAttribute('aria-disabled')).toBe('true');
-    expect(q('ctx-item-no')?.title).toBe('Not here.');
+    // the reason is a second line of the row, and what a screen reader reads after the name:
+    // never the native tooltip
+    const row = q('ctx-item-no');
+    expect(row?.hasAttribute('title')).toBe(false);
+    const note = row?.querySelector('.dmenu-note');
+    expect(note?.textContent).toBe('Not here.');
+    expect(note?.id).toBeTruthy();
+    expect(row?.getAttribute('aria-describedby')).toBe(note?.id);
+    expect(row?.getAttribute('data-label')).toBe('no');
+    expect(q('ctx-item-go')?.querySelector('.dmenu-note')).toBeNull();
+    expect(q('ctx-item-go')?.hasAttribute('aria-describedby')).toBe(false);
     act(() => q('ctx-item-go')?.click());
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(go.run).toHaveBeenCalledWith(undefined);
@@ -139,6 +149,13 @@ describe('ContextMenu', () => {
     });
     const onClose = open([move, colour]);
     expect(q('move-to-every')?.getAttribute('aria-disabled')).toBe('true');
+    // a greyed choice of a list says why the same way, and a pick has no native tooltip either
+    expect(q('move-to-every')?.hasAttribute('title')).toBe(false);
+    expect(q('move-to-every')?.querySelector('.dmenu-note')?.textContent).toBe('Here.');
+    expect(q('move-to-every')?.getAttribute('aria-describedby')).toBe(
+      q('move-to-every')?.querySelector('.dmenu-note')?.id,
+    );
+    expect(q('date-menu-colour-5')?.hasAttribute('title')).toBe(false);
     act(() => q('date-menu-colour-5')?.click());
     expect(colour.run).toHaveBeenCalledWith('5');
     expect(onClose).not.toHaveBeenCalled();

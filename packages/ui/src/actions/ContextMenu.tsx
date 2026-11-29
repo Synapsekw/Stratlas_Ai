@@ -2,6 +2,7 @@
 import {
   Fragment,
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -13,6 +14,7 @@ import { createPortal } from 'react-dom';
 import { arrowFocus, useFocusTrap } from '../focus';
 import { useT } from '../i18n';
 import { Icon } from '../icons/Icon';
+import { Tip } from '../Tip';
 import { SECTION_ORDER, type MenuFold, type ResolvedItem, type SubItem } from './types';
 
 export const MENU_WIDTH = 286;
@@ -113,6 +115,24 @@ export interface ContextMenuProps {
 export function ContextMenu(props: ContextMenuProps) {
   const { onClose } = props;
   const t = useT();
+  const uid = useId();
+  // the id of a greyed row's reason line, which the row names as its description
+  const noteId = (id: string) => `${uid}-why-${id.replace(/[^\w-]/g, '_')}`;
+  /**
+   * A row's name, and under it why the row is greyed: a second, quieter line that is always on
+   * screen (a native tooltip is banned, and needs a pointer to be read at all).
+   */
+  const nameAndWhy = (id: string, label: string, disabled: string | false): ReactNode =>
+    disabled ? (
+      <span className="dmenu-text">
+        <span className="dmenu-name">{label}</span>
+        <span className="dmenu-note" id={noteId(id)}>
+          {disabled}
+        </span>
+      </span>
+    ) : (
+      <span>{label}</span>
+    );
   const items = foldItems(props.items, (fold) => t(`actions.fold.${fold}`));
   const list = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<string | null>(props.initialSub ?? null);
@@ -226,7 +246,8 @@ export function ContextMenu(props: ContextMenuProps) {
         className="dmenu-item"
         aria-disabled={s.disabled ? true : undefined}
         aria-checked={role === 'menuitemradio' ? s.checked === true : undefined}
-        title={s.disabled === false ? undefined : s.disabled}
+        aria-describedby={s.disabled ? noteId(s.id) : undefined}
+        data-note={s.disabled ? '' : undefined}
         data-testid={s.testId}
         data-label={s.label}
         onClick={() => {
@@ -238,8 +259,7 @@ export function ContextMenu(props: ContextMenuProps) {
         ) : s.icon ? (
           <Icon name={s.icon} size={14} />
         ) : null}
-        <span>{s.label}</span>
-        {s.disabled && <span className="faint">{s.disabled}</span>}
+        {nameAndWhy(s.id, s.label, s.disabled ?? false)}
       </button>
       {rowsAfter(s)}
     </Fragment>
@@ -332,31 +352,33 @@ export function ContextMenu(props: ContextMenuProps) {
             <span>{it.label}</span>
             <div className="dmenu-picks">
               {it.sub.map((s) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  role="menuitemradio"
-                  aria-checked={s.checked === true}
-                  className="dmenu-pick"
-                  aria-label={s.label}
-                  title={s.label}
-                  data-testid={s.testId}
-                  aria-disabled={s.disabled ? true : undefined}
-                  onClick={() => {
-                    if (!s.disabled) it.run(s.id);
-                  }}
-                >
-                  {s.icon ? (
-                    <Icon name={s.icon} size={14} />
-                  ) : (
-                    <span
-                      className="sw"
-                      style={
-                        s.swatch !== undefined ? ({ '--sw': s.swatch } as CSSProperties) : undefined
-                      }
-                    />
-                  )}
-                </button>
+                <Tip key={s.id} content={s.label} repeatsName>
+                  <button
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={s.checked === true}
+                    className="dmenu-pick"
+                    aria-label={s.label}
+                    data-testid={s.testId}
+                    aria-disabled={s.disabled ? true : undefined}
+                    onClick={() => {
+                      if (!s.disabled) it.run(s.id);
+                    }}
+                  >
+                    {s.icon ? (
+                      <Icon name={s.icon} size={14} />
+                    ) : (
+                      <span
+                        className="sw"
+                        style={
+                          s.swatch !== undefined
+                            ? ({ '--sw': s.swatch } as CSSProperties)
+                            : undefined
+                        }
+                      />
+                    )}
+                  </button>
+                </Tip>
               ))}
             </div>
           </div>,
@@ -371,7 +393,8 @@ export function ContextMenu(props: ContextMenuProps) {
             className={it.section === 'danger' ? 'dmenu-item danger' : 'dmenu-item'}
             aria-disabled={it.disabled ? true : undefined}
             aria-haspopup={sub ? 'menu' : undefined}
-            title={it.disabled === false ? undefined : it.disabled}
+            aria-describedby={it.disabled ? noteId(it.id) : undefined}
+            data-note={it.disabled ? '' : undefined}
             data-testid={it.testId}
             data-label={it.label}
             data-sub={sub && !it.disabled ? it.id : undefined}
@@ -382,7 +405,7 @@ export function ContextMenu(props: ContextMenuProps) {
             }}
           >
             {it.icon && <Icon name={it.icon} size={14} />}
-            <span>{it.label}</span>
+            {nameAndWhy(it.id, it.label, it.disabled)}
             {it.shortcut && <span className="dmenu-kbd">{it.shortcut}</span>}
             {sub && <Icon name="chev-r" size={12} className="faint" />}
           </button>,
