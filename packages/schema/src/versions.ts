@@ -762,6 +762,15 @@ export const SCHEMA_REGISTRY: readonly SchemaEntry[] = [
     where: 'imports/flyability/<space>/clouds.json',
     since: '0.21',
   },
+  // the plan of an Inspector import's flight videos and the record of each finished copy
+  // (python flyability/video.py, not read by the app)
+  {
+    family: 'aio.flyability-videos',
+    version: 1,
+    home: 'project',
+    where: 'imports/flyability/<space>/videos.json',
+    since: '0.32',
+  },
   // local note of the export folder a project was made for (hashed; never packed)
   {
     family: 'aio.flyability-source',
