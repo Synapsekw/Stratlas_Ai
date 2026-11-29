@@ -14,8 +14,9 @@ export function generatorStamp() {
     h.update(f);
     h.update(readFileSync(join(dir, f), 'utf8').replace(/\r\n/g, '\n'));
   }
-  // M10: the photo demo's generator lives with the pipeline tests, as the Demo tower's does
-  for (const f of ['photo_synth.py', 'antenna_synth.py']) {
+  // M10: the photo demo's generator lives with the pipeline tests, as the Demo tower's and the
+  // Demo chamber's do
+  for (const f of ['photo_synth.py', 'antenna_synth.py', 'flyability_synth.py']) {
     h.update(f);
     h.update(
       readFileSync(join(dir, '..', '..', 'python', 'tests', f), 'utf8').replace(/\r\n/g, '\n'),

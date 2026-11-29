@@ -98,12 +98,13 @@ test('a clean first start explains what is missing and opens the demo project', 
   await expect(row('network')).toContainText('Not needed');
 
   // the demo projects in the library, marked as demos: the 0.7.0 two, the M8 change demo, the
-  // M10 photo processing demo and the telecom Demo tower
+  // M10 photo processing demo, the telecom Demo tower and the confined space Demo chamber
   const cards = win.getByTestId('project-card');
-  await expect(cards).toHaveCount(5);
+  await expect(cards).toHaveCount(6);
   await expect(cards.filter({ hasText: '2 dates' })).toHaveCount(1);
   await expect(cards.filter({ hasText: 'Photo processing demo' })).toHaveCount(1);
   await expect(cards.filter({ hasText: 'Demo tower' })).toHaveCount(1);
+  await expect(cards.filter({ hasText: 'Demo chamber' })).toHaveCount(1);
   await expect(cards.first()).toContainText('Demo');
 
   await shot(win, 'first-start');

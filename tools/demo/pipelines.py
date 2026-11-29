@@ -90,6 +90,25 @@ def main() -> None:
         }
         print("road.build", flush=True)
         run("demo-road", RoadBuild(), Path(r["project"]), params)
+    i = spec.get("inspector")
+    if i:
+        # the Demo chamber (chamber-demo.mjs): each generated export imported as its own space,
+        # then the smaller copies of its flight videos, as the app runs the two jobs in turn
+        from aio_pipelines.flyability.pipeline import FlyabilityImport
+        from aio_pipelines.flyability.video import FlyabilityVideos
+
+        project = Path(i["project"])
+        for n, e in enumerate(i["exports"], start=1):
+            print(f"flyability.import {n}", flush=True)
+            params = {
+                "src": e["src"],
+                "inspections": [{"id": e["inspection"]}],
+                "severityModel": i["severityModel"],
+                "catalogueId": i["catalogueId"],
+            }
+            run(f"demo-inspector-{n}", FlyabilityImport(), project, params)
+            print(f"flyability.videos {n}", flush=True)
+            run(f"demo-videos-{n}", FlyabilityVideos(), project, {"src": e["src"], "inspections": [e["inspection"]]})
 
 
 if __name__ == "__main__":

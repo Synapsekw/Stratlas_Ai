@@ -35,7 +35,9 @@ const why = !info
             ? 'the photo demo is missing'
             : !existsSync(join(out, 'demo-tower', 'manifest.json'))
               ? 'the Demo tower is missing'
-              : null;
+              : !existsSync(join(out, 'demo-chamber', 'manifest.json'))
+                ? 'the Demo chamber is missing'
+                : null;
 const run = (script, args = []) =>
   spawnSync(process.execPath, [join(here, script), ...args], { stdio: 'inherit' }).status ?? 1;
 
