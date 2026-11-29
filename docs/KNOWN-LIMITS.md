@@ -452,8 +452,31 @@ These limits were seen on the founder's own real projects in the data folder (no
 
 ## Confined-space inspections
 
-- Importing a confined-space inspection export needs processing tools 0.31.0 or later; an older pack is refused before any space is made. Use 0.34.0 for mission folders with several chambers: older packs give more false wall distance warnings and can drop a layer when two imports finish at the same moment.
-- Measurements are not tied to a space yet. Volume, surface, change, telecom and tiles jobs refuse a cloud in a space that has only local coordinates.
+The guide chapter "Confined space inspections" says how the section works; this is what it does not do.
+
+- **Processing tools 0.37.0 or later.** Importing a Flyability Inspector export, and Clean up on a point cloud in a space, are refused on an older pack before anything is made; the message names the installed version and the one needed. The development app and the installed app each keep their own pack.
+- **A space imported before this build** has no list under What arrived ("it ran on older processing tools"), no thermal pictures, no videos and the older location rule. Import the export again to get them; edits and moved points are kept.
+- **The location check cannot confirm a place.** It compares one reading of the drone's distance sensor with the distance to the point cloud. The sensor reads the nearest thing in a cone of about 27 degrees, reaches about 4 m and is often unsure of its reading. So only a point cloud that lies nearer than the reading is marked; a longer distance, a wall beyond the sensor's reach and a missing reading are stated and prove nothing either way. A line without a mark is not a confirmed place.
+- **A finding sits where the centre of its picture meets the point cloud.** Where the inspector looked at a thin part the scan holds few points of (a pipe, an edge, a cable), the pin can sit on the surface behind it. Move point corrects it by hand; nothing snaps a finding to the nearest object.
+- **The location rule was set on one real export.** It has not been checked against an asset with surveyed positions.
+- **Findings arrive without a rating when the export gives none**, and a point of interest without a snapshot is not a finding: it is counted under Left out.
+- **The report's 3D view is a cutaway of the point cloud, not a model.** The cloud is cut open in front of the finding; surfaces are as dense as the scan and thin parts can show gaps. A finding without a point on the cloud has no view and no position, and a space without a point cloud has no views.
+- **The videos in a project are smaller copies**: H.264, at most 1920 pixels wide and 30 frames a second, without sound. The originals stay in the export and are never copied, so the full quality is only there. Only `.mov` and `.mp4` files are read.
+- **The export folder must stay where it was until the copies are made.** A copy whose original is out of reach is reported as not copied. Prepare the videos needs the import or the copy job still listed in Processing to know where the export is; without it, import the export again.
+- **Deleting one flight video dataset while its copy is being made is not refused** (deleting its space is). What arrived then still counts that copy as ready until Prepare the videos is pressed.
+- **A video is not tied to the 3D view.** It is not drawn on the point cloud, the 3D camera does not follow the flight line while it plays, and a click on a flight line does not open the video there: the time of each flight line sample is not kept. A finding opens its flight's video at its moment; that is the only link.
+- **No map formats from a space with its own frame.** Its measurements export as CSV or DXF in local metres (`_local_m`), and nothing else does: no surface, point cloud or section export, no GeoJSON, SHP, KMZ or LandXML, no WGS 84 or EPSG. The GeoJSON of issues is refused when any of the chosen issues lies in such a space, as a whole, also for a file that mixes map and local findings. Measurements of two spaces do not go into one file.
+- **Tools that need a map do not run in a space**: Volumes, Survey checks, the DTM filter, surface and cloud change, Terrain analysis, Environment (sun and water), Detect antennas, 3D Tiles of a cloud, Create engineering model, Drop to ground, and Calibrate and Align camera on a flight video. Each is greyed with the reason or not offered. Clean up is the exception. A sediment volume inside a tank cannot be measured yet.
+- **Map data stays outside a space with its own frame.** Photos or panoramas with a GPS position, a converted point cloud, a raster, a drawing, a placed model and a video or walk with a track are listed under Outside the spaces; a photo set that mixes pictures with and without GPS stays outside as a whole. Nothing places map data inside a space, and drawings or models cannot be lined up with a space's cloud.
+- **A project made by dropping an export on Projects takes only Inspector exports** and has no pin on the Globe. Findings of a space are never pinned on the Globe, in any project.
+- **A space takes one inspection.** Two inspections cannot be merged into one space, and a space cannot be split.
+- **Show it and the crumb do not switch while the annotation tools are out**, also when nothing is drawn: a drawing begun there cannot be read from outside the view, so the open tools count as work in progress. Close them first.
+- **Measurements saved before spaces were tied to measurements name no space.** They are listed under Outside the spaces.
+- **Small display gaps in a space.** A space without videos, in a project that has videos elsewhere, shows an empty footage strip. The clip card prints the position in the space's frame for videos only; photos and panoramas filed in a space still print project coordinates. The map view's framing counts the anchors of issues of local spaces.
+- **Per computer.** The space on screen and the flight line display are remembered per computer, not in the project.
+- **Not read from an export:** temperatures in thermal pictures and videos, ultrasonic thickness and radiation readings, flight logs and raw sensor files, the launch location and the operator's details. Exports of other indoor drones and dives of an underwater vehicle are not read.
+- **Not built:** an asset reference (round or rectangular) and a report laid out on it, video projected on the point cloud, and new findings made from a video frame.
+- **Older builds.** A build from before this one opens the project but drops the space of an issue, the description and What arrived of a space, a finding's video moment and the thermal mark on its next save, and shows every measurement in every space.
 
 ## Model add-ons
 
