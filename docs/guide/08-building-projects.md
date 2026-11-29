@@ -9,7 +9,7 @@ Build a project from raw data: photos, video with its flight log, models, orthos
    - **Survey**: stockpiles, earthworks and terrain by survey date, with volumes.
    - **Construction**: a building site followed visit by visit, with drawings and designs.
    - **Vertical asset inspection** (selected at first): a stack, tower, flare or facade, with photos, video and a model, and graded defects.
-   - **Confined space inspection**: inside a tank, vessel or duct, with photos and a model or scan, and graded defects.
+   - **Confined space inspection**: inside a tank, vessel or duct, from the export of an indoor drone inspection (point clouds, findings with pictures, flight videos), with graded defects. See [Confined space inspections](48-confined-space-inspections.md).
    - **Data fusion**: a large site with many sensors, any mix of data in one scene.
    - **Road**: corridor orthomosaic, distress mapping, PCI.
 
@@ -44,7 +44,7 @@ Four **tool sets** belong to one line of work, and a project has them or not:
 | **Telecom**    | The **Telecom** measuring tools (**Antenna azimuth**, **Physical tilt**, **Clearance**), **Detect antennas**, **Coverage** and the antenna lists | Telecom towers, Data fusion            |
 | **Thermal**    | The **Thermal** section for thermal photos                                                                                                       | Vertical asset inspection, Data fusion |
 
-A **Confined space inspection** starts with none of the four. A project made before the types counts as what its older type stands for: Inspection as a vertical asset, Digital twin and Free fusion as Data fusion.
+A **Confined space inspection** starts with none of the four. Its first line under **Add first** is the Flyability Inspector export of the inspection, and tools that need a map are greyed inside a space (see [Tools that are greyed in a space](48-confined-space-inspections.md#tools-that-are-greyed-in-a-space)). A project made before the types counts as what its older type stands for: Inspection as a vertical asset, Digital twin and Free fusion as Data fusion.
 
 A tool set that is not part of a project is not shown anywhere in it: not in the **Tools** tab, not in **Ctrl K**, not in the stage tools.
 

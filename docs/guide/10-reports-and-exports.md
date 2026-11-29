@@ -72,6 +72,8 @@ Two limits on very large sites. The report keeps up to 512 pictures, which is th
 
 **Reports**, **Issue register**, **Export issue register PDF**: every issue with its photo, severity and note, with your branding.
 
+In a project with several spaces, **Spaces** chooses between **All spaces** (grouped by space) and the space on screen, and a finding of a confined space prints its position in the local frame of its space with a 3D view cut from the point cloud. See [Reports](48-confined-space-inspections.md#reports) in Confined space inspections.
+
 ## Export issues and views
 
 On **Issues**, **Export** saves:
