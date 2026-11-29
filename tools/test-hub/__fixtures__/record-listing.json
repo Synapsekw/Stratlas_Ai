@@ -1,0 +1,73 @@
+{
+  "format": "artifact-db-export",
+  "collections": {
+    "runs": [
+      {
+        "id": "sample-rooms-20261129T101500",
+        "data": {
+          "section": "sample-rooms",
+          "build": "fbe83c150",
+          "app": "0.32.0",
+          "pack": "0.36.0",
+          "startedAt": "2026-11-29T10:15:00Z",
+          "scope": "mine",
+          "verdict": null,
+          "approvedAt": null
+        }
+      }
+    ],
+    "runs/sample-rooms-20261129T101500/steps": [
+      {
+        "id": "sr-setup-build",
+        "data": {
+          "s": "pass",
+          "c": "",
+          "t": "2026-11-29T10:16:00Z",
+          "rev": "0123456789ab",
+          "assets": []
+        }
+      },
+      {
+        "id": "sr-setup-pack",
+        "data": {
+          "s": "pass",
+          "c": "",
+          "t": "2026-11-29T10:17:00Z",
+          "rev": "123456789abc",
+          "assets": []
+        }
+      },
+      {
+        "id": "sr-import-one",
+        "data": {
+          "s": "fail",
+          "c": "The picker stayed empty after the reading line.",
+          "t": "2026-11-29T10:20:00Z",
+          "rev": "23456789abcd",
+          "assets": ["asset-1"]
+        }
+      },
+      {
+        "id": "sr-import-again",
+        "data": {
+          "s": "skip",
+          "c": "Waits for the step before it.",
+          "t": "2026-11-29T10:21:00Z",
+          "rev": "3456789abcde",
+          "assets": []
+        }
+      },
+      {
+        "id": "sr-real-import",
+        "data": {
+          "s": "pass",
+          "c": "",
+          "a": "None differs.",
+          "t": "2026-11-29T10:30:00Z",
+          "rev": "456789abcdef",
+          "assets": []
+        }
+      }
+    ]
+  }
+}
