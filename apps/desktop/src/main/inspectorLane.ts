@@ -89,6 +89,11 @@ export function inspectorLane(deps: {
   let starting = false;
   /** The import whose start is under way: out of `waiting`, not `running` yet. */
   let launching: Waiting | null = null;
+  /**
+   * Jobs heard to have ended while a start was under way. The start's answer can be older than
+   * that end; taken for running, such a job would hold the line for good.
+   */
+  const endedEarly = new Set<string>();
   /** What the window was last told is left of each project's line, by project folder. */
   const told = new Map<string, { project: string; left: number }>();
   /** Inspections a drop holds while it makes their spaces ahead (`hold`), per project folder. */
@@ -115,10 +120,14 @@ export function inspectorLane(deps: {
     launching = w;
     try {
       const r = await deps.start(w.req);
-      if (r.ok) running = ENDED.has(r.job.status) ? null : { ...w, jobId: r.job.id };
+      if (r.ok) {
+        const over = ENDED.has(r.job.status) || endedEarly.has(r.job.id);
+        running = over ? null : { ...w, jobId: r.job.id };
+      }
       return r;
     } finally {
       launching = null;
+      endedEarly.clear();
     }
   }
 
@@ -246,6 +255,9 @@ export function inspectorLane(deps: {
         return await launch(w);
       } finally {
         starting = false;
+        // the import ended while it was being started, and others came to wait meanwhile
+        // (`next` starts one only while none runs)
+        if (waiting.length > 0) await next();
         announce();
       }
     },
@@ -256,6 +268,7 @@ export function inspectorLane(deps: {
     async settled(e: JobEvent): Promise<void> {
       if (e.type !== 'update' || e.job.pipeline !== PIPELINE || !ENDED.has(e.job.status)) return;
       if (e.job.id === running?.jobId) running = null;
+      if (launching !== null) endedEarly.add(e.job.id);
       if (e.job.status === 'cancelled') drop(e.job.project, 'cancelled');
       await tidy(e.job.project);
       await next();
