@@ -89,7 +89,11 @@ describe('the confined-space finalization is additive', () => {
     const odd = { ...manifest, spaces: [{ ...space, source: { ...space.source, summary: 7 } }] };
     const r = current.parseManifest(odd);
     expect(r.ok).toBe(true);
-    expect(r.value.spaces?.[0]?.source).toEqual(base.spaces[0].source);
+    // the committed import writes a summary of its own, so the comparison leaves the summary out
+    const source = Object.fromEntries(
+      Object.entries(base.spaces[0].source).filter(([k]) => k !== 'summary'),
+    );
+    expect(r.value.spaces?.[0]?.source).toEqual(source);
     expect(r.value.spaces?.[0]?.description).toBe('After cleaning');
   });
 

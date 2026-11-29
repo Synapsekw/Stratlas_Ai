@@ -65,7 +65,9 @@ describe('spaces and the flyability import are additive', () => {
       const r = v021.Issue.safeParse(issue);
       expect(r.success).toBe(true);
       expect(r.data).not.toHaveProperty('external');
-      expect(r.data).toEqual(without(issue, 'external'));
+      // `Issue.space` (29 Nov 2026) is dropped the same way: confined-space-finalize-additive
+      expect(r.data).not.toHaveProperty('space');
+      expect(r.data).toEqual(without(without(issue, 'external'), 'space'));
     }
   });
 
