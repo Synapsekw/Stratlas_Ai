@@ -41,6 +41,12 @@ export interface RemovalUi {
    * that was shown, its layers are released first, and nothing goes when more would go now.
    */
   removeNow: (targets: RemoveTarget[], shown?: RemovalPlan) => Promise<string | null>;
+  /**
+   * What would go with `targets`, without opening the window's dialog (a space has its own
+   * confirmation, which then removes with `removeNow`): the plan, a refused one included, else
+   * why it could not be worked out.
+   */
+  planOf: (targets: RemoveTarget[]) => Promise<RemovalPlan | string>;
   /** Read a project's trash without touching `trash` (the library menu asks for any project). */
   readTrash: (projectId: string) => Promise<{ bytes: number; entries: number } | null>;
   /** Read the open project's trash into `trash`; a reply for a project no longer open is dropped. */
@@ -60,6 +66,7 @@ function within(now: RemovalPlan, shown: RemovalPlan): boolean {
     sub(ids(now.layers), ids(shown.layers)) &&
     sub(ids(now.runs), ids(shown.runs)) &&
     sub(ids(now.changes), ids(shown.changes)) &&
+    sub(ids(now.spaces ?? []), ids(shown.spaces ?? [])) &&
     sub(now.tilesets, new Set(shown.tilesets)) &&
     sub(now.surfaces, new Set(shown.surfaces)) &&
     sub(now.detections, new Set(shown.detections))
@@ -175,6 +182,13 @@ export function createRemovalStore(p: RemovalPorts): StoreApi<RemovalUi> {
         } finally {
           set({ busy: false });
         }
+      },
+      planOf: async (targets) => {
+        const projectId = p.projectId();
+        if (projectId === null) return 'No project is open.';
+        const r = await p.bridge.call('builder:removePlan', { projectId, targets });
+        if (!r.ok || !r.value.ok) return errorOf(r) ?? 'Failed.';
+        return r.value.plan;
       },
       readTrash: async (projectId) => {
         const r = await p.bridge.call('builder:trash', { projectId });

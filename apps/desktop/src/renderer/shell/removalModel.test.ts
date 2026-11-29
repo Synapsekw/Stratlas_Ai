@@ -352,4 +352,78 @@ describe('removal store', () => {
     );
     expect(log).toEqual([]);
   });
+
+  describe('a space', () => {
+    /** Deleting a space as its own dialog showed it: the space, its two layers and what it holds. */
+    const SPACE_PLAN: RemovalPlan = {
+      ...emptyRemovalPlan(),
+      spaces: [{ id: 's-b', name: 'Tank 2' }],
+      layers: [
+        { id: 'cloud-b', name: 'Merged', kind: 'pointcloud', why: { filedUnder: 's-b' } },
+        { id: 'line-b', name: 'Flight 1', kind: 'flightline', why: { filedUnder: 's-b' } },
+      ],
+      files: ['clouds/cloud-b.copc.laz'],
+      bytes: 10,
+      touches: { issues: 3, walkPins: 0, measurements: 1 },
+    };
+
+    it('planOf reads the plan and never opens the dialog of the window', async () => {
+      const log: string[] = [];
+      const s = createRemovalStore(
+        ports({ 'builder:removePlan': { ok: true, plan: SPACE_PLAN } }, log),
+      );
+      expect(await s.getState().planOf([{ space: 's-b' }])).toEqual(SPACE_PLAN);
+      expect(log).toEqual([
+        'call builder:removePlan {"projectId":"p","targets":[{"space":"s-b"}]}',
+      ]);
+      expect(s.getState().targets).toBeNull();
+      expect(s.getState().plan).toBeNull();
+    });
+
+    it('planOf hands a refusal on as a plan, and says why a plan could not be made', async () => {
+      const refused = { ...SPACE_PLAN, refused: 'An import still fills this space.' };
+      const no = createRemovalStore(
+        ports({ 'builder:removePlan': { ok: true, plan: refused } }, []),
+      );
+      expect(await no.getState().planOf([{ space: 's-b' }])).toEqual(refused);
+      const failed = createRemovalStore(
+        ports({ 'builder:removePlan': { ok: false, error: 'No such space.' } }, []),
+      );
+      expect(await failed.getState().planOf([{ space: 's-b' }])).toBe('No such space.');
+      const closed = createRemovalStore(ports({}, [], { id: null }));
+      expect(await closed.getState().planOf([{ space: 's-b' }])).toBe('No project is open.');
+    });
+
+    it('removes the space with the plan shown: its layers are let go first', async () => {
+      const log: string[] = [];
+      const s = createRemovalStore(
+        ports(
+          {
+            'builder:removePlan': { ok: true, plan: SPACE_PLAN },
+            'builder:remove': { ok: true, manifest: MANIFEST, plan: SPACE_PLAN },
+            'builder:trash': { bytes: 10, entries: 1 },
+          },
+          log,
+        ),
+      );
+      expect(await s.getState().removeNow([{ space: 's-b' }], SPACE_PLAN)).toBeNull();
+      const at = (prefix: string) => log.findIndex((l) => l.startsWith(prefix));
+      expect(at('release cloud-b,line-b')).toBeGreaterThan(-1);
+      expect(at('release cloud-b,line-b')).toBeLessThan(at('call builder:remove {'));
+      expect(log).toContain('call builder:remove {"projectId":"p","targets":[{"space":"s-b"}]}');
+      expect(at('manifest')).toBeGreaterThan(at('call builder:remove {'));
+      expect(s.getState().removed).toBe(1);
+    });
+
+    it('nothing goes when another space would go now than the dialog showed', async () => {
+      const log: string[] = [];
+      const more = {
+        ...SPACE_PLAN,
+        spaces: [...(SPACE_PLAN.spaces ?? []), { id: 's-c', name: 'C' }],
+      };
+      const s = createRemovalStore(ports({ 'builder:removePlan': { ok: true, plan: more } }, log));
+      expect(await s.getState().removeNow([{ space: 's-b' }], SPACE_PLAN)).toMatch(/More would go/);
+      expect(log.some((l) => l.startsWith('call builder:remove {'))).toBe(false);
+    });
+  });
 });
