@@ -399,5 +399,6 @@ describe('which build is later', () => {
     // a commit this checkout does not have: another build is all that can be said
     expect(later(one, '0123456789abcdef')).toBe(true);
     expect(laterBuild(join(dir, 'no-checkout'))(one, two)).toBe(true);
-  });
+    // a dozen git commands: slow while the whole project runs beside it
+  }, 60_000);
 });
