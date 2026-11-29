@@ -116,8 +116,14 @@ describe('the private folder', () => {
     expect(privateFolder([], {})).toBe(null);
   });
 
-  it('wants a folder after --private', () => {
-    expect(() => privateFolder(['--private'], {})).toThrow(/--private needs a folder/);
+  it('takes the folder of the environment for --private without a folder', () => {
+    const env = { QUADRION_TEST_HUB_PRIVATE: join(dir, 'from-env') };
+    expect(privateFolder(['--private'], env)).toBe(join(dir, 'from-env'));
+    expect(privateFolder(['--private', '--check'], env)).toBe(join(dir, 'from-env'));
+    // and says what is missing when neither names one
+    expect(() => privateFolder(['--private'], {})).toThrow(
+      /--private needs a folder, or QUADRION_TEST_HUB_PRIVATE/,
+    );
     expect(() => privateFolder(['--private', '--check'], {})).toThrow(/--private needs a folder/);
   });
 

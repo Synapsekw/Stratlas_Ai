@@ -8,6 +8,8 @@
 //
 //   node tools/test-hub/build.mjs                      the generic build, safe to show anyone
 //   node tools/test-hub/build.mjs --private <folder>   with what each data letter means on this PC
+//   node tools/test-hub/build.mjs --private            the same, the folder from
+//                                                      QUADRION_TEST_HUB_PRIVATE
 //   node tools/test-hub/build.mjs --public             the generic build even when
 //                                                      QUADRION_TEST_HUB_PRIVATE names a folder
 //   node tools/test-hub/build.mjs --check              exit 1 when the built page is older than

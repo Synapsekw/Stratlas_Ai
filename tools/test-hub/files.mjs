@@ -90,7 +90,8 @@ export function readFlaky(root = repoRoot) {
 }
 
 /**
- * The private folder to work with, if any: `--private <folder>`, then the environment. It holds
+ * The private folder to work with, if any: `--private <folder>`, then the environment (also for
+ * `--private` without a folder, so no document has to spell the path of a PC). It holds
  * `config.json` (what each data letter means on this PC), `runs/<run id>.json` (the notes) and
  * `dist/` (the private build). Null means the generic build.
  * @param {string[]} argv
@@ -100,8 +101,9 @@ export function privateFolder(argv, env = process.env) {
   const k = argv.indexOf('--private');
   if (k !== -1) {
     const folder = argv[k + 1];
-    if (!folder || folder.startsWith('--')) throw new Error('--private needs a folder.');
-    return resolve(folder);
+    if (folder && !folder.startsWith('--')) return resolve(folder);
+    if (!env[PRIVATE_ENV])
+      throw new Error(`--private needs a folder, or ${PRIVATE_ENV} set to one.`);
   }
   return env[PRIVATE_ENV] ? resolve(env[PRIVATE_ENV]) : null;
 }
