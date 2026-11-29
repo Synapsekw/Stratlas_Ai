@@ -6,7 +6,12 @@ const replaceManifest = vi.fn();
 /** The open project as the store reads it; a test may give it survey dates. */
 type OpenProject = {
   id: string;
-  manifest: { origin: number[]; captures: { id: string }[]; layers: { id: string }[] };
+  manifest: {
+    origin: number[];
+    captures: { id: string }[];
+    layers: { id: string; space?: string }[];
+    spaces?: { id: string; name: string }[];
+  };
 } | null;
 const P1 = { id: 'p1', manifest: { origin: [0, 0, 30], captures: [], layers: [] } };
 let openProject: OpenProject = P1;
@@ -72,6 +77,7 @@ vi.stubGlobal('window', {});
 import { clearToasts, toastQueue } from '@aio/ui';
 import { DROPPED_NOTE } from './importSummary';
 import { builder } from './state';
+import { activeSpace } from '../spaces/activeSpace';
 
 const plan = (over: Partial<AltitudePlan> = {}): AltitudePlan => ({
   files: 0,
@@ -120,6 +126,51 @@ beforeEach(() => {
     cloudDatesPrompt: null,
     queued: 0,
     importNotice: null,
+  });
+});
+
+describe('the space an import goes into', () => {
+  const chambers = (layers: { id: string; space?: string }[] = []) => ({
+    id: 'p1',
+    manifest: {
+      origin: [0, 0, 30],
+      captures: [],
+      layers,
+      spaces: [
+        { id: 's-a', name: 'Tank 1' },
+        { id: 's-b', name: 'Tank 2' },
+      ],
+    },
+  });
+  const sent = () => calls('builder:import').map((c) => (c[1] as { space?: string }).space);
+  beforeEach(() => {
+    activeSpace().setState({ byProject: {} });
+    call.mockImplementation((channel: string) =>
+      Promise.resolve(channel === 'builder:altitudePlan' ? planned(plan()) : imported),
+    );
+  });
+
+  it('an import sends the space on screen', async () => {
+    openOther(chambers());
+    activeSpace().getState().set('p1', 's-b');
+    await b().importFiles(['a.jpg']);
+    expect(sent()).toEqual(['s-b']);
+  });
+
+  it('with no space chosen it is the first listed one, never main', async () => {
+    // a layer outside the spaces lists `main` too (item 6): it comes last and is not the default
+    openOther(chambers([{ id: 'photos-1' }, { id: 'cloud-a', space: 's-a' }]));
+    await b().importFiles(['a.jpg']);
+    expect(sent()).toEqual(['s-a']);
+  });
+
+  it('main on screen, and a project without spaces, send none', async () => {
+    openOther(chambers([{ id: 'photos-1' }]));
+    activeSpace().getState().set('p1', 'main');
+    await b().importFiles(['a.jpg']);
+    openOther(P1);
+    await b().importFiles(['b.jpg']);
+    expect(calls('builder:import').map((c) => 'space' in (c[1] as object))).toEqual([false, false]);
   });
 });
 

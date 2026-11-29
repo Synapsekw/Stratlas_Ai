@@ -17,6 +17,8 @@ import { drawings } from '../drawings/store';
 import { openPanoScan, panoImport } from '../panos/panos';
 import { fisheyeSkipNote } from '../panos/skipText';
 import { bridge, shell } from '../shell';
+import { activeSpace } from '../spaces/activeSpace';
+import { activeSpaceOf, spaceToRecord } from '../spaces/spaceModel';
 import { heightsPrompt, needsTakeoff, type HeightsPrompt } from './heights';
 import { DROPPED_NOTE, QUEUED_NOTE } from './importSummary';
 import { loadOrientation } from './orientationFile';
@@ -545,6 +547,19 @@ function flyabilityFollowUp(
     });
 }
 
+/**
+ * The space an import goes into: the one on screen when the import starts, in the project it was
+ * asked in (confined-space plan, D6). None for `main`, and for a project that lists no space: the
+ * layers then name no space, as before.
+ */
+export function importSpace(project: OpenProject): string | undefined {
+  const now = workspace.getState().project;
+  const manifest = (now?.id === project.id ? now : project).manifest;
+  if (!manifest.spaces?.length) return undefined;
+  const chosen = activeSpace().getState().byProject[project.id];
+  return spaceToRecord(manifest, activeSpaceOf(manifest, chosen));
+}
+
 /** Main imports the files (`importing` is set), then the drawing pages are drawn here. */
 async function importNow(
   project: OpenProject,
@@ -553,6 +568,7 @@ async function importNow(
   opts: ImportOptions | undefined,
 ): Promise<void> {
   const aio = window.aio as AioBridge | undefined;
+  const space = importSpace(project);
   const off = aio?.on('builder:progress', (e: IpcEvent<'builder:progress'>) => {
     if (e.projectId === project.id)
       builder.setState({
@@ -576,6 +592,7 @@ async function importNow(
         ? { cloudDates: { ...opts.cloudDates } }
         : {}),
       ...(opts?.inspector ? { inspector: opts.inspector } : {}),
+      ...(space !== undefined ? { space } : {}),
     })
     .finally(() => {
       off?.();
