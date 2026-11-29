@@ -67,9 +67,60 @@ def test_cast_hits_wall() -> None:
 
 def test_location_check() -> None:
     assert frames.location_check(5.0, 5.2) == "agrees"
-    assert frames.location_check(5.0, 2.0) == "disagrees"
     assert frames.location_check(math.nan, 3.0) == "no-hit"
     assert frames.location_check(5.0, None) == "unchecked"
+
+
+def _plane(x: float, half: float = 3.0, n: int = 240) -> np.ndarray:
+    ys, zs = np.meshgrid(np.linspace(-half, half, n), np.linspace(-half, half, n))
+    return np.column_stack([np.full(ys.size, x), ys.ravel(), zs.ravel()])
+
+
+def _tof(points: np.ndarray, half_angle_deg: float = 13.5, max_m: float = 4.0) -> float:
+    """A cone distance sensor on the camera axis (+x from the origin): the nearest point in its cone."""
+    r = np.linalg.norm(points, axis=1)
+    ang = np.degrees(np.arccos(np.clip(points[:, 0] / np.maximum(r, 1e-9), -1, 1)))
+    r = r[(ang <= half_angle_deg) & (r <= max_m)]
+    return float(r.min()) if r.size else math.nan
+
+
+def test_a_reading_off_a_pipe_in_front_of_the_wall_is_not_called_wrong() -> None:
+    # a wall 5 m ahead and a thin pipe 2 m ahead, 0.4 m beside the picture's centre (inside the
+    # sensor's cone, off the centre ray): the drone reads the pipe, the cast meets the wall
+    theta = np.linspace(0, 2 * np.pi, 24, endpoint=False)
+    zs = np.linspace(-2, 2, 200)
+    pipe = np.array([[2.0 + 0.03 * np.cos(t), 0.4 + 0.03 * np.sin(t), z] for t in theta for z in zs])
+    cloud = np.vstack([_plane(5.0), pipe])
+    hit = frames.cast(cloud, np.zeros((1, 3)), np.array([[1.0, 0, 0]]))[0]
+    reading = _tof(cloud)
+    assert abs(hit - 5.0) <= 0.05 and abs(reading - 2.0) <= 0.05
+    assert frames.location_check(hit - frames.WALL_DISTANCE_BEHIND_CAMERA_M, reading) == "unchecked"
+
+
+def test_a_reading_from_beside_the_picture_centre_is_not_called_wrong() -> None:
+    # a wall seen at a slant: the near edge of the sensor's cone meets it well before the centre ray
+    ys, zs = np.meshgrid(np.linspace(-3, 3, 300), np.linspace(-2, 2, 200))
+    xs = 3.0 + 1.5 * ys  # the wall turns away from the camera
+    cloud = np.column_stack([xs.ravel(), ys.ravel(), zs.ravel()])
+    cloud = cloud[cloud[:, 0] > 0.2]
+    hit = frames.cast(cloud, np.zeros((1, 3)), np.array([[1.0, 0, 0]]))[0]
+    reading = _tof(cloud)
+    assert hit - reading > max(0.3, 0.25 * reading)  # the old rule called this "does not match"
+    assert frames.location_check(hit, reading) == "unchecked"
+
+
+def test_a_reading_beyond_the_sensors_range_is_not_called_wrong() -> None:
+    # the wall lies 6 m ahead, past the sensor's 4 m: its reading is a short, wrapped value
+    hit = frames.cast(_plane(6.0), np.zeros((1, 3)), np.array([[1.0, 0, 0]]))[0]
+    assert frames.location_check(hit, 1.6) == "unchecked"
+
+
+def test_a_cloud_nearer_than_the_reading_on_the_centre_ray_is_called_wrong() -> None:
+    # the drone read 3 m, yet the cloud has a surface 1 m ahead on the picture's centre: the sensor
+    # would have read it, so the recorded place does not fit the cloud
+    hit = frames.cast(_plane(1.0), np.zeros((1, 3)), np.array([[1.0, 0, 0]]))[0]
+    assert frames.location_check(hit, 3.0) == "disagrees"
+    assert frames.location_check(5.0, 2.0) == "unchecked"
 
 
 def test_location_check_allows_for_the_reading_origin_behind_the_camera() -> None:
@@ -78,7 +129,9 @@ def test_location_check_allows_for_the_reading_origin_behind_the_camera() -> Non
     assert frames.location_check(1.0 - off, 1.0) == "agrees"
     # tolerance max(0.3, 0.25 * wall) is unchanged, measured from the shifted distance
     assert frames.location_check(1.0 - off + 0.29, 1.0) == "agrees"
-    assert frames.location_check(1.0 - off + 0.31, 1.0) == "disagrees"
+    # a cloud farther than the reading is not grounds (see the cone and range tests below)
+    assert frames.location_check(1.0 - off + 0.31, 1.0) == "unchecked"
+    assert frames.location_check(1.0 - off - 0.31, 1.0) == "disagrees"
     assert frames.location_check(10.0 - off - 2.4, 10.0) == "agrees"
     assert frames.location_check(10.0 - off - 2.6, 10.0) == "disagrees"
 

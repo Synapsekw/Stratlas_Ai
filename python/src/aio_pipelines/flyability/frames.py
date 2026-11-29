@@ -147,13 +147,26 @@ def cast(
 def location_check(
     hit_m: float, wall_m: float | None
 ) -> Literal["agrees", "disagrees", "no-hit", "unchecked"]:
-    """Compare a cast distance (from the camera) with the drone wall-distance reading."""
+    """Compare a cast distance (from the camera) with the drone's wall-distance reading.
+
+    `wall_distance` is one raw reading of the drone's time-of-flight distance sensor (the one its
+    distance lock uses), taken a fraction of a second before the snapshot. That sensor sees a cone
+    of about 27 degrees, reads the nearest strong return in it, reaches about 4 m, and on a real
+    export flagged nine readings in ten as unsure (wrapped or weak signal), a flag the export
+    leaves out. So a reading SHORTER than the cast tells nothing about the place: something nearer
+    in the cone, a wall past the sensor's reach, or an unsure reading all give it. Only a cloud
+    surface NEARER than the reading on the picture's centre line is grounds: the sensor would
+    have read it.
+
+    "agrees" within max(0.3 m, a quarter of the reading); "disagrees" when the cloud is nearer
+    than the reading by more than that; "unchecked" when the reading is missing or shorter.
+    """
     if math.isnan(hit_m):
         return "no-hit"
     if wall_m is None:
         return "unchecked"
-    return (
-        "disagrees"
-        if abs(hit_m + WALL_DISTANCE_BEHIND_CAMERA_M - wall_m) > max(0.3, 0.25 * wall_m)
-        else "agrees"
-    )
+    gap = hit_m + WALL_DISTANCE_BEHIND_CAMERA_M - wall_m
+    tol = max(0.3, 0.25 * wall_m)
+    if abs(gap) <= tol:
+        return "agrees"
+    return "disagrees" if gap < 0 else "unchecked"
