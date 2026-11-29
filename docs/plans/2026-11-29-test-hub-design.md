@@ -1,6 +1,6 @@
 # Test hub: design
 
-Date: 29 Nov 2026. Status: design for founder review; nothing is built. The implementation plan is `2026-11-29-test-hub.md`. A static mock-up of the page exists outside the repository (the session that wrote this hands its path to the founder).
+Date: 29 Nov 2026. Status: decided on 29 Nov 2026 (section 11); the contract (task H0) is built, the rest is in progress. The implementation plan is `2026-11-29-test-hub.md`. A static mock-up of the page exists outside the repository (the session that wrote this hands its path to the founder).
 
 ## Intent
 
@@ -63,6 +63,7 @@ Shortened, real content from the confined-space list (the label keys are in the 
 {
   "format": "quadrion-test-section/1",
   "id": "confined-spaces",
+  "prefix": "cs",
   "title": "Confined spaces",
   "order": 3,
   "state": "building",
@@ -173,7 +174,7 @@ Shortened, real content from the confined-space list (the label keys are in the 
 
 Field rules:
 
-- **`id`** of a step never changes and is never reused. A removed step's id moves to `retired`. Ids are short slugs with the section's prefix; they are what a fix item, a commit and the ledger name.
+- **`id`** of a step never changes and is never reused. A removed step's id moves to `retired`. Ids are short slugs that start with the section's `prefix` (`cs` gives `cs-import-one`); they are what a fix item, a commit and the ledger name.
 - **`kind`** says why the founder is asked: `eye` (a person has to judge it), `data` (it needs his own data) or `recheck` (agents proved it; he confirms).
 - **`where`, `do`, `expect`** are the step. A label is written as `{{key}}` and the build prints the catalogue's current text for it, so the page cannot show a stale label and a removed key fails the check. `{{pack}}` and `{{app}}` print the versions of the build. Bold text (`**Settings**`) is for labels with no single key; it must equal a catalogue text, or be listed in the step's `names` (a demo project, a file).
 - **`needs`** lists a demo project, a data letter from `data`, or a pack. `"pack": "current"` is the version of this build, printed in the step.
@@ -242,8 +243,8 @@ One self-contained HTML file. The mock-up shows the three main views with workin
 founder answers on the page
         |  (db store of the Artifact, written per answer)
         v
-runs/<run id>                 { section, build, app, pack, startedAt, verdict, approvedAt }
-runs/<run id>/steps/<step id> { s: pass|fail|skip, c: note, t: time, rev: step text hash, assets: [ids] }
+runs/<run id>                 { section, build, app, pack, startedAt, scope, verdict, approvedAt }
+runs/<run id>/steps/<step id> { s: pass|fail|skip, c: note, a: answer, t: time, rev: step text hash, assets: [ids] }
         |  a Claude session lists these with ArtifactData and saves the listing
         v
 node tools/test-hub/record.mjs <listing.json> --private <folder>
@@ -344,14 +345,26 @@ Left out:
 
 ### The founder's
 
-| #   | Question                                                                                                                        | Recommendation                                                                                                                                                                      |
-| --- | ------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| F1  | Where the page lives: the private Artifact with the file as fallback, or a local page on the PC                                 | The Artifact. It is what he asked for and results reach every session. The coordinator republishes after each landing.                                                              |
-| F2  | How a section is approved: an **Approve section** button on the page, or his word in chat                                       | The button, shown only when every step has an answer and none failed. His word in chat still works and is recorded the same way.                                                    |
-| F3  | What a run walks by default: every step, or only the steps that need his eye or his data, with the proven ones listed as proven | His steps by default, with a switch to all. It follows his word of 22 Nov (hand him only what needs his eye or his data). Approval then means: his steps answered, the rest proven. |
-| F4  | The older stages of `docs/TESTING.md`: bring them into the hub, or leave them                                                   | Leave them. A stage moves when its section comes into focus.                                                                                                                        |
-| F5  | A fail needs a note and a skip needs a reason before the run moves on                                                           | Yes for both. One line is enough; it is what makes a fix item usable.                                                                                                               |
-| F6  | Whether testers get these sections later through the portal                                                                     | Later, after vertical asset inspection. The section files can produce the portal's content file.                                                                                    |
+Decided on 29 Nov 2026 by the lead session under the founder's delegation, each as recommended. He may still change the look after seeing the mock-up.
+
+| #   | Question                                                                                                                        | Decided                                                                                                                                                                                      |
+| --- | ------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| F1  | Where the page lives: the private Artifact with the file as fallback, or a local page on the PC                                 | The private Artifact, with the same file from disk as fallback. The coordinator republishes after each landing.                                                                              |
+| F2  | How a section is approved: an **Approve section** button on the page, or his word in chat                                       | An **Approve section** button, shown only when every step has an answer and none failed. His word in chat is recorded the same way.                                                          |
+| F3  | What a run walks by default: every step, or only the steps that need his eye or his data, with the proven ones listed as proven | By default a run walks only the steps that need his eye or his data, with a switch to all. Approval then means: his steps answered, the rest proven. The run records which it was (`scope`). |
+| F4  | The older stages of `docs/TESTING.md`: bring them into the hub, or leave them                                                   | They stay in `docs/TESTING.md`. A stage moves when its section comes into focus.                                                                                                             |
+| F5  | A fail needs a note and a skip needs a reason before the run moves on                                                           | A fail needs a note and a skip needs a reason. One line is enough; the store contract refuses an answer without it.                                                                          |
+| F6  | Whether testers get these sections later through the portal                                                                     | Later, through the portal. The section files can produce the portal's content file.                                                                                                          |
+
+### Taken while building the contract (H0)
+
+| #   | Decision                                                                                           | Why                                                                                                   |
+| --- | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| D13 | A section names its `prefix`, and every step id starts with it                                     | "Ids carry the section's prefix" becomes checkable, and ids stay unique across sections               |
+| D14 | A verdict lists the step ids it `passed`, `skipped` and left `notRun`                              | "Accounts for every current step" is then a plain comparison, also for a verdict recorded per section |
+| D15 | A run records its `scope` (`mine` or `all`), and a step answer can carry `a`, the answer to `asks` | F3 makes the two kinds of run differ; an open question needs somewhere to be answered                 |
+| D16 | The results file is `quadrion-test-hub-results/1`, not the test board's `quadrion-test-results/1`  | Two different shapes must not share a format name                                                     |
+| D17 | Every shape rejects a field it does not know                                                       | It is what keeps free text out of the ledger, and a typo in a field name is caught at once            |
 
 ## 12. Open points
 
