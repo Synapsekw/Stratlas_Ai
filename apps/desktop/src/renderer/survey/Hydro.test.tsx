@@ -107,6 +107,11 @@ describe('HydroPanel on a space with its own frame', () => {
     ready();
     const flood = button('Flood');
     expect(flood?.disabled).toBe(true);
+    // each greyed run button is described by the reason shown above it
+    expect(flood?.getAttribute('aria-describedby')).toBe('hydro-why');
+    const submits = [...host.querySelectorAll<HTMLButtonElement>('button[type="submit"]')];
+    expect(submits.length).toBeGreaterThan(0);
+    for (const b of submits) expect(b.getAttribute('aria-describedby')).toBe('hydro-why');
   });
 
   it('does the same in a project whose own frame is local', () => {

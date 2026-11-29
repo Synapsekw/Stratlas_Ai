@@ -298,7 +298,11 @@ export function FloodForm({ surface, map, readOnly, block }: FormProps) {
       )}
       {region.field}
       <div className="pop-row">
-        <button type="submit" disabled={readOnly || !valid || !!block}>
+        <button
+          type="submit"
+          aria-describedby={block ? 'hydro-why' : undefined}
+          disabled={readOnly || !valid || !!block}
+        >
           Flood
         </button>
       </div>
@@ -354,7 +358,11 @@ export function RunoffForm({ surface, map, readOnly, block }: FormProps) {
       />
       {region.field}
       <div className="pop-row">
-        <button type="submit" disabled={readOnly || !pt || region.need !== null || !!block}>
+        <button
+          type="submit"
+          aria-describedby={block ? 'hydro-why' : undefined}
+          disabled={readOnly || !pt || region.need !== null || !!block}
+        >
           Show flow path
         </button>
       </div>
@@ -429,7 +437,11 @@ export function CatchmentForm({ surface, map, readOnly, block }: FormProps) {
       </label>
       {region.field}
       <div className="pop-row">
-        <button type="submit" disabled={readOnly || !valid || !!block}>
+        <button
+          type="submit"
+          aria-describedby={block ? 'hydro-why' : undefined}
+          disabled={readOnly || !valid || !!block}
+        >
           Delineate
         </button>
       </div>
@@ -561,7 +573,11 @@ export function RainfallForm({ surface, readOnly, block }: FormProps) {
       </label>
       {region.field}
       <div className="pop-row">
-        <button type="submit" disabled={readOnly || !valid || !!block}>
+        <button
+          type="submit"
+          aria-describedby={block ? 'hydro-why' : undefined}
+          disabled={readOnly || !valid || !!block}
+        >
           Run rainfall
         </button>
       </div>
