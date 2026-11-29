@@ -12,6 +12,7 @@ import {
   AI_REQUEST_FILE_EXTENSION,
   ChangeThresholds,
   DETECTOR_FILE_EXTENSION,
+  emptyRemovalPlan,
   GPU_PIPELINES,
   ipcEvents,
   PACKAGE_EXTENSION,
@@ -21,6 +22,7 @@ import {
   type IpcEvent,
   type IpcRequest,
   type IpcResponse,
+  type JobEvent,
   type LibraryEntry,
   type ReportBrandingSettings,
   type Settings,
@@ -78,6 +80,8 @@ import {
   drawingJobRefusal,
   builderEnsureCapture,
   builderImport,
+  builderRenameSpace,
+  spaceInLineRefusal,
   importRuns,
   builderTemplates,
   builderUpdateCapture,
@@ -94,6 +98,7 @@ import { convertMedia } from './convertMedia';
 import { rotateProjectPhoto } from './rotatePhoto';
 import { builderPipelineJobs } from './builderJobs';
 import { INSPECTOR_QUEUED, inspectorLane } from './inspectorLane';
+import { jobSpaceFiler, noteJobSpace } from './jobSpaces';
 import {
   listProjectWalks,
   packageWalkProcessing,
@@ -1144,7 +1149,7 @@ const jobs = new JobRunner({
     // records the job's changes after that filing, and the stitch that waits next starts when
     // the running one has ended (even when the window or the validation drops the event)
     void relayJobEvent(event, safe, {
-      filer: panoFiler,
+      filer: jobFiler,
       send: (e) => {
         const win = mainWindow ?? BrowserWindow.getAllWindows()[0];
         if (win && !win.isDestroyed()) win.webContents.send('jobs:event', e);
@@ -1166,6 +1171,23 @@ const jobs = new JobRunner({
     });
   },
 });
+/** The layers of a finished import job go into the space its import had on screen. */
+const spaceFiler = jobSpaceFiler({
+  log: (line) => {
+    appLog.write('warn', [line]);
+  },
+});
+/**
+ * What is filed into the manifest before the window hears that a job ended: a finished stitch,
+ * and the space of the layers a queued import job added.
+ */
+const jobFiler = {
+  files: (e: JobEvent) => panoFiler.files(e) || spaceFiler.files(e),
+  file: async (e: JobEvent) => {
+    if (panoFiler.files(e)) await panoFiler.file(e);
+    if (spaceFiler.files(e)) await spaceFiler.file(e);
+  },
+};
 /** Flyability Inspector imports run one at a time: a mission folder's other chambers wait. */
 const inspectorQueue = inspectorLane({
   start: (req) => jobs.start(req),
@@ -2101,7 +2123,17 @@ function registerIpc(): void {
     return jobs.start(req);
   });
   handle('jobs:cancel', ({ jobId }) => jobs.cancel(jobId));
-  handle('jobs:remove', ({ jobIds }) => jobs.remove(jobIds));
+  handle('jobs:remove', async ({ jobIds }) => {
+    const before = jobIds.flatMap((id) => jobs.get(id) ?? []);
+    const r = await jobs.remove(jobIds);
+    // an Inspector import removed from Processing cannot be resumed any more: the space made
+    // ahead for it goes when it stayed empty (the window hears `tidied`)
+    const gone = new Set(r.removed);
+    await inspectorQueue.forgotten(before.filter((j) => gone.has(j.id))).catch((e: unknown) => {
+      appLog.write('warn', [`Empty spaces were not tidied after a job was removed: ${String(e)}`]);
+    });
+    return r;
+  });
   handle('jobs:log', async ({ jobId, tail }) => ({ lines: await jobs.log(jobId, tail) }));
   handle('jobs:open', async ({ jobId, what }) => {
     const job = jobs.get(jobId);
@@ -2270,6 +2302,8 @@ function registerIpc(): void {
         jobs: builderPipelineJobs(jobs, inspectorQueue),
         // a drop's chamber spaces made ahead are kept from any tidy until their jobs are in line
         holdInspections: (root, ids) => inspectorQueue.hold(root, ids),
+        // the layers a queued job adds later go into the space on screen too
+        jobSpace: (root, jobId, space) => noteJobSpace(root, jobId, space),
         // a Bentley AT export asks for its photos folder (main's dialog, as dialog:openFolder)
         pickFolder: async (title) => {
           const win = targetWindow();
@@ -2388,11 +2422,26 @@ function registerIpc(): void {
   };
   // Remove a walk: its layer leaves the manifest and its folder waits seven days in .trash/
   handle('walks:remove', (req) => removeWalkAnswer(req, removalDeps));
-  handle('builder:removePlan', (req) => removalPlanAnswer(req, removalDeps));
-  handle('builder:remove', (req) => removeAnswer(req, removalDeps));
-  // the contract exists ahead of its handler (confined-space plan, T0): the rename itself is T1
-  handle('builder:renameSpace', () =>
-    Promise.resolve({ ok: false, error: 'Renaming a space is not part of this build yet.' }),
+  // a space whose Inspector import still waits in the line (no job yet) is not deleted
+  const spaceInLine = async (req: IpcRequest<'builder:remove'>): Promise<string | null> => {
+    const root = registry.root(req.projectId);
+    return root === undefined
+      ? null
+      : spaceInLineRefusal(root, req.targets, inspectorQueue.inspections(root));
+  };
+  handle('builder:removePlan', async (req) => {
+    const refused = registry.package(req.projectId) ? null : await spaceInLine(req);
+    return refused !== null
+      ? { ok: true, plan: { ...emptyRemovalPlan(), refused } }
+      : removalPlanAnswer(req, removalDeps);
+  });
+  handle('builder:remove', async (req) => {
+    const refused = registry.package(req.projectId) ? null : await spaceInLine(req);
+    return refused !== null ? { ok: false, error: refused } : removeAnswer(req, removalDeps);
+  });
+  handle(
+    'builder:renameSpace',
+    (req) => packageRefusal(req.projectId) ?? builderRenameSpace(req, registry),
   );
   handle('builder:trash', (req) => trashAnswer(req, removalDeps));
   handle('builder:emptyTrash', (req) => emptyTrashAnswer(req, removalDeps));

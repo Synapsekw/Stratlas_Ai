@@ -774,6 +774,77 @@ describe('journal service', () => {
       expect(e.filter((x) => x.via !== undefined)).toEqual([]);
     });
 
+    it('records the findings and measurements a removed space took, so the next open finds nothing changed outside the app', async () => {
+      const { root, userData } = setup();
+      const space = {
+        id: 'fly-1',
+        name: 'Tank 1',
+        crs: { local: 'flyability' },
+        origin: [0, 0, 0],
+      };
+      put(root, 'manifest.json', { schema: 'aio.project/1', layers: [], spaces: [space] });
+      put(root, 'issues.json', { schema: 'aio.issues/1', issues: [{ id: 'f-1' }, { id: 'f-2' }] });
+      put(root, 'survey/measurements.json', {
+        schema: 'aio.measurements/1',
+        measurements: [{ id: 'm-1', space: 'fly-1' }],
+      });
+      const s = service(root, userData);
+      await s.open({ path: root });
+      const plan = {
+        ...emptyRemovalPlan(),
+        spaces: [{ id: 'fly-1', name: 'Tank 1' }],
+        touches: { issues: 1, walkPins: 0, measurements: 1 },
+      };
+      const remove = s.journal.wrap('builder:remove', () => {
+        put(root, 'manifest.json', { schema: 'aio.project/1', layers: [], spaces: [] });
+        put(root, 'issues.json', { schema: 'aio.issues/1', issues: [{ id: 'f-2' }] });
+        put(root, 'survey/measurements.json', { schema: 'aio.measurements/1', measurements: [] });
+        return Promise.resolve({ ok: true as const, manifest: {} as never, plan });
+      });
+      await remove({ projectId: 'p', targets: [{ space: 'fly-1' }] });
+      const after = await hist(s);
+      expect(after.length).toBeGreaterThan(0);
+      await s.open({ path: root });
+      const e = await hist(s);
+      expect(e).toHaveLength(after.length);
+      expect(e.filter((x) => x.via !== undefined)).toEqual([]);
+    });
+
+    it('records a builder:renameSpace as a manifest change, none when refused', async () => {
+      const { root, userData } = setup();
+      const space = {
+        id: 'fly-1',
+        name: 'Tank 1',
+        crs: { local: 'flyability' },
+        origin: [0, 0, 0],
+      };
+      put(root, 'manifest.json', { schema: 'aio.project/1', layers: [], spaces: [space] });
+      const s = service(root, userData);
+      await s.open({ path: root });
+      const refused = s.journal.wrap('builder:renameSpace', () =>
+        Promise.resolve({
+          ok: false as const,
+          error: 'Another space of this project has that name.',
+        }),
+      );
+      await refused({ projectId: 'p', spaceId: 'fly-1', name: 'Tank 2' });
+      expect(await hist(s)).toHaveLength(0);
+      const rename = s.journal.wrap('builder:renameSpace', () => {
+        put(root, 'manifest.json', {
+          schema: 'aio.project/1',
+          layers: [],
+          spaces: [{ ...space, name: 'North tank' }],
+        });
+        return Promise.resolve({ ok: true as const, manifest: {} as never });
+      });
+      await rename({ projectId: 'p', spaceId: 'fly-1', name: 'North tank' });
+      const after = await hist(s);
+      expect(after.length).toBeGreaterThan(0);
+      // the next open finds nothing changed outside the app
+      await s.open({ path: root });
+      expect((await hist(s)).filter((x) => x.via !== undefined)).toEqual([]);
+    });
+
     it('records photo:applyPoses with apply true as a manifest change, none for a preview', async () => {
       const { root, userData } = setup();
       const s = service(root, userData);

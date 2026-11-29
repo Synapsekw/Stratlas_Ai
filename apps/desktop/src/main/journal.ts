@@ -14,12 +14,14 @@
  * - `builder:recentre` is diffed after it writes too, but as ONE `record.external` step for
  *   `manifest.json` (label "Project re-centred"): the origin and every layer moved together, so no
  *   per-record undo may restore part of it;
- * - `builder:updateLayers`, `builder:updateCapture`, `builder:updateClasses`, `builder:addSeverityModel`, `builder:removeCapture`, `walks:remove` and
- *   `builder:ensureCapture` are diffed after they write (their result is computed in the
+ * - `builder:updateLayers`, `builder:updateCapture`, `builder:updateClasses`, `builder:addSeverityModel`, `builder:removeCapture`, `walks:remove`,
+ *   `builder:renameSpace` and `builder:ensureCapture` are diffed after they write (their result is computed in the
  *   handler), and so are `tilesets:import` (the imported tileset's name as the label),
  *   `photo:applyPoses` with `apply: true` and `builder:rereadPhotos` without `dryRun` (the
  *   manifest and `orientation.json`), and `builder:remove` (every journaled file its plan
- *   names: the manifest, `tilesets.json`, change sets and detections);
+ *   names: the manifest, `tilesets.json`, change sets and detections; and, when it removed a
+ *   space, `issues.json` and the saved measurements, which lose the space's findings and
+ *   measurements);
  * - on open, a half-done write is finished (crash recovery) and any other difference is recorded
  *   as attributed ops (`via.external`, "changed outside Quadrion AI"), except the open's own
  *   manifest write (walks made layers and their files linked), which is the app's change;
@@ -53,6 +55,7 @@ import {
   externalOp,
   isJournaledFile,
   JOURNALED_DIRS,
+  MEASUREMENTS_REL,
   loadJournal,
   pageEntries,
   randomId,
@@ -1051,7 +1054,17 @@ export function createJournalService(deps: JournalServiceDeps) {
           try {
             const st = await load(root);
             if (st.meta.journal === 'on')
-              await serial(st, () => reconcile(st, journaledRemovals(r.plan), undefined));
+              await serial(st, () =>
+                reconcile(
+                  st,
+                  [
+                    ...journaledRemovals(r.plan),
+                    // a removed space took its findings and its measurements with it
+                    ...((r.plan.spaces?.length ?? 0) > 0 ? ['issues.json', MEASUREMENTS_REL] : []),
+                  ],
+                  undefined,
+                ),
+              );
           } catch (e) {
             console.warn(`Journal: could not record builder:remove in ${root} (${String(e)}).`);
           }
@@ -1105,6 +1118,7 @@ export function createJournalService(deps: JournalServiceDeps) {
       channel === 'builder:addSeverityModel' ||
       channel === 'builder:removeCapture' ||
       channel === 'walks:remove' ||
+      channel === 'builder:renameSpace' ||
       channel === 'builder:ensureCapture' ||
       channel === 'panos:import'
     ) {
@@ -1117,6 +1131,7 @@ export function createJournalService(deps: JournalServiceDeps) {
           | 'builder:addSeverityModel'
           | 'builder:removeCapture'
           | 'walks:remove'
+          | 'builder:renameSpace'
           | 'builder:ensureCapture'
           | 'panos:import'
         >;
