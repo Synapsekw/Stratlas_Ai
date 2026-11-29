@@ -19,7 +19,11 @@ import { writeJsonAtomic } from './fsutil';
 
 /** The note, in `<project>/jobs/<job id>/`. */
 export const JOB_SPACE_FILE = 'import-space.json';
-const SCHEMA = 'aio.import-space/1';
+/**
+ * The note's format. It is the app's own short-lived file (written when a job starts, deleted when
+ * it ends), so it carries a plain number and no schema id of the project's registry.
+ */
+const NOTE_VERSION = 1;
 
 /** The builder's conversions whose layers are filed here; an Inspector import makes its own spaces. */
 const FILED: ReadonlySet<PipelineName> = new Set(
@@ -44,7 +48,7 @@ export async function noteJobSpace(
   // the job's folder is there once the job has started; made here when this comes first
   await mkdir(dirname(file), { recursive: true });
   await writeJsonAtomic(file, {
-    schema: SCHEMA,
+    version: NOTE_VERSION,
     space,
     had: m.layers.map((l) => l.id),
   });
@@ -55,11 +59,12 @@ async function readNote(
 ): Promise<{ space: string; had: Set<string> } | null> {
   try {
     const v = JSON.parse(await readFile(noteFile(job.project, job.id), 'utf8')) as {
-      schema?: unknown;
+      version?: unknown;
       space?: unknown;
       had?: unknown;
     } | null;
-    if (v?.schema !== SCHEMA || typeof v.space !== 'string' || !Array.isArray(v.had)) return null;
+    if (v?.version !== NOTE_VERSION || typeof v.space !== 'string' || !Array.isArray(v.had))
+      return null;
     return {
       space: v.space,
       had: new Set(v.had.filter((x): x is string => typeof x === 'string')),
