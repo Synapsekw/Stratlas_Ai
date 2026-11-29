@@ -57,7 +57,12 @@ interface IssueLite {
   id: string;
   code: string;
   sightings: { on: string; layer: string; geom: { type: string; p?: number[] } }[];
-  external?: { locationCheck: string; poi: string };
+  external?: {
+    locationCheck: string;
+    poi: string;
+    wallDistanceM?: number | null;
+    hitDistanceM?: number | null;
+  };
 }
 
 /** A manifest-only pack older than the import needs (`FLYABILITY_MIN_PACK`, 0.37.0). */
@@ -338,13 +343,13 @@ test.describe('Flyability Inspector import', () => {
     await expect(win.getByTestId('inspector-never-read')).toHaveText(
       'Never read: flight logs and raw sensor files. Never brought: the adjusted pictures and the extra camera frames, which repeat the originals.',
     );
-    if (holds.lonePois > 0)
-      await expect(win.getByTestId('inspector-leftout-0')).toContainText(
-        new RegExp(
-          `^Left out: ${String(holds.lonePois)} points? of interest without a snapshot, counted for the whole export$`,
-        ),
-      );
-    else await expect(win.getByTestId('inspector-leftout-0')).toHaveCount(0);
+    // the synthetic export holds a point of interest that no snapshot names
+    expect(holds.lonePois, 'points of interest without a snapshot').toBeGreaterThan(0);
+    await expect(win.getByTestId('inspector-leftout-0')).toContainText(
+      new RegExp(
+        `^Left out: ${String(holds.lonePois)} points? of interest without a snapshot, counted for the whole export$`,
+      ),
+    );
     // the lists read whole in the CI window: nothing of the row is cut off sideways
     const fits = await win
       .getByTestId('inspector-list')
@@ -418,12 +423,11 @@ test.describe('Flyability Inspector import', () => {
       `${String(original)} original, ${String(annotated)} annotated, ${String(thermal)} thermal`,
     );
     expect(thermal, 'the synthetic export has a thermal picture').toBeGreaterThan(0);
-    if (holds.lonePois > 0)
-      await expect(summary.getByTestId('import-summary-leftout')).toContainText(
-        new RegExp(
-          `${String(holds.lonePois)} points? of interest without a snapshot, counted for the whole export`,
-        ),
-      );
+    await expect(summary.getByTestId('import-summary-leftout')).toContainText(
+      new RegExp(
+        `${String(holds.lonePois)} points? of interest without a snapshot, counted for the whole export`,
+      ),
+    );
     // no video was brought, and the summary says so in the picker's words
     await expect(summary).toContainText('imports do not bring videos yet');
     await win.keyboard.press('Escape');
@@ -458,9 +462,34 @@ test.describe('Flyability Inspector import', () => {
       .getByRole('searchbox', { name: 'Search issues' })
       .fill(flagged[0]?.code ?? '');
     await flaggedRow.click();
-    await expect(win.getByTestId('fly-location-check').first()).toHaveAttribute(
-      'data-tone',
-      'warn',
+    const line = win.getByTestId('fly-location-check').first();
+    await expect(line).toHaveAttribute('data-tone', 'warn');
+    // the line states both distances as the import recorded them, then says what is wrong: the
+    // point cloud lies nearer than the drone's reading
+    const wall = flagged[0]?.external?.wallDistanceM;
+    const hit = flagged[0]?.external?.hitDistanceM;
+    if (typeof wall !== 'number' || typeof hit !== 'number')
+      throw new Error('the flagged finding has no two distances');
+    expect(hit).toBeLessThan(wall);
+    await expect(line).toHaveText(
+      `Wall distance ${wall.toFixed(1)} m, point cloud ${hit.toFixed(1)} m away The recorded location does not match the point cloud here.`,
+    );
+    // a finding the check agrees with states its two distances and nothing more
+    const agreed = found.find((i) => i.external?.locationCheck === 'agrees');
+    if (!agreed) throw new Error('no finding agrees with the cloud in the synthetic export');
+    const aWall = agreed.external?.wallDistanceM;
+    const aHit = agreed.external?.hitDistanceM;
+    if (typeof aWall !== 'number' || typeof aHit !== 'number')
+      throw new Error('the agreeing finding has no two distances');
+    await win
+      .getByTestId('issue-register')
+      .getByRole('searchbox', { name: 'Search issues' })
+      .fill(agreed.code);
+    await (await issueRow(win, agreed.code)).click();
+    const plain = win.getByTestId('fly-location-check').first();
+    await expect(plain).toHaveAttribute('data-tone', 'plain');
+    await expect(plain).toHaveText(
+      `Wall distance ${aWall.toFixed(1)} m, point cloud ${aHit.toFixed(1)} m away`,
     );
   });
 
