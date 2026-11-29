@@ -1053,6 +1053,19 @@ describe('spaces', () => {
     expect(await names(t.dir)).toEqual(['Tank 1', 'north tank']);
   });
 
+  it("takes the project's own name while something lies outside the spaces", async () => {
+    // sampleManifest has layers that name no space, so the crumb lists "Outside the spaces";
+    // that entry is never shown under the project's name, so the name is free (as at an import)
+    const t = await twoSpaces();
+    const name = sampleManifest().name;
+    const r = await builderRenameSpace(
+      { projectId: t.projectId, spaceId: 'fly-2', name },
+      t.registry,
+    );
+    expect(r).toMatchObject({ ok: true });
+    expect(await names(t.dir)).toEqual(['Tank 1', name]);
+  });
+
   it('refuses a name another space has, the project own space, an unknown space and a closed project', async () => {
     const t = await twoSpaces();
     const rename = (spaceId: string, name: string, projectId = t.projectId) =>
@@ -1061,8 +1074,6 @@ describe('spaces', () => {
       ok: false,
       error: 'Another space of this project has that name.',
     });
-    // the project's own space is listed in the crumb while a layer names no space
-    expect(await rename('fly-2', sampleManifest().name)).toMatchObject({ ok: false });
     expect(await rename('main', 'Anything')).toMatchObject({
       ok: false,
       error: expect.stringContaining('Rename the project instead') as string,

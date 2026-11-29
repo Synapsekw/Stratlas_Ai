@@ -63,6 +63,20 @@ const issue = (id: string, layer: string): Issue =>
     source: 'human',
   });
 
+describe('a rename and the name of the project', () => {
+  it("the project's own name is free: Outside the spaces is never shown under it", () => {
+    // the list the crumb has while something lies outside the spaces: `main` carries the
+    // project's name, and is shown as "Outside the spaces"
+    const spaces = [
+      { id: 's-a', name: 'Tank 1' },
+      { id: 's-b', name: 'Tank 2' },
+      { id: 'main', name: 'Tank survey' },
+    ];
+    expect(renameProblem(spaces, 's-b', 'Tank survey')).toBeNull();
+    expect(renameProblem(spaces, 's-b', ' tank 1 ')).toBe('taken');
+  });
+});
+
 describe('space model', () => {
   it('one space hides the switcher', () => {
     expect(switcherShown(one)).toBe(false);

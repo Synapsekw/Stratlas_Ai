@@ -184,8 +184,8 @@ export function spaceEditable(m: ProjectManifest, spaceId: string): boolean {
 
 /**
  * Why a new name for a space cannot be saved, before main is asked: nothing typed, the name it
- * has, or a name another space of the project has (compared without case and outer blanks, as
- * `uniqueSpaceName` does). null: it can be sent.
+ * has, or a name another listed space of the project has (compared without case and outer blanks,
+ * as `uniqueSpaceName` does; never the project's own name). null: it can be sent.
  */
 export function renameProblem(
   spaces: readonly Pick<Space, 'id' | 'name'>[],
@@ -197,7 +197,10 @@ export function renameProblem(
   const own = spaces.find((s) => s.id === spaceId);
   if (own?.name === typed) return 'same';
   const key = typed.toLowerCase();
-  if (spaces.some((s) => s.id !== spaceId && s.name.trim().toLowerCase() === key)) return 'taken';
+  // `main` is not a name to differ from: the crumb shows it as "Outside the spaces", so a space
+  // may be named as its project (`takenSpaceNames`, which main applies)
+  const others = spaces.filter((s) => s.id !== spaceId && s.id !== DEFAULT_SPACE_ID);
+  if (others.some((s) => s.name.trim().toLowerCase() === key)) return 'taken';
   return null;
 }
 

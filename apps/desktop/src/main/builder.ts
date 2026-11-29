@@ -14,7 +14,7 @@ import {
   PROCMODEL_DIR,
   ProcModelId,
   emptyOrientation,
-  spacesOf,
+  takenSpaceNames,
 } from '@aio/schema';
 import type {
   ImportItem,
@@ -504,8 +504,11 @@ export async function builderRenameSpace(
       const space = listed.find((sp) => sp.id === req.spaceId);
       if (!space)
         return { manifest: null, refused: `There is no space "${req.spaceId}" in this project.` };
-      // `main` counts while the crumb lists it: two entries of one name could not be told apart
-      if (spacesOf(m).some((sp) => sp.id !== space.id && fold(sp.name) === fold(name)))
+      // the names of the other listed spaces (`takenSpaceNames`, the rule of an import). The
+      // project's own name is free, also while something lies outside the spaces: that entry of
+      // the crumb reads "Outside the spaces", never the project's name
+      const others = takenSpaceNames({ spaces: listed.filter((sp) => sp.id !== space.id) });
+      if (others.some((taken) => fold(taken) === fold(name)))
         return { manifest: null, refused: 'Another space of this project has that name.' };
       if (space.name === name) return { manifest: null };
       return {
