@@ -1,5 +1,5 @@
 import { getActiveScene, isEngineStage, onActiveScene, type SceneHandle } from '@aio/engine';
-import type { Issue, Vec3 } from '@aio/schema';
+import { spaceOfIssue, type Issue, type ProjectManifest, type Vec3 } from '@aio/schema';
 import { issuesOnScreen, sameItems, type Workspace } from '@aio/workspace';
 import {
   AdditiveBlending,
@@ -323,6 +323,27 @@ export function issueAt(canvas: object, clientX: number, clientY: number): strin
   return pinHits.get(canvas)?.(clientX, clientY) ?? null;
 }
 
+/**
+ * The space on screen, when the project has several: only its issues are drawn. null (one space,
+ * or no project) draws them all. One value for the window, as there is one space on screen.
+ */
+let spaceOnScreen: string | null = null;
+const spaceListeners = new Set<() => void>();
+
+/**
+ * The issues of the space on screen (`spaceOfIssue`: the space of a sighting's layer, else the
+ * one recorded on the issue). The same array when none is left out, so nothing redraws for it.
+ */
+export function issuesOfSpace(
+  issues: readonly Issue[],
+  manifest: ProjectManifest | null | undefined,
+  spaceId: string | null,
+): readonly Issue[] {
+  if (spaceId === null || !manifest) return issues;
+  const out = issues.filter((i) => spaceOfIssue(manifest, i) === spaceId);
+  return out.length === issues.length ? issues : out;
+}
+
 export interface IssueOverlayOptions {
   /** How pins behind surfaces are found (tests pass a stand-in). */
   occlusion?: OcclusionFactory;
@@ -464,8 +485,13 @@ export function installIssueOverlay(
     const offObstacles = isEngineStage(handle) ? handle.addLabelObstacles(() => obstacles) : null;
 
     // the issues whose survey date is on screen (all of them without dates or with none hidden)
+    // and, in a project of several spaces, those of the space on screen
     const onScreen = (s: Workspace): readonly Issue[] =>
-      issuesOnScreen(s.issues, s.dates, s.hidden);
+      issuesOfSpace(
+        issuesOnScreen(s.issues, s.dates, s.hidden),
+        s.project?.manifest,
+        spaceOnScreen,
+      );
     let shown = onScreen(store.getState());
 
     // polygon map sightings draped on the ground
@@ -672,7 +698,12 @@ export function installIssueOverlay(
     const unsub = store.subscribe((s, prev) => {
       // a layer switch redraws only when it puts a date's issues on or off screen
       let issues = false;
-      if (s.issues !== prev.issues || s.hidden !== prev.hidden || s.dates !== prev.dates) {
+      if (
+        s.issues !== prev.issues ||
+        s.hidden !== prev.hidden ||
+        s.dates !== prev.dates ||
+        (spaceOnScreen !== null && s.project !== prev.project)
+      ) {
         const next = onScreen(s);
         issues = !sameItems(next, shown);
         shown = next;
@@ -687,6 +718,16 @@ export function installIssueOverlay(
       if (issues || s.project !== prev.project) drapeAll();
       if (issues || s.selection !== prev.selection || s.project !== prev.project) drapeSelection();
     });
+    // another space came on screen: its pins, areas and heat replace the ones drawn
+    const onSpace = () => {
+      const next = onScreen(store.getState());
+      if (sameItems(next, shown)) return;
+      shown = next;
+      rebuild();
+      drapeAll();
+      drapeSelection();
+    };
+    spaceListeners.add(onSpace);
     const unsubDisplay = display.subscribe((d, prev) => {
       rebuild();
       if (d.filter !== prev.filter) drapeAll();
@@ -815,6 +856,7 @@ export function installIssueOverlay(
 
     detach = () => {
       unsub();
+      spaceListeners.delete(onSpace);
       unsubDisplay();
       offFrame();
       offObstacles?.();
@@ -861,3 +903,14 @@ export function installIssueOverlay(
     detach = null;
   };
 }
+
+/**
+ * Tell every issue overlay which space is on screen (the app does, when the project has several
+ * spaces): the pins, areas and heat of the other spaces are no longer drawn. null draws all.
+ * A property of `installIssueOverlay` so it travels with it wherever the overlay is exported.
+ */
+installIssueOverlay.showSpace = (spaceId: string | null): void => {
+  if (spaceId === spaceOnScreen) return;
+  spaceOnScreen = spaceId;
+  for (const l of [...spaceListeners]) l();
+};
