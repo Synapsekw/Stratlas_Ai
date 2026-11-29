@@ -4,7 +4,14 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
-import { approvalIssues, checkRepo, orderIssues, parseArgs, report } from './check.mjs';
+import {
+  approvalIssues,
+  checkRepo,
+  commitStateOf,
+  orderIssues,
+  parseArgs,
+  report,
+} from './check.mjs';
 import { ledgerFile, PATHS, repoRoot } from './files.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -485,6 +492,102 @@ describe('the hand-over gate', () => {
   it('reports a section id that is not there', async () => {
     const gated = await check([base], {}, { ready: ['no-rooms'] });
     expect(lines(gated)).toEqual(['error --ready unknown-section']);
+  });
+});
+
+describe('the commits in demos', () => {
+  const HELD = 'a2a59e64a';
+  const GONE = 'b3b59e64b';
+  const withDemos = (state, demos) =>
+    changed((s) => {
+      s.state = state;
+      s.demos = demos;
+    });
+  const stateOf = (states) => {
+    const asked = [];
+    const commitState = (sha) => {
+      asked.push(sha);
+      return states[sha] ?? 'missing';
+    };
+    commitState.asked = asked;
+    return commitState;
+  };
+
+  it('passes when git holds every commit a section names', async () => {
+    const commitState = stateOf({ [HELD]: 'known' });
+    const result = await check([withDemos('ready', { 'Two rooms': HELD })], {}, { commitState });
+    expect(result.findings).toEqual([]);
+    expect(commitState.asked).toEqual([HELD]);
+  });
+
+  it('reports a commit git does not have: an error from ready, a warning on a draft', async () => {
+    const commitState = stateOf({ [HELD]: 'known' });
+    const demos = { 'Two rooms': HELD, 'Demo shaft': GONE };
+    const ready = await check([withDemos('ready', demos)], {}, { commitState });
+    expect(lines(ready)).toEqual(['error demos.Demo shaft demo-commit']);
+    expect(ready.findings[0].message).toContain(GONE);
+    expect(ready.findings[0].message).toContain('wait on every build');
+
+    const approved = await check(
+      [withDemos('approved', demos)],
+      { 'check-rooms': baseLedger },
+      { commitState },
+    );
+    expect(lines(approved)).toEqual(['error demos.Demo shaft demo-commit']);
+
+    const draft = await check([withDemos('building', demos)], {}, { commitState });
+    expect(lines(draft)).toEqual(['warning demos.Demo shaft demo-commit']);
+    const gated = await check(
+      [withDemos('building', demos)],
+      {},
+      { commitState, ready: ['check-rooms'] },
+    );
+    expect(lines(gated)).toEqual(['error demos.Demo shaft demo-commit']);
+  });
+
+  it('skips the commits with one warning where git cannot say, as in a shallow clone', async () => {
+    const commitState = stateOf({ [HELD]: 'known', [GONE]: 'unknown', c5ae248bb: 'unknown' });
+    const demos = { 'Two rooms': HELD, 'Demo shaft': GONE, 'Demo tank': 'c5ae248bb' };
+    const result = await check(
+      [withDemos('approved', demos)],
+      { 'check-rooms': baseLedger },
+      {
+        commitState,
+      },
+    );
+    expect(lines(result)).toEqual(['warning demos demo-commit-unchecked']);
+    expect(result.findings[0].message).toMatch(/shallow/);
+    expect(result.findings[0].message).toContain(`${GONE}, c5ae248bb`);
+    expect(result.errors).toEqual([]);
+  });
+
+  it('asks nothing of git for a section without demos, and nothing for an archived one', async () => {
+    const commitState = stateOf({});
+    const archived = withDemos('archived', { 'Two rooms': GONE });
+    archived.note = 'docs/sessions/2026-11-01-a-note.md';
+    const result = await check([base], {}, { commitState });
+    expect(result.findings).toEqual([]);
+    expect((await check([archived], {}, { commitState })).findings).toEqual([]);
+    expect(commitState.asked).toEqual([]);
+  });
+
+  it('asks the checkout: a commit it holds, one it does not, and a folder that is no checkout', () => {
+    const git = (...args) =>
+      execFileSync('git', ['-C', repoRoot, ...args], { encoding: 'utf8' }).trim();
+    const ask = commitStateOf(repoRoot);
+    expect(ask(git('rev-parse', '--short', 'HEAD'))).toBe('known');
+    // a tree is in git, and is no commit
+    const tree = git('rev-parse', 'HEAD^{tree}');
+    const shallow = git('rev-parse', '--is-shallow-repository') === 'true';
+    expect(ask(tree)).toBe(shallow ? 'unknown' : 'missing');
+    expect(ask('0123456789abcdef0123456789abcdef01234567')).toBe(shallow ? 'unknown' : 'missing');
+    // (the temporary folder may itself lie inside somebody's checkout, so take one that is not there)
+    expect(commitStateOf(join(root, 'no-such-folder'))('a2a59e64a')).toBe('unknown');
+  });
+
+  it('holds the commits the real sections name, where the history is whole', async () => {
+    const result = await checkRepo();
+    expect(result.findings.filter((f) => f.code === 'demo-commit')).toEqual([]);
   });
 });
 

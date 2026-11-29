@@ -22,9 +22,12 @@
 //   - a `{{key}}` is in the catalogue; bold text equals a catalogue text or is in `names`;
 //   - every step has a proof; a `recheck` step an `e2e`, `unit` or `run` one; no `planned` left;
 //   - an `eye` or `data` step says why in an `eye` proof.
+//   - a commit in `demos` is one git has. Where git cannot say (a shallow clone, as on CI, or a
+//     folder that is no checkout) the commits are skipped with one warning.
 // Only for `approved`: the ledger holds a verdict that accounts for every current step.
 // An `archived` section is testing that predates the hub: its shape, its ids and its ledger's
 // shape are checked, and nothing else. Its steps are what a note said then, not a list to keep.
+import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -242,6 +245,64 @@ export function approvalIssues(section, ledger) {
   );
 }
 
+/**
+ * Asks the git of a checkout about a commit: `known` when it holds it, `missing` when it does
+ * not, `unknown` when it cannot say: a shallow clone has only part of the history, and a folder
+ * that is no checkout has none. Git is asked once whether the history is whole, and only when a
+ * commit was not found.
+ * @param {string} root
+ * @returns {(sha: string) => 'known' | 'missing' | 'unknown'}
+ */
+export function commitStateOf(root) {
+  const git = (args) =>
+    spawnSync('git', ['-C', root, ...args], { encoding: 'utf8', windowsHide: true });
+  let whole;
+  return (sha) => {
+    if (git(['cat-file', '-e', `${sha}^{commit}`]).status === 0) return 'known';
+    if (whole === undefined) {
+      const shallow = git(['rev-parse', '--is-shallow-repository']);
+      whole = shallow.status === 0 && shallow.stdout.trim() === 'false';
+    }
+    return whole ? 'missing' : 'unknown';
+  };
+}
+
+/**
+ * The commits a section names in `demos`, against git. A commit git does not have makes every
+ * step that needs the demo wait on every build, so it is an issue of its own; the commits git
+ * cannot judge are listed in one issue, which is never more than a warning.
+ * @param {import('./schema.mjs').Section} section
+ * @param {(sha: string) => 'known' | 'missing' | 'unknown'} commitState
+ * @returns {{ path: string, step: null, code: string, text: string }[]}
+ */
+export function demoIssues(section, commitState) {
+  const out = [];
+  const unchecked = [];
+  for (const [name, sha] of Object.entries(section.demos ?? {})) {
+    const state = commitState(sha);
+    if (state === 'unknown') unchecked.push(sha);
+    else if (state === 'missing')
+      out.push({
+        path: `demos.${name}`,
+        step: null,
+        code: 'demo-commit',
+        text:
+          `git has no commit ${sha}. The steps that need "${name}" would wait on every build; ` +
+          'name the commit that introduced the demo.',
+      });
+  }
+  if (unchecked.length)
+    out.push({
+      path: 'demos',
+      step: null,
+      code: 'demo-commit-unchecked',
+      text:
+        `not checked against git (a shallow clone, or no checkout): ${unchecked.join(', ')}. ` +
+        'A full clone checks them.',
+    });
+  return out;
+}
+
 /** The `.json` files of a folder from the root, sorted, as paths with forward slashes. */
 const jsonIn = (root, folder) =>
   existsSync(join(root, folder))
@@ -253,13 +314,19 @@ const jsonIn = (root, folder) =>
 
 /**
  * Checks every section file of a checkout, with its ledger and the occasional failures file.
- * @param {{ root?: string, ready?: string[] }} [options] `ready` lists section ids to check by
- *   the strict rules although they still say `building` (the hand-over gate)
+ * @param {{ root?: string, ready?: string[],
+ *   commitState?: (sha: string) => 'known' | 'missing' | 'unknown' }} [options] `ready` lists
+ *   section ids to check by the strict rules although they still say `building` (the hand-over
+ *   gate); `commitState` stands in for git (the tests)
  * @returns {Promise<{ findings: Finding[], errors: Finding[], warnings: Finding[],
  *   sections: { file: string, id: string | null, state: string | null, strict: boolean,
  *     steps: number }[] }>} `sections` in section order, `findings` in that order too
  */
-export async function checkRepo({ root = repoRoot, ready = [] } = {}) {
+export async function checkRepo({
+  root = repoRoot,
+  ready = [],
+  commitState = commitStateOf(root),
+} = {}) {
   /** @type {Finding[]} */
   const findings = [];
   const add = (level, file, section, { path, step = null, code, text }) =>
@@ -359,6 +426,8 @@ export async function checkRepo({ root = repoRoot, ready = [] } = {}) {
       for (const issue of orderIssues(value, context)) add('error', file, id, issue);
       for (const issue of proofAndLabelIssues(value, context))
         add(strict ? 'error' : 'warning', file, id, issue);
+      for (const issue of demoIssues(value, commitState))
+        add(strict && issue.code === 'demo-commit' ? 'error' : 'warning', file, id, issue);
     }
 
     const ledgerPath = ledgerFile(id);
