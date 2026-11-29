@@ -106,6 +106,8 @@ Every section starts with a `setup` group whose steps compare the build of the p
 
 Removing a step: delete it and add its id to `retired`. Rewording a step keeps its id.
 
+Adding a step to an approved section: give it its proof, and set the section's `state` back to `ready` in the same commit. No verdict accounts for the new step, so the check refuses `approved` (`verdict-steps`) until the founder has answered it: on the page the section still shows its approval, the new step is open in the run, and once it has an answer **Approve section** is offered again. Recording that approval writes a verdict that accounts for every step and sets `approved` again. Never add the id to an old verdict by hand.
+
 ### Demo projects
 
 A step that needs a demo project names it in `needs` (`{ "demo": "Demo tower" }`), and the section says once, in `demos`, which commit introduced that demo: `"demos": { "Demo tower": "a2a59e64a" }`. The page prints the build beside the demo. On a build that does not hold that commit the step waits ("Waits for a later build") and takes no answer, so a demo that is not there yet is never recorded as a failure of the step. Every demo a step needs has an entry in `demos`; a need without one is an error in every state. The check asks git whether each commit named there is in the history of the build (that git has the commit somewhere is not enough: a commit of another branch, or one that was rebased away, makes its steps wait on every build). A commit the build does not hold is an error from `ready` and a warning on a draft; so name the commit as it is on `main`, and after a rebase name the new one. Where git cannot say (a shallow clone, as on CI) the commits are skipped with one warning.

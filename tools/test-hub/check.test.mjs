@@ -511,7 +511,12 @@ describe('approved', () => {
     });
     const result = await check([section], { 'check-rooms': baseLedger });
     expect(lines(result)).toEqual(['error state verdict-steps']);
-    expect(result.errors[0].message).toMatch(/"notRun": ck-view-added\.$/);
+    expect(result.errors[0].message).toMatch(/"notRun": ck-view-added\. /);
+    // and it says what to do about a step that was added
+    expect(result.errors[0].message).toContain('set "state" back to "ready"');
+    // which is what clears it: the section is handed over again, and the step waits for him
+    section.state = 'ready';
+    expect((await check([section], { 'check-rooms': baseLedger })).findings).toEqual([]);
   });
 
   it('is satisfied by any one verdict that accounts for every step', () => {

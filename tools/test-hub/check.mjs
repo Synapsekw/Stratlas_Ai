@@ -270,7 +270,9 @@ export function approvalIssues(section, ledger) {
   return issue(
     'verdict-steps',
     `no verdict in ${file} accounts for every current step. Not in "passed", "skipped" or ` +
-      `"notRun": ${fewest.join(', ')}.`,
+      `"notRun": ${fewest.join(', ')}. For a step added after the approval, set "state" back to ` +
+      '"ready" in the same commit: the step then waits for him on the page, and his next ' +
+      'approval accounts for it.',
   );
 }
 
