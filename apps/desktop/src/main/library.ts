@@ -443,7 +443,8 @@ async function projectForInspectorExport(
     const made = await lib.createProject(
       dataRoot,
       {
-        name: asset === '' ? basename(dir) : asset,
+        // a folder dropped from inside an export: the project is named after the export
+        name: asset === '' ? basename(mission.exportAbove ?? dir) : asset,
         type: 'inspection',
         purpose: 'confined-space',
         epsg: 4326,

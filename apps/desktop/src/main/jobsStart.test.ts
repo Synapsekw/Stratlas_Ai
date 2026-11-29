@@ -214,24 +214,27 @@ describe('jobs:start resume feature gate', () => {
     expect(await current.handle(req)).toEqual({ ok: true });
   });
 
-  it('refuses flyability.import on a pack below 0.31.0', async () => {
+  it('refuses flyability.import on a pack below 0.37.0, the new minimum', async () => {
     const req = { pipeline: 'flyability.import' as const, project: 'synthetic', params: {} };
-    const old = jobsStart('0.30.0', 'failed');
-    expect(await old.handle(req)).toEqual({
-      ok: false,
-      error: flyabilityPackRefusal('flyability.import', '0.30.0'),
-    });
-    expect(old.start).not.toHaveBeenCalled();
-    const current = jobsStart('0.31.0', 'failed');
+    // 0.31.0 to 0.36.x ran the import before 29 Nov 2026 and are refused now, with the version
+    for (const v of ['0.30.0', '0.33.0', '0.36.0']) {
+      const old = jobsStart(v, 'failed');
+      const answer = await old.handle(req);
+      expect(answer).toEqual({ ok: false, error: flyabilityPackRefusal('flyability.import', v) });
+      expect(JSON.stringify(answer)).toContain(`0.37.0 or later (these are ${v})`);
+      expect(old.start).not.toHaveBeenCalled();
+      expect(old.laneStart).not.toHaveBeenCalled();
+    }
+    const current = jobsStart('0.37.0', 'failed');
     expect(await current.handle(req)).toEqual({ ok: true });
     // through the one-at-a-time Inspector lane, a resume too; a waiting one says so
     expect(current.laneStart).toHaveBeenCalledWith(req);
     expect(current.start).not.toHaveBeenCalled();
     current.laneStart.mockResolvedValueOnce({ ok: true, queued: true });
     expect(await current.handle(req)).toEqual({ ok: false, error: 'waits' });
-    const resumed = jobsStart('0.31.0', 'failed', {
+    const resumed = jobsStart('0.37.0', 'failed', {
       params: {},
-      packVersion: '0.31.0',
+      packVersion: '0.33.0',
       pipeline: 'flyability.import',
     });
     await resumed.handle({ resume: 'saved-evidence' });

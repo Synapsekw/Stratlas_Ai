@@ -9,8 +9,21 @@ import type {
   VideoTools,
 } from '@aio/project/builder';
 import { withPositionOffset } from '@aio/geo';
-import { PROCMODEL_DIR, ProcModelId, emptyOrientation } from '@aio/schema';
-import type { ImportItem, IpcEvent, IpcRequest, IpcResponse, ProjectManifest } from '@aio/schema';
+import {
+  DEFAULT_SPACE_ID,
+  PROCMODEL_DIR,
+  ProcModelId,
+  emptyOrientation,
+  spacesOf,
+} from '@aio/schema';
+import type {
+  ImportItem,
+  IpcEvent,
+  IpcRequest,
+  IpcResponse,
+  ProjectManifest,
+  RemoveTarget,
+} from '@aio/schema';
 import { layerDateShifts } from '@aio/workspace';
 import { readMp4VideoInfo, parseDjiSrt, srtTimingCheck, srtToFlight } from '@aio/video/telemetry';
 import { execFile } from 'node:child_process';
@@ -332,6 +345,11 @@ export interface BuilderImportDeps {
   flyabilityUi?: boolean;
   /** Keep a drop's chamber spaces made ahead from the tidy until their jobs are in line. */
   holdInspections?: ImportDeps['holdInspections'];
+  /**
+   * Remember the space on screen for a job this import started (`noteJobSpace`): the layers the
+   * job adds are put in it when the job ends. Without it only the import's own layers are.
+   */
+  jobSpace?: (root: string, jobId: string, space: string) => Promise<void>;
 }
 
 /**
@@ -382,8 +400,14 @@ export async function saveTwinCorrections(root: string, fixes: TwinPlacements): 
   if (!w.ok) throw new Error(w.error);
 }
 
-/** The first pipeline pack that carries `flyability.import` (31 Oct 2026). */
-export const FLYABILITY_MIN_PACK = '0.31.0';
+/**
+ * The pipeline pack an Inspector import needs: 0.37.0, the pack of the confined-space round
+ * (29 Nov 2026), which refuses survey jobs on a local frame, makes space names unique, counts
+ * what arrived and brings the thermal picture, the videos and the reworked location check. The
+ * import first shipped in 0.31.0 (31 Oct 2026); 0.31.0 to 0.36.x gave more false location
+ * warnings and could drop a layer, so the app refuses them and says which version it found.
+ */
+export const FLYABILITY_MIN_PACK = '0.37.0';
 export const FLYABILITY_FEATURE = 'Importing Flyability Inspector exports';
 export const FLYABILITY_PACK_FEATURE = {
   label: FLYABILITY_FEATURE,
@@ -447,6 +471,86 @@ export async function builderInspectorScan(
   }
 }
 
+/**
+ * Give a listed space another name (`builder:renameSpace`). Refused for `main` (it carries the
+ * project's name), for a space the project does not list and for a name another space of the
+ * project has (compared without case and outer blanks, as `uniqueSpaceName` does).
+ */
+export async function builderRenameSpace(
+  req: IpcRequest<'builder:renameSpace'>,
+  registry: ProjectRegistry,
+): Promise<IpcResponse<'builder:renameSpace'>> {
+  const root = registry.root(req.projectId);
+  if (root === undefined)
+    return {
+      ok: false,
+      error: `Project "${req.projectId}" is not open. Open it, then try again.`,
+    };
+  if (req.spaceId === DEFAULT_SPACE_ID)
+    return {
+      ok: false,
+      error: "The project's own space carries the project's name. Rename the project instead.",
+    };
+  const name = req.name.trim();
+  const fold = (n: string) => n.trim().toLowerCase();
+  try {
+    const { updateManifestFile } = await lib();
+    interface Renamed {
+      manifest: ProjectManifest | null;
+      refused?: string;
+    }
+    const r = await updateManifestFile(root, (m): Renamed => {
+      const listed = m.spaces ?? [];
+      const space = listed.find((sp) => sp.id === req.spaceId);
+      if (!space)
+        return { manifest: null, refused: `There is no space "${req.spaceId}" in this project.` };
+      // `main` counts while the crumb lists it: two entries of one name could not be told apart
+      if (spacesOf(m).some((sp) => sp.id !== space.id && fold(sp.name) === fold(name)))
+        return { manifest: null, refused: 'Another space of this project has that name.' };
+      if (space.name === name) return { manifest: null };
+      return {
+        manifest: {
+          ...m,
+          spaces: listed.map((sp) => (sp.id === space.id ? { ...sp, name } : sp)),
+        },
+      };
+    });
+    return r.refused !== undefined
+      ? { ok: false, error: r.refused }
+      : { ok: true, manifest: r.manifest };
+  } catch (e) {
+    return { ok: false, error: errorText(e) };
+  }
+}
+
+/**
+ * Why these spaces cannot be deleted now, or null: an Inspector import of a space's inspection is
+ * in the app's line (`inLine`: waiting, being started, running, or held by a drop). One that
+ * waits has no job yet, so the removal plan, which reads the jobs, cannot see it.
+ */
+export async function spaceInLineRefusal(
+  root: string,
+  targets: readonly RemoveTarget[],
+  inLine: ReadonlySet<string>,
+): Promise<string | null> {
+  const ids = new Set(targets.flatMap((t) => ('space' in t ? [t.space] : [])));
+  if (ids.size === 0 || inLine.size === 0) return null;
+  let m: ProjectManifest;
+  try {
+    m = await (await lib()).readManifestFile(root);
+  } catch {
+    // a project that cannot be read: the plan says what is wrong with it
+    return null;
+  }
+  const hit = (m.spaces ?? []).find(
+    (sp) =>
+      ids.has(sp.id) && sp.source?.kind === 'flyability' && inLine.has(sp.source.inspectionId),
+  );
+  return hit
+    ? `An Inspector import into "${hit.name}" is waiting or running. Cancel it first.`
+    : null;
+}
+
 export async function builderImport(
   req: IpcRequest<'builder:import'>,
   d: BuilderImportDeps,
@@ -454,6 +558,8 @@ export async function builderImport(
   const root = d.registry.root(req.projectId);
   if (root === undefined)
     return { ok: false, error: `Project "${req.projectId}" is not open. Open it, then import.` };
+  // the space on screen; `main` is no space to name (the layers name none, as before)
+  const space = req.space !== undefined && req.space !== DEFAULT_SPACE_ID ? req.space : undefined;
   // an Inspector export is one import, never read file by file: its folder goes through whole
   const { findInspectorExports, FLYABILITY_IMPORT_UI, SHALLOW_WALK } = await lib();
   const exports: string[] = [];
@@ -489,12 +595,29 @@ export async function builderImport(
   const run = importRuns.begin(req.projectId);
   try {
     const { importRawFiles, NO_PIPELINE } = await lib();
+    const pipelineJobs = d.jobs ?? NO_PIPELINE;
+    const note = d.jobSpace;
+    // the layers a queued job adds later go into the space too: the app files them when it ends
+    const jobs: PipelineJobs =
+      space === undefined || !note
+        ? pipelineJobs
+        : {
+            available: () => pipelineJobs.available(),
+            start: async (method, params) => {
+              const r = await pipelineJobs.start(method, params);
+              // an Inspector import makes its own spaces
+              if ('jobId' in r && method !== 'flyability.import')
+                await note(root, r.jobId, space).catch(() => undefined);
+              return r;
+            },
+          };
     const progress = stitchProgress((e) => {
       d.emit({ projectId: req.projectId, ...e });
     }, files.length);
     const r = await importRawFiles(root, files, {
       images: d.images,
-      jobs: d.jobs ?? NO_PIPELINE,
+      jobs,
+      ...(space !== undefined ? { space } : {}),
       video: videoTools,
       // a lookup that fails leaves it to the PATH, as before
       ...ffmpegImportTools(await (d.ffmpeg?.().catch(() => null) ?? null)),

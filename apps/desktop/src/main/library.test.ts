@@ -185,7 +185,7 @@ describe('library store and addToLibrary', () => {
       store,
       new ProjectRegistry(),
       dataRoot,
-      () => Promise.resolve('0.31.0'),
+      () => Promise.resolve('0.37.0'),
       true,
     );
     expect(r.ok && r.entry).toMatchObject({
@@ -205,7 +205,8 @@ describe('library store and addToLibrary', () => {
     expect(await store.paths()).toEqual([made]);
     // processing tools missing or too old: said so, and no project is made
     const before = await readdir(join(dataRoot, 'projects'));
-    for (const v of [null, '0.30.4']) {
+    // 0.36.0 ran the import before this round and is refused now
+    for (const v of [null, '0.30.4', '0.36.0']) {
       const old = await addToLibrary(
         exp,
         store,
@@ -228,7 +229,7 @@ describe('library store and addToLibrary', () => {
     const exp = join(base, 'export');
     const ids = await writeInspectorFixture(exp);
     const registry = new ProjectRegistry();
-    const packV = () => Promise.resolve('0.31.0');
+    const packV = () => Promise.resolve('0.37.0');
     const one = await addToLibrary(exp, store, registry, dataRoot, packV, true);
     expect(one.ok).toBe(true);
     // once the import ran, the project holds the inspection's space
@@ -249,12 +250,38 @@ describe('library store and addToLibrary', () => {
     expect(one.ok && two.ok && two.entry.id).toBe(one.ok ? one.entry.id : '');
   });
 
+  it('a folder dropped from inside an export makes the project of that export', async () => {
+    const store = createLibraryStore(join(base, 'library.json'));
+    const exp = join(base, 'Tank export');
+    await writeInspectorFixture(exp);
+    // the export names no asset: the project takes the export folder's name, not `inspections`
+    await rm(join(exp, 'assets'), { recursive: true, force: true });
+    const registry = new ProjectRegistry();
+    const packV = () => Promise.resolve('0.37.0');
+    const inside = await addToLibrary(
+      join(exp, 'inspections'),
+      store,
+      registry,
+      dataRoot,
+      packV,
+      true,
+    );
+    expect(inside.ok && inside.entry).toMatchObject({
+      name: 'Tank export',
+      purpose: 'confined-space',
+    });
+    // the export itself dropped afterwards goes to the same project
+    const whole = await addToLibrary(exp, store, registry, dataRoot, packV, true);
+    expect(await readdir(join(dataRoot, 'projects'))).toHaveLength(1);
+    expect(inside.ok && whole.ok && whole.entry.id).toBe(inside.ok ? inside.entry.id : '');
+  });
+
   it('the same export dropped again before any import adds no second project', async () => {
     const store = createLibraryStore(join(base, 'library.json'));
     const exp = join(base, 'export');
     await writeInspectorFixture(exp);
     const registry = new ProjectRegistry();
-    const packV = () => Promise.resolve('0.31.0');
+    const packV = () => Promise.resolve('0.37.0');
     const one = await addToLibrary(exp, store, registry, dataRoot, packV, true);
     // the picker was cancelled: the project has no space yet
     const two = await addToLibrary(exp, store, registry, dataRoot, packV, true);
@@ -281,7 +308,7 @@ describe('library store and addToLibrary', () => {
     await writeInspectorFixture(join(mission, 'Exports', 'Chamber B'), { seed: 1 });
     await mkdir(join(mission, 'Raw drone data'), { recursive: true });
     const registry = new ProjectRegistry();
-    const packV = () => Promise.resolve('0.31.0');
+    const packV = () => Promise.resolve('0.37.0');
     const one = await addToLibrary(mission, store, registry, dataRoot, packV, true);
     // named after the mission folder, not one chamber's asset
     expect(one.ok && one.entry).toMatchObject({ name: 'Mission 1', purpose: 'confined-space' });
@@ -321,7 +348,7 @@ describe('library store and addToLibrary', () => {
     expect(await sourceKeyHash(long.toUpperCase())).toBe(await sourceKeyHash(long));
     const store = createLibraryStore(join(base, 'library.json'));
     const registry = new ProjectRegistry();
-    const packV = () => Promise.resolve('0.31.0');
+    const packV = () => Promise.resolve('0.37.0');
     const one = await addToLibrary(short, store, registry, dataRoot, packV, true);
     const note = JSON.parse(
       await readFile(join(one.ok ? one.entry.path : '', 'flyability-source.json'), 'utf8'),
@@ -352,7 +379,7 @@ describe('library store and addToLibrary', () => {
       store,
       new ProjectRegistry(),
       dataRoot,
-      () => Promise.resolve('0.31.0'),
+      () => Promise.resolve('0.37.0'),
       true,
     );
     failCreate.on = false;
@@ -370,7 +397,7 @@ describe('library store and addToLibrary', () => {
       store,
       new ProjectRegistry(),
       dataRoot,
-      () => Promise.resolve('0.31.0'),
+      () => Promise.resolve('0.37.0'),
       false,
     );
     expect(r.ok).toBe(false);
@@ -383,7 +410,7 @@ describe('library store and addToLibrary', () => {
     const exp = join(base, 'export');
     await writeInspectorFixture(exp);
     const r = await addToLibrary(exp, store, new ProjectRegistry(), dataRoot, () =>
-      Promise.resolve('0.31.0'),
+      Promise.resolve('0.37.0'),
     );
     expect(r.ok).toBe(true);
     expect(await readdir(join(dataRoot, 'projects'))).toHaveLength(1);

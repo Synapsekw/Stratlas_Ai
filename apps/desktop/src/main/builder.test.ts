@@ -14,6 +14,9 @@ import {
   builderCloseDrawing,
   builderImport,
   builderInspectorScan,
+  builderRenameSpace,
+  spaceInLineRefusal,
+  FLYABILITY_MIN_PACK,
   flyabilityPackRefusal,
   builderEnsureCapture,
   builderTemplates,
@@ -905,12 +908,12 @@ describe('Flyability Inspector exports', () => {
         paths: [t.exp],
         inspector: { inspections: [{ id: t.ids.inspectionId }] },
       },
-      { ...t.deps, packVersion: () => Promise.resolve('0.30.2') },
+      { ...t.deps, packVersion: () => Promise.resolve('0.36.0') },
     );
     expect(r.ok && r.items[0]).toMatchObject({
       kind: 'flyability',
       status: 'error',
-      message: expect.stringContaining('0.31.0') as string,
+      message: expect.stringContaining('0.37.0') as string,
     });
     expect(t.started).toHaveLength(0);
   });
@@ -1008,10 +1011,169 @@ describe('Flyability Inspector exports', () => {
   });
 });
 
+describe('spaces', () => {
+  const twoSpaces = async () => {
+    const dir = join(base, 'projects', 'tanks');
+    const m = sampleManifest();
+    const space = (id: string, name: string, inspectionId: string) => ({
+      id,
+      name,
+      crs: { local: 'flyability' },
+      origin: [0, 0, 0] as [number, number, number],
+      source: { kind: 'flyability' as const, inspectionId },
+    });
+    await writeProject(dir, {
+      ...m,
+      spaces: [space('fly-1', 'Tank 1', 'insp-1'), space('fly-2', 'Tank 2', 'insp-2')],
+    });
+    const registry = new ProjectRegistry();
+    return { dir, registry, projectId: registry.register(dir) };
+  };
+  const names = async (dir: string) =>
+    (
+      JSON.parse(await readFile(join(dir, 'manifest.json'), 'utf8')) as {
+        spaces: { name: string }[];
+      }
+    ).spaces.map((s) => s.name);
+
+  it('renames a listed space and hands back the manifest', async () => {
+    const t = await twoSpaces();
+    const r = await builderRenameSpace(
+      { projectId: t.projectId, spaceId: 'fly-2', name: 'North tank' },
+      t.registry,
+    );
+    expect(r.ok && r.manifest.spaces?.map((s) => s.name)).toEqual(['Tank 1', 'North tank']);
+    expect(await names(t.dir)).toEqual(['Tank 1', 'North tank']);
+    // its own name again, also in another case, is no clash
+    const same = await builderRenameSpace(
+      { projectId: t.projectId, spaceId: 'fly-2', name: 'north tank' },
+      t.registry,
+    );
+    expect(same.ok).toBe(true);
+    expect(await names(t.dir)).toEqual(['Tank 1', 'north tank']);
+  });
+
+  it('refuses a name another space has, the project own space, an unknown space and a closed project', async () => {
+    const t = await twoSpaces();
+    const rename = (spaceId: string, name: string, projectId = t.projectId) =>
+      builderRenameSpace({ projectId, spaceId, name }, t.registry);
+    expect(await rename('fly-2', ' tank 1 ')).toEqual({
+      ok: false,
+      error: 'Another space of this project has that name.',
+    });
+    // the project's own space is listed in the crumb while a layer names no space
+    expect(await rename('fly-2', sampleManifest().name)).toMatchObject({ ok: false });
+    expect(await rename('main', 'Anything')).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('Rename the project instead') as string,
+    });
+    expect(await rename('nope', 'Anything')).toEqual({
+      ok: false,
+      error: 'There is no space "nope" in this project.',
+    });
+    expect(await rename('fly-2', 'X', 'closed')).toMatchObject({ ok: false });
+    expect(await names(t.dir)).toEqual(['Tank 1', 'Tank 2']);
+  });
+
+  it('a space whose Inspector import is in the line cannot be deleted', async () => {
+    const t = await twoSpaces();
+    const refusal = (targets: Parameters<typeof spaceInLineRefusal>[1], inLine: string[]) =>
+      spaceInLineRefusal(t.dir, targets, new Set(inLine));
+    expect(await refusal([{ space: 'fly-1' }], ['insp-1'])).toBe(
+      'An Inspector import into "Tank 1" is waiting or running. Cancel it first.',
+    );
+    // another space's import, an empty line and a removal that names no space do not refuse
+    expect(await refusal([{ space: 'fly-1' }], ['insp-2'])).toBeNull();
+    expect(await refusal([{ space: 'fly-1' }], [])).toBeNull();
+    expect(await refusal([{ layer: 'plant' }], ['insp-1'])).toBeNull();
+  });
+
+  it('an import with a space on screen notes it for the jobs it starts, never for main', async () => {
+    const t = await twoSpaces();
+    const las = join(base, 'scan.las');
+    await writeFile(las, 'x');
+    const noted: string[][] = [];
+    const deps = {
+      registry: t.registry,
+      images: { resizeJpeg: () => Promise.resolve() },
+      jobs: {
+        available: () => Promise.resolve(true),
+        start: () => Promise.resolve({ jobId: 'job-1' }),
+      },
+      emit: () => undefined,
+      jobSpace: (root: string, jobId: string, space: string) => {
+        noted.push([root, jobId, space]);
+        return Promise.resolve();
+      },
+    };
+    const r = await builderImport({ projectId: t.projectId, paths: [las], space: 'fly-2' }, deps);
+    expect(r.ok && r.items).toEqual([
+      expect.objectContaining({ kind: 'pointcloud', status: 'queued', jobId: 'job-1' }),
+    ]);
+    expect(noted).toEqual([[t.dir, 'job-1', 'fly-2']]);
+    await builderImport({ projectId: t.projectId, paths: [las], space: 'main' }, deps);
+    await builderImport({ projectId: t.projectId, paths: [las] }, deps);
+    expect(noted).toHaveLength(1);
+  });
+
+  it('an Inspector import takes no note of the space on screen', async () => {
+    const t = await twoSpaces();
+    const exp = join(base, 'export');
+    const ids = await writeInspectorFixture(exp);
+    const noted: string[] = [];
+    const r = await builderImport(
+      {
+        projectId: t.projectId,
+        paths: [exp],
+        inspector: { inspections: [{ id: ids.inspectionId }] },
+        space: 'fly-2',
+      },
+      {
+        registry: t.registry,
+        images: { resizeJpeg: () => Promise.resolve() },
+        jobs: {
+          available: () => Promise.resolve(true),
+          start: () => Promise.resolve({ jobId: 'job-fly' }),
+        },
+        emit: () => undefined,
+        jobSpace: (_root, jobId) => {
+          noted.push(jobId);
+          return Promise.resolve();
+        },
+      },
+    );
+    expect(r.ok && r.items[0]).toMatchObject({ kind: 'flyability', status: 'queued' });
+    expect(noted).toEqual([]);
+  });
+});
+
+describe('a folder inside an export', () => {
+  it('is read for the picker as the export, which says which folder it read', async () => {
+    const exp = join(base, 'Tank export');
+    const ids = await writeInspectorFixture(exp);
+    const r = await builderInspectorScan(
+      { projectId: null, path: join(exp, 'inspections') },
+      new ProjectRegistry(),
+    );
+    expect(r.ok && r.mission.exportAbove).toBe(exp);
+    expect(r.ok && r.mission.exports.map((e) => e.path)).toEqual([exp]);
+    expect(r.ok && r.mission.exports[0]?.scan.inspections.map((i) => i.id)).toEqual([
+      ids.inspectionId,
+    ]);
+  });
+});
+
 describe('flyabilityPackRefusal', () => {
-  it('refuses flyability.import on processing tools older than 0.31.0 only', () => {
-    expect(flyabilityPackRefusal('flyability.import', '0.30.0')).toContain('0.31.0');
-    expect(flyabilityPackRefusal('flyability.import', '0.31.0')).toBeNull();
+  it('refuses flyability.import on processing tools older than 0.37.0 only', () => {
+    expect(FLYABILITY_MIN_PACK).toBe('0.37.0');
+    expect(flyabilityPackRefusal('flyability.import', '0.30.0')).toContain('0.37.0');
+    // the packs that ran the import before this round: refused, and the sentence names both versions
+    expect(flyabilityPackRefusal('flyability.import', '0.33.0')).toBe(
+      'Importing Flyability Inspector exports needs processing tools 0.37.0 or later (these are 0.33.0). Update them in Settings, Processing tools.',
+    );
+    expect(flyabilityPackRefusal('flyability.import', '0.36.0')).toContain('0.37.0');
+    expect(flyabilityPackRefusal('flyability.import', '0.37.0')).toBeNull();
+    expect(flyabilityPackRefusal('flyability.import', '0.38.1')).toBeNull();
     expect(flyabilityPackRefusal('flyability.import', 'dev')).toBeNull();
     expect(flyabilityPackRefusal('flyability.import', null)).toBeNull();
     expect(flyabilityPackRefusal('pano.stitch', '0.1.0')).toBeNull();
