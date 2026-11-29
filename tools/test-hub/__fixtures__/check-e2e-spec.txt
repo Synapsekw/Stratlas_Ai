@@ -1,0 +1,56 @@
+// A stand-in end to end spec for the check's tests. It is a text file here so that no test
+// runner, linter or compiler picks it up; the tests copy it to apps/desktop/e2e/check-flow.spec.ts
+// of a temporary repository.
+import { expect, test } from './fixtures';
+
+const REALDATA = '@realdata';
+const engTest = test.extend({});
+
+test.describe('Sample rooms import', () => {
+  test.skip(!process.env.SAMPLE, 'no sample data on this computer');
+
+  test.beforeEach(async () => {});
+
+  test('imports a generated export as a space', async ({ win }) => {
+    await expect(win.getByText("test('a title inside a text is no test', () => {})")).toBeVisible();
+  });
+
+  test(
+    'moving a finding point survives a second import',
+    async ({ win }) => {
+      await win.click('text=Import');
+    },
+  );
+
+  test("a title in double quotes, with an it's", async () => {});
+
+  test(`a title in backticks`, async () => {});
+
+  // test('a test that was commented out', async () => {});
+
+  /*
+  test('a test inside a block comment', async () => {});
+  */
+
+  test.skip('a test that is switched off', async () => {});
+
+  test.fixme('a test that waits for a fix', async () => {});
+
+  test.only('a test that runs alone', async () => {});
+
+  engTest('a test of an extended runner', async () => {});
+
+  test('a test that joins ' + 'two texts', async () => {});
+});
+
+test.describe(`${REALDATA} Sample rooms real export`, () => {
+  test(`${REALDATA} imports the real export`, async () => {});
+});
+
+test.describe.skip('A group that is switched off', () => {
+  test('a test in a group that is switched off', async () => {});
+});
+
+const title = 'a title that is a variable';
+test(title, async () => {});
+test(`${title}`, async () => {});

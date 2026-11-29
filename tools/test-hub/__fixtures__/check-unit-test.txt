@@ -1,0 +1,27 @@
+// A stand-in unit test file for the check's tests. It is a text file here so that the test
+// runner does not pick it up; the tests copy it to packages/sample/src/rooms.test.ts of a
+// temporary repository.
+import { describe, expect, it } from 'vitest';
+
+describe('rooms', () => {
+  it('refuses an import on tools below the current version', () => {
+    expect(1).toBe(1);
+  });
+
+  it.each(['failed', 'cancelled'] as const)('keeps the layer when the job is %s', (state) => {
+    expect(state).toBeTruthy();
+  });
+
+  it.each([{ kind: 'cloud' }])('lists a $kind once', ({ kind }) => {
+    expect(kind).toBeTruthy();
+  });
+
+  it.skipIf(process.platform !== 'win32')('reads a long path', () => {});
+
+  it.todo('counts the rooms of a mission');
+
+  const typed = <T,>(value: T): T => value;
+  it('reads a value of any type', () => {
+    expect(typed(/it\('not a test'/.test('x'))).toBe(false);
+  });
+});
