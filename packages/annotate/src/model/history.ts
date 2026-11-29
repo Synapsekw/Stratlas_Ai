@@ -75,6 +75,24 @@ export class History {
     this.undone = [];
   }
 
+  /**
+   * Forget every step that touches an issue `gone` names, on either side: such issues were removed
+   * for good by something other than a command (a space deleted with everything in it), so neither
+   * Undo nor Redo may bring one back. A step that touches other issues too goes as a whole: half a
+   * command cannot be undone. Says whether a step went.
+   */
+  forget(gone: (issue: Issue) => boolean): boolean {
+    const touches = (side: Change['before']) =>
+      Object.values(side).some((i) => i !== null && gone(i));
+    const keep = (c: Change) => !touches(c.before) && !touches(c.after);
+    const done = this.done.filter(keep);
+    const undone = this.undone.filter(keep);
+    const went = done.length !== this.done.length || undone.length !== this.undone.length;
+    this.done = done;
+    this.undone = undone;
+    return went;
+  }
+
   get canUndo(): boolean {
     return this.done.length > 0;
   }

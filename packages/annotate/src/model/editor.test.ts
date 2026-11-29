@@ -119,6 +119,25 @@ describe('IssueEditor', () => {
     expect(editor.undo()).toBe(false);
   });
 
+  it('forgets the steps of issues removed outside it: neither Undo nor Redo brings one back', () => {
+    const { store, editor, calls } = setup([makeIssue(), makeIssue({ id: 'i2', code: 'F02' })]);
+    editor.update('i1', { title: 'Kept' });
+    editor.update('i2', { title: 'Edited, then its space was deleted' });
+    editor.update('i2', { title: 'Twice' });
+    editor.undo(); // one step of i2 waits for a redo
+    const saves = calls.length;
+    // the space of i2 is deleted with everything in it
+    store.setState({ issues: store.getState().issues.filter((i) => i.id !== 'i2') });
+    editor.forget((i) => i.id === 'i2');
+    expect(editor.state.canRedo).toBe(false);
+    expect(editor.state.undoLabel).toContain('F01');
+    expect(editor.undo()).toBe(true);
+    expect(editor.undo()).toBe(false);
+    expect(store.getState().issues.map((i) => i.id)).toEqual(['i1']);
+    // forgetting saves nothing by itself: only the undo of i1 did
+    expect(calls).toHaveLength(saves + 1);
+  });
+
   it('undoes an edit', () => {
     const { store, editor } = setup([makeIssue()]);
     editor.update('i1', { title: 'Changed' });

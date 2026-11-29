@@ -66,6 +66,19 @@ describe('History', () => {
     expect(h.canUndo).toBe(false);
   });
 
+  it('forgets the steps that touch removed issues, on both stacks', () => {
+    const h = new History();
+    h.push(create); // touches b
+    h.push(edit); // touches a
+    h.push(create);
+    h.undo(); // the second create waits for a redo
+    expect(h.forget((i) => i.id === 'b')).toBe(true);
+    expect(h.canRedo).toBe(false);
+    expect(h.undo()?.label).toBe('Edit');
+    expect(h.undo()).toBeNull();
+    expect(h.forget((i) => i.id === 'nobody')).toBe(false);
+  });
+
   it('labels the next undo and redo', () => {
     const h = new History();
     h.push(create);

@@ -99,6 +99,12 @@ export interface IssueEditor {
   reassignClass(fromId: string, toId: string): BulkResult;
   undo(): boolean;
   redo(): boolean;
+  /**
+   * The issues `gone` names were removed for good outside the editor (their space was deleted):
+   * Undo and Redo forget every step that touches one, also a step that deleted it earlier, so none
+   * comes back. Nothing is written or saved.
+   */
+  forget(gone: (issue: Issue) => boolean): void;
   audit(id: string): readonly AuditEntry[];
   subscribe(listener: () => void): () => void;
 }
@@ -499,6 +505,9 @@ export function createIssueEditor(opts: IssueEditorOptions): IssueEditor {
       write({ ...c, label: `Redo ${c.label}` });
       emit();
       return true;
+    },
+    forget(gone) {
+      if (history.forget(gone)) emit();
     },
     audit(id) {
       return auditLog.get(id) ?? [];
