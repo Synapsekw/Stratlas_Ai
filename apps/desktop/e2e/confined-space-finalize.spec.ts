@@ -55,6 +55,7 @@ import {
   notice,
   openByCard,
   cardTime,
+  type ChamberFixtures,
   CHAMBER,
   expectGreyedRow,
   hasChamber,
@@ -62,6 +63,7 @@ import {
   issueRowIn,
   issuesOf,
   layersIn,
+  makeChamber,
   manifestOf,
   nav,
   NO_CHAMBER,
@@ -74,7 +76,6 @@ import {
   showSpace,
   SOUTH,
   spaceNamed,
-  test,
   treeRow,
   unfoldDatasets,
 } from './confinedSpace';
@@ -82,6 +83,7 @@ import {
   closeProcessing,
   DEMO_FOLDER,
   expect,
+  test as base,
   hasPdal,
   hasPipelinePython,
   openProcessing,
@@ -123,6 +125,14 @@ const globeDraws = (win: Page) =>
     const el = document.querySelector('[data-testid="globe-canvas"]') as GlobeProbe | null;
     return el?.__aioGlobe?.inspect() ?? null;
   });
+
+/** The suite's fixtures plus `chamber`: a copy of the Demo chamber made before the app starts. */
+const test = base.extend<ChamberFixtures>({
+  copyAs: [null, { option: true }],
+  chamber: async ({ dataRoot, copyAs }, use) => {
+    await use(await makeChamber(dataRoot, copyAs));
+  },
+});
 
 test.describe('Confined spaces, finalized', () => {
   test.skip(!hasChamber(), NO_CHAMBER);

@@ -17,7 +17,6 @@ import {
   openProcessing,
   openProject,
   processingChip,
-  test as base,
   type DataRoot,
 } from './fixtures';
 
@@ -412,37 +411,44 @@ export interface ChamberCopy {
 /** The second survey date of a copy made with `datedClouds`. */
 export const SECOND_DATE = 'capture-2026-05-15';
 
+/** The fixtures the spec adds to the suite's (`makeChamber`). */
+export interface ChamberFixtures {
+  copyAs: ChamberCopyOptions | null;
+  chamber: ChamberCopy;
+}
+
 /**
- * The suite's fixtures plus `chamber`: the Demo chamber copied into the data root as the project
- * `copyAs` describes, before the app starts (list it before `win`, as the library is read once).
+ * The Demo chamber copied into the data root as the project `copyAs` describes. The spec's
+ * `chamber` fixture calls it before the app starts (the library is read once): list `chamber`
+ * before `win`.
  */
-export const test = base.extend<{ copyAs: ChamberCopyOptions | null; chamber: ChamberCopy }>({
-  copyAs: [null, { option: true }],
-  chamber: async ({ dataRoot, copyAs }, use) => {
-    if (!copyAs) throw new Error('say how to copy the Demo chamber: test.use({ copyAs: ... })');
-    const dir = await copyChamber(dataRoot, copyAs, (m) => {
-      if (copyAs.purpose !== undefined) m.purpose = copyAs.purpose;
-      if (copyAs.datedClouds === true) {
-        const first = m.captures[0]?.id ?? '';
-        m.captures = [...m.captures, { id: SECOND_DATE, label: 'Survey', date: '2026-05-15' }];
-        for (const l of m.layers) {
-          if (l.kind !== 'pointcloud') continue;
-          if (l.name === 'Flight #1 cloud') l.capture = first;
-          if (l.name === 'Flight #2 cloud') l.capture = SECOND_DATE;
-        }
+export async function makeChamber(
+  dataRoot: DataRoot,
+  copyAs: ChamberCopyOptions | null,
+): Promise<ChamberCopy> {
+  if (!copyAs) throw new Error('say how to copy the Demo chamber: test.use({ copyAs: ... })');
+  const dir = await copyChamber(dataRoot, copyAs, (m) => {
+    if (copyAs.purpose !== undefined) m.purpose = copyAs.purpose;
+    if (copyAs.datedClouds === true) {
+      const first = m.captures[0]?.id ?? '';
+      m.captures = [...m.captures, { id: SECOND_DATE, label: 'Survey', date: '2026-05-15' }];
+      for (const l of m.layers) {
+        if (l.kind !== 'pointcloud') continue;
+        if (l.name === 'Flight #1 cloud') l.capture = first;
+        if (l.name === 'Flight #2 cloud') l.capture = SECOND_DATE;
       }
-    });
-    if (copyAs.noFindingsIn !== undefined) {
-      const gone = spaceNamed(await manifestOf(dir), copyAs.noFindingsIn).id;
-      const kept = (await issuesOf(dir)).filter((i) => i.space !== gone);
-      await writeFile(
-        join(dir, 'issues.json'),
-        JSON.stringify({ schema: 'aio.issues/1', issues: kept }, null, 2),
-      );
     }
-    await use({ id: copyAs.id, name: copyAs.name, dir });
-  },
-});
+  });
+  if (copyAs.noFindingsIn !== undefined) {
+    const gone = spaceNamed(await manifestOf(dir), copyAs.noFindingsIn).id;
+    const kept = (await issuesOf(dir)).filter((i) => i.space !== gone);
+    await writeFile(
+      join(dir, 'issues.json'),
+      JSON.stringify({ schema: 'aio.issues/1', issues: kept }, null, 2),
+    );
+  }
+  return { id: copyAs.id, name: copyAs.name, dir };
+}
 
 /** Close a notice with its own button, and wait until it is gone. */
 export async function closeNotice(win: Page, text: string | RegExp): Promise<void> {
