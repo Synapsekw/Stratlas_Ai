@@ -44,7 +44,11 @@ PROTOCOL = "aio.pipelines/1"
 # classifier add-on; adds segment.lift, which only an app with the Segmentation add-on starts; cleanup
 # regions may carry a depth band) and pack 0.36.0 (telecom.flag measures an outline with a lower
 # face minimum than detection; telecom.antennas reports progress and honours a cancel inside its
-# face search and box measuring).
+# face search and box measuring) and pack 0.37.0 (flyability.import brings the thermal original as a
+# third picture of a finding, names a new space apart from the spaces the project holds, and writes
+# what arrived and what was left out on the space, fields an older app ignores; a job that needs map
+# coordinates refuses a cloud of a local frame also in a project whose own frame is local;
+# survey.export writes measurements of a local frame as CSV or DXF in local metres).
 # Each keeps the floor.
 # The app refuses a pack outside the range; the syntax is read by `appRangeAllows` in packages/schema/src/versions.ts
 # (space-separated >=, >, <=, <, =).
