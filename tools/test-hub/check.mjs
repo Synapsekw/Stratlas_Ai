@@ -16,14 +16,17 @@
 //   - order: a group's phase never comes before the phase of the group above; the section starts
 //     with a `setup` group whose first step compares the build and which checks the processing
 //     tools version; `after` names an earlier step of the section, or a step of an approved one;
-//   - a ledger that is there has the ledger's shape and belongs to the section.
+//   - a demo project a step needs is named in the section's `demos`;
+//   - a ledger that is there has the ledger's shape and belongs to the section, and every
+//     ledger file has a section.
 // A warning while the section is `building`, an error from `ready`:
 //   - an `e2e` or `unit` proof names a file that exists and a test title declared in it;
 //   - a `{{key}}` is in the catalogue; bold text equals a catalogue text or is in `names`;
 //   - every step has a proof; a `recheck` step an `e2e`, `unit` or `run` one; no `planned` left;
 //   - an `eye` or `data` step says why in an `eye` proof.
-//   - a commit in `demos` is one git has. Where git cannot say (a shallow clone, as on CI, or a
-//     folder that is no checkout) the commits are skipped with one warning.
+//   - a commit in `demos` is in the history of the build (existing in git is not enough). Where
+//     git cannot say (a shallow clone, as on CI, or a folder that is no checkout) the commits
+//     are skipped with one warning.
 // Only for `approved`: the ledger holds a verdict that accounts for every current step.
 // An `archived` section is testing that predates the hub: its shape, its ids and its ledger's
 // shape are checked, and nothing else. Its steps are what a note said then, not a list to keep.
@@ -246,49 +249,71 @@ export function approvalIssues(section, ledger) {
 }
 
 /**
- * Asks the git of a checkout about a commit: `known` when it holds it, `missing` when it does
- * not, `unknown` when it cannot say: a shallow clone has only part of the history, and a folder
- * that is no checkout has none. Git is asked once whether the history is whole, and only when a
- * commit was not found.
+ * Asks the git of a checkout whether the build (its `HEAD`) holds a commit: `known` when the
+ * commit is in the history of the build, `elsewhere` when git has it and the build does not (it
+ * is on another branch, or its branch was rebased), `missing` when git has no such commit, and
+ * `unknown` when git cannot say: a shallow clone has only part of the history, and a folder
+ * that is no checkout has none. Whether the history is whole is asked once, and only when a
+ * commit was not found in the build.
+ * @typedef {'known' | 'elsewhere' | 'missing' | 'unknown'} CommitState
  * @param {string} root
- * @returns {(sha: string) => 'known' | 'missing' | 'unknown'}
+ * @returns {(sha: string) => CommitState}
  */
 export function commitStateOf(root) {
   const git = (args) =>
     spawnSync('git', ['-C', root, ...args], { encoding: 'utf8', windowsHide: true });
   let whole;
   return (sha) => {
-    if (git(['cat-file', '-e', `${sha}^{commit}`]).status === 0) return 'known';
+    if (git(['merge-base', '--is-ancestor', `${sha}^{commit}`, 'HEAD']).status === 0)
+      return 'known';
     if (whole === undefined) {
       const shallow = git(['rev-parse', '--is-shallow-repository']);
       whole = shallow.status === 0 && shallow.stdout.trim() === 'false';
     }
-    return whole ? 'missing' : 'unknown';
+    if (!whole) return 'unknown';
+    return git(['cat-file', '-e', `${sha}^{commit}`]).status === 0 ? 'elsewhere' : 'missing';
   };
 }
 
 /**
- * The commits a section names in `demos`, against git. A commit git does not have makes every
- * step that needs the demo wait on every build, so it is an issue of its own; the commits git
- * cannot judge are listed in one issue, which is never more than a warning.
+ * The demo projects of a section. A demo a step needs is named in `demos` (an error in every
+ * state: without the commit the page cannot tell a build that lacks the demo from one that has
+ * it). Each commit named there is asked of git: one the build does not hold makes every step
+ * that needs the demo wait on every build, so it is an issue of its own; the commits git cannot
+ * judge are listed in one issue, which is never more than a warning.
  * @param {import('./schema.mjs').Section} section
- * @param {(sha: string) => 'known' | 'missing' | 'unknown'} commitState
- * @returns {{ path: string, step: null, code: string, text: string }[]}
+ * @param {(sha: string) => CommitState} commitState
+ * @returns {{ path: string, step: string | null, code: string, text: string }[]}
  */
 export function demoIssues(section, commitState) {
   const out = [];
+  const named = section.demos ?? {};
+  for (const { step, path } of allSteps(section))
+    step.needs.forEach((need, k) => {
+      if (!Object.hasOwn(need, 'demo') || Object.hasOwn(named, need.demo)) return;
+      out.push({
+        path: `${path}.needs[${k}].demo`,
+        step: step.id,
+        code: 'demo-unknown',
+        text:
+          `the section's "demos" does not name "${need.demo}". Say there which commit ` +
+          'introduced the demo project, so a build without it makes the step wait.',
+      });
+    });
   const unchecked = [];
-  for (const [name, sha] of Object.entries(section.demos ?? {})) {
+  for (const [name, sha] of Object.entries(named)) {
     const state = commitState(sha);
     if (state === 'unknown') unchecked.push(sha);
-    else if (state === 'missing')
+    else if (state !== 'known')
       out.push({
         path: `demos.${name}`,
         step: null,
         code: 'demo-commit',
         text:
-          `git has no commit ${sha}. The steps that need "${name}" would wait on every build; ` +
-          'name the commit that introduced the demo.',
+          (state === 'missing'
+            ? `git has no commit ${sha}. `
+            : `the commit ${sha} is not in the history of this build (it is on another branch, or was rebased away). `) +
+          `The steps that need "${name}" would wait on every build; name the commit of this history that introduced the demo.`,
       });
   }
   if (unchecked.length)
@@ -302,6 +327,13 @@ export function demoIssues(section, commitState) {
     });
   return out;
 }
+
+/** How grave each demo issue is: by the state of the section, except where it says otherwise. */
+const DEMO_LEVELS = {
+  'demo-unknown': () => 'error',
+  'demo-commit': (strict) => (strict ? 'error' : 'warning'),
+  'demo-commit-unchecked': () => 'warning',
+};
 
 /** The `.json` files of a folder from the root, sorted, as paths with forward slashes. */
 const jsonIn = (root, folder) =>
@@ -427,7 +459,7 @@ export async function checkRepo({
       for (const issue of proofAndLabelIssues(value, context))
         add(strict ? 'error' : 'warning', file, id, issue);
       for (const issue of demoIssues(value, commitState))
-        add(strict && issue.code === 'demo-commit' ? 'error' : 'warning', file, id, issue);
+        add(DEMO_LEVELS[issue.code](strict), file, id, issue);
     }
 
     const ledgerPath = ledgerFile(id);
@@ -450,6 +482,21 @@ export async function checkRepo({
     }
     if (state === 'approved')
       for (const issue of approvalIssues(value, ledger)) add('error', file, id, issue);
+  }
+
+  // a ledger nobody reads: its section was renamed or removed, and its results with it
+  const sectionIds = new Set(entries.map((entry) => entry.id));
+  for (const file of jsonIn(root, PATHS.results)) {
+    const id = file.slice(PATHS.results.length + 1, -'.json'.length);
+    if (sectionIds.has(id)) continue;
+    add('error', file, null, {
+      path: '(file)',
+      code: 'ledger-orphan',
+      text: `there is no section "${id}" under ${PATHS.sections}; a ledger belongs to a section file of the same name.`,
+    });
+    const loaded = read(file);
+    if (loaded !== undefined)
+      for (const issue of validateLedger(loaded)) addIssue(file, null, issue);
   }
 
   for (const id of ready)

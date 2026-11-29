@@ -108,7 +108,9 @@ Removing a step: delete it and add its id to `retired`. Rewording a step keeps i
 
 ### Demo projects
 
-A step that needs a demo project names it in `needs` (`{ "demo": "Demo tower" }`), and the section says once, in `demos`, which commit introduced that demo: `"demos": { "Demo tower": "a2a59e64a" }`. The page prints the build beside the demo. On a build that does not hold that commit the step waits ("Waits for a later build") and takes no answer, so a demo that is not there yet is never recorded as a failure of the step. A demo without an entry in `demos` is taken as present. The check asks git for each commit named there: one git does not have is an error from `ready` and a warning on a draft, since its steps would wait on every build. Where git cannot say (a shallow clone, as on CI) the commits are skipped with one warning.
+A step that needs a demo project names it in `needs` (`{ "demo": "Demo tower" }`), and the section says once, in `demos`, which commit introduced that demo: `"demos": { "Demo tower": "a2a59e64a" }`. The page prints the build beside the demo. On a build that does not hold that commit the step waits ("Waits for a later build") and takes no answer, so a demo that is not there yet is never recorded as a failure of the step. Every demo a step needs has an entry in `demos`; a need without one is an error in every state. The check asks git whether each commit named there is in the history of the build (that git has the commit somewhere is not enough: a commit of another branch, or one that was rebased away, makes its steps wait on every build). A commit the build does not hold is an error from `ready` and a warning on a draft; so name the commit as it is on `main`, and after a rebase name the new one. Where git cannot say (a shallow clone, as on CI) the commits are skipped with one warning.
+
+A ledger file under `results/` without a section file of the same name is an error: rename or remove both together.
 
 ### Labels
 

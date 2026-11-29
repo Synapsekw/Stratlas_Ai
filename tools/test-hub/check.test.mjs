@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
 import {
   approvalIssues,
@@ -18,7 +18,10 @@ const here = dirname(fileURLToPath(import.meta.url));
 const fixtures = join(here, '__fixtures__');
 const fixture = (name) => JSON.parse(readFileSync(join(fixtures, `${name}.json`), 'utf8'));
 const clone = (value) => structuredClone(value);
-const base = fixture('check-section');
+// The fixture needs one demo project; the section says which commit brought it.
+const base = { ...fixture('check-section'), demos: { 'Two rooms': 'a2a59e64a' } };
+/** Git as the checks see it unless a test brings its own: every commit is in the build. */
+const inBuild = () => 'known';
 const baseLedger = fixture('check-ledger');
 
 // A small repository: one e2e spec, one unit test file, a label catalogue. Each check gets its
@@ -52,7 +55,7 @@ function layout(sections, ledgers = {}, extra = {}) {
 }
 async function check(sections, ledgers, options = {}, extra = {}) {
   layout(sections, ledgers, extra);
-  return checkRepo({ root, ...options });
+  return checkRepo({ root, commitState: inBuild, ...options });
 }
 /** `level path code` per finding, sorted, so a list reads as a table. */
 const lines = (result) => result.findings.map((f) => `${f.level} ${f.path} ${f.code}`).sort();
@@ -64,6 +67,14 @@ const changed = (change) => {
   return section;
 };
 const step = (section, id) => section.groups.flatMap((g) => g.steps).find((s) => s.id === id);
+/** A section without any demo project: nothing in it is asked of git (the command's tests). */
+const noDemos = (section) => {
+  const out = clone(section);
+  delete out.demos;
+  for (const s of out.groups.flatMap((g) => g.steps))
+    s.needs = s.needs.filter((need) => !Object.hasOwn(need, 'demo'));
+  return out;
+};
 /** Another sound section that shares nothing with the fixture. */
 const other = (state = 'approved') => {
   const section = changed((s) => Object.assign(s, { id: 'other-rooms', prefix: 'or', order: 92 }));
@@ -498,10 +509,11 @@ describe('the hand-over gate', () => {
 describe('the commits in demos', () => {
   const HELD = 'a2a59e64a';
   const GONE = 'b3b59e64b';
+  const SIDE = 'c4c59e64c';
   const withDemos = (state, demos) =>
     changed((s) => {
       s.state = state;
-      s.demos = demos;
+      s.demos = { ...base.demos, ...demos };
     });
   const stateOf = (states) => {
     const asked = [];
@@ -513,19 +525,19 @@ describe('the commits in demos', () => {
     return commitState;
   };
 
-  it('passes when git holds every commit a section names', async () => {
+  it('passes when the build holds every commit a section names', async () => {
     const commitState = stateOf({ [HELD]: 'known' });
-    const result = await check([withDemos('ready', { 'Two rooms': HELD })], {}, { commitState });
+    const result = await check([withDemos('ready', {})], {}, { commitState });
     expect(result.findings).toEqual([]);
     expect(commitState.asked).toEqual([HELD]);
   });
 
   it('reports a commit git does not have: an error from ready, a warning on a draft', async () => {
     const commitState = stateOf({ [HELD]: 'known' });
-    const demos = { 'Two rooms': HELD, 'Demo shaft': GONE };
+    const demos = { 'Demo shaft': GONE };
     const ready = await check([withDemos('ready', demos)], {}, { commitState });
     expect(lines(ready)).toEqual(['error demos.Demo shaft demo-commit']);
-    expect(ready.findings[0].message).toContain(GONE);
+    expect(ready.findings[0].message).toContain(`git has no commit ${GONE}`);
     expect(ready.findings[0].message).toContain('wait on every build');
 
     const approved = await check(
@@ -545,15 +557,22 @@ describe('the commits in demos', () => {
     expect(lines(gated)).toEqual(['error demos.Demo shaft demo-commit']);
   });
 
+  it('reports a commit that is in git and not in this build: existing is not enough', async () => {
+    const commitState = stateOf({ [HELD]: 'known', [SIDE]: 'elsewhere' });
+    const ready = await check([withDemos('ready', { 'Demo shaft': SIDE })], {}, { commitState });
+    expect(lines(ready)).toEqual(['error demos.Demo shaft demo-commit']);
+    expect(ready.findings[0].message).toContain(`${SIDE} is not in the history of this build`);
+    const draft = await check([withDemos('building', { 'Demo shaft': SIDE })], {}, { commitState });
+    expect(lines(draft)).toEqual(['warning demos.Demo shaft demo-commit']);
+  });
+
   it('skips the commits with one warning where git cannot say, as in a shallow clone', async () => {
     const commitState = stateOf({ [HELD]: 'known', [GONE]: 'unknown', c5ae248bb: 'unknown' });
-    const demos = { 'Two rooms': HELD, 'Demo shaft': GONE, 'Demo tank': 'c5ae248bb' };
+    const demos = { 'Demo shaft': GONE, 'Demo tank': 'c5ae248bb' };
     const result = await check(
       [withDemos('approved', demos)],
       { 'check-rooms': baseLedger },
-      {
-        commitState,
-      },
+      { commitState },
     );
     expect(lines(result)).toEqual(['warning demos demo-commit-unchecked']);
     expect(result.findings[0].message).toMatch(/shallow/);
@@ -561,33 +580,120 @@ describe('the commits in demos', () => {
     expect(result.errors).toEqual([]);
   });
 
+  it('reports a demo a step needs that the section does not name in demos, in every state', async () => {
+    const commitState = stateOf({ [HELD]: 'known' });
+    const unnamed = (state) =>
+      changed((s) => {
+        s.state = state;
+        delete s.demos;
+      });
+    for (const state of ['building', 'ready'])
+      expect(lines(await check([unnamed(state)], {}, { commitState }))).toEqual([
+        'error groups[2].steps[0].needs[0].demo demo-unknown',
+      ]);
+    const [finding] = (await check([unnamed('ready')], {}, { commitState })).findings;
+    expect(finding.step).toBe('ck-view-room');
+    expect(finding.message).toContain('"Two rooms"');
+    // a key under another name does not count
+    const misspelt = changed((s) => (s.demos = { 'Two Rooms': HELD }));
+    expect(lines(await check([misspelt], {}, { commitState }))).toEqual([
+      'error groups[2].steps[0].needs[0].demo demo-unknown',
+    ]);
+  });
+
   it('asks nothing of git for a section without demos, and nothing for an archived one', async () => {
     const commitState = stateOf({});
     const archived = withDemos('archived', { 'Two rooms': GONE });
     archived.note = 'docs/sessions/2026-11-01-a-note.md';
-    const result = await check([base], {}, { commitState });
-    expect(result.findings).toEqual([]);
+    expect((await check([noDemos(base)], {}, { commitState })).findings).toEqual([]);
     expect((await check([archived], {}, { commitState })).findings).toEqual([]);
+    const unnamed = { ...archived };
+    delete unnamed.demos;
+    expect((await check([unnamed], {}, { commitState })).findings).toEqual([]);
     expect(commitState.asked).toEqual([]);
   });
 
-  it('asks the checkout: a commit it holds, one it does not, and a folder that is no checkout', () => {
-    const git = (...args) =>
-      execFileSync('git', ['-C', repoRoot, ...args], { encoding: 'utf8' }).trim();
-    const ask = commitStateOf(repoRoot);
-    expect(ask(git('rev-parse', '--short', 'HEAD'))).toBe('known');
+  it('asks a checkout whether the build holds the commit, also in a shallow clone', () => {
+    const repo = join(root, 'demo-git');
+    mkdirSync(repo, { recursive: true });
+    const gitIn =
+      (folder) =>
+      (...args) =>
+        execFileSync('git', ['-C', folder, ...args], {
+          encoding: 'utf8',
+          windowsHide: true,
+        }).trim();
+    const git = gitIn(repo);
+    git('init', '-q', '-b', 'main');
+    const commit = (name) => {
+      writeFileSync(join(repo, 'file.txt'), name);
+      git('add', 'file.txt');
+      git('-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-q', '-m', name);
+      return git('rev-parse', '--short=9', 'HEAD');
+    };
+    const one = commit('one');
+    git('checkout', '-q', '-b', 'side');
+    const side = commit('side');
+    git('checkout', '-q', 'main');
+    const two = commit('two');
+
+    const ask = commitStateOf(repo);
+    expect(ask(one)).toBe('known');
+    expect(ask(two)).toBe('known');
+    // in git, on another branch: the build does not hold it
+    expect(ask(side)).toBe('elsewhere');
     // a tree is in git, and is no commit
-    const tree = git('rev-parse', 'HEAD^{tree}');
-    const shallow = git('rev-parse', '--is-shallow-repository') === 'true';
-    expect(ask(tree)).toBe(shallow ? 'unknown' : 'missing');
-    expect(ask('0123456789abcdef0123456789abcdef01234567')).toBe(shallow ? 'unknown' : 'missing');
+    expect(ask(git('rev-parse', 'HEAD^{tree}'))).toBe('missing');
+    expect(ask('0123456789abcdef0123456789abcdef01234567')).toBe('missing');
     // (the temporary folder may itself lie inside somebody's checkout, so take one that is not there)
-    expect(commitStateOf(join(root, 'no-such-folder'))('a2a59e64a')).toBe('unknown');
+    expect(commitStateOf(join(root, 'no-such-folder'))(one)).toBe('unknown');
+
+    // a shallow clone holds the last commit only: what it lacks is not judged
+    const shallow = join(root, 'demo-git-shallow');
+    execFileSync('git', ['clone', '-q', '--depth', '1', pathToFileURL(repo).href, shallow], {
+      encoding: 'utf8',
+      windowsHide: true,
+    });
+    expect(gitIn(shallow)('rev-parse', '--is-shallow-repository')).toBe('true');
+    const askShallow = commitStateOf(shallow);
+    expect(askShallow(two)).toBe('known');
+    expect(askShallow(one)).toBe('unknown');
+    expect(askShallow(side)).toBe('unknown');
+  }, 60_000);
+
+  it('holds the commits the real sections name, and every one of them names its demos', async () => {
+    const result = await checkRepo();
+    const codes = result.findings.map((f) => f.code);
+    expect(codes).not.toContain('demo-commit');
+    expect(codes).not.toContain('demo-unknown');
+    const shallow =
+      execFileSync('git', ['-C', repoRoot, 'rev-parse', '--is-shallow-repository'], {
+        encoding: 'utf8',
+      }).trim() === 'true';
+    // where the history is whole every commit was really asked; a shallow clone says it skipped
+    const named = result.sections.length > 0;
+    expect(named).toBe(true);
+    expect(codes.includes('demo-commit-unchecked')).toBe(shallow);
+  });
+});
+
+describe('a ledger without a section', () => {
+  it('is reported, with the issues of its own shape', async () => {
+    const result = await check([base], { 'check-rooms': baseLedger, 'gone-rooms': otherLedger() });
+    expect(lines(result)).toEqual(['error (file) ledger-orphan']);
+    expect(result.findings[0].file).toBe('docs/testing/results/gone-rooms.json');
+    expect(result.findings[0].message).toContain('no section "gone-rooms"');
+
+    const broken = { ...otherLedger(), fixes: 'none' };
+    const both = await check([base], { 'gone-rooms': broken });
+    expect(lines(both)).toEqual(['error (file) ledger-orphan', 'error fixes type']);
+    expect(report(both).some((line) => line.includes('results/gone-rooms.json'))).toBe(true);
   });
 
-  it('holds the commits the real sections name, where the history is whole', async () => {
-    const result = await checkRepo();
-    expect(result.findings.filter((f) => f.code === 'demo-commit')).toEqual([]);
+  it('is not said of the ledger of an archived section', async () => {
+    const archived = { ...other('archived'), note: 'docs/a.md' };
+    const result = await check([base, archived], { 'other-rooms': otherLedger() });
+    expect(result.findings).toEqual([]);
   });
 });
 
@@ -635,11 +741,14 @@ describe('the command', () => {
   };
 
   it('exits 0 with warnings, 1 with an error, and 1 at the gate for a draft that is not ready', () => {
+    // (the command asks the real git, and this folder is no checkout of the fixture's commits)
     layout([
-      changed((s) => {
-        s.state = 'building';
-        step(s, 'ck-import-one').proof[0].test = 'a test that was renamed';
-      }),
+      noDemos(
+        changed((s) => {
+          s.state = 'building';
+          step(s, 'ck-import-one').proof[0].test = 'a test that was renamed';
+        }),
+      ),
     ]);
     const plain = run();
     expect(plain.status).toBe(0);
@@ -655,7 +764,7 @@ describe('the command', () => {
   });
 
   it('exits 0 at the gate for a draft that is ready', () => {
-    layout([changed((s) => (s.state = 'building'))]);
+    layout([noDemos(changed((s) => (s.state = 'building')))]);
     const gated = run('--ready', 'check-rooms');
     expect(gated.out).toContain('1 section(s): 0 error(s), 0 warning(s).');
     expect(gated.status).toBe(0);
