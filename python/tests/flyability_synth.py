@@ -20,8 +20,14 @@ video starts one second after boot (`time_sync.video_offset`), so the snapshots 
 lie 29, 39 and 49 s into it, the last one in the second file. `video_size` and `video_rate` make
 the main camera's picture larger, for a test that has to watch a copy being made.
 
-Runs as a script too (`python flyability_synth.py <root> [--generation 2024|2025] [--points N] [--videos]`) and
-prints a small JSON summary of the ids; it imports only the standard library and numpy.
+A second room: `seed` fixes every id and which points are sampled, and `name` and `description`
+name the inspection, so another seed and name written to a folder beside the first give a second
+room of the same export layout (a folder of two exports). The clock is fixed: every date in the
+export is a constant, none is read from the computer, so the same arguments write the same bytes.
+
+Runs as a script too (`python flyability_synth.py <root> [--generation 2024|2025] [--points N] [--videos]
+[--seed N] [--name TEXT] [--description TEXT]`) and prints a small JSON summary of the ids; it
+imports only the standard library and numpy.
 """
 
 from __future__ import annotations
@@ -51,6 +57,9 @@ GAP_Y = (2.5, 3.5)
 GAP_Z = (1.5, 2.5)
 LEVER_ARM = np.array([0.2986, 0.0077, -0.0202])  # camera in the body frame (m)
 EMAIL = "operator@example.invalid"
+ROOM_NAME = "Synthetic room"
+ROOM_DESCRIPTION = "box room"
+SEED = 20261031
 LAUNCH_LAT = 12.3456789
 LAUNCH_LON = 45.6789012
 
@@ -307,12 +316,14 @@ def make_export(
     merged: bool = True,
     transform: list[float] | None = YAW_20_SHIFT,
     points: int = 400,
-    seed: int = 20261031,
+    seed: int = SEED,
     videos: bool = False,
     video_size: str = "160x90",
     video_rate: int = 5,
+    name: str = ROOM_NAME,
+    description: str = ROOM_DESCRIPTION,
 ) -> SynthExport:
-    """``seed`` fixes every id: another seed gives another inspection of the same name."""
+    """``seed`` fixes every id: another seed gives another inspection, named ``name``."""
     rng = random.Random(seed)
     np_rng = np.random.default_rng(seed)
 
@@ -351,8 +362,8 @@ def make_export(
         root / "inspections" / inspection_id / "inspection.json",
         {
             "id": inspection_id,
-            "name": "Synthetic room",
-            "description": "box room",
+            "name": name,
+            "description": description,
             "asset_id": asset_id,
             "tags": [],
             "path": None,
@@ -660,6 +671,10 @@ def main(argv: list[str] | None = None) -> None:
     # a larger picture or a higher rate makes the copies take long enough to be watched
     ap.add_argument("--video-size", default="160x90")
     ap.add_argument("--video-rate", type=int, default=5)
+    # a second room: another seed gives other ids and points, a name tells the two apart
+    ap.add_argument("--seed", type=int, default=SEED)
+    ap.add_argument("--name", default=ROOM_NAME)
+    ap.add_argument("--description", default=ROOM_DESCRIPTION)
     args = ap.parse_args(argv)
     syn = make_export(
         args.root,
@@ -668,6 +683,9 @@ def main(argv: list[str] | None = None) -> None:
         videos=args.videos,
         video_size=args.video_size,
         video_rate=args.video_rate,
+        seed=args.seed,
+        name=args.name,
+        description=args.description,
     )
     print(
         json.dumps(

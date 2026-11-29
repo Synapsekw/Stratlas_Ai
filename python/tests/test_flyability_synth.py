@@ -188,6 +188,54 @@ def test_main_entry_runs_standalone(tmp_path: Path) -> None:
     assert len(info["snapshot_ids"]) == 4
 
 
+def _tree(root: Path) -> dict[str, bytes]:
+    return {p.relative_to(root).as_posix(): p.read_bytes() for p in sorted(root.rglob("*")) if p.is_file()}
+
+
+def test_a_second_room_has_its_own_ids_and_name(tmp_path: Path) -> None:
+    """Two exports side by side, as a folder of exports: nothing of one names the other."""
+    a = make_export(tmp_path / "x" / "room-a")
+    b = make_export(tmp_path / "x" / "room-b", seed=20261129, name="Second room", description="the other one")
+    assert a.inspection_id != b.inspection_id
+    ids_a = {a.inspection_id, *a.flight_ids, *a.poi_ids, *a.snapshot_ids, a.lone_poi_id}
+    ids_b = {b.inspection_id, *b.flight_ids, *b.poi_ids, *b.snapshot_ids, b.lone_poi_id}
+    assert not ids_a & ids_b
+    insp = _json(b.root / "inspections" / b.inspection_id / "inspection.json")
+    assert (insp["name"], insp["description"]) == ("Second room", "the other one")
+    first = _json(a.root / "inspections" / a.inspection_id / "inspection.json")
+    assert (first["name"], first["description"]) == ("Synthetic room", "box room")
+    # the same layout: the same relative files once the ids are taken out of the names
+    shape = lambda root: sorted(len(p.relative_to(root).parts) for p in root.rglob("*") if p.is_file())  # noqa: E731
+    assert shape(a.root) == shape(b.root)
+    # the truth of each room is its own: the points differ, the room does not
+    assert set(a.wall) == set(a.snapshot_ids) and set(b.wall) == set(b.snapshot_ids)
+
+
+def test_the_clock_is_fixed(tmp_path: Path) -> None:
+    """The same arguments write the same bytes, whenever it runs: no date is read from the computer."""
+    one = _tree(make_export(tmp_path / "one", seed=7, name="Room").root)
+    two = _tree(make_export(tmp_path / "two", seed=7, name="Room").root)
+    assert one.keys() == two.keys()
+    assert [k for k in one if one[k] != two[k]] == []
+    other = _tree(make_export(tmp_path / "three", seed=8, name="Room").root)
+    assert other.keys() != one.keys()
+
+
+def test_main_entry_takes_seed_and_name(tmp_path: Path) -> None:
+    script = Path(__file__).with_name("flyability_synth.py")
+    run = lambda *a: json.loads(  # noqa: E731
+        subprocess.run(
+            [sys.executable, "-I", str(script), *a], capture_output=True, text=True, check=True
+        ).stdout
+    )
+    plain = run(str(tmp_path / "a"))
+    named = run(str(tmp_path / "b"), "--seed", "20261129", "--name", "Second room", "--description", "south")
+    assert plain["inspection_id"] == make_export(tmp_path / "c").inspection_id
+    assert named["inspection_id"] != plain["inspection_id"]
+    insp = _json(tmp_path / "b" / "inspections" / named["inspection_id"] / "inspection.json")
+    assert (insp["name"], insp["description"]) == ("Second room", "south")
+
+
 def test_main_entry_takes_the_point_count(tmp_path: Path) -> None:
     """The e2e spec asks for a cloud dense enough that the camera rays meet it (as POINTS)."""
     script = Path(__file__).with_name("flyability_synth.py")
