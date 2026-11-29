@@ -1,5 +1,5 @@
 import { localToProject, toWgs84 } from '@aio/geo';
-import { isLocalCrs, spacesOf, type Issue, type Sighting, type Vec3 } from '@aio/schema';
+import { isLocalCrs, spacesOf, type Crs, type Issue, type Sighting, type Vec3 } from '@aio/schema';
 import {
   classInfo,
   drawnSighting,
@@ -39,6 +39,11 @@ export interface IssueFeatureProps {
   easting: number | null;
   northing: number | null;
   height: number | null;
+  /**
+   * The coordinate system of this feature's easting and northing, written only when its space
+   * has another one than the project (`project.crs` of the file).
+   */
+  crs?: string;
 }
 
 export interface IssueFeatureCollection {
@@ -144,27 +149,35 @@ export function geoJsonRefusal(ctx: ExportContext): string | null {
     : `Needs map coordinates. ${names.join(', ')} and ${last} have their own frames.`;
 }
 
+/** A coordinate system as the file names it. */
+const crsName = (crs: Crs): string => ('epsg' in crs ? `EPSG:${String(crs.epsg)}` : 'WKT');
+
 /**
  * RFC 7946 GeoJSON: one feature per sighting with a place on the ground or the model (map
  * drawings, mesh and point-cloud geometry), in WGS84 with ellipsoid-free heights in metres.
  * Throws with `geoJsonRefusal` for issues of a local frame, which have no latitude and longitude.
+ * Each issue is read against the frame of its space (`issueFrame`): its origin and coordinate
+ * system, which are the project's own for an issue outside the spaces.
  */
 export function issuesGeoJson(ctx: ExportContext): IssueFeatureCollection {
   const refusal = geoJsonRefusal(ctx);
   if (refusal !== null) throw new Error(refusal);
   const m = ctx.manifest;
-  const epsg = epsgOf(m);
-  const toLonLat =
-    epsg === null
-      ? null
-      : (p: Vec3): Position => {
-          const [e, n, h] = localToProject(p, m.origin);
-          const [lon, lat] = toWgs84([e, n, h], epsg);
-          return [round(lon, 9), round(lat, 9), round(h, 3)];
-        };
+  const projectCrs = crsName(m.crs);
   const features: IssueFeatureCollection['features'] = [];
   for (const issue of sortByCode(ctx.issues)) {
-    const props = baseProps(ctx, issue);
+    const frame = issueFrame(m, issue);
+    const epsg = epsgOf(frame);
+    const toLonLat =
+      epsg === null
+        ? null
+        : (p: Vec3): Position => {
+            const [e, n, h] = localToProject(p, frame.origin);
+            const [lon, lat] = toWgs84([e, n, h], epsg);
+            return [round(lon, 9), round(lat, 9), round(h, 3)];
+          };
+    const own = crsName(frame.crs);
+    const props = { ...baseProps(ctx, issue), ...(own === projectCrs ? {} : { crs: own }) };
     issue.sightings.forEach((s, i) => {
       // where the sighting is drawn: its layer's date shift (exports write the lined-up frame)
       const geometry = geometryOf(drawnSighting(s, ctx.shiftOf, epsg), toLonLat);
@@ -182,7 +195,7 @@ export function issuesGeoJson(ctx: ExportContext): IssueFeatureCollection {
     project: {
       id: m.id,
       name: m.name,
-      crs: 'epsg' in m.crs ? `EPSG:${String(m.crs.epsg)}` : 'WKT',
+      crs: projectCrs,
     },
     features,
   };
