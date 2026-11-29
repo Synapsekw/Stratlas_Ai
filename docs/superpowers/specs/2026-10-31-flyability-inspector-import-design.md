@@ -1,6 +1,6 @@
 # Confined-space drone inspections from Flyability Inspector exports
 
-Status: draft for founder review (31 Oct 2026). Confined-space inspection, part 1 of 2. Part 2 (QYSEA FIFISH ROV dives) gets its own design later.
+Status: phase 1 is built and on `origin/main` (1 and 9 Nov 2026). The section was finalized under the plan `docs/plans/2026-11-28-confined-space-finalize.md` (approved 29 Nov 2026), which also built three things this design placed later or promised: the flight videos, as smaller copies that a finding opens at its moment (decision F4; not yet projected on the cloud), the report grouped by space, and its 3D views cut from the point cloud. Still deferred: the rest of phase 2 (video on the cloud, a camera that follows the flight line), phase 3 (the asset reference) and phase 4 (drawings). Where this design and the app differ, the guide chapter `docs/guide/48-confined-space-inspections.md` and section 40 of `docs/architecture/data-conventions.md` say what the app does. First written as a draft for founder review (31 Oct 2026). Confined-space inspection, part 1 of 2. Part 2 (QYSEA FIFISH ROV dives) gets its own design later.
 
 ## Why
 
