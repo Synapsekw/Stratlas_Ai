@@ -36,7 +36,7 @@ Pick the top folder of the export: the one that holds `assets`, `flights`, `insp
 
 - **A folder inside an export** works too, for example `inspections` or the folder of one flight. {product} reads the export around it, and the picker says so: "Read the export in ...: the folder you picked is inside it."
 - **A folder that holds several exports** lists every export in it. Each becomes a space named after its own folder.
-- **Several folders in one drop** open one picker that lists them all. Two folders of the same export are imported once; the second is listed as skipped.
+- **Several folders in one drop** open one picker that lists them all. Two folders of the same export are listed once and imported once.
 - A folder with no export in it answers "No Flyability Inspector export found in this folder", with a hint that names the top folder by what it holds.
 
 While a large folder is read the picker says "Reading the export...".
@@ -62,7 +62,7 @@ Click **Import**.
 
 The import card shows "Converting, 40 %". Several spaces convert one after the other. An import takes minutes, not hours, because the videos are not part of it: they are prepared afterwards (see [Flight videos](#flight-videos)).
 
-If you close {product} while an import runs, the card reads "Stopped when the app closed. Resume it in Processing." Open **Processing** and resume it.
+If you close {product} while an import runs, open **Processing** afterwards: the import is listed as Interrupted. Resume it there. A room that was still waiting in line is not imported; import it again.
 
 A first import into a project leaves you in its one space, with no notice. In a project with more than one space, when the last import of the line ends:
 
