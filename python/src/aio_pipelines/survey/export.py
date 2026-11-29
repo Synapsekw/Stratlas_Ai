@@ -261,7 +261,7 @@ def local_space_of(project: Path, params: dict[str, Any]) -> str | None:
     """The name of the space with a local frame that the export's subject lies in; None when the
     subject has map coordinates. Measurements of several spaces, one of them local, are refused:
     one file holds one frame."""
-    from ..spaces import DEFAULT_SPACE_ID, is_local_frame, require_project_frame, space_name
+    from ..spaces import is_local_frame, require_project_frame, space_name, space_of_layer
 
     if not (project / "manifest.json").is_file():
         return None
@@ -276,7 +276,8 @@ def local_space_of(project: Path, params: dict[str, Any]) -> str | None:
         ids = params.get("measurements")
         if ids:
             ms = [m for m in ms if m.get("id") in set(ids)]
-        spaces = list(dict.fromkeys(str(m.get("space") or DEFAULT_SPACE_ID) for m in ms))
+        # one that names a space the project no longer lists is outside the spaces, in ``main``
+        spaces = list(dict.fromkeys(space_of_layer(m, manifest) for m in ms))
         local = [s for s in spaces if is_local_frame(manifest, {"space": s})]
         if not local:
             return None

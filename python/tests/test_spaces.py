@@ -16,6 +16,7 @@ from aio_pipelines.spaces import (
     one_frame,
     require_project_frame,
     space_name,
+    space_of_layer,
     unique_space_name,
 )
 
@@ -51,6 +52,16 @@ def test_a_layer_of_a_space_the_project_does_not_list_falls_back_to_the_project(
     layer = {"id": "a", "space": "gone"}
     m = manifest([layer], [TANK])
     assert layer_frame_origin(m, layer) == [500000.0, 2700000.0, 50.0]
+
+
+def test_a_layer_of_a_space_the_project_does_not_list_is_outside_the_spaces():
+    # as spaceOfLayer(l, m) in packages/schema/src/spaces.ts: read against the project it is in main
+    m = manifest([], [TANK])
+    assert space_of_layer({"id": "a", "space": "gone"}, m) == "main"
+    assert space_of_layer({"id": "a", "space": "tank"}, m) == "tank"
+    assert space_of_layer({"id": "a"}, m) == "main"
+    # alone it says what it names
+    assert space_of_layer({"id": "a", "space": "gone"}) == "gone"
 
 
 def test_a_project_without_an_origin_reads_against_zero():

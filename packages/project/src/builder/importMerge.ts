@@ -77,6 +77,11 @@ const sameFile = (a: Layer, b: Layer) =>
  *   (same comparison, stable: dates of one day stay in the order they had). Otherwise the order
  *   is left alone, as an import that adds no date leaves it.
  *
+ * Spaces:
+ * - A layer the import filed keeps the space it names (`layer.space`) only while `fresh` lists
+ *   that space. One deleted meanwhile is not brought back: the layer is filed without a space and
+ *   shows under "Outside the spaces". Layers `fresh` already has are left as they are.
+ *
  * The vertical datum is `mine`'s only when the import set one (it differs from `base`'s) and
  * `fresh` has none or still the one of `base`. A datum saved meanwhile stands: the import's files
  * were placed with the one it set, which its report shows.
@@ -152,6 +157,16 @@ export function mergeImport(
     if (!filed.has(l.id) || l.capture === undefined || hasDate(l.capture)) return;
     const next = { ...l };
     delete next.capture;
+    layers[i] = next;
+  });
+
+  // a layer filed here names its space only while the project still lists it: the space may have
+  // been deleted while the import ran, and the layer then lies outside the spaces
+  const listed = new Set((fresh.spaces ?? []).map((s) => s.id));
+  layers.forEach((l, i) => {
+    if (!filed.has(l.id) || l.space === undefined || listed.has(l.space)) return;
+    const next = { ...l };
+    delete next.space;
     layers[i] = next;
   });
 

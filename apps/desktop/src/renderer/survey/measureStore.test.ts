@@ -1128,6 +1128,20 @@ describe('measurements and the space on screen', () => {
     expect(measureStore.getState().file.measurements[0]?.space).toBe('s-a');
   });
 
+  it('a measurement of a space the project no longer lists is drawn outside the spaces', async () => {
+    const gone = { ...measurement('g1'), space: 's-gone' };
+    await loadFile([measurement('old'), inA(), gone]);
+    // the defect: with its space gone it was drawn in no space at all
+    setMeasureSpace('main', true);
+    expect(drawn()).toEqual(['old']);
+    setMeasureSpace('main', true, ['s-a', 's-b']);
+    expect(drawn()).toEqual(['old', 'g1']);
+    setMeasureSpace('s-a', true, ['s-a', 's-b']);
+    expect(drawn()).toEqual(['a1']);
+    // it is not written anew: the file keeps what it names
+    expect(measureStore.getState().file.measurements.at(-1)?.space).toBe('s-gone');
+  });
+
   it('the views draw only the measurements of the space on screen', async () => {
     await loadFile([measurement('old'), inA(), inB()]);
     // the defect (item 10): every space drew every measurement

@@ -370,3 +370,49 @@ describe('mergeImport', () => {
     expect(Object.keys(r.manifest)).toEqual(Object.keys(fresh));
   });
 });
+
+describe('a layer filed into a space', () => {
+  const space = (id: string) => ({
+    id,
+    name: id,
+    crs: { local: 'flyability' },
+    origin: [0, 0, 0] as [number, number, number],
+  });
+  const inSpace = (l: Layer, id: string): Layer => ({ ...l, space: id });
+
+  it('keeps the space while the project lists it', () => {
+    const base = manifest({ spaces: [space('s-a')] });
+    const mine = manifest({ spaces: [space('s-a')], layers: [inSpace(mesh('mesh-a'), 's-a')] });
+    const out = mergeImport(base, mine, base);
+    expect(out.manifest.layers.map((l) => [l.id, l.space])).toEqual([['mesh-a', 's-a']]);
+    expect(parseManifest(out.manifest).ok).toBe(true);
+  });
+
+  it('names no space once the project no longer lists it: the layer is outside, not lost', () => {
+    // the space on screen was deleted while the import ran
+    const base = manifest({ spaces: [space('s-a'), space('s-b')] });
+    const mine = manifest({
+      spaces: [space('s-a'), space('s-b')],
+      layers: [inSpace(mesh('mesh-a'), 's-b'), inSpace(photos(['p1']), 's-b')],
+    });
+    const fresh = manifest({ spaces: [space('s-a')] });
+    const out = mergeImport(base, mine, fresh);
+    expect(out.manifest.layers.map((l) => [l.id, l.space])).toEqual([
+      ['mesh-a', undefined],
+      ['photos', undefined],
+    ]);
+    expect(out.manifest.layers.every((l) => !('space' in l))).toBe(true);
+    expect(out.manifest.spaces?.map((s) => s.id)).toEqual(['s-a']);
+  });
+
+  it('leaves the layers the project already had as they are', () => {
+    const had = inSpace(mesh('mesh-old'), 's-gone');
+    const base = manifest({ layers: [had] });
+    const mine = manifest({ layers: [had, mesh('mesh-a')] });
+    const out = mergeImport(base, mine, base);
+    expect(out.manifest.layers.map((l) => [l.id, l.space])).toEqual([
+      ['mesh-old', 's-gone'],
+      ['mesh-a', undefined],
+    ]);
+  });
+});

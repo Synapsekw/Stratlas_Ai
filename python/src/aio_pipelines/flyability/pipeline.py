@@ -53,7 +53,7 @@ from ..runtime import (
     now_iso,
     safe_project_path,
 )
-from ..spaces import space_names, unique_space_name
+from ..spaces import space_names, space_of_layer, unique_space_name
 from .ids import ID_MAX, cap_id
 
 NAME = "flyability.import"
@@ -926,7 +926,7 @@ class FlyabilityImport:
                 counts["kept_missing"] = sum(1 for i in issues if i["id"] not in fresh and _ours(i, mine))
                 # what this import brought and left out, kept on each space with its description
                 layer_space = {
-                    layer.get("id"): str(layer.get("space") or MAIN_SPACE)
+                    layer.get("id"): space_of_layer(layer, manifest)
                     for layer in manifest["layers"]
                     if isinstance(layer, dict)
                 }

@@ -3,6 +3,7 @@
  * Whether a section belongs in the project at all is its tool set's (`tools/toolSets.ts`). Small
  * on purpose, so the panel's tabs and the palette can read it without the benches.
  */
+import { spaceOfLayer } from '@aio/schema';
 import { canCompare, useWorkspace } from '@aio/workspace';
 import { useMemo } from 'react';
 import { useIsRoad } from '../../road/useRoadMap';
@@ -39,7 +40,7 @@ export function usePanelData(): PanelData {
   // any flight line in the active space, whatever the project type
   const flightlines = useWorkspace((s) =>
     (s.project?.manifest.layers ?? []).some(
-      (l) => l.kind === 'flightline' && (l.space ?? 'main') === spaceId,
+      (l) => l.kind === 'flightline' && spaceOfLayer(l, s.project?.manifest) === spaceId,
     ),
   );
   return useMemo(

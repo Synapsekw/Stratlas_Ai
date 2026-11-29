@@ -18,6 +18,7 @@ import {
   spaceForNewLayer,
   spaceFrame,
   spaceOfIssue,
+  spaceOfLayer,
   spaceOfMeasurement,
   spacesOf,
   uniqueSpaceName,
@@ -133,6 +134,35 @@ describe('spaces', () => {
     // a project that lists no space is main alone, whatever it holds
     const plain = ProjectManifest.parse(baseManifest);
     expect(spacesOf(plain, true).map((s) => s.id)).toEqual(['main']);
+  });
+
+  test('a layer or a measurement that names a space the project no longer lists is outside', () => {
+    // s-gone was deleted while an import that filed `lg` into it was on its way
+    const m = ProjectManifest.parse({
+      ...withSpaces,
+      layers: [...withSpaces.layers, photos('lg', 's-gone')],
+    });
+    const lost = m.layers.find((l) => l.id === 'lg');
+    if (!lost) throw new Error('no layer');
+    // read against the project it is outside the spaces; alone it still says what it names
+    expect(spaceOfLayer(lost, m)).toBe(DEFAULT_SPACE_ID);
+    expect(spaceOfLayer(lost)).toBe('s-gone');
+    // so it shows somewhere: "Outside the spaces" is listed, last, and holds it
+    expect(spacesOf(m).map((s) => s.id)).toEqual(['s-a', 's-b', DEFAULT_SPACE_ID]);
+    expect(layersOfSpace(m, DEFAULT_SPACE_ID).map((l) => l.id)).toEqual(['lg']);
+    expect(layersOfSpace(m, 's-a').map((l) => l.id)).toEqual(['la']);
+    expect(defaultSpaceId(m)).toBe('s-a');
+    // its frame was the project's all along
+    expect(layerFrame(m, lost)).toEqual({ crs: m.crs, origin: m.origin });
+    // a finding seen on it is outside too
+    expect(spaceOfIssue(m, Issue.parse(issueOn('lg')))).toBe(DEFAULT_SPACE_ID);
+    // a measurement: one of a listed space stays, one of a space that is gone is outside
+    const listed = ProjectManifest.parse(withSpaces);
+    expect(spaceOfMeasurement({ space: 's-a' }, listed)).toBe('s-a');
+    expect(spaceOfMeasurement({ space: 's-gone' }, listed)).toBe(DEFAULT_SPACE_ID);
+    expect(spaceOfMeasurement({ space: 's-gone' })).toBe('s-gone');
+    expect(holdsOutside(listed, { measurements: [{ space: 's-a' }] })).toBe(false);
+    expect(holdsOutside(listed, { measurements: [{ space: 's-gone' }] })).toBe(true);
   });
 
   test('an issue whose layer is gone keeps its space', () => {

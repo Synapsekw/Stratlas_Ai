@@ -17,9 +17,15 @@ DEFAULT_SPACE_ID = "main"
 SPACE_NAME_MAX = 200
 
 
-def space_of_layer(layer: dict[str, Any]) -> str:
-    """The space a layer is in (``main`` when it names none)."""
-    return str(layer.get("space") or DEFAULT_SPACE_ID)
+def space_of_layer(layer: dict[str, Any], manifest: dict[str, Any] | None = None) -> str:
+    """The space a layer is in (``main`` when it names none). Read against the project
+    (``manifest``), a layer that names a space the project no longer lists is in ``main`` too,
+    outside the spaces, as its frame is the project's (``spaceOfLayer(l, m)`` in the schema). A
+    saved measurement is read the same way (``{"space": ...}``)."""
+    sid = str(layer.get("space") or DEFAULT_SPACE_ID)
+    if manifest is None or sid == DEFAULT_SPACE_ID:
+        return sid
+    return sid if _listed_space(manifest, sid) is not None else DEFAULT_SPACE_ID
 
 
 def _listed_space(manifest: dict[str, Any], sid: str) -> dict[str, Any] | None:

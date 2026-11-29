@@ -1,6 +1,7 @@
 import {
   CHANGE_DIR,
   DEFAULT_SPACE_ID,
+  spaceOfLayer,
   MEASUREMENTS_FILE,
   PHOTO_DIR,
   SURFACES_DIR,
@@ -622,7 +623,7 @@ export async function planRemovalDetailed(
     const r = asRecord(issue);
     for (const s of asArray(r?.sightings)) {
       const layer = byId.get(str(asRecord(s)?.layer) ?? '');
-      if (layer) return layer.space ?? DEFAULT_SPACE_ID;
+      if (layer) return spaceOfLayer(layer, m);
     }
     const kept = str(r?.space);
     return kept !== undefined && (m.spaces ?? []).some((s) => s.id === kept)

@@ -221,10 +221,14 @@ export function Datasets() {
       measureScoped
         ? {
             ...everyMeasureFile,
-            measurements: measurementsInSpace(everyMeasureFile.measurements, spaceId),
+            measurements: measurementsInSpace(
+              everyMeasureFile.measurements,
+              spaceId,
+              project.manifest,
+            ),
           }
         : everyMeasureFile,
-    [everyMeasureFile, measureScoped, spaceId],
+    [everyMeasureFile, measureScoped, spaceId, project],
   );
   const measureSettings = useMeasure((s) => s.settings);
   const measureTemplates = useMeasure((s) => s.templates);

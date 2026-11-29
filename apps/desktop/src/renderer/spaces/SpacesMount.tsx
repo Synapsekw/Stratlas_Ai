@@ -1,6 +1,6 @@
 import { installIssueOverlay } from '@aio/annotate';
 import type { EngineStage } from '@aio/engine';
-import { layersOfSpace } from '@aio/schema';
+import { layersOfSpace, spaceOfLayer } from '@aio/schema';
 import { useWorkspace, workspace } from '@aio/workspace';
 import { useEffect, useRef, useState } from 'react';
 import { useFlightlineDisplay } from '../flyability/flightlineDisplay';
@@ -107,7 +107,7 @@ export function SpacesMount({ stage }: { stage: EngineStage | null }): null {
     for (const l of m.layers) {
       if (cur.known.has(l.id)) continue;
       cur.known.add(l.id);
-      const sp = l.space ?? 'main';
+      const sp = spaceOfLayer(l, m);
       if (sp === cur.space) continue;
       // an empty list still counts: a new space with nothing saved hidden shows all on entry
       cur.memory[sp] = [...(cur.memory[sp] ?? []), ...(hiddenNow[l.id] ? [l.id] : [])];
@@ -132,11 +132,13 @@ export function SpacesMount({ stage }: { stage: EngineStage | null }): null {
   // The spaces are the ones the crumb lists: "Outside the spaces" counts as one when a finding or
   // a measurement is held there.
   const scoped = spaces.length > 1;
+  // the spaces the project lists: a measurement that names another one is outside the spaces
+  const listedKey = (manifest?.spaces ?? []).map((s) => s.id).join('\n');
   useEffect(() => {
     if (projectId === null) return;
     installIssueOverlay.showSpace(scoped ? spaceId : null);
-    setMeasureSpace(spaceId, scoped);
-  }, [projectId, spaceId, scoped]);
+    setMeasureSpace(spaceId, scoped, listedKey === '' ? [] : listedKey.split('\n'));
+  }, [projectId, spaceId, scoped, listedKey]);
   useEffect(
     () => () => {
       installIssueOverlay.showSpace(null);
@@ -181,14 +183,14 @@ export function SpacesMount({ stage }: { stage: EngineStage | null }): null {
   );
   // the active space's flight lines and whether each is switched off: the draw ignores the rest
   const lineKey = (manifest?.layers ?? [])
-    .filter((l) => l.kind === 'flightline' && (l.space ?? 'main') === spaceId)
+    .filter((l) => l.kind === 'flightline' && spaceOfLayer(l, manifest) === spaceId)
     .map((l) => `${l.id}:${hidden[l.id] ? 0 : 1}`)
     .join('|');
   useEffect(() => {
     const v = view.current;
     if (!v || !manifest || projectId === null) return;
     const layers = manifest.layers.filter(
-      (l): l is FlightlineLayer => l.kind === 'flightline' && (l.space ?? 'main') === spaceId,
+      (l): l is FlightlineLayer => l.kind === 'flightline' && spaceOfLayer(l, manifest) === spaceId,
     );
     const off = workspace.getState().hidden;
     const shown = linesToDraw(layers, off, display, activeId);

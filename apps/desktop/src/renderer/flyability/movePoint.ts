@@ -51,7 +51,10 @@ export function applyMovePoint(
   };
   if (!hit) return miss('no-hit');
   const layer = manifest.layers.find((l) => l.id === hit.layerId);
-  if (layer?.kind !== 'pointcloud' || spaceOfLayer(layer) !== spaceOfIssue(manifest, issue)) {
+  if (
+    layer?.kind !== 'pointcloud' ||
+    spaceOfLayer(layer, manifest) !== spaceOfIssue(manifest, issue)
+  ) {
     return miss('not-cloud');
   }
   const stored = unshiftLocal(hit.point, dateShiftOf(manifest, layer.id));

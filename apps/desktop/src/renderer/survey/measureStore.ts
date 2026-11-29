@@ -224,6 +224,11 @@ export interface MeasureState {
   /** The project has several spaces: only the measurements of `space` are drawn and selected. */
   spaceScoped: boolean;
   /**
+   * The spaces the project lists (`setMeasureSpace`), or null when nobody said: a measurement
+   * whose recorded space is not among them is outside the spaces, in `main`.
+   */
+  spacesListed: { spaces: readonly { id: string }[] } | null;
+  /**
    * The ids in `hiddenMeasurements` that are there only because their space is not on screen.
    * Never remembered, and no eye shows them: their rows are not in the tree either.
    */
@@ -305,6 +310,7 @@ const initial = (): Omit<MeasureState, 'snap' | 'autosave' | 'surface'> => ({
   hiddenMeasurements: [],
   space: null,
   spaceScoped: false,
+  spacesListed: null,
   offSpace: [],
   undoDeletes: [],
   reveal: null,
@@ -346,6 +352,7 @@ measureStore.subscribe((s, prev) => {
     s.file === prev.file &&
     s.space === prev.space &&
     s.spaceScoped === prev.spaceScoped &&
+    s.spacesListed === prev.spacesListed &&
     s.hiddenMeasurements === prev.hiddenMeasurements
   )
     return;
@@ -356,7 +363,9 @@ measureStore.subscribe((s, prev) => {
   const off =
     s.spaceScoped && s.space !== null
       ? s.file.measurements
-          .filter((m) => spaceOfMeasurement(m) !== s.space && !eye.has(m.id))
+          .filter(
+            (m) => spaceOfMeasurement(m, s.spacesListed ?? undefined) !== s.space && !eye.has(m.id),
+          )
           .map((m) => m.id)
       : [];
   const hidden = new Set(s.hiddenMeasurements);
@@ -1442,21 +1451,36 @@ export function addMeasurement(m: SurveyMeasurement): void {
 /**
  * The space on screen changed (`space`), or the project left the stage (null). `scoped`: the
  * project has several spaces, so only the measurements of `space` are drawn, and the ones of
- * another space leave the selection and the panel.
+ * another space leave the selection and the panel. `listed`: the ids of the spaces the project
+ * lists; a measurement that names another one is read as outside the spaces (`main`).
  */
-export function setMeasureSpace(space: string | null, scoped = false): void {
+export function setMeasureSpace(
+  space: string | null,
+  scoped = false,
+  listed: readonly string[] | null = null,
+): void {
   const s = get();
   const spaceScoped = scoped && space !== null;
-  if (s.space === space && s.spaceScoped === spaceScoped) return;
+  const was = s.spacesListed?.spaces.map((x) => x.id) ?? null;
+  const sameListed =
+    (listed === null) === (was === null) &&
+    (listed === null || (listed.length === was?.length && listed.every((id, i) => id === was[i])));
+  if (s.space === space && s.spaceScoped === spaceScoped && sameListed) return;
+  const spacesListed = sameListed
+    ? s.spacesListed
+    : listed === null
+      ? null
+      : { spaces: listed.map((id) => ({ id })) };
   const inside = (id: string): boolean => {
     const m = s.file.measurements.find((x) => x.id === id);
-    return !spaceScoped || !m || spaceOfMeasurement(m) === space;
+    return !spaceScoped || !m || spaceOfMeasurement(m, spacesListed ?? undefined) === space;
   };
   const selected = s.selected.filter(inside);
   const focus = s.focus !== null && inside(s.focus) ? s.focus : null;
   set({
     space,
     spaceScoped,
+    spacesListed,
     ...(selected.length === s.selected.length ? {} : { selected }),
     ...(focus === s.focus ? {} : { focus, editing: null }),
   });

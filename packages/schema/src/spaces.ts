@@ -22,7 +22,7 @@ export interface SpaceRecords {
  */
 export function holdsOutside(m: ProjectManifest, held: SpaceRecords): boolean {
   return (
-    (held.measurements ?? []).some((x) => spaceOfMeasurement(x) === DEFAULT_SPACE_ID) ||
+    (held.measurements ?? []).some((x) => spaceOfMeasurement(x, m) === DEFAULT_SPACE_ID) ||
     (held.issues ?? []).some((i) => spaceOfIssue(m, i) === DEFAULT_SPACE_ID)
   );
 }
@@ -30,7 +30,7 @@ export function holdsOutside(m: ProjectManifest, held: SpaceRecords): boolean {
 /**
  * The spaces of a project, in order: the listed ones, then the implicit `main` space (the
  * project's own `crs` and `origin`). `main` is left out when the project lists spaces, every
- * layer names one and nothing else is held outside them (`outside`, from `holdsOutside`: a
+ * layer names a listed one and nothing else is held outside them (`outside`, from `holdsOutside`: a
  * finding or a measurement in `main`; a caller that does not know the records leaves it out).
  * It comes last (29 Nov 2026) so it is never the space shown by default while a listed one
  * exists; a project that lists no space has `main` alone.
@@ -38,7 +38,9 @@ export function holdsOutside(m: ProjectManifest, held: SpaceRecords): boolean {
 export function spacesOf(m: ProjectManifest, outside = false): Space[] {
   const listed = (m.spaces ?? []).filter((s) => s.id !== DEFAULT_SPACE_ID);
   const implicit: Space = { id: DEFAULT_SPACE_ID, name: m.name, crs: m.crs, origin: m.origin };
-  if (listed.length > 0 && !outside && m.layers.every((l) => l.space !== undefined)) return listed;
+  // a layer that names a space the project no longer lists is outside too (`spaceOfLayer`)
+  const inside = (l: Pick<Layer, 'space'>) => listed.some((s) => s.id === l.space);
+  if (listed.length > 0 && !outside && m.layers.every(inside)) return listed;
   return [...listed, implicit];
 }
 
@@ -50,18 +52,37 @@ export function defaultSpaceId(m: ProjectManifest): string {
   return spacesOf(m)[0]?.id ?? DEFAULT_SPACE_ID;
 }
 
-/** The space a layer is in. */
-export function spaceOfLayer(l: Pick<Layer, 'space'>): string {
-  return l.space ?? DEFAULT_SPACE_ID;
+/** What a reading of a space needs of the project: the spaces it lists. */
+interface ListsSpaces {
+  spaces?: readonly { id: string }[] | undefined;
 }
 
-/** The layers of one space, in manifest order. */
-export function layersOfSpace(m: ProjectManifest, spaceId: string): Layer[] {
-  return m.layers.filter((l) => spaceOfLayer(l) === spaceId);
+/** The space `named` read against the project: itself while listed, else `main`. */
+function listedOrMain(named: string | undefined, m: ListsSpaces | undefined): string {
+  if (named === undefined || named === DEFAULT_SPACE_ID) return DEFAULT_SPACE_ID;
+  if (m === undefined) return named;
+  return (m.spaces ?? []).some((s) => s.id === named) ? named : DEFAULT_SPACE_ID;
 }
 
 /**
- * The space of an issue: that of the first sighting whose layer the project still has, else the
+ * The space a layer is in. Read against the project (`m`), a layer that names a space the project
+ * no longer lists is in `main`, outside the spaces, as its frame is the project's (`layerFrame`):
+ * it shows under "Outside the spaces" instead of in no space at all. That happens when a space is
+ * deleted while an import that files into it is on its way, and in a hand-edited or synced
+ * manifest. Without `m` the answer is the space the layer names. Python: `space_of_layer`.
+ */
+export function spaceOfLayer(l: Pick<Layer, 'space'>, m?: ListsSpaces): string {
+  return listedOrMain(l.space, m);
+}
+
+/** The layers of one space, in manifest order (`main`: also those naming an unlisted space). */
+export function layersOfSpace(m: ProjectManifest, spaceId: string): Layer[] {
+  return m.layers.filter((l) => spaceOfLayer(l, m) === spaceId);
+}
+
+/**
+ * The space of an issue: that of the first sighting whose layer the project still has (`main`
+ * when that layer names a space the project no longer lists), else the
  * space recorded on the issue (`Issue.space`) while the project lists it, else `main`. So a
  * finding stays in its space when the layer it was seen on is deleted.
  */
@@ -71,16 +92,24 @@ export function spaceOfIssue(
 ): string {
   for (const s of issue.sightings) {
     const layer = m.layers.find((l) => l.id === s.layer);
-    if (layer) return spaceOfLayer(layer);
+    if (layer) return spaceOfLayer(layer, m);
   }
   const kept = issue.space;
   if (kept !== undefined && (m.spaces ?? []).some((s) => s.id === kept)) return kept;
   return DEFAULT_SPACE_ID;
 }
 
-/** The space a saved measurement was made in: the one recorded on it, else `main`. */
-export function spaceOfMeasurement(measurement: { space?: string | undefined }): string {
-  return measurement.space ?? DEFAULT_SPACE_ID;
+/**
+ * The space a saved measurement was made in: the one recorded on it, else `main`. Read against
+ * the project (`m`), one whose recorded space the project no longer lists is in `main` as well,
+ * so it shows under "Outside the spaces" instead of in no space (deleting a space removes its
+ * measurements, so only a hand-edited or synced file holds one).
+ */
+export function spaceOfMeasurement(
+  measurement: { space?: string | undefined },
+  m?: ListsSpaces,
+): string {
+  return listedOrMain(measurement.space, m);
 }
 
 /**

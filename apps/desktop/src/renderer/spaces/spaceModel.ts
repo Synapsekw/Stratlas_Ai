@@ -125,12 +125,16 @@ export function scopedManifest(
   return { ...m, layers: layersOfSpace(m, spaceId) };
 }
 
-/** The saved measurements made in a space (one without a space is in `main`). */
+/**
+ * The saved measurements made in a space. One without a space is in `main`, and so is one whose
+ * recorded space the project (`m`) no longer lists.
+ */
 export function measurementsInSpace<T extends { space?: string | undefined }>(
   measurements: readonly T[],
   spaceId: string,
+  m?: Pick<ProjectManifest, 'spaces'>,
 ): T[] {
-  return measurements.filter((x) => spaceOfMeasurement(x) === spaceId);
+  return measurements.filter((x) => spaceOfMeasurement(x, m) === spaceId);
 }
 
 /**
