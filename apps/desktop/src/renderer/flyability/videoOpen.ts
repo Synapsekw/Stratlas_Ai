@@ -8,12 +8,15 @@ import { switchSpace } from '../spaces/switchGuard';
 import { videoDock } from '../workspace/video/videoDockStore';
 import { clockAt, type VideoLayer } from './videoAt';
 
+/** How long the scene gets to draw before the docked tile is looked for. */
+const SEEN_AFTER_MS = 200;
+
 /**
  * Open a video layer at second `t` in the video player: the space of the video comes on screen
  * (through the one guard: with a tool open it stays, and a notice says why), the scene shows,
  * the clip becomes the one in the player, the clock moves to the moment and playback rests
- * there. A player the person closed comes back as it was; one popped out stays popped out. Says
- * whether it opened.
+ * there. A player the person closed comes back as it was; one popped out stays popped out; a
+ * docked one whose tile has no room pops out. Says whether it opened.
  */
 export function openVideoAt(layer: VideoLayer, t: number): boolean {
   const project = workspace.getState().project;
@@ -36,5 +39,14 @@ export function openVideoAt(layer: VideoLayer, t: number): boolean {
   ws.setTime(clockAt(layer, t));
   const dock = videoDock.getState();
   if (dock.byProject[project.id] === 'closed') dock.restore(project.id);
+  // In a narrow footage strip the docked tile gives way to its Pop out button, and with the
+  // strip hidden there is no tile at all: the video then opens popped out, so that Open in
+  // video always shows the video. Looked at once the scene has drawn.
+  setTimeout(() => {
+    if (workspace.getState().project?.id !== project.id) return;
+    if (videoDock.getState().byProject[project.id] === 'floating') return;
+    const tile = document.querySelector<HTMLElement>('[data-testid="video-tile"]');
+    if ((tile?.offsetParent ?? null) === null) videoDock.getState().popOut(project.id);
+  }, SEEN_AFTER_MS);
   return true;
 }

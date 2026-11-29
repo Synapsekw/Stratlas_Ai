@@ -320,13 +320,11 @@ test.describe('Flyability Inspector import', () => {
     expect(annotated).toBe(holds.snapshots);
     expect(total).toBe((original ?? 0) + (annotated ?? 0) + (thermal ?? 0));
     expect(thermal).toBeLessThanOrEqual(holds.snapshots);
-    // the flight videos: an import brings none yet, so none is listed among what arrives, no tick
-    // is offered, and the row says so in the words of the summary
-    expect(lines).toHaveLength(4);
-    await expect(win.getByTestId(`inspector-videos-${first.inspection_id}`)).toHaveCount(0);
-    await expect(win.getByTestId(`inspector-videos-not-brought-${first.inspection_id}`)).toHaveText(
-      /^Flight videos, [\d.]+ [KMGT]?B: imports do not bring videos yet\.$/,
-    );
+    // the flight videos: flight A's one video file is listed and offered with its size (it is
+    // empty in this export; flyability-videos.spec.ts imports real ones)
+    expect(lines).toHaveLength(5);
+    expect(lines[4]).toMatch(/^1 video: 1 main camera, 0 thermal, [\d.]+ [KMGT]?B$/);
+    await expect(win.getByTestId(`inspector-videos-${first.inspection_id}`)).toBeChecked();
     // a flight taken off takes its cloud and its flight line off the list
     const lastFlight = win.getByTestId(`inspector-flight-${first.flight_ids[1] ?? ''}`);
     await lastFlight.uncheck();
@@ -428,8 +426,14 @@ test.describe('Flyability Inspector import', () => {
         `${String(holds.lonePois)} points? of interest without a snapshot, counted for the whole export`,
       ),
     );
-    // no video was brought, and the summary says so in the picker's words
-    await expect(summary).toContainText('imports do not bring videos yet');
+    // the video the picker counted is listed; its file is empty, so its copy cannot be made, and
+    // the summary says that instead of promising it
+    await expect(summary.getByTestId('import-summary-row-videos').locator('td').first()).toHaveText(
+      '1',
+    );
+    await expect(summary.getByTestId('import-summary-videos-failed')).toHaveText(
+      'The copy of 1 video could not be made. The original stays in the export.',
+    );
     await win.keyboard.press('Escape');
     await expect(summary).toBeHidden();
     await card.getByTestId('import-arrived-close').click();
