@@ -102,6 +102,16 @@ jobs:
         working-directory: python
         run: uv sync --frozen
 
+      # The Demo chamber is filled by the real Inspector import, which converts its point clouds
+      # with PDAL (tools/demo/chamber-demo.mjs): conda-forge's, as in the pack and in ci.yml.
+      - name: PDAL for the Demo chamber (conda-forge, as in the pack)
+        working-directory: python
+        env:
+          QUADRION_CONDA_ROOT: ${{ runner.temp }}/conda
+        run: |
+          node ../tools/pipeline-pack/pdal.mjs --out "$RUNNER_TEMP/pdal" | tee "$RUNNER_TEMP/pdal.log"
+          grep -E '^(AIO_PDAL|AIO_UNTWINE)=' "$RUNNER_TEMP/pdal.log" >> "$GITHUB_ENV"
+
       - name: Build installers
         run: pnpm -F @aio/desktop ${{ runner.os == 'macOS' && 'dist:mac' || 'dist:win' }}
 
@@ -227,6 +237,16 @@ jobs:
         run: pnpm exec vitest run --retry=0 tools/compat/kill-write.test.mjs
 
       - run: pnpm -F @aio/desktop build
+
+      # The Demo chamber is filled by the real Inspector import, which converts its point clouds
+      # with PDAL (tools/demo/chamber-demo.mjs): conda-forge's, as in the pack and in ci.yml.
+      - name: PDAL for the Demo chamber (conda-forge, as in the pack)
+        working-directory: python
+        env:
+          QUADRION_CONDA_ROOT: ${{ runner.temp }}/conda
+        run: |
+          node ../tools/pipeline-pack/pdal.mjs --out "$RUNNER_TEMP/pdal" | tee "$RUNNER_TEMP/pdal.log"
+          grep -E '^(AIO_PDAL|AIO_UNTWINE)=' "$RUNNER_TEMP/pdal.log" >> "$GITHUB_ENV"
 
       - name: Demo projects for the soak
         run: pnpm demo:build --quick
