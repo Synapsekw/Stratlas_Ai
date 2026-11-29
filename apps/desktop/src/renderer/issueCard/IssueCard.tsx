@@ -13,12 +13,13 @@ import {
   severityColor,
   useAnnotateReadOnly,
 } from '@aio/annotate';
-import { issueLocation } from '@aio/project/export';
-import type { Issue } from '@aio/schema';
+import { issueFlight, issueFrame, issueLocalPlace, issueLocation } from '@aio/project/export';
+import { DEFAULT_SPACE_ID, spacesOf, type Issue } from '@aio/schema';
 import {
   crsLabel,
   formatDate,
   formatEastNorth,
+  formatLocal,
   Icon,
   SevChip,
   Switch,
@@ -32,6 +33,7 @@ import { LocationCheckRow } from '../flyability/LocationCheckRow';
 import { FieldsList } from '../inspect/FieldsForm';
 import { shell } from '../shell';
 import { setEvidenceEnabled, useEvidence } from './evidence';
+import { flightLine } from './flightLine';
 import { Mark } from './Marks';
 import {
   issueEvidence,
@@ -382,8 +384,16 @@ export function IssueCard({
       if (next) focusIssue(next);
     }
   };
-  // where its pin is drawn: the sighting's date shift added (line up dates)
-  const loc = issueLocation(m, issue, (layerId) => dateShiftOf(m, layerId));
+  // where its pin is drawn: the sighting's date shift added (line up dates). The place is read in
+  // the frame of the issue's own space: a grid position there, or plain metres in a local frame
+  // (which has no grid position and no latitude and longitude).
+  const shiftOf = (layerId: string) => dateShiftOf(m, layerId);
+  const frame = issueFrame(m, issue);
+  const loc = issueLocation(m, issue, shiftOf);
+  const local = issueLocalPlace(m, issue, shiftOf);
+  // the space is named once the project has more than one place an issue can be in
+  const inSpace = frame.space !== DEFAULT_SPACE_ID || spacesOf(m).length > 1;
+  const flight = flightLine(issueFlight(m, issue));
   const sevText =
     issue.severity === 'uncertain'
       ? facts.severityLabel
@@ -480,9 +490,25 @@ export function IssueCard({
               <dd>{facts.zone}</dd>
             </div>
           )}
+          {inSpace && (
+            <div
+              className="kv-row"
+              data-testid="issue-card-space"
+              title={frame.description || undefined}
+            >
+              <dt>{t('fly.space.menu')}</dt>
+              <dd>{frame.space === DEFAULT_SPACE_ID ? t('fly.space.main') : frame.name}</dd>
+            </div>
+          )}
+          {local && (
+            <div className="kv-row" data-testid="issue-card-place">
+              <dt>{t('fly.local.frameOf', { space: local.name })}</dt>
+              <dd className="mono">{formatLocal(local.xyz)}</dd>
+            </div>
+          )}
           {loc && (
-            <div className="kv-row">
-              <dt>{crsLabel(m.crs).split(' · ')[0]}</dt>
+            <div className="kv-row" data-testid="issue-card-place">
+              <dt>{crsLabel(frame.crs).split(' · ')[0]}</dt>
               <dd className="mono">
                 {formatEastNorth(loc.project[0], loc.project[1])}
                 {loc.project[2] !== null && (
@@ -517,6 +543,11 @@ export function IssueCard({
           <div className="ic-block">
             <h4>{t('fields.title')}</h4>
             <FieldsList fields={issue.fields} />
+          </div>
+        )}
+        {flight && (
+          <div className="ic-loc" data-testid="issue-card-flight">
+            <span>{flight}</span>
           </div>
         )}
         <LocationCheckRow issue={issue} />

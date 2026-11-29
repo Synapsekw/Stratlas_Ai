@@ -1,0 +1,109 @@
+// @vitest-environment jsdom
+/**
+ * The issue card of a finding in a space: it names the space, gives the place in the space's own
+ * frame (never a grid position or a latitude), says the flight and the capture time, and shows
+ * every picture of the finding, the thermal one with the others.
+ */
+import type * as Annotate from '@aio/annotate';
+import { t } from '@aio/ui';
+import { workspace } from '@aio/workspace';
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { sampleIssues, sampleManifest } from '../../../../../packages/project/src/export/fixtures';
+import {
+  spacesIssues,
+  spacesManifest,
+} from '../../../../../packages/project/src/export/spaceFixtures';
+import { IssueCard } from './IssueCard';
+import { clearIssueEditing } from './state';
+
+vi.mock('@aio/annotate', async (importOriginal) => ({
+  ...(await importOriginal<typeof Annotate>()),
+  IssueDetail: () => <div data-testid="issue-detail" />,
+  useAnnotateReadOnly: () => true,
+}));
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+let host: HTMLDivElement;
+let root: Root | undefined;
+beforeEach(() => {
+  host = document.createElement('div');
+  document.body.append(host);
+  Element.prototype.scrollTo = () => undefined;
+  // jsdom decodes no image: the pictures stay in their loading state
+  HTMLImageElement.prototype.decode = () => new Promise<void>(() => undefined);
+});
+afterEach(() => {
+  act(() => root?.unmount());
+  root = undefined;
+  host.remove();
+  workspace.setState({ project: null, issues: [] });
+  clearIssueEditing();
+});
+
+const show = (manifest: object, issues: readonly { id: string }[], issueId: string) => {
+  workspace.setState({
+    project: { id: 'p', root: '/p', manifest } as never,
+    issues: issues as never,
+  });
+  root = createRoot(host);
+  act(() => root?.render(<IssueCard issueId={issueId} place="issues" />));
+};
+const q = (testId: string) => host.querySelector(`[data-testid="${testId}"]`);
+
+describe('the card of a finding in a space', () => {
+  it('names the space, with what the inspection says about it', () => {
+    show(spacesManifest(), spacesIssues(), 'fly-1');
+    const space = q('issue-card-space');
+    expect(space?.querySelector('dt')?.textContent).toBe(t('fly.space.menu'));
+    expect(space?.querySelector('dd')?.textContent).toBe('Tank A');
+    expect(space?.getAttribute('title')).toBe('Annual inspection of the roof plates.');
+  });
+
+  it('gives the place in the local frame of the space, never a grid position', () => {
+    show(spacesManifest(), spacesIssues(), 'fly-2');
+    const place = q('issue-card-place');
+    expect(place?.querySelector('dt')?.textContent).toBe(
+      t('fly.local.frameOf', { space: 'Tank B' }),
+    );
+    // read against tank B's own origin, as its point cloud's coordinates
+    expect(place?.querySelector('dd')?.textContent).toBe('X 11.00  Y 23.00  Z 7.00');
+    expect(host.textContent).not.toMatch(/EPSG|UTM|\bE \d/);
+  });
+
+  it('says the flight and when the finding was taken', () => {
+    show(spacesManifest(), spacesIssues(), 'fly-1');
+    expect(q('issue-card-flight')?.textContent).toBe('Flight 1, 1 Nov 2026, 08:15:30 UTC');
+  });
+
+  it('has no flight line and no place for a finding without them', () => {
+    show(spacesManifest(), spacesIssues(), 'fly-3');
+    expect(q('issue-card-flight')).toBeNull();
+    expect(q('issue-card-place')).toBeNull();
+    expect(q('issue-card-space')?.querySelector('dd')?.textContent).toBe('Tank A');
+  });
+
+  it('shows the thermal picture with the original and the annotated one', () => {
+    show(spacesManifest(), spacesIssues(), 'fly-1');
+    const photos = [...host.querySelectorAll('.ic-ev .ic-photo')].map((b) =>
+      b.getAttribute('aria-label'),
+    );
+    expect(photos).toEqual(
+      ['snap-1', 'snap-1-annotated', 'snap-1-thermal'].map((photo) =>
+        t('card.openPhoto', { photo }),
+      ),
+    );
+  });
+});
+
+describe('the card of an issue in a project without spaces', () => {
+  it('has no space row and keeps its grid position', () => {
+    show(sampleManifest(), sampleIssues(), 'i-glass');
+    expect(q('issue-card-space')).toBeNull();
+    expect(q('issue-card-flight')).toBeNull();
+    const place = q('issue-card-place');
+    expect(place?.querySelector('dt')?.textContent).toBe('UTM 39N');
+    expect(place?.querySelector('dd')?.textContent).toMatch(/^E [\d\s.]+N [\d\s.]+EL 102\.00 m$/);
+  });
+});
