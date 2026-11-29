@@ -2,6 +2,7 @@
 import {
   fieldTables,
   formatFieldValue,
+  isThermalPhoto,
   noDashes,
   type CountRow,
   type ReportBranding,
@@ -206,6 +207,16 @@ export function pageGroups(m: ReportModel): { space: string | null; rows: Report
 }
 
 /**
+ * The space whose layers and frame the 3D view and the locator of an issue are drawn from: the
+ * issue's own (`main` is the whole project in a project without spaces), `null` for a row that
+ * names none. The project report prints its issue pages in register order, not space by space, so
+ * it asks per row where the register report walks `pageGroups`.
+ */
+export function viewSpace(r: ReportRow): string | null {
+  return r.space ?? null;
+}
+
+/**
  * The project as one space alone: that space's layers, in that space's frame. The 3D views of a
  * space are drawn from this, so a model or point cloud of another space never stands in them and
  * positions are read against the right origin. `null` gives the project as it is.
@@ -289,19 +300,9 @@ function importNotes(rows: readonly ReportRow[]): string {
   const notes: string[] = [];
   const unrated = rows.filter((r) => r.imported === true && r.severity === 'uncertain');
   const label = unrated[0]?.severityLabel;
-  if (label !== undefined)
-    notes.push(
-      unrated.length === 1
-        ? `1 finding is shown as ${label}: the inspection export gave it no rating.`
-        : `${String(unrated.length)} findings are shown as ${label}: the inspection export gave them no rating.`,
-    );
+  if (label !== undefined) notes.push(t('fly.report.unrated', { count: unrated.length, label }));
   const unplaced = rows.filter(noPoint).length;
-  if (unplaced > 0)
-    notes.push(
-      unplaced === 1
-        ? '1 finding has no point on the point cloud, so it has no position and no 3D view.'
-        : `${String(unplaced)} findings have no point on the point cloud, so they have no position and no 3D view.`,
-    );
+  if (unplaced > 0) notes.push(t('fly.report.unplaced', { count: unplaced }));
   return notes.map((n) => `<p class="small">${txt(n)}</p>`).join('');
 }
 
@@ -354,7 +355,16 @@ function positionText(r: ReportRow): string {
       space: r.local.name,
     });
   }
-  return r.coords || (noPoint(r) ? 'No point on the point cloud' : 'Not placed');
+  return r.coords || (noPoint(r) ? t('fly.report.noPoint') : 'Not placed');
+}
+
+/**
+ * The caption of an issue's photo: its name, or "Thermal" for the thermal picture of an imported
+ * finding, which the card captions the same.
+ */
+export function photoCaption(r: ReportRow): string {
+  if (!r.photo) return 'Photo';
+  return isThermalPhoto(r.photo.photo) ? t('fly.card.thermal') : `Photo ${r.photo.photo}`;
 }
 
 function issuePage(r: ReportRow, img: IssueImages | undefined, space: string | null): string {
@@ -376,14 +386,14 @@ function issuePage(r: ReportRow, img: IssueImages | undefined, space: string | n
   return `<section class="issue-page">
   <header class="ih"><span class="code">${esc(r.code)}</span><h3>${txt(r.title)}</h3>${chip(r.severityColor, r.severityLabel)}</header>${flight ? `<p class="small flight" style="margin:-2mm 0 3mm">${txt(flight)}</p>` : ''}
   <div class="figs">
-    ${fig(img?.photo, r.photo ? `Photo ${r.photo.photo}` : 'Photo', 'No photo')}
+    ${fig(img?.photo, photoCaption(r), 'No photo')}
     ${fig(
       img?.view,
       '3D view',
       r.position
         ? '3D view not available'
         : noPoint(r)
-          ? 'No point on the point cloud'
+          ? t('fly.report.noPoint')
           : 'No 3D position',
     )}
   </div>

@@ -94,6 +94,27 @@ describe('the card of a finding in a space', () => {
       ),
     );
   });
+
+  it('captions the thermal picture Thermal, the other pictures by their names', () => {
+    show(spacesManifest(), spacesIssues(), 'fly-1');
+    const captions = [...host.querySelectorAll('.ic-ev .ic-photo .ic-cap')].map(
+      (c) => c.textContent,
+    );
+    expect(captions).toEqual(['snap-1 · 1/3', 'snap-1-annotated', t('fly.card.thermal')]);
+    expect(t('fly.card.thermal')).toBe('Thermal');
+  });
+
+  it('captions a thermal picture that leads the card Thermal as well', () => {
+    const [f1] = spacesIssues();
+    if (!f1) throw new Error('fixture');
+    const only = {
+      ...f1,
+      sightings: f1.sightings.filter((s) => s.on !== 'image' || s.photo === 'snap-1-thermal'),
+    };
+    show(spacesManifest(), [only], 'fly-1');
+    const lead = host.querySelector('[data-testid="issue-card-photo"] .ic-cap');
+    expect(lead?.textContent).toBe(t('fly.card.thermal'));
+  });
 });
 
 describe('the card of an issue in a project without spaces', () => {

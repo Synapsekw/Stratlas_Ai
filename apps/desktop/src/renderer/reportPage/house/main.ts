@@ -22,6 +22,7 @@ import {
 import {
   AccuracyReport,
   currentNarrative,
+  DEFAULT_SPACE_ID,
   reportSectionOn,
   Issue,
   NarrativeFile,
@@ -42,7 +43,7 @@ import { t } from '@aio/ui';
 import { assetUrl, dateShiftOf } from '@aio/workspace';
 import { z } from 'zod';
 import { longDate, templateNarrative } from '../../report/narrativeTemplate';
-import { brandingFromQuery } from '../layout';
+import { brandingFromQuery, spaceManifest, viewSpace } from '../layout';
 import { createSnapshotter, type Snapshotter } from '../snapshots';
 import { locatorMap } from './charts';
 import { issuePhotos } from './images';
@@ -420,18 +421,32 @@ async function run(): Promise<void> {
 
   const t1 = performance.now();
   set({ phase: 'Loading the 3D model', done: 0, total: h.issuePages.length });
-  let snap: Snapshotter | null = null;
-  try {
+  // One 3D scene per space, made when its first view is asked for: an issue's position is in the
+  // frame of its space, so the models of another space would stand in the wrong place (as in the
+  // issue register, `reportPage/main.ts`). `main` is the whole project in a project without
+  // spaces. A space that holds only point clouds has no view yet: `createSnapshotter` gets the
+  // space's manifest and decides what it can draw.
+  const views = new Map<string, Snapshotter | null>();
+  const snapOf = async (space: string): Promise<Snapshotter | null> => {
     // the accuracy and survey reports draw no 3D view
-    if (!only && !surveyOnly)
-      snap = await createSnapshotter(projectId, manifest, {
+    if (only || surveyOnly) return null;
+    const had = views.get(space);
+    if (had !== undefined) return had;
+    let made: Snapshotter | null = null;
+    try {
+      made = await createSnapshotter(projectId, spaceManifest(manifest, space), {
         width: 760,
         height: 560,
         quality: 0.78,
       });
-  } catch (e) {
-    console.warn('Report: no 3D views', e);
-  }
+    } catch (e) {
+      console.warn('Report: no 3D views', e);
+    }
+    views.set(space, made);
+    return made;
+  };
+  // the site overview shows the project's own frame, never the models of two frames in one picture
+  const snap = await snapOf(DEFAULT_SPACE_ID);
   const fetchBlob = async (path: string): Promise<Blob | null> => {
     try {
       const r = await fetch(assetUrl(projectId, { path }));
@@ -567,10 +582,20 @@ async function run(): Promise<void> {
           const b = performance.now();
           photoMs += b - a;
           const spot = row.position ? undefined : planById.get(row.id);
-          if (spot) images.locator = locatorMap(h.plan, spot, rank, row.code);
-          if (snap && row.position) {
+          // among the neighbours of its own space: two spaces share no frame and no map
+          if (spot)
+            images.locator = locatorMap(
+              h.plan.filter((p) => p.space === spot.space),
+              spot,
+              rank,
+              row.code,
+            );
+          const views3d = row.position ? await snapOf(viewSpace(row) ?? DEFAULT_SPACE_ID) : null;
+          if (views3d && row.position) {
             try {
-              const view = blobUrl(await snap.shoot(row.position, row.normal, row.severityColor));
+              const view = blobUrl(
+                await views3d.shoot(row.position, row.normal, row.severityColor),
+              );
               if (view) images.view = view;
             } catch (e) {
               console.warn(`Report: 3D view of ${row.code}`, e);
@@ -639,7 +664,7 @@ async function run(): Promise<void> {
       }
     }
   }
-  snap?.dispose();
+  for (const made of views.values()) made?.dispose();
   pager.fixed('back', backHtml(ctx));
 
   // Page numbers, the contents and the register's page column.

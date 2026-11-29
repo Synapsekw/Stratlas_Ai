@@ -13,7 +13,13 @@ import {
   severityColor,
   useAnnotateReadOnly,
 } from '@aio/annotate';
-import { issueFlight, issueFrame, issueLocalPlace, issueLocation } from '@aio/project/export';
+import {
+  issueFlight,
+  issueFrame,
+  issueLocalPlace,
+  issueLocation,
+  isThermalPhoto,
+} from '@aio/project/export';
 import { DEFAULT_SPACE_ID, spacesOf, type Issue } from '@aio/schema';
 import {
   crsLabel,
@@ -214,6 +220,8 @@ function Evidence({ issue, color }: { issue: Issue; color: string }) {
   const photos = photoEvidence(evidence);
   const videos = evidence.filter((e): e is VideoEvidence => e.kind === 'video');
   const [first, ...rest] = photos;
+  // a picture is captioned by its name; the thermal picture of an imported finding says what it is
+  const caption = (photo: string) => (isThermalPhoto(photo) ? t('fly.card.thermal') : photo);
   if (!first && videos.length === 0) {
     return removedLayersOf(project.manifest, issue).length > 0 ? (
       <p
@@ -242,7 +250,7 @@ function Evidence({ issue, color }: { issue: Issue; color: string }) {
         >
           <PhotoPreview projectId={project.id} ev={first} color={color} />
           <span className="ic-cap mono">
-            {first.photo}
+            {caption(first.photo)}
             {photos.length > 1 ? ` · 1/${String(photos.length)}` : ''}
           </span>
           <span className="ic-zoom" aria-hidden="true">
@@ -264,7 +272,7 @@ function Evidence({ issue, color }: { issue: Issue; color: string }) {
               }}
             >
               <PhotoPreview projectId={project.id} ev={ev} color={color} />
-              <span className="ic-cap mono">{ev.photo}</span>
+              <span className="ic-cap mono">{caption(ev.photo)}</span>
             </button>
           ))}
         </div>

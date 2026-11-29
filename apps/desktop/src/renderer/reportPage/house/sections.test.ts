@@ -322,4 +322,19 @@ describe('the findings map of a project with spaces', () => {
     expect(html).not.toContain(t('house.issue.wgs84'));
     expect(html).not.toContain('EPSG');
   });
+
+  it('says so when the photo of a finding is its thermal picture', () => {
+    const h = houseReportModel({ manifest: spacesManifest(), issues: spacesIssues(), branding });
+    const f1 = h.base.rows.find((r) => r.code === 'F01');
+    if (!f1?.photo) throw new Error('fixture');
+    const source = t('house.issue.source');
+    // the original picture: the caption it always had
+    expect(issuePageHtml(f1, { photo: 'blob:p' }, extra)).toContain(
+      `<p class="caption">${source}</p>`,
+    );
+    const thermal = { ...f1, photo: { ...f1.photo, photo: 'snap-1-thermal' } };
+    expect(issuePageHtml(thermal, { photo: 'blob:p' }, extra)).toContain(
+      `<p class="caption">${t('fly.card.thermal')}. ${source}</p>`,
+    );
+  });
 });

@@ -6,6 +6,7 @@ import {
 } from '@aio/project/export';
 import { t } from '@aio/ui';
 import { describe, expect, it } from 'vitest';
+import { sampleIssues, sampleManifest } from '../../../../../packages/project/src/export/fixtures';
 import {
   spacesIssues,
   spacesManifest,
@@ -20,6 +21,7 @@ import {
   reportHtml,
   snapshotPose,
   spaceManifest,
+  viewSpace,
 } from './layout';
 
 describe('cropRect', () => {
@@ -259,19 +261,55 @@ describe('the register of a project with spaces', () => {
     const out = html(tanks());
     const a = part(out, 'data-space="tank-a"', 'data-space="tank-b"');
     const b = part(out, 'data-space="tank-b"', 'class="issue-page"');
-    expect(a).toContain(
+    // the catalogue's sentences, in the words the report always printed
+    expect(t('fly.report.unrated', { count: 1, label: 'Not rated' })).toBe(
       '1 finding is shown as Not rated: the inspection export gave it no rating.',
     );
-    expect(a).toContain(
+    expect(t('fly.report.unplaced', { count: 1 })).toBe(
       '1 finding has no point on the point cloud, so it has no position and no 3D view.',
     );
-    expect(b).toContain('1 finding is shown as Not rated');
+    expect(a).toContain(t('fly.report.unrated', { count: 1, label: 'Not rated' }));
+    expect(a).toContain(t('fly.report.unplaced', { count: 1 }));
+    expect(b).toContain(t('fly.report.unrated', { count: 1, label: 'Not rated' }));
     expect(b).not.toContain('no point on the point cloud');
     const f3 = part(out, page('F03'), page('F02'));
-    expect(f3).toContain('<dt>Position</dt><dd>No point on the point cloud</dd>');
-    expect(f3).toContain('No point on the point cloud</div>');
+    expect(f3).toContain(`<dt>Position</dt><dd>${t('fly.report.noPoint')}</dd>`);
+    expect(f3).toContain(`${t('fly.report.noPoint')}</div>`);
     // a finding with a point still waits for its view
     expect(part(out, page('F01'), page('F03'))).toContain('3D view not available');
+  });
+
+  it('counts several findings without a rating or a point in the plural', () => {
+    const [f1, f2, f3] = spacesIssues();
+    if (!f1 || !f2 || !f3) throw new Error('fixture');
+    const twin = { ...f3, id: 'fly-4', code: 'F04' };
+    const a = part(html(tanks([f1, f2, f3, twin])), 'data-space="tank-a"', 'data-space="tank-b"');
+    expect(a).toContain(
+      '2 findings are shown as Not rated: the inspection export gave them no rating.',
+    );
+    expect(a).toContain(
+      '2 findings have no point on the point cloud, so they have no position and no 3D view.',
+    );
+  });
+
+  it('captions the thermal picture of a finding Thermal, any other by its name', () => {
+    const [f1] = spacesIssues();
+    if (!f1) throw new Error('fixture');
+    const out = html(tanks([f1]));
+    expect(out).toContain('<figcaption>Photo snap-1</figcaption>');
+    expect(out).not.toContain(`<figcaption>${t('fly.card.thermal')}</figcaption>`);
+    // a finding whose only picture is the thermal one
+    const thermal = {
+      ...f1,
+      sightings: [
+        ...f1.sightings.filter((s) => s.on !== 'image'),
+        ...f1.sightings.filter((s) => s.on === 'image' && s.photo === 'snap-1-thermal'),
+      ],
+    };
+    const hot = html(tanks([thermal]));
+    expect(hot).toContain(`<figcaption>${t('fly.card.thermal')}</figcaption>`);
+    expect(hot).not.toContain('Photo snap-1-thermal');
+    expect(t('fly.card.thermal')).toBe('Thermal');
   });
 
   it('prints the flight and the capture time of an imported finding', () => {
@@ -343,5 +381,23 @@ describe('the 3D views of a report with spaces', () => {
     expect(pageGroups(m)).toEqual([{ space: null, rows: m.rows }]);
     const manifest = spacesManifest();
     expect(spaceManifest(manifest, null)).toBe(manifest);
+  });
+
+  it('are asked for row by row by the project report, each in the space of its issue', () => {
+    const m = reportModel({ manifest: spacesManifest(), issues: spacesIssues() }, { branding });
+    expect(m.rows.map((r) => [r.code, viewSpace(r)])).toEqual([
+      ['F01', 'tank-a'],
+      ['F02', 'tank-b'],
+      ['F03', 'tank-a'],
+    ]);
+    // a project without spaces: its one space is the project, every layer in the project's frame
+    const manifest = sampleManifest();
+    const plain = reportModel({ manifest, issues: sampleIssues() }, { branding });
+    expect(new Set(plain.rows.map(viewSpace))).toEqual(new Set(['main']));
+    const whole = spaceManifest(manifest, 'main');
+    expect(whole.layers).toEqual(manifest.layers);
+    expect([whole.crs, whole.origin]).toEqual([manifest.crs, manifest.origin]);
+    // a row that names no space (an older model): the project as it is
+    for (const r of model().rows) expect(viewSpace(r)).toBeNull();
   });
 });
