@@ -1,0 +1,11 @@
+{
+  "format": "quadrion-test-section/1",
+  "id": "drone-video-drop-grouping",
+  "prefix": "r03",
+  "title": "Import: dropped drone video and its side files shown as a separate dataset",
+  "order": 104,
+  "state": "archived",
+  "note": "docs/sessions/2026-10-13-1700-delete-and-start-over.md",
+  "groups": [],
+  "retired": []
+}

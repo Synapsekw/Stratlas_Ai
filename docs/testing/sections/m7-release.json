@@ -1,0 +1,63 @@
+{
+  "format": "quadrion-test-section/1",
+  "id": "m7-release",
+  "prefix": "m7",
+  "title": "Milestone 7: release and distribution",
+  "order": 101,
+  "state": "archived",
+  "note": "docs/TESTING.md",
+  "groups": [
+    {
+      "id": "waiting",
+      "phase": "work",
+      "title": "Left waiting when the rest passed",
+      "steps": [
+        {
+          "id": "m7-online-update",
+          "title": "Online update and the return to the earlier version",
+          "kind": "eye",
+          "where": "The installed app, version 0.7.0",
+          "do": "Update online from 0.7.0 to a newer version, use the return to 0.7.0, and let a first start fail once.",
+          "expect": "The update and the return both work, and the offer for a version that did not start correctly shows after the failed first start.",
+          "needs": [],
+          "after": [],
+          "proof": []
+        },
+        {
+          "id": "m7-signed-installer",
+          "title": "Signed installer",
+          "kind": "eye",
+          "where": "The Windows installer",
+          "do": "Run the signed installer.",
+          "expect": "It shows the name of the publisher.",
+          "needs": [],
+          "after": [],
+          "proof": []
+        },
+        {
+          "id": "m7-macos",
+          "title": "macOS build, file double-click and app links",
+          "kind": "eye",
+          "where": "A Mac, Apple silicon and Intel",
+          "do": "Install from the disk image, double-click a project file and open an app link.",
+          "expect": "The app installs on both, and the file and the link each open it.",
+          "needs": [],
+          "after": [],
+          "proof": []
+        },
+        {
+          "id": "m7-store-checklist",
+          "title": "Store submission checklist",
+          "kind": "eye",
+          "where": "`docs/release/STORE-SUBMISSION.md`",
+          "do": "Work through the checklist.",
+          "expect": "Every item of the checklist holds.",
+          "needs": [],
+          "after": [],
+          "proof": []
+        }
+      ]
+    }
+  ],
+  "retired": []
+}

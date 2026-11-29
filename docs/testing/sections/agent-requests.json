@@ -1,0 +1,11 @@
+{
+  "format": "quadrion-test-section/1",
+  "id": "agent-requests",
+  "prefix": "r01",
+  "title": "AI agent: two plain requests failed",
+  "order": 102,
+  "state": "archived",
+  "note": "docs/sessions/2026-10-12-0110-agent-shows-you-things.md",
+  "groups": [],
+  "retired": []
+}

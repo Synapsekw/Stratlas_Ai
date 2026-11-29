@@ -1,0 +1,11 @@
+{
+  "format": "quadrion-test-section/1",
+  "id": "model-corrections-send",
+  "prefix": "r09",
+  "title": "Engineering model corrections: Send could not be pressed",
+  "order": 110,
+  "state": "archived",
+  "note": "docs/sessions/2026-10-22-2122-model-typed-corrections.md",
+  "groups": [],
+  "retired": []
+}

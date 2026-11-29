@@ -21,6 +21,7 @@
     "G": "A GIS program on your PC that opens a GeoTIFF.",
     "P": "An AI provider with a vision model, set up in Settings, and photo consent given in the project."
   },
+  "demos": { "Demo tower": "a2a59e64a" },
   "groups": [
     {
       "id": "setup",

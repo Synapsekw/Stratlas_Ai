@@ -1,0 +1,32 @@
+{
+  "format": "quadrion-test-ledger/1",
+  "section": "split-notice",
+  "runs": [
+    {
+      "id": "split-notice-20261128T000000",
+      "granularity": "section",
+      "scope": "all",
+      "build": "112f7b456",
+      "app": "0.32.0",
+      "pack": "0.36.0",
+      "startedAt": "2026-11-28T00:00:00Z",
+      "recordedAt": "2026-11-29T16:00:00Z",
+      "steps": {}
+    }
+  ],
+  "verdicts": [
+    {
+      "outcome": "approved",
+      "on": "2026-11-28",
+      "via": "backfill",
+      "run": "split-notice-20261128T000000",
+      "build": "112f7b456",
+      "app": "0.32.0",
+      "pack": "0.36.0",
+      "passed": ["spn-open-split", "spn-export-notice", "spn-dismiss"],
+      "skipped": [],
+      "notRun": []
+    }
+  ],
+  "fixes": []
+}

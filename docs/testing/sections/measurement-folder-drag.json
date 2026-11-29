@@ -1,0 +1,11 @@
+{
+  "format": "quadrion-test-section/1",
+  "id": "measurement-folder-drag",
+  "prefix": "r08",
+  "title": "Measurements could not be dragged into folders",
+  "order": 109,
+  "state": "archived",
+  "note": "docs/sessions/2026-10-21-0902-measurement-dates-folder-drag.md",
+  "groups": [],
+  "retired": []
+}

@@ -1,0 +1,11 @@
+{
+  "format": "quadrion-test-section/1",
+  "id": "panel-text-sizes",
+  "prefix": "r13",
+  "title": "Right panel: clipped text, uneven text sizes, oversized profile pop-up",
+  "order": 114,
+  "state": "archived",
+  "note": "docs/sessions/2026-10-25-1134-panel-type-uniformity.md",
+  "groups": [],
+  "retired": []
+}

@@ -1,0 +1,103 @@
+{
+  "format": "quadrion-test-section/1",
+  "id": "ui-revision",
+  "prefix": "uir",
+  "title": "UI revision: the first batch and the layout spike",
+  "order": 119,
+  "state": "archived",
+  "note": "docs/sessions/2026-11-01-0350-ui-revision-wave-2.md",
+  "groups": [
+    {
+      "id": "batch-a",
+      "phase": "view",
+      "title": "The first batch",
+      "steps": [
+        {
+          "id": "uir-sidebar-switcher",
+          "title": "Sidebar and project switcher",
+          "kind": "eye",
+          "where": "Demo tank farm, left sidebar",
+          "do": "Open Demo tank farm and look at the sidebar and the project switcher.",
+          "expect": "The sidebar has no \"Create maps from photos\" button (it is the primary action of the Processing drawer and a card action on the Photo processing demo), and the project switcher shows full names with the customer below.",
+          "needs": [],
+          "after": [],
+          "proof": []
+        },
+        {
+          "id": "uir-ai-chip",
+          "title": "AI status chip",
+          "kind": "eye",
+          "where": "The AI chip",
+          "do": "Read the chip without a key and click it, then read it with the cloud switch off.",
+          "expect": "Without a key it reads \"AI off: no key\" and opens AI providers; with the cloud switch off it reads a neutral \"AI off\".",
+          "needs": [],
+          "after": [],
+          "proof": []
+        },
+        {
+          "id": "uir-palette-tools",
+          "title": "Palette lists tools",
+          "kind": "eye",
+          "where": "Command palette",
+          "do": "Press Ctrl+K and type \"measure\".",
+          "expect": "Tools, tabs and Settings pages are listed.",
+          "needs": [],
+          "after": [],
+          "proof": []
+        },
+        {
+          "id": "uir-settings-topics",
+          "title": "Settings by topic",
+          "kind": "eye",
+          "where": "Settings",
+          "do": "Open Settings.",
+          "expect": "The new topic pages (Project settings, Models and detection, Datums) appear.",
+          "needs": [],
+          "after": [],
+          "proof": []
+        },
+        {
+          "id": "uir-map-pack-note",
+          "title": "Map pack note dismiss",
+          "kind": "eye",
+          "where": "The map",
+          "do": "Dismiss the map pack note with its icon.",
+          "expect": "It stays gone for the session.",
+          "needs": [],
+          "after": [],
+          "proof": []
+        },
+        {
+          "id": "uir-globe-clusters",
+          "title": "Globe clusters",
+          "kind": "eye",
+          "where": "Globe",
+          "do": "Zoom out.",
+          "expect": "Clusters show one chip anchored left, and issue pins hide while gathered.",
+          "needs": [],
+          "after": [],
+          "proof": []
+        }
+      ]
+    },
+    {
+      "id": "layout-spike",
+      "phase": "view",
+      "title": "The layout spike",
+      "steps": [
+        {
+          "id": "uir-layout-spike",
+          "title": "Layout spike",
+          "kind": "eye",
+          "where": "Demo tank farm in the development app (pnpm dev)",
+          "do": "Press Ctrl+Alt+L, resize the window to 1440, 1280 and 1100 px, then press Ctrl+Alt+L again.",
+          "expect": "The spike shows a rail, title bar, Layers column, four tabs, docked video tile and preset picker; the second press leaves it.",
+          "needs": [],
+          "after": [],
+          "proof": []
+        }
+      ]
+    }
+  ],
+  "retired": []
+}

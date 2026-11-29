@@ -1,0 +1,11 @@
+{
+  "format": "quadrion-test-section/1",
+  "id": "stale-base-label",
+  "prefix": "r16",
+  "title": "Volumes: a pile listed as stale under the old base name",
+  "order": 117,
+  "state": "archived",
+  "note": "docs/sessions/2026-10-26-2241-stale-base-label.md",
+  "groups": [],
+  "retired": []
+}

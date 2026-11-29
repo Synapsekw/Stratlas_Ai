@@ -1,0 +1,11 @@
+{
+  "format": "quadrion-test-section/1",
+  "id": "scene-online-map",
+  "prefix": "r06",
+  "title": "Online map in the 3D scene: a line across half of the view",
+  "order": 107,
+  "state": "archived",
+  "note": "docs/sessions/2026-10-14-2004-scene-online-ground.md",
+  "groups": [],
+  "retired": []
+}

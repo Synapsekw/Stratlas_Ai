@@ -1,0 +1,11 @@
+{
+  "format": "quadrion-test-section/1",
+  "id": "walk-360-raw-playback",
+  "prefix": "r02",
+  "title": "360 walks: raw camera files played unstabilised",
+  "order": 103,
+  "state": "archived",
+  "note": "docs/sessions/2026-10-12-2119-m10-timeline-walks-batches.md",
+  "groups": [],
+  "retired": []
+}

@@ -24,6 +24,7 @@
     "F": "Your own two-date stockpile project.",
     "X": "Your reference figures for F as a CSV with the header `pile,date,volume_m3`: one row per pile and survey date (dates as YYYY-MM-DD, volumes in cubic metres, pile names as in the project) and a row with the pile `TOTAL` for the site total of each date."
   },
+  "demos": { "Demo change site": "3e41facbd", "Demo tank farm": "c5ae248bb" },
   "groups": [
     {
       "id": "setup",

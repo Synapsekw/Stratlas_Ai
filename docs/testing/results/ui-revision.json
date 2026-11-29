@@ -1,0 +1,32 @@
+{
+  "format": "quadrion-test-ledger/1",
+  "section": "ui-revision",
+  "runs": [
+    {
+      "id": "ui-revision-20261031T000000",
+      "granularity": "section",
+      "scope": "all",
+      "build": "0e3563527",
+      "app": "0.28.0",
+      "pack": "0.28.0",
+      "startedAt": "2026-10-31T00:00:00Z",
+      "recordedAt": "2026-11-29T16:00:00Z",
+      "steps": {}
+    }
+  ],
+  "verdicts": [
+    {
+      "outcome": "approved",
+      "on": "2026-10-31",
+      "via": "backfill",
+      "run": "ui-revision-20261031T000000",
+      "build": "0e3563527",
+      "app": "0.28.0",
+      "pack": "0.28.0",
+      "passed": ["uir-layout-spike"],
+      "skipped": [],
+      "notRun": []
+    }
+  ],
+  "fixes": []
+}

@@ -1,0 +1,52 @@
+{
+  "format": "quadrion-test-section/1",
+  "id": "split-notice",
+  "prefix": "spn",
+  "title": "A notice in a Split keeps off the bottom strip",
+  "order": 122,
+  "state": "archived",
+  "note": "docs/sessions/2026-11-28-0915-batch-landing-and-housekeeping.md",
+  "groups": [
+    {
+      "id": "notice",
+      "phase": "view",
+      "title": "The notice",
+      "steps": [
+        {
+          "id": "spn-open-split",
+          "title": "Open a project in a Split at a small window",
+          "kind": "eye",
+          "where": "Projects screen, then the stage tools",
+          "do": "Make the window small (about 1100 x 720), open the project from the Projects screen and press 3, or click the Split switch in the stage tools.",
+          "expect": "The project shows in a Split.",
+          "needs": [],
+          "after": [],
+          "proof": []
+        },
+        {
+          "id": "spn-export-notice",
+          "title": "Export a dataset and watch the notice",
+          "kind": "eye",
+          "where": "Datasets tree",
+          "do": "Right-click a dataset, choose Export... and pick a folder.",
+          "expect": "The \"Exporting datasets\" notice shows at the bottom, left of the right panel, at the end of the bottom strip. The content of the strip ends before the notice, nothing of it lies under the notice, and the notice does not reach over the pane.",
+          "needs": [],
+          "after": [],
+          "proof": []
+        },
+        {
+          "id": "spn-dismiss",
+          "title": "Dismiss the notice",
+          "kind": "eye",
+          "where": "The notice",
+          "do": "Click Dismiss (the cross) on the notice.",
+          "expect": "The strip takes its full width back.",
+          "needs": [],
+          "after": [],
+          "proof": []
+        }
+      ]
+    }
+  ],
+  "retired": []
+}
