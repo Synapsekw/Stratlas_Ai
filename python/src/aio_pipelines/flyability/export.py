@@ -82,7 +82,8 @@ class Inspection:
     flights: list[Flight] = field(default_factory=list)
     pois: list[Poi] = field(default_factory=list)
     description: str = ""
-    # points of interest of this inspection's asset that no snapshot of the export names
+    # points of interest of the EXPORT that no snapshot names: one number for the export, the same
+    # on each of its inspections (never to be added up across them)
     pois_without_snapshot: int = 0
 
 
@@ -265,8 +266,9 @@ def read_export(root: Path) -> Export:
     in the sole inspection, or skipped (counted in `skipped_snapshots`) when there are several;
     POIs without snapshots are left out (nothing to place or show) and counted
     (`Inspection.pois_without_snapshot`). A point of interest names its asset, not an inspection,
-    so one without a snapshot is counted for every inspection of that asset, and for the sole
-    inspection of the export when its asset matches none.
+    so that count belongs to the export: every inspection carries the same number, the picker
+    (packages/project/src/builder/flyability/scan.ts) counts it the same way and shows it once
+    per export, and nothing adds it up across the inspections of one export.
     """
     root = Path(root)
     assets = _records(root, "assets", "asset.json")
@@ -334,19 +336,11 @@ def read_export(root: Path) -> Export:
         key = poi_id if poi_id in poi_records else f"orphan:{snap.id}"
         pois_by_insp[iid].setdefault(key, []).append(snap)
 
-    # points of interest no snapshot names, by the asset each belongs to
-    lone: dict[str, int] = {}
-    for poi_id, rec in poi_records.items():
-        if poi_id not in named:
-            asset = _text(rec.get("asset_id"))
-            lone[asset] = lone.get(asset, 0) + 1
-    assets_of = {_text(d.get("asset_id")) for _, d in inspections} - {""}
-    stray = sum(n for asset, n in lone.items() if asset not in assets_of)
+    # points of interest no snapshot names: a count of the export, not of one inspection
+    without = sum(1 for poi_id in poi_records if poi_id not in named)
 
     out: list[Inspection] = []
     for iid, (_, idata) in zip(insp_ids, inspections, strict=True):
-        asset = _text(idata.get("asset_id"))
-        without = (lone.get(asset, 0) if asset else 0) + (stray if len(insp_ids) == 1 else 0)
         pois: list[Poi] = []
         for poi_id, snaps in pois_by_insp[iid].items():
             snaps.sort(key=lambda s: (s.time_us, s.id))
@@ -367,7 +361,8 @@ def read_export(root: Path) -> Export:
         out.append(
             Inspection(
                 id=iid,
-                name=str(idata.get("name") or ""),
+                # a name that is no text is no name, as the picker's scan reads it (scan.ts)
+                name=_text(idata.get("name")),
                 merged_cloud=inspection_maps.get(iid),
                 flights=flights_by_insp.get(iid, []),
                 pois=pois,

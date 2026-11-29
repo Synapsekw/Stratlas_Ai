@@ -22,7 +22,11 @@ export interface ArrivedRow {
   detail: string | null;
   /** Where in the app the thing is; null when no sentence fits what arrived. */
   where: string | null;
-  /** What still needs the person: findings without a rating or a place. */
+  /**
+   * What still needs the person: findings without a rating, without a place, and those whose
+   * point cloud lies nearer than the drone's reading (`differ`). No note says that a finding was
+   * checked and agrees: the import's check leaves most findings unchecked.
+   */
   notes: string[];
 }
 
@@ -115,8 +119,9 @@ export function summaryView(
       count: cloudsOf(s),
       label: t('fly.count.clouds', { count: cloudsOf(s) }),
       detail: null,
-      // the sentence names the merged cloud: it is said only when one arrived
-      where: s.clouds.merged > 0 ? t('fly.summary.where.clouds') : null,
+      // with a merged cloud only that one is shown at first; without one, every flight's
+      where:
+        s.clouds.merged > 0 ? t('fly.summary.where.clouds') : t('fly.summary.where.cloudsNoMerged'),
       notes: [],
     },
     {
@@ -191,7 +196,11 @@ export function countsList(s: InspectorImportSummary, t: T): string {
     .join(', ');
 }
 
-/** The counts of several spaces added up (one export of several inspections); null for none. */
+/**
+ * The counts of the spaces of ONE export added up (one import job of several inspections); null
+ * for none. The points of interest without a snapshot are a count of the export, the same on each
+ * of its spaces, so that number is taken once and never added up.
+ */
 export function sumSummaries(
   list: readonly InspectorImportSummary[],
 ): InspectorImportSummary | null {
@@ -227,7 +236,7 @@ export function sumSummaries(
       },
       ...(videos ? { videos } : {}),
       leftOut: {
-        poisWithoutSnapshot: a.leftOut.poisWithoutSnapshot + b.leftOut.poisWithoutSnapshot,
+        poisWithoutSnapshot: Math.max(a.leftOut.poisWithoutSnapshot, b.leftOut.poisWithoutSnapshot),
         adjustedPictures: a.leftOut.adjustedPictures + b.leftOut.adjustedPictures,
         cameraFrames: a.leftOut.cameraFrames + b.leftOut.cameraFrames,
         thumbnails: a.leftOut.thumbnails + b.leftOut.thumbnails,
@@ -272,6 +281,11 @@ export function spacesOfImport(m: ProjectManifest, params: Record<string, unknow
  * the counts of this import (written after the job started). `waiting`: it does not yet, and the
  * project has not been read again since the job ended. `unknown`: read again, and still no counts
  * of this import (it ran on processing tools that record none).
+ *
+ * The import stamps its summary when it ENDS, in whole seconds (`summary.at`); the job's start is
+ * in milliseconds. So the start is taken down to its second: an import that ends within the
+ * second it started in is still this run's, and the summary of an earlier import of the same
+ * space (stamped before this job started) never is.
  */
 export function arrivalState(
   space: Pick<Space, 'source'>,
@@ -279,7 +293,8 @@ export function arrivalState(
   reread: boolean,
 ): 'fresh' | 'waiting' | 'unknown' {
   const at = space.source?.summary?.at;
-  const started = jobStartedAt === undefined ? Number.NaN : Date.parse(jobStartedAt);
+  const ms = jobStartedAt === undefined ? Number.NaN : Date.parse(jobStartedAt);
+  const started = Math.floor(ms / 1000) * 1000;
   if (at !== undefined && (Number.isNaN(started) || Date.parse(at) >= started)) return 'fresh';
   return reread ? 'unknown' : 'waiting';
 }

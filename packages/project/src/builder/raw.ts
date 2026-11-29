@@ -21,7 +21,7 @@ import type {
   ProjectManifest,
   Vec3,
 } from '@aio/schema';
-import { DEFAULT_SPACE_ID, uniqueSpaceName } from '@aio/schema';
+import { DEFAULT_SPACE_ID, spaceForNewLayer, takenSpaceNames, uniqueSpaceName } from '@aio/schema';
 import { open, copyFile, mkdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, join } from 'node:path';
 import { encodePng } from '../import/png';
@@ -402,10 +402,12 @@ interface PlannedInspectorJob {
 /**
  * The `flyability.import` jobs of the chosen inspections: one per export that holds any, each with
  * its own inspections (the selection's space names left out) and, for an inspection that has no
- * space yet but a name for one, the space made for it now under that name. A name another space
- * of the project has is made distinct by the one rule (`uniqueSpaceName`: the export folder's
- * name in brackets, then a number). The new spaces are saved in one write before the first job
- * starts, so no job is writing the manifest then.
+ * space yet but a name for one, the space made for it now under that name. A name another listed
+ * space of the project has, or a space made just before it here, is made distinct by the one rule
+ * (`takenSpaceNames` and `uniqueSpaceName`: the export folder's name in brackets, then a number;
+ * the picker and the pipeline hold the same rule, cases in
+ * `flyability/__fixtures__/space-names.json`). The new spaces are saved in one write before the
+ * first job starts, so no job is writing the manifest then.
  */
 async function planInspectorJobs(
   root: string,
@@ -449,7 +451,8 @@ async function planInspectorJobs(
     const saved = await updateManifestFile(root, (fresh) => {
       const spaces = [...(fresh.spaces ?? [])];
       const taken = new Set([...spaces.map((s) => s.id), ...fresh.layers.map((l) => l.id)]);
-      const names = spaces.map((s) => s.name);
+      // the one rule (`takenSpaceNames`): the listed spaces' names, then each name made here
+      const names = takenSpaceNames(fresh);
       let added = false;
       for (const [id, name] of named) {
         if (spaces.some((s) => s.source?.kind === 'flyability' && s.source.inspectionId === id))
@@ -662,11 +665,10 @@ export async function importRawFiles(
           // the walk becomes a layer at once, in its own turn (the stitch took minutes)
           try {
             const filed = await updateManifestFile(root, (fresh) => {
-              const added = missingWalkLayers([r.walk], fresh, () => NO_WALK_FILES).map((l) =>
-                space !== undefined && (fresh.spaces ?? []).some((sp) => sp.id === space)
-                  ? { ...l, space }
-                  : l,
-              );
+              const added = missingWalkLayers([r.walk], fresh, () => NO_WALK_FILES).map((l) => {
+                const into = spaceForNewLayer(fresh, space, l);
+                return into !== undefined ? { ...l, space: into } : l;
+              });
               return {
                 manifest:
                   added.length > 0 ? { ...fresh, layers: [...fresh.layers, ...added] } : null,
@@ -1330,8 +1332,13 @@ export async function importRawFiles(
     photosLayerId = id;
   }
   if (space !== undefined) {
+    // a layer with map coordinates stays outside a space with its own frame (`spaceForNewLayer`)
     const had = new Set(atStart.layers.map((l) => l.id));
-    m.layers = m.layers.map((l) => (had.has(l.id) || l.space !== undefined ? l : { ...l, space }));
+    m.layers = m.layers.map((l) => {
+      if (had.has(l.id) || l.space !== undefined) return l;
+      const into = spaceForNewLayer(m, space, l);
+      return into !== undefined ? { ...l, space: into } : l;
+    });
   }
   const placed = items.filter((i) => i.status === 'imported' && i.heightSource);
   // a datum the person set at this import becomes the project's, so later imports agree

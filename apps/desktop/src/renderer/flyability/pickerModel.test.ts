@@ -1,4 +1,6 @@
-import type { InspectorMission, InspectorScan } from '@aio/schema';
+import { takenSpaceNames, type InspectorMission, type InspectorScan } from '@aio/schema';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   arrivals,
@@ -6,6 +8,7 @@ import {
   flatScan,
   folderName,
   initialChoice,
+  inspectionLabel,
   leftOutPois,
   mergeMissions,
   missionRequest,
@@ -17,6 +20,7 @@ import {
   toggleFlight,
   toggleInspection,
   toggleVideos,
+  VIDEOS_ARRIVE,
 } from './pickerModel';
 
 const flight = (id: string, cloud = true, path = true) => ({
@@ -274,13 +278,32 @@ describe('picker model, what will arrive', () => {
     expect(selectionOf(toggleVideos(c, 'a'), sc)).toEqual({ inspections: [{ id: 'a' }] });
   });
 
-  it('sums the points of interest without a snapshot of an export', () => {
+  it('the points of interest without a snapshot are one number for the export, never added up', () => {
+    // the scan gives the export's count on each inspection (as the import's summary does on each
+    // space): two inspections of one export still leave 26 out, not 52
     const sc: InspectorScan = {
+      ...scan,
+      inspections: [insp({ poisWithoutSnapshot: 26 }), insp({ id: 'b', poisWithoutSnapshot: 26 })],
+    };
+    expect(leftOutPois(sc)).toBe(26);
+    // a scan of an older build named them on the first inspection only
+    const older: InspectorScan = {
       ...scan,
       inspections: [insp({ poisWithoutSnapshot: 26 }), insp({ id: 'b', poisWithoutSnapshot: 0 })],
     };
-    expect(leftOutPois(sc)).toBe(26);
+    expect(leftOutPois(older)).toBe(26);
     expect(leftOutPois(scan)).toBe(0);
+  });
+
+  it('an import brings no video yet: the totals of a folder count none', () => {
+    expect(VIDEOS_ARRIVE).toBe(false);
+    const m: InspectorMission = {
+      root: '/x',
+      exports: [{ path: '/x', name: 'A', scan: { ...scan, inspections: [insp()] } }],
+      skipped: { folders: [], files: 0 },
+      capped: false,
+    };
+    expect(missionTotals(m).videos).toBe(0);
   });
 });
 
@@ -348,6 +371,68 @@ describe('picker model, space names', () => {
     };
     const c = initialChoice(flatScan(blank));
     expect(spaceNames(c, blank, []).get('abcdefghijkl')?.name).toBe('Inspection abcdefgh');
+    // the scan gives a nameless inspection no name; its row reads as its space will
+    expect(inspectionLabel({ id: 'abcdefghijkl', name: '' })).toBe('Inspection abcdefgh');
+    expect(inspectionLabel({ id: 'abcdefghijkl', name: ' Tank ' })).toBe('Tank');
+    // nothing is asked by name: the job makes that very name by itself
+    expect(missionRequest(c, blank, [])?.inspector.inspections).toEqual([{ id: 'abcdefghijkl' }]);
+  });
+
+  it('names a new space by the one rule the app and the pipeline hold', () => {
+    // the shared cases: raw.test.ts (the spaces made ahead) and
+    // python/tests/test_flyability_import.py (the pipeline) read them too
+    interface NameCase {
+      title: string;
+      project: { name: string; spaces: { id: string; name: string }[]; layersInMain: boolean };
+      earlier: string[];
+      name: string;
+      folder: string;
+      want: string;
+    }
+    const file = join(
+      import.meta.dirname,
+      '../../../../../packages/project/src/builder/flyability/__fixtures__/space-names.json',
+    );
+    const { cases } = JSON.parse(readFileSync(file, 'utf8')) as { cases: NameCase[] };
+    expect(cases.length).toBeGreaterThan(5);
+    const zero: [number, number, number] = [0, 0, 0];
+    for (const [n, c] of cases.entries()) {
+      // what the picker's store takes from the open project (pickerStore.ts)
+      const taken = takenSpaceNames({
+        spaces: c.project.spaces.map((s) => ({
+          ...s,
+          crs: { local: 'flyability' },
+          origin: zero,
+        })),
+      });
+      // each export is found below the picked folder with one inspection: named after its folder
+      const entry = (id: string, name: string, path: string) => ({
+        path,
+        name,
+        scan: { ...chamber(id), root: path },
+      });
+      const m: InspectorMission = {
+        root: '/m',
+        exports: [
+          ...c.earlier.map((name, k) => entry(`e${String(k)}`, name, `/m/e${String(k)}/x`)),
+          entry('case', c.name, `/m/c${String(n)}/${c.folder}`),
+        ],
+        skipped: { folders: [], files: 0 },
+        capped: false,
+      };
+      const choice = initialChoice(flatScan(m));
+      const names = spaceNames(choice, m, taken);
+      expect(
+        c.earlier.map((_, k) => names.get(`e${String(k)}`)?.name),
+        c.title,
+      ).toEqual(c.earlier);
+      expect(names.get('case')?.name, c.title).toBe(c.want);
+      // and that name is the one asked for
+      expect(missionRequest(choice, m, taken)?.inspector.inspections.at(-1), c.title).toEqual({
+        id: 'case',
+        space: c.want,
+      });
+    }
   });
 });
 

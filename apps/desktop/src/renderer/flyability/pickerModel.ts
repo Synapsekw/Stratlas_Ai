@@ -64,6 +64,15 @@ export function toggleFlight(
   return { ...choice, inspections: { ...choice.inspections, [inspectionId]: next } };
 }
 
+/**
+ * Whether an import brings the flight videos. Not yet: `flyability.import` counts them and brings
+ * none, and its summary says so (`fly.summary.noVideos`). While this is off the picker offers no
+ * videos tick, lists no video among what will arrive, counts none in its totals and says in the
+ * summary's words that they are not brought. The task that brings the videos turns it on; the
+ * model below (`toggleVideos`, `arrivals` with videos, `videos: false` in the request) is ready.
+ */
+export const VIDEOS_ARRIVE = false as boolean;
+
 /** The flight videos of an inspection: brought (as smaller copies), or left out. */
 export function toggleVideos(choice: Choice, id: string): Choice {
   const off = choice.videosOff ?? [];
@@ -259,9 +268,14 @@ export function arrivals(
   };
 }
 
-/** The points of interest of an export that no snapshot names: the import leaves them out. */
+/**
+ * The points of interest of an export that no snapshot names: the import leaves them out. A point
+ * of interest names its asset, not an inspection, so this is one number for the export: the scan
+ * gives the same count on each inspection (as the import's summary does on each space), and it is
+ * taken once, never added up.
+ */
 export function leftOutPois(scan: InspectorScan): number {
-  return scan.inspections.reduce((n, i) => n + (i.poisWithoutSnapshot ?? 0), 0);
+  return scan.inspections.reduce((n, i) => Math.max(n, i.poisWithoutSnapshot ?? 0), 0);
 }
 
 /** Everything the folder holds that an import can bring, with every inspection and flight ticked. */
@@ -275,7 +289,7 @@ export function missionTotals(mission: InspectorMission): {
 } {
   const out = { spaces: 0, clouds: 0, flightLines: 0, findings: 0, pictures: 0, videos: 0 };
   for (const i of flatScan(mission).inspections) {
-    const a = arrivals(i, { flights: importableIds(i) }, true);
+    const a = arrivals(i, { flights: importableIds(i) }, VIDEOS_ARRIVE);
     out.spaces += 1;
     out.clouds += a.clouds;
     out.flightLines += a.flightLines;
@@ -292,13 +306,23 @@ export interface SpacePlan {
   renamed: boolean;
 }
 
+/** The name an inspection is listed under: its own, else the one the import gives a nameless one. */
+export function inspectionLabel(i: Pick<Inspection, 'id' | 'name'>): string {
+  return i.name.trim() || `Inspection ${i.id.slice(0, 8)}`;
+}
+
 /**
  * The name of the space each inspection that has none yet gets, by the one naming rule of the
- * import (`uniqueSpaceName`): the name of the export's folder for the sole inspection of an export
- * found below the picked folder (an inspection's own name is often only a date), else the
- * inspection's name, made distinct from the spaces the project already has (`taken`) and from the
- * ticked inspections before it. An inspection that is a space already has no entry: it merges
- * into its space, under that space's name.
+ * import: the name of the export's folder for the sole inspection of an export found below the
+ * picked folder (an inspection's own name is often only a date), else the inspection's name
+ * (`Inspection <first 8 of its id>` when it has none), made distinct (`uniqueSpaceName`) from
+ * `taken` and from the ticked inspections before it. `taken` is `takenSpaceNames` of the project:
+ * its listed spaces' names, never the project's own. The spaces the app makes ahead
+ * (`packages/project/src/builder/raw.ts`) and the pipeline (`new_space_name` in python
+ * flyability/pipeline.py) hold the same rule, and `missionRequest` asks by name for every space
+ * whose name is not the inspection's own, so the name shown here is the name that is made. The
+ * shared cases: `packages/project/src/builder/flyability/__fixtures__/space-names.json`. An
+ * inspection that is a space already has no entry: it merges into its space, under that name.
  */
 export function spaceNames(
   choice: Choice,
@@ -316,8 +340,7 @@ export function spaceNames(
       if (seen.has(i.id)) continue;
       seen.add(i.id);
       if (i.importedAs !== null) continue;
-      const base =
-        (!picked && sole?.id === i.id ? e.name : i.name).trim() || `Inspection ${i.id.slice(0, 8)}`;
+      const base = (!picked && sole?.id === i.id ? e.name.trim() : '') || inspectionLabel(i);
       const name = uniqueSpaceName(base, used, folderName(e.path));
       out.set(i.id, { name, renamed: name !== base.slice(0, SPACE_NAME_MAX) });
       if (ticked.has(i.id)) used.push(name);

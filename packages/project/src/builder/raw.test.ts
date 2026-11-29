@@ -1961,6 +1961,73 @@ describe('GLB georeference on import (engineering model 5.6)', () => {
     );
   });
 
+  it('names a space made ahead by the one rule the picker and the pipeline hold', async () => {
+    // the shared cases: pickerModel.test.ts and python/tests/test_flyability_import.py read them too
+    interface NameCase {
+      title: string;
+      project: { name: string; spaces: { id: string; name: string }[]; layersInMain: boolean };
+      earlier: string[];
+      name: string;
+      folder: string;
+      want: string;
+    }
+    const { cases } = JSON.parse(
+      await readFile(
+        join(import.meta.dirname, 'flyability', '__fixtures__', 'space-names.json'),
+        'utf8',
+      ),
+    ) as { cases: NameCase[] };
+    expect(cases.length).toBeGreaterThan(5);
+    const zero: [number, number, number] = [0, 0, 0];
+    const jobs: PipelineJobs = {
+      available: () => Promise.resolve(true),
+      start: () => Promise.resolve({ waiting: true }),
+    };
+    for (const [n, c] of cases.entries()) {
+      const made = await createProject(join(dir, `p${String(n)}`), {
+        name: c.project.name,
+        type: 'inspection',
+        epsg: 32639,
+        origin: ORIGIN,
+        severityTemplate: null,
+      });
+      const m = await readManifestFile(made.root);
+      await writeManifestFile(made.root, {
+        ...m,
+        spaces: c.project.spaces.map((s) => ({
+          ...s,
+          crs: { local: 'flyability' },
+          origin: zero,
+        })),
+        layers: c.project.layersInMain
+          ? [{ kind: 'photos', id: 'site-photos', name: 'Site photos', visible: true, items: [] }]
+          : [],
+      });
+      // the names made earlier in the same import, each from an export of its own, then the case
+      const paths: string[] = [];
+      const inspections: { id: string; space: string }[] = [];
+      for (const [k, name] of [...c.earlier, c.name].entries()) {
+        const last = k === c.earlier.length;
+        const path = join(
+          dir,
+          `c${String(n)}`,
+          last ? 'case' : `e${String(k)}`,
+          last ? c.folder : 'x',
+        );
+        const ids = await writeInspectorFixture(path, { seed: n * 10 + k + 1 });
+        paths.push(path);
+        inspections.push({ id: ids.inspectionId, space: name });
+      }
+      await importRawFiles(made.root, paths, { ...deps({ jobs }), inspector: { inspections } });
+      const names = ((await readManifestFile(made.root)).spaces ?? []).map((s) => s.name);
+      expect(names, c.title).toEqual([
+        ...c.project.spaces.map((s) => s.name),
+        ...c.earlier,
+        c.want,
+      ]);
+    }
+  });
+
   it('an inspection whose videos were left out says so to its job', async () => {
     const root = await project();
     const exp = join(dir, 'export');
@@ -2069,6 +2136,31 @@ describe('GLB georeference on import (engineering model 5.6)', () => {
         );
         expect(r.manifest.layers.every((l) => l.space === undefined)).toBe(true);
       }
+    });
+
+    it('a layer with map coordinates stays outside a space with its own frame', async () => {
+      const root = await project();
+      const m = await readManifestFile(root);
+      await writeManifestFile(root, {
+        ...m,
+        spaces: [{ id: 'tank', name: 'Tank', crs: { local: 'flyability' }, origin: [0, 0, 0] }],
+      });
+      // a photo without GPS and a model not placed yet follow the space on screen
+      await writeFile(join(dir, 'inside.JPG'), withExif({ make: 'SONY', width: 800, height: 600 }));
+      await writeFile(join(dir, 'part.glb'), glb());
+      const plain = await importRawFiles(
+        root,
+        [join(dir, 'inside.JPG'), join(dir, 'part.glb')],
+        deps({ space: 'tank' }),
+      );
+      expect(plain.manifest.layers.map((l) => l.space)).toEqual(['tank', 'tank']);
+      // a photo placed by GPS would be read against the tank's frame: it names no space
+      const placed = await importRawFiles(root, [await photo('gps.JPG')], deps({ space: 'tank' }));
+      const added = placed.manifest.layers.filter(
+        (l) => !plain.manifest.layers.some((x) => x.id === l.id),
+      );
+      expect(added).toHaveLength(1);
+      expect(added[0]?.space).toBeUndefined();
     });
   });
 

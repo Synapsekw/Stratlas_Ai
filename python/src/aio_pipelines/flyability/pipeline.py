@@ -21,8 +21,9 @@ Steps (data-conventions section 40):
   in and its thermal pictures as further sightings.
 - ``register``: the files committed, then one manifest write (spaces, layers, the severity model
   and class catalogue when absent) and the issues merged into ``issues.json`` keeping every edit;
-  both keep their previous file as ``.bak``. A space this job makes gets a name no other space
-  has (``spaces.unique_space_name``); every space gets the inspection's description and, on
+  both keep their previous file as ``.bak``. A space this job makes gets a name no other listed
+  space has (``new_space_name``: the rule of the picker and of the spaces the app makes ahead);
+  every space gets the inspection's description and, on
   ``source.summary``, what this import brought and what it left out (``InspectorImportSummary``
   in packages/schema/src/inspectorImport.ts).
 
@@ -236,6 +237,17 @@ def _picture_size(path: Path) -> tuple[int, int] | None:
         return None
 
 
+def new_space_name(manifest: dict[str, Any], name: str, folder: str | None) -> str:
+    """The name a space this job makes gets: ``name``, made distinct from the names of the
+    project's listed spaces (``spaces.space_names``; a space the job made a moment ago is listed
+    by then) with the export folder's name, then a number. The picker
+    (apps/desktop/src/renderer/flyability/pickerModel.ts, ``spaceNames``) and the app's spaces
+    made ahead (packages/project/src/builder/raw.ts) hold the same rule, so the name shown before
+    an import is the name made; the shared cases are in
+    packages/project/src/builder/flyability/__fixtures__/space-names.json."""
+    return unique_space_name(name, space_names(manifest), folder)
+
+
 def _thermal_id(snapshot_id: str) -> str:
     return cap_id(f"{snapshot_id}-thermal")
 
@@ -264,7 +276,12 @@ def _summary(
     held: list[Any],
 ) -> dict[str, Any]:
     """``InspectorImportSummary`` (packages/schema/src/inspectorImport.ts) of one inspection: what
-    this import brought into its space, the findings the space holds now and what was left out."""
+    this import brought into its space, the findings the space holds now and what was left out.
+    ``leftOut.poisWithoutSnapshot`` is the export's count, the same on every space of the export
+    (a point of interest names its asset, not an inspection): shown once, never added up.
+    ``findings.differ`` counts the findings whose check says "disagrees": the point cloud lies
+    nearer than the drone's distance reading. Most findings are "unchecked" (a shorter or missing
+    reading proves nothing), so a zero here does not say the others were checked and agree."""
     from datetime import UTC, datetime
 
     listed = []
@@ -404,15 +421,15 @@ class FlyabilityImport:
                     f"Inspection {insp.name or insp.id}: {len(flights)} of {len(insp.flights)} flights, "
                     f"{len(insp.pois)} points of interest, into space {sid}."
                 )
-                if insp.pois_without_snapshot:
-                    ctx.log(
-                        f"{insp.pois_without_snapshot} points of interest have no snapshot and are left out."
-                    )
                 videos = sum(f.videos for f in insp.flights if f.id in flights)
                 if videos:
                     ctx.log(
                         f"{videos} flight video files are in the export; this import does not bring them."
                     )
+            # a point of interest names its asset, not an inspection: one count for the export
+            lone = max((i.pois_without_snapshot for i in export.inspections), default=0)
+            if lone:
+                ctx.log(f"{lone} points of interest of the export have no snapshot and are left out.")
             if export.skipped_snapshots:
                 ctx.log(f"{export.skipped_snapshots} snapshots name no known flight and are skipped.", "warn")
             return {"generation": export.generation, "skipped": export.skipped_snapshots, "spaces": spaces}
@@ -799,7 +816,7 @@ class FlyabilityImport:
                         {
                             "id": sp["id"],
                             # a name no other space has, by the rule the picker shows it with
-                            "name": unique_space_name(sp["name"], space_names(manifest), folder),
+                            "name": new_space_name(manifest, sp["name"], folder),
                             "crs": dict(LOCAL_CRS),
                             "origin": [0, 0, 0],
                             "source": source_of(insp),
@@ -955,7 +972,8 @@ class FlyabilityImport:
             ctx.log(
                 f"Findings: {counts['added']} new, {counts['refreshed']} refreshed, "
                 f"{counts['kept_edited']} edited by a person and kept, {counts['kept_missing']} earlier ones kept; "
-                f"{counts['disagree']} disagree with the drone's wall distance, {counts['no_hit']} meet no cloud, "
+                f"for {counts['disagree']} the cloud lies nearer than the drone's wall distance (the others "
+                f"are not thereby checked), {counts['no_hit']} meet no cloud, "
                 f"{counts['skipped']} skipped, {counts['invalid_pose']} snapshots without a valid pose."
             )
             seen: list[str] = []
@@ -981,10 +999,10 @@ class FlyabilityImport:
                     f"{name}: {c['flights']} flight clouds and {c['merged']} merged, "
                     f"{summary['flightLines']} flight lines, {f['total']} findings ({f['unrated']} not rated, "
                     f"{f['unplaced']} without a place), {p['original']} original, {p['annotated']} annotated "
-                    f"and {p['thermal']} thermal pictures. Left out: {left['poisWithoutSnapshot']} points of "
-                    f"interest without a snapshot, {left['adjustedPictures']} adjusted pictures, "
-                    f"{left['cameraFrames']} camera frames, {left['thumbnails']} thumbnails; the flight "
-                    "videos are not brought."
+                    f"and {p['thermal']} thermal pictures. Left out: {left['adjustedPictures']} adjusted "
+                    f"pictures, {left['cameraFrames']} camera frames, {left['thumbnails']} thumbnails, and "
+                    f"of the whole export {left['poisWithoutSnapshot']} points of interest without a "
+                    "snapshot; the flight videos are not brought."
                 )
             return {"spaces": out_spaces, "findings": counts}
 

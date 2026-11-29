@@ -1,4 +1,4 @@
-import type { ProjectManifest } from '@aio/schema';
+import { ProjectManifest, uniqueSpaceName } from '@aio/schema';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -169,21 +169,22 @@ describe('scanInspectorExport, what will arrive', () => {
         [`${s}_rgb.jpg`, 'result_annotated.jpg', 'result.jpg', 'thumbnail.jpg', '001_0001.JPG'],
         { original_rbg: `${s}_rgb.jpg`, result_annotated: 'result_annotated.jpg' },
       );
-    // a thermal original as a third picture, named by its key or only by its file name
+    // a thermal original as a third picture: the one the record names (`original_thermal`)
     await pictures(dir, s2, [`${s2}_rgb.jpg`, 'result_annotated.jpg', 'th.jpg'], {
       original_rbg: `${s2}_rgb.jpg`,
       result_annotated: 'result_annotated.jpg',
       original_thermal: 'th.jpg',
     });
     // a picture the record names but the folder does not hold is not counted; nor is a file
-    // the import does not take as a picture
+    // the import does not take as a picture, nor a thermal file the record does not name (the
+    // import reads the record's key only: python flyability/export.py, `image("original_thermal")`)
     await pictures(dir, s3, [`${s3}_thermal.JPG`, 'result_annotated.tiff'], {
       original_rbg: `${s3}_rgb.jpg`,
       result_annotated: 'result_annotated.tiff',
     });
     const insp = (await scanInspectorExport(dir, null)).inspections[0];
     expect(insp?.photos).toBe(4);
-    expect(insp?.pictures).toEqual({ original: 3, annotated: 3, thermal: 2 });
+    expect(insp?.pictures).toEqual({ original: 3, annotated: 3, thermal: 1 });
   });
 
   it('an export without picture files brings no picture', async () => {
@@ -249,6 +250,38 @@ describe('scanInspectorExport, what will arrive', () => {
     expect(ids.poiIds).toHaveLength(3);
   });
 
+  it('the points of interest without a snapshot are a count of the export, the same on each inspection', async () => {
+    // as python flyability/export.py counts them (`Inspection.pois_without_snapshot`): a point of
+    // interest names its asset, not an inspection, so no inspection owns it and nothing adds it up
+    const ids = await writeInspectorFixture(dir);
+    await mkdir(join(dir, 'pois', 'poi-lone'), { recursive: true });
+    await writeFile(
+      join(dir, 'pois', 'poi-lone', 'poi.json'),
+      JSON.stringify({ id: 'poi-lone', name: 'lone', asset_id: ids.assetId }),
+    );
+    for (const [id, asset] of [
+      ['insp-two', ids.assetId],
+      ['insp-three', 'another-asset'],
+    ] as const) {
+      await mkdir(join(dir, 'inspections', id), { recursive: true });
+      await writeFile(
+        join(dir, 'inspections', id, 'inspection.json'),
+        JSON.stringify({ id, name: id, asset_id: asset }),
+      );
+    }
+    const scan = await scanInspectorExport(dir, null);
+    expect(scan.inspections.map((i) => i.poisWithoutSnapshot)).toEqual([1, 1, 1]);
+  });
+
+  it('an inspection whose record has no name has none, as the import reads it', async () => {
+    // the import names its space `Inspection <first 8 of the id>`; the picker does the same from ''
+    const ids = await writeInspectorFixture(dir);
+    const ipath = join(dir, 'inspections', ids.inspectionId, 'inspection.json');
+    const insp0 = JSON.parse(await readFile(ipath, 'utf8')) as Record<string, unknown>;
+    await writeFile(ipath, JSON.stringify({ ...insp0, name: null }));
+    expect((await scanInspectorExport(dir, null)).inspections[0]?.name).toBe('');
+  });
+
   it('the scan passes the contract', async () => {
     const ids = await writeInspectorFixture(dir);
     await writeFile(join(dir, 'flights', ids.flightIds[0] ?? '', '000_0001.MOV'), 'x');
@@ -269,5 +302,69 @@ describe('byCodePoint', () => {
     ]);
     expect(byCodePoint('ab', 'a')).toBeGreaterThan(0);
     expect(byCodePoint('a', 'a')).toBe(0);
+  });
+});
+
+describe('scanInspectorExport against the import (the committed Python fixture)', () => {
+  // The synthetic export of python/tests/flyability_synth.py as a tree of its files, and the
+  // project the Python import made of that very export; both are written by
+  // python/tests/test_flyability_import.py (`-k committed_fixture`, AIO_REGEN_FIXTURES=1).
+  const FIXTURE = join(import.meta.dirname, '__fixtures__', 'python-output');
+
+  it('the picker counts for a space what its import says arrived', async () => {
+    const tree = JSON.parse(await readFile(join(FIXTURE, 'export-tree.json'), 'utf8')) as {
+      files: Record<string, unknown>;
+    };
+    for (const [rel, doc] of Object.entries(tree.files)) {
+      const path = join(dir, ...rel.split('/'));
+      await mkdir(join(path, '..'), { recursive: true });
+      // every other file by its name only: the scan opens none of them
+      await writeFile(path, doc === null ? '' : JSON.stringify(doc));
+    }
+    const manifest = ProjectManifest.parse(
+      JSON.parse(await readFile(join(FIXTURE, 'manifest.json'), 'utf8')),
+    );
+    const [space] = manifest.spaces ?? [];
+    const summary = space?.source?.summary;
+    if (!space || !summary) throw new Error('the fixture has no space with a summary');
+
+    const scan = await scanInspectorExport(dir, null);
+    expect(scan.inspections).toHaveLength(1);
+    const insp = scan.inspections[0];
+    if (!insp) throw new Error('no inspection');
+    // the space: that inspection's, under the name the picker would show for it
+    expect(insp.id).toBe(space.source?.inspectionId);
+    expect(uniqueSpaceName(insp.name, [])).toBe(space.name);
+    expect(insp.description).toBe(space.description);
+    // point clouds: one per flight that has one, and the merged one
+    expect(insp.flights.filter((f) => f.cloud).length).toBe(summary.clouds.flights);
+    expect(insp.mergedCloud ? 1 : 0).toBe(summary.clouds.merged);
+    expect(insp.flights.filter((f) => f.path).length).toBe(summary.flightLines);
+    expect(insp.findings).toBe(summary.findings.total);
+    // pictures by kind: the thermal one is the picture the snapshot's record names
+    expect(insp.pictures).toEqual(summary.pictures);
+    expect(summary.pictures.thermal).toBeGreaterThan(0);
+    // left out: the export's points of interest without a snapshot
+    expect(insp.poisWithoutSnapshot).toBe(summary.leftOut.poisWithoutSnapshot);
+    expect(summary.leftOut.poisWithoutSnapshot).toBeGreaterThan(0);
+    // the flights, in the import's order, with the same start and duration
+    expect(
+      insp.flights.map((f) => [
+        f.id,
+        f.name,
+        f.startedAt === undefined ? null : Date.parse(f.startedAt),
+        f.durationS ?? null,
+      ]),
+    ).toEqual(
+      (summary.flights ?? []).map((f) => [
+        f.id,
+        f.name,
+        f.startedAt === undefined ? null : Date.parse(f.startedAt),
+        f.durationS ?? null,
+      ]),
+    );
+    // the videos: the export holds one, the import brings none and its summary names none
+    expect((insp.videos?.main ?? 0) + (insp.videos?.thermal ?? 0)).toBeGreaterThan(0);
+    expect(summary.videos).toBeUndefined();
   });
 });

@@ -560,6 +560,25 @@ def test_output_matches_committed_fixture(tmp_path, exports):
         assert on_disk == body, f"{name} is out of date: rerun with AIO_REGEN_FIXTURES=1"
 
 
+def test_export_tree_matches_committed_fixture(exports):
+    """The synthetic export that made the fixture above, as a tree of its files: every `.json`
+    with its content, every other file by name only. The picker's scan reads it in a vitest
+    (packages/project/src/builder/flyability/scan.test.ts) and must count what the summary in
+    the fixture's manifest.json says arrived."""
+    syn = exports()
+    files: dict[str, object] = {}
+    for path in sorted(p for p in syn.root.rglob("*") if p.is_file()):
+        rel = path.relative_to(syn.root).as_posix()
+        files[rel] = json.loads(path.read_text("utf-8")) if path.suffix == ".json" else None
+    assert any(rel.endswith(".backup") for rel in files) and any(rel.endswith(".las") for rel in files)
+    body = json.dumps(_stable({"files": files}), indent=2, sort_keys=True) + "\n"
+    target = FIXTURE / "export-tree.json"
+    if os.environ.get("AIO_REGEN_FIXTURES") == "1":
+        target.write_text(body, "utf-8", newline="\n")
+    on_disk = target.read_text("utf-8") if target.is_file() else ""
+    assert on_disk == body, "export-tree.json is out of date: rerun with AIO_REGEN_FIXTURES=1"
+
+
 def test_cap_id():
     from aio_pipelines.flyability.ids import cap_id
 
@@ -746,7 +765,9 @@ def test_the_reader_finds_the_thermal_picture_the_description_and_what_is_left_o
     assert all(s.thermal is None for p in old.pois for s in p.snapshots)
 
 
-def test_a_point_of_interest_without_a_snapshot_is_counted_for_each_inspection_of_its_asset(tmp_path):
+def test_a_point_of_interest_without_a_snapshot_is_a_count_of_the_export(tmp_path):
+    """One number for the export, the same on each inspection whatever asset it names: the
+    picker's scan (scan.ts) counts it the same way, and it is shown once and never added up."""
     from aio_pipelines.flyability.export import read_export
 
     syn = fs.make_export(tmp_path / "export")
@@ -760,7 +781,7 @@ def test_a_point_of_interest_without_a_snapshot_is_counted_for_each_inspection_o
         json.dumps({"id": "insp-three", "name": "Elsewhere", "asset_id": "another-asset"}), "utf-8"
     )
     counts = {i.id: i.pois_without_snapshot for i in read_export(syn.root).inspections}
-    assert counts == {syn.inspection_id: 1, "insp-two": 1, "insp-three": 0}
+    assert counts == {syn.inspection_id: 1, "insp-two": 1, "insp-three": 1}
 
 
 def test_the_thermal_original_is_the_third_picture_of_its_finding(tmp_path, exports):
@@ -918,7 +939,9 @@ def test_a_second_inspection_of_the_same_name_gets_a_distinct_space_name(tmp_pat
     assert [s["name"] for s in _manifest(root)["spaces"]] == names
 
 
-def test_an_inspection_named_as_the_project_is_told_apart_while_main_is_listed(tmp_path, exports):
+def test_an_inspection_named_as_the_project_keeps_its_name(tmp_path, exports):
+    """The project's own name is not a space's name (the window shows `main` as "Outside the
+    spaces"), so the picker, the app and the job all leave such a name as it is."""
     syn = exports()
     root = _project(tmp_path)
     m = _manifest(root)
@@ -929,4 +952,28 @@ def test_an_inspection_named_as_the_project_is_told_apart_while_main_is_listed(t
     (root / "manifest.json").write_text(json.dumps(m), "utf-8")
     _run(root, _params(syn))
     (space,) = _manifest(root)["spaces"]
-    assert space["name"] == f"Synthetic room ({syn.root.name})"
+    assert space["name"] == "Synthetic room"
+
+
+# The cases the picker (pickerModel.test.ts) and the spaces made ahead (raw.test.ts) read too.
+SPACE_NAMES = FIXTURE.parent / "space-names.json"
+
+
+def test_a_new_space_is_named_by_the_one_rule_the_picker_and_the_app_hold():
+    from aio_pipelines.flyability.pipeline import new_space_name
+
+    cases = json.loads(SPACE_NAMES.read_text("utf-8"))["cases"]
+    assert len(cases) > 5
+    for c in cases:
+        project = c["project"]
+        manifest = {
+            "name": project["name"],
+            "spaces": [{**s, "crs": {"local": "flyability"}, "origin": [0, 0, 0]} for s in project["spaces"]],
+            "layers": [{"kind": "photos", "id": "site-photos"}] if project["layersInMain"] else [],
+        }
+        # a name made earlier in the same import is a listed space by then
+        for k, name in enumerate(c["earlier"]):
+            made = new_space_name(manifest, name, "x")
+            assert made == name, c["title"]
+            manifest["spaces"].append({"id": f"fly-e{k}", "name": made})
+        assert new_space_name(manifest, c["name"], c["folder"]) == c["want"], c["title"]

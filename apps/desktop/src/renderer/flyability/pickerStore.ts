@@ -1,4 +1,4 @@
-import type { InspectorMission, InspectorScan } from '@aio/schema';
+import { takenSpaceNames, type InspectorMission, type InspectorScan } from '@aio/schema';
 import { t, toast } from '@aio/ui';
 import { workspace } from '@aio/workspace';
 import { useStore } from 'zustand';
@@ -88,7 +88,8 @@ export async function openInspectorPicker(from: string | readonly string[]): Pro
   if (first === undefined) return;
   const mine = ++ticket;
   const project = workspace.getState().project;
-  const taken = (project?.manifest.spaces ?? []).map((s) => s.name);
+  // the names a new space must differ from, by the one rule of the import (`takenSpaceNames`)
+  const taken = project ? takenSpaceNames(project.manifest) : [];
   picker.setState({ ...CLOSED, path: first, reading: true });
   const found: { path: string; mission: InspectorMission }[] = [];
   const failed: { path: string; detail: string }[] = [];

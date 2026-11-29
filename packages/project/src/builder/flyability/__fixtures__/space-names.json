@@ -1,0 +1,95 @@
+{
+  "about": "The name a new space of an Inspector import gets: one rule, held by the picker (apps/desktop/src/renderer/flyability/pickerModel.ts), the spaces the app makes ahead (packages/project/src/builder/raw.ts) and the pipeline (python/src/aio_pipelines/flyability/pipeline.py). The name must differ from the names of the project's listed spaces and from the names made earlier in the same import, compared without case and outer blanks; the project's own name does not count. Read by raw.test.ts, pickerModel.test.ts and python/tests/test_flyability_import.py: change a case here and all three follow.",
+  "cases": [
+    {
+      "title": "a free name stays as it is",
+      "project": { "name": "Site", "spaces": [], "layersInMain": false },
+      "earlier": [],
+      "name": "Tank 1",
+      "folder": "export-a",
+      "want": "Tank 1"
+    },
+    {
+      "title": "a name a listed space has gets the export folder in brackets",
+      "project": {
+        "name": "Site",
+        "spaces": [{ "id": "fly-old", "name": "Tank 1" }],
+        "layersInMain": false
+      },
+      "earlier": [],
+      "name": "Tank 1",
+      "folder": "export-b",
+      "want": "Tank 1 (export-b)"
+    },
+    {
+      "title": "then a number, when the folder's name is taken too",
+      "project": {
+        "name": "Site",
+        "spaces": [
+          { "id": "fly-old", "name": "Tank 1" },
+          { "id": "fly-older", "name": "Tank 1 (export-b)" }
+        ],
+        "layersInMain": false
+      },
+      "earlier": [],
+      "name": "Tank 1",
+      "folder": "export-b",
+      "want": "Tank 1 (2)"
+    },
+    {
+      "title": "case and outer blanks do not tell two names apart, and a folder that says nothing new is skipped",
+      "project": {
+        "name": "Site",
+        "spaces": [{ "id": "fly-old", "name": "Tank 1" }],
+        "layersInMain": false
+      },
+      "earlier": [],
+      "name": " tank 1 ",
+      "folder": "Tank 1",
+      "want": "tank 1 (2)"
+    },
+    {
+      "title": "a name made earlier in the same import is taken",
+      "project": { "name": "Site", "spaces": [], "layersInMain": false },
+      "earlier": ["Tank"],
+      "name": "Tank",
+      "folder": "two",
+      "want": "Tank (two)"
+    },
+    {
+      "title": "a listed space and an earlier name of this import both count",
+      "project": {
+        "name": "Site",
+        "spaces": [{ "id": "fly-old", "name": "Room" }],
+        "layersInMain": false
+      },
+      "earlier": ["Room (a)"],
+      "name": "Room",
+      "folder": "a",
+      "want": "Room (2)"
+    },
+    {
+      "title": "the project's own name is not taken, with layers outside the spaces or without",
+      "project": { "name": "Tank", "spaces": [], "layersInMain": true },
+      "earlier": [],
+      "name": "Tank",
+      "folder": "export-a",
+      "want": "Tank"
+    },
+    {
+      "title": "the next free number is taken",
+      "project": {
+        "name": "tank",
+        "spaces": [
+          { "id": "fly-old", "name": "Tank" },
+          { "id": "fly-older", "name": "TANK (2)" }
+        ],
+        "layersInMain": true
+      },
+      "earlier": ["Tank (3)"],
+      "name": "Tank",
+      "folder": "tank",
+      "want": "Tank (4)"
+    }
+  ]
+}

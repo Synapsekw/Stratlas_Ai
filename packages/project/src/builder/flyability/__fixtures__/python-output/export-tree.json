@@ -1,0 +1,712 @@
+{
+  "files": {
+    "assets/0a765893-8334-4ba8-92a2-94bc602ab29c/asset.json": {
+      "audit": {
+        "created_by": "operator@example.invalid",
+        "created_date": 1732599900,
+        "last_updated_by": "operator@example.invalid",
+        "last_updated_date": 1732599960
+      },
+      "description": null,
+      "id": "0a765893-8334-4ba8-92a2-94bc602ab29c",
+      "name": "Synthetic chamber",
+      "path": null,
+      "tags": []
+    },
+    "assets/0a765893-8334-4ba8-92a2-94bc602ab29c/asset.json.1732684614000.backup": null,
+    "assets/0a765893-8334-4ba8-92a2-94bc602ab29c/asset.json.1732684619000.backup": null,
+    "flights/389eef2f-79d0-4d1d-bf42-840f356fdc04/000_0001.MOV": null,
+    "flights/389eef2f-79d0-4d1d-bf42-840f356fdc04/SYNTH_001_flight_obcbag.mcap": null,
+    "flights/389eef2f-79d0-4d1d-bf42-840f356fdc04/flight.json": {
+      "audit": {
+        "created_by": "operator@example.invalid",
+        "created_date": 1732600040,
+        "last_updated_by": "operator@example.invalid",
+        "last_updated_date": 1732600100
+      },
+      "datetime_utc": 1732600000,
+      "description": null,
+      "duration": 60000000,
+      "id": "389eef2f-79d0-4d1d-bf42-840f356fdc04",
+      "identifier": "SYNTH_001_flight",
+      "inspection_id": "bbdc79ef-c388-417b-bdef-d3cf4e4665d2",
+      "location": {
+        "altitude": 321.5,
+        "latitude": 12.346,
+        "longitude": 45.679
+      },
+      "name": "Flight #1",
+      "path": null,
+      "phase": "Flight",
+      "relocalized": true,
+      "tags": [],
+      "time_sync": {
+        "av_offset": 0,
+        "phase_end_time": 80000000,
+        "phase_start_time": 20000000,
+        "video_offset": 1000000
+      },
+      "transform": null
+    },
+    "flights/389eef2f-79d0-4d1d-bf42-840f356fdc04/flight.json.1732684614000.backup": null,
+    "flights/389eef2f-79d0-4d1d-bf42-840f356fdc04/flight.json.1732684619000.backup": null,
+    "flights/e969650a-1b9f-42f3-a895-9ad6a19e2f62/SYNTH_002_flight_obcbag.mcap": null,
+    "flights/e969650a-1b9f-42f3-a895-9ad6a19e2f62/flight.json": {
+      "audit": {
+        "created_by": "operator@example.invalid",
+        "created_date": 1732600040,
+        "last_updated_by": "operator@example.invalid",
+        "last_updated_date": 1732600100
+      },
+      "datetime_utc": 1732600100,
+      "description": null,
+      "duration": 60000000,
+      "id": "e969650a-1b9f-42f3-a895-9ad6a19e2f62",
+      "identifier": "SYNTH_002_flight",
+      "inspection_id": "bbdc79ef-c388-417b-bdef-d3cf4e4665d2",
+      "location": {
+        "altitude": 321.5,
+        "latitude": 12.346,
+        "longitude": 45.679
+      },
+      "name": "Flight #2",
+      "path": null,
+      "phase": "Flight",
+      "relocalized": false,
+      "tags": [],
+      "time_sync": {
+        "av_offset": 0,
+        "phase_end_time": 80000000,
+        "phase_start_time": 20000000,
+        "video_offset": 1000000
+      },
+      "transform": {
+        "v": [
+          0.94,
+          -0.342,
+          0.0,
+          0.4,
+          0.342,
+          0.94,
+          0.0,
+          -0.3,
+          0.0,
+          0.0,
+          1.0,
+          0.05,
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    "flights/e969650a-1b9f-42f3-a895-9ad6a19e2f62/flight.json.1732684614000.backup": null,
+    "flights/e969650a-1b9f-42f3-a895-9ad6a19e2f62/flight.json.1732684619000.backup": null,
+    "inspections/bbdc79ef-c388-417b-bdef-d3cf4e4665d2/inspection.json": {
+      "asset_id": "0a765893-8334-4ba8-92a2-94bc602ab29c",
+      "audit": {
+        "created_by": "operator@example.invalid",
+        "created_date": 1732600000,
+        "last_updated_by": "operator@example.invalid",
+        "last_updated_date": 1732600060
+      },
+      "description": "box room",
+      "files": null,
+      "id": "bbdc79ef-c388-417b-bdef-d3cf4e4665d2",
+      "name": "Synthetic room",
+      "path": null,
+      "tags": []
+    },
+    "inspections/bbdc79ef-c388-417b-bdef-d3cf4e4665d2/inspection.json.1732684614000.backup": null,
+    "inspections/bbdc79ef-c388-417b-bdef-d3cf4e4665d2/inspection.json.1732684619000.backup": null,
+    "maps/3ef5df19-db7d-4349-8354-1178f5ef8847/3ef5df19-db7d-4349-8354-1178f5ef8847_map.las": null,
+    "maps/3ef5df19-db7d-4349-8354-1178f5ef8847/map.json": {
+      "audit": {
+        "created_by": "operator@example.invalid",
+        "created_date": 1732600060,
+        "last_updated_by": "operator@example.invalid",
+        "last_updated_date": 1732600120
+      },
+      "folder_path": "",
+      "id": "3ef5df19-db7d-4349-8354-1178f5ef8847",
+      "parent_id": "0a765893-8334-4ba8-92a2-94bc602ab29c",
+      "parent_type": "Asset",
+      "path": null,
+      "point_clouds": [
+        {
+          "file": {
+            "last_updated_date": 1732600000,
+            "path": "3ef5df19-db7d-4349-8354-1178f5ef8847_map.las"
+          },
+          "file_path": "3ef5df19-db7d-4349-8354-1178f5ef8847_map.las",
+          "id": "04c6b52b-bda8-4bec-96e5-ea03dcb33bba",
+          "octree": null
+        }
+      ],
+      "source": "Flyaware",
+      "trajectories": [],
+      "transform": null
+    },
+    "maps/3ef5df19-db7d-4349-8354-1178f5ef8847/map.json.1732684614000.backup": null,
+    "maps/3ef5df19-db7d-4349-8354-1178f5ef8847/map.json.1732684619000.backup": null,
+    "maps/6f0c0103-0b28-4bb3-af86-a3754073967c/SYNTH_002_flight_livemap.las": null,
+    "maps/6f0c0103-0b28-4bb3-af86-a3754073967c/SYNTH_002_flight_livetraj.csv": null,
+    "maps/6f0c0103-0b28-4bb3-af86-a3754073967c/map.json": {
+      "audit": {
+        "created_by": "operator@example.invalid",
+        "created_date": 1732600030,
+        "last_updated_by": "operator@example.invalid",
+        "last_updated_date": 1732600090
+      },
+      "folder_path": "",
+      "id": "6f0c0103-0b28-4bb3-af86-a3754073967c",
+      "parent_id": "e969650a-1b9f-42f3-a895-9ad6a19e2f62",
+      "parent_type": "Flight",
+      "path": null,
+      "point_clouds": [
+        {
+          "file": {
+            "last_updated_date": 1732600000,
+            "path": "SYNTH_002_flight_livemap.las"
+          },
+          "file_path": "SYNTH_002_flight_livemap.las",
+          "id": "caf3e770-6092-4a33-8995-f6c713416dfb",
+          "octree": null
+        }
+      ],
+      "source": "Flyaware",
+      "trajectories": [
+        {
+          "file": {
+            "last_updated_date": 1732600000,
+            "path": "SYNTH_002_flight_livetraj.csv"
+          },
+          "file_path": "SYNTH_002_flight_livetraj.csv",
+          "id": "e9f894f0-3d20-4ce3-9c71-e00e1da339d0"
+        }
+      ],
+      "transform": null
+    },
+    "maps/6f0c0103-0b28-4bb3-af86-a3754073967c/map.json.1732684614000.backup": null,
+    "maps/6f0c0103-0b28-4bb3-af86-a3754073967c/map.json.1732684619000.backup": null,
+    "maps/e6e376f1-8d7c-4edc-9ea9-223520eaca2e/inspection_map2.las": null,
+    "maps/e6e376f1-8d7c-4edc-9ea9-223520eaca2e/map.json": {
+      "audit": {
+        "created_by": "operator@example.invalid",
+        "created_date": 1732600050,
+        "last_updated_by": "operator@example.invalid",
+        "last_updated_date": 1732600110
+      },
+      "folder_path": "",
+      "id": "e6e376f1-8d7c-4edc-9ea9-223520eaca2e",
+      "parent_id": "bbdc79ef-c388-417b-bdef-d3cf4e4665d2",
+      "parent_type": "Inspection",
+      "path": null,
+      "point_clouds": [
+        {
+          "file": {
+            "last_updated_date": 1732600000,
+            "path": "inspection_map2.las"
+          },
+          "file_path": "inspection_map2.las",
+          "id": "2aeeb86e-158e-4771-b52a-9bb7334a7d89",
+          "octree": null
+        }
+      ],
+      "source": "Flyaware",
+      "trajectories": [],
+      "transform": null
+    },
+    "maps/e6e376f1-8d7c-4edc-9ea9-223520eaca2e/map.json.1732684614000.backup": null,
+    "maps/e6e376f1-8d7c-4edc-9ea9-223520eaca2e/map.json.1732684619000.backup": null,
+    "maps/f928a468-7d40-43da-aa39-a63ea1fb9834/SYNTH_001_flight_livemap.las": null,
+    "maps/f928a468-7d40-43da-aa39-a63ea1fb9834/SYNTH_001_flight_livetraj.csv": null,
+    "maps/f928a468-7d40-43da-aa39-a63ea1fb9834/map.json": {
+      "audit": {
+        "created_by": "operator@example.invalid",
+        "created_date": 1732600030,
+        "last_updated_by": "operator@example.invalid",
+        "last_updated_date": 1732600090
+      },
+      "folder_path": "",
+      "id": "f928a468-7d40-43da-aa39-a63ea1fb9834",
+      "parent_id": "389eef2f-79d0-4d1d-bf42-840f356fdc04",
+      "parent_type": "Flight",
+      "path": null,
+      "point_clouds": [
+        {
+          "file": {
+            "last_updated_date": 1732600000,
+            "path": "SYNTH_001_flight_livemap.las"
+          },
+          "file_path": "SYNTH_001_flight_livemap.las",
+          "id": "5d178e78-747a-44bf-94e0-a04389729c66",
+          "octree": null
+        }
+      ],
+      "source": "Flyaware",
+      "trajectories": [
+        {
+          "file": {
+            "last_updated_date": 1732600000,
+            "path": "SYNTH_001_flight_livetraj.csv"
+          },
+          "file_path": "SYNTH_001_flight_livetraj.csv",
+          "id": "650be66f-a60d-4d38-9f99-7a216334579b"
+        }
+      ],
+      "transform": null
+    },
+    "maps/f928a468-7d40-43da-aa39-a63ea1fb9834/map.json.1732684614000.backup": null,
+    "maps/f928a468-7d40-43da-aa39-a63ea1fb9834/map.json.1732684619000.backup": null,
+    "pois/085ae8c6-9639-4735-bcb4-fc74c396af32/poi.json": {
+      "asset_id": "0a765893-8334-4ba8-92a2-94bc602ab29c",
+      "audit": {
+        "created_by": "operator@example.invalid",
+        "created_date": 1732600010,
+        "last_updated_by": "operator@example.invalid",
+        "last_updated_date": 1732600070
+      },
+      "description": null,
+      "id": "085ae8c6-9639-4735-bcb4-fc74c396af32",
+      "name": "POI-2",
+      "path": null,
+      "tags": []
+    },
+    "pois/085ae8c6-9639-4735-bcb4-fc74c396af32/poi.json.1732684614000.backup": null,
+    "pois/085ae8c6-9639-4735-bcb4-fc74c396af32/poi.json.1732684619000.backup": null,
+    "pois/3a970264-143f-47cc-ba82-ceb64541dbce/poi.json": {
+      "asset_id": "0a765893-8334-4ba8-92a2-94bc602ab29c",
+      "audit": {
+        "created_by": "operator@example.invalid",
+        "created_date": 1732600010,
+        "last_updated_by": "operator@example.invalid",
+        "last_updated_date": 1732600070
+      },
+      "description": null,
+      "id": "3a970264-143f-47cc-ba82-ceb64541dbce",
+      "name": "POI-3",
+      "path": null,
+      "tags": []
+    },
+    "pois/3a970264-143f-47cc-ba82-ceb64541dbce/poi.json.1732684614000.backup": null,
+    "pois/3a970264-143f-47cc-ba82-ceb64541dbce/poi.json.1732684619000.backup": null,
+    "pois/5efaa6b7-a36d-402c-9815-80753faaffe2/poi.json": {
+      "asset_id": "0a765893-8334-4ba8-92a2-94bc602ab29c",
+      "audit": {
+        "created_by": "operator@example.invalid",
+        "created_date": 1732600010,
+        "last_updated_by": "operator@example.invalid",
+        "last_updated_date": 1732600070
+      },
+      "description": null,
+      "id": "5efaa6b7-a36d-402c-9815-80753faaffe2",
+      "name": "POI-4",
+      "path": null,
+      "tags": []
+    },
+    "pois/5efaa6b7-a36d-402c-9815-80753faaffe2/poi.json.1732684614000.backup": null,
+    "pois/5efaa6b7-a36d-402c-9815-80753faaffe2/poi.json.1732684619000.backup": null,
+    "pois/c2309a74-df64-47f7-92c0-e0d4c718e1f3/poi.json": {
+      "asset_id": "0a765893-8334-4ba8-92a2-94bc602ab29c",
+      "audit": {
+        "created_by": "operator@example.invalid",
+        "created_date": 1732600010,
+        "last_updated_by": "operator@example.invalid",
+        "last_updated_date": 1732600070
+      },
+      "description": null,
+      "id": "c2309a74-df64-47f7-92c0-e0d4c718e1f3",
+      "name": "POI-1",
+      "path": null,
+      "tags": [
+        "corrosion"
+      ]
+    },
+    "pois/c2309a74-df64-47f7-92c0-e0d4c718e1f3/poi.json.1732684614000.backup": null,
+    "pois/c2309a74-df64-47f7-92c0-e0d4c718e1f3/poi.json.1732684619000.backup": null,
+    "snapshots/28c9ad96-6c67-4ad3-8abd-5d711b2641b3/001_0001.JPG": null,
+    "snapshots/28c9ad96-6c67-4ad3-8abd-5d711b2641b3/28c9ad96-6c67-4ad3-8abd-5d711b2641b3_rgb.jpg": null,
+    "snapshots/28c9ad96-6c67-4ad3-8abd-5d711b2641b3/28c9ad96-6c67-4ad3-8abd-5d711b2641b3_thm.jpg": null,
+    "snapshots/28c9ad96-6c67-4ad3-8abd-5d711b2641b3/result.jpg": null,
+    "snapshots/28c9ad96-6c67-4ad3-8abd-5d711b2641b3/result_annotated.jpg": null,
+    "snapshots/28c9ad96-6c67-4ad3-8abd-5d711b2641b3/snapshot.json": {
+      "audit": {
+        "created_by": "operator@example.invalid",
+        "created_date": 1732600020,
+        "last_updated_by": "operator@example.invalid",
+        "last_updated_date": 1732600080
+      },
+      "camera_image": "001_0001.JPG",
+      "camera_image_file": {
+        "last_updated_date": 1732600000,
+        "path": "001_0001.JPG"
+      },
+      "camera_pitch": 0,
+      "camera_pose": {
+        "orientation": {
+          "w": 1.0,
+          "x": 0.0,
+          "y": 0.0,
+          "z": 0.0
+        },
+        "position": {
+          "x": 4.299,
+          "y": 3.008,
+          "z": 1.98
+        }
+      },
+      "comment": null,
+      "criticality": null,
+      "drone_pose": {
+        "orientation": {
+          "w": 1.0,
+          "x": 0.0,
+          "y": 0.0,
+          "z": 0.0
+        },
+        "position": {
+          "x": 4.0,
+          "y": 3.0,
+          "z": 2.0
+        }
+      },
+      "flight_id": "389eef2f-79d0-4d1d-bf42-840f356fdc04",
+      "id": "28c9ad96-6c67-4ad3-8abd-5d711b2641b3",
+      "path": null,
+      "picture": {
+        "annotations": null,
+        "original_rbg": "28c9ad96-6c67-4ad3-8abd-5d711b2641b3_rgb.jpg",
+        "original_rbg_file": {
+          "last_updated_date": 1732600000,
+          "path": "28c9ad96-6c67-4ad3-8abd-5d711b2641b3_rgb.jpg"
+        },
+        "original_thermal": "28c9ad96-6c67-4ad3-8abd-5d711b2641b3_thm.jpg",
+        "original_thermal_file": {
+          "last_updated_date": 1732600000,
+          "path": "28c9ad96-6c67-4ad3-8abd-5d711b2641b3_thm.jpg"
+        },
+        "properties": {
+          "image_size": {
+            "x": 8,
+            "y": 6
+          }
+        },
+        "result": "result.jpg",
+        "result_annotated": "result_annotated.jpg",
+        "result_annotated_file": {
+          "last_updated_date": 1732600000,
+          "path": "result_annotated.jpg"
+        },
+        "result_file": {
+          "last_updated_date": 1732600000,
+          "path": "result.jpg"
+        }
+      },
+      "poi_id": "3a970264-143f-47cc-ba82-ceb64541dbce",
+      "tags": [],
+      "thumbnail": "thumbnail.jpg",
+      "thumbnail_file": {
+        "last_updated_date": 1732600000,
+        "path": "thumbnail.jpg"
+      },
+      "time": 50000000,
+      "wall_distance": null
+    },
+    "snapshots/28c9ad96-6c67-4ad3-8abd-5d711b2641b3/snapshot.json.1732684614000.backup": null,
+    "snapshots/28c9ad96-6c67-4ad3-8abd-5d711b2641b3/snapshot.json.1732684619000.backup": null,
+    "snapshots/28c9ad96-6c67-4ad3-8abd-5d711b2641b3/thumbnail.jpg": null,
+    "snapshots/3d581895-9d1f-4841-8daf-9df15c1216c8/001_0001.JPG": null,
+    "snapshots/3d581895-9d1f-4841-8daf-9df15c1216c8/3d581895-9d1f-4841-8daf-9df15c1216c8_rgb.jpg": null,
+    "snapshots/3d581895-9d1f-4841-8daf-9df15c1216c8/3d581895-9d1f-4841-8daf-9df15c1216c8_thm.jpg": null,
+    "snapshots/3d581895-9d1f-4841-8daf-9df15c1216c8/result.jpg": null,
+    "snapshots/3d581895-9d1f-4841-8daf-9df15c1216c8/result_annotated.jpg": null,
+    "snapshots/3d581895-9d1f-4841-8daf-9df15c1216c8/snapshot.json": {
+      "audit": {
+        "created_by": "operator@example.invalid",
+        "created_date": 1732600020,
+        "last_updated_by": "operator@example.invalid",
+        "last_updated_date": 1732600080
+      },
+      "camera_image": "001_0001.JPG",
+      "camera_image_file": {
+        "last_updated_date": 1732600000,
+        "path": "001_0001.JPG"
+      },
+      "camera_pitch": -10,
+      "camera_pose": {
+        "orientation": {
+          "w": 0.0,
+          "x": -0.087,
+          "y": 0.0,
+          "z": 0.996
+        },
+        "position": {
+          "x": 5.701,
+          "y": 2.992,
+          "z": 1.98
+        }
+      },
+      "comment": "finding 2",
+      "criticality": "Critical",
+      "drone_pose": {
+        "orientation": {
+          "w": 0.0,
+          "x": 0.0,
+          "y": 0.0,
+          "z": 1.0
+        },
+        "position": {
+          "x": 6.0,
+          "y": 3.0,
+          "z": 2.0
+        }
+      },
+      "flight_id": "389eef2f-79d0-4d1d-bf42-840f356fdc04",
+      "id": "3d581895-9d1f-4841-8daf-9df15c1216c8",
+      "path": null,
+      "picture": {
+        "annotations": {
+          "points": [
+            {
+              "text": "",
+              "x": 0.25,
+              "y": 0.75
+            }
+          ]
+        },
+        "original_rbg": "3d581895-9d1f-4841-8daf-9df15c1216c8_rgb.jpg",
+        "original_rbg_file": {
+          "last_updated_date": 1732600000,
+          "path": "3d581895-9d1f-4841-8daf-9df15c1216c8_rgb.jpg"
+        },
+        "original_thermal": "3d581895-9d1f-4841-8daf-9df15c1216c8_thm.jpg",
+        "original_thermal_file": {
+          "last_updated_date": 1732600000,
+          "path": "3d581895-9d1f-4841-8daf-9df15c1216c8_thm.jpg"
+        },
+        "properties": {
+          "image_size": {
+            "x": 8,
+            "y": 6
+          }
+        },
+        "result": "result.jpg",
+        "result_annotated": "result_annotated.jpg",
+        "result_annotated_file": {
+          "last_updated_date": 1732600000,
+          "path": "result_annotated.jpg"
+        },
+        "result_file": {
+          "last_updated_date": 1732600000,
+          "path": "result.jpg"
+        }
+      },
+      "poi_id": "085ae8c6-9639-4735-bcb4-fc74c396af32",
+      "tags": [],
+      "thumbnail": "thumbnail.jpg",
+      "thumbnail_file": {
+        "last_updated_date": 1732600000,
+        "path": "thumbnail.jpg"
+      },
+      "time": 40000000,
+      "wall_distance": 8.929
+    },
+    "snapshots/3d581895-9d1f-4841-8daf-9df15c1216c8/snapshot.json.1732684614000.backup": null,
+    "snapshots/3d581895-9d1f-4841-8daf-9df15c1216c8/snapshot.json.1732684619000.backup": null,
+    "snapshots/3d581895-9d1f-4841-8daf-9df15c1216c8/thumbnail.jpg": null,
+    "snapshots/abdc9cc7-df83-4fa0-a0c4-d484f5ce5038/001_0001.JPG": null,
+    "snapshots/abdc9cc7-df83-4fa0-a0c4-d484f5ce5038/abdc9cc7-df83-4fa0-a0c4-d484f5ce5038_rgb.jpg": null,
+    "snapshots/abdc9cc7-df83-4fa0-a0c4-d484f5ce5038/abdc9cc7-df83-4fa0-a0c4-d484f5ce5038_thm.jpg": null,
+    "snapshots/abdc9cc7-df83-4fa0-a0c4-d484f5ce5038/result.jpg": null,
+    "snapshots/abdc9cc7-df83-4fa0-a0c4-d484f5ce5038/result_annotated.jpg": null,
+    "snapshots/abdc9cc7-df83-4fa0-a0c4-d484f5ce5038/snapshot.json": {
+      "audit": {
+        "created_by": "operator@example.invalid",
+        "created_date": 1732600020,
+        "last_updated_by": "operator@example.invalid",
+        "last_updated_date": 1732600080
+      },
+      "camera_image": "001_0001.JPG",
+      "camera_image_file": {
+        "last_updated_date": 1732600000,
+        "path": "001_0001.JPG"
+      },
+      "camera_pitch": 0,
+      "camera_pose": {
+        "orientation": {
+          "w": 0.707,
+          "x": 0.0,
+          "y": 0.0,
+          "z": 0.707
+        },
+        "position": {
+          "x": 4.992,
+          "y": 2.299,
+          "z": 1.98
+        }
+      },
+      "comment": "finding 2",
+      "criticality": "Low",
+      "drone_pose": {
+        "orientation": {
+          "w": 0.707,
+          "x": 0.0,
+          "y": 0.0,
+          "z": 0.707
+        },
+        "position": {
+          "x": 5.0,
+          "y": 2.0,
+          "z": 2.0
+        }
+      },
+      "flight_id": "389eef2f-79d0-4d1d-bf42-840f356fdc04",
+      "id": "abdc9cc7-df83-4fa0-a0c4-d484f5ce5038",
+      "path": null,
+      "picture": {
+        "annotations": null,
+        "original_rbg": "abdc9cc7-df83-4fa0-a0c4-d484f5ce5038_rgb.jpg",
+        "original_rbg_file": {
+          "last_updated_date": 1732600000,
+          "path": "abdc9cc7-df83-4fa0-a0c4-d484f5ce5038_rgb.jpg"
+        },
+        "original_thermal": "abdc9cc7-df83-4fa0-a0c4-d484f5ce5038_thm.jpg",
+        "original_thermal_file": {
+          "last_updated_date": 1732600000,
+          "path": "abdc9cc7-df83-4fa0-a0c4-d484f5ce5038_thm.jpg"
+        },
+        "properties": {
+          "image_size": {
+            "x": 8,
+            "y": 6
+          }
+        },
+        "result": "result.jpg",
+        "result_annotated": "result_annotated.jpg",
+        "result_annotated_file": {
+          "last_updated_date": 1732600000,
+          "path": "result_annotated.jpg"
+        },
+        "result_file": {
+          "last_updated_date": 1732600000,
+          "path": "result.jpg"
+        }
+      },
+      "poi_id": "085ae8c6-9639-4735-bcb4-fc74c396af32",
+      "tags": [],
+      "thumbnail": "thumbnail.jpg",
+      "thumbnail_file": {
+        "last_updated_date": 1732600000,
+        "path": "thumbnail.jpg"
+      },
+      "time": 30000000,
+      "wall_distance": 3.841
+    },
+    "snapshots/abdc9cc7-df83-4fa0-a0c4-d484f5ce5038/snapshot.json.1732684614000.backup": null,
+    "snapshots/abdc9cc7-df83-4fa0-a0c4-d484f5ce5038/snapshot.json.1732684619000.backup": null,
+    "snapshots/abdc9cc7-df83-4fa0-a0c4-d484f5ce5038/thumbnail.jpg": null,
+    "snapshots/c5db956e-2ec2-4fa5-b99d-b6559031fb3e/001_0001.JPG": null,
+    "snapshots/c5db956e-2ec2-4fa5-b99d-b6559031fb3e/c5db956e-2ec2-4fa5-b99d-b6559031fb3e_rgb.jpg": null,
+    "snapshots/c5db956e-2ec2-4fa5-b99d-b6559031fb3e/c5db956e-2ec2-4fa5-b99d-b6559031fb3e_thm.jpg": null,
+    "snapshots/c5db956e-2ec2-4fa5-b99d-b6559031fb3e/result.jpg": null,
+    "snapshots/c5db956e-2ec2-4fa5-b99d-b6559031fb3e/result_annotated.jpg": null,
+    "snapshots/c5db956e-2ec2-4fa5-b99d-b6559031fb3e/snapshot.json": {
+      "audit": {
+        "created_by": "operator@example.invalid",
+        "created_date": 1732600020,
+        "last_updated_by": "operator@example.invalid",
+        "last_updated_date": 1732600080
+      },
+      "camera_image": "001_0001.JPG",
+      "camera_image_file": {
+        "last_updated_date": 1732600000,
+        "path": "001_0001.JPG"
+      },
+      "camera_pitch": -5,
+      "camera_pose": {
+        "orientation": {
+          "w": 0.984,
+          "x": 0.008,
+          "y": 0.043,
+          "z": -0.173
+        },
+        "position": {
+          "x": 3.513,
+          "y": 1.177,
+          "z": 1.43
+        }
+      },
+      "comment": "finding 1",
+      "criticality": "High",
+      "drone_pose": {
+        "orientation": {
+          "w": 0.985,
+          "x": 0.0,
+          "y": 0.0,
+          "z": -0.174
+        },
+        "position": {
+          "x": 3.23,
+          "y": 1.272,
+          "z": 1.45
+        }
+      },
+      "flight_id": "e969650a-1b9f-42f3-a895-9ad6a19e2f62",
+      "id": "c5db956e-2ec2-4fa5-b99d-b6559031fb3e",
+      "path": null,
+      "picture": {
+        "annotations": {
+          "points": [
+            {
+              "text": "rust patch",
+              "x": 0.5,
+              "y": 0.4
+            }
+          ]
+        },
+        "original_rbg": "c5db956e-2ec2-4fa5-b99d-b6559031fb3e_rgb.jpg",
+        "original_rbg_file": {
+          "last_updated_date": 1732600000,
+          "path": "c5db956e-2ec2-4fa5-b99d-b6559031fb3e_rgb.jpg"
+        },
+        "original_thermal": "c5db956e-2ec2-4fa5-b99d-b6559031fb3e_thm.jpg",
+        "original_thermal_file": {
+          "last_updated_date": 1732600000,
+          "path": "c5db956e-2ec2-4fa5-b99d-b6559031fb3e_thm.jpg"
+        },
+        "properties": {
+          "image_size": {
+            "x": 8,
+            "y": 6
+          }
+        },
+        "result": "result.jpg",
+        "result_annotated": "result_annotated.jpg",
+        "result_annotated_file": {
+          "last_updated_date": 1732600000,
+          "path": "result_annotated.jpg"
+        },
+        "result_file": {
+          "last_updated_date": 1732600000,
+          "path": "result.jpg"
+        }
+      },
+      "poi_id": "c2309a74-df64-47f7-92c0-e0d4c718e1f3",
+      "tags": [
+        "corrosion"
+      ],
+      "thumbnail": "thumbnail.jpg",
+      "thumbnail_file": {
+        "last_updated_date": 1732600000,
+        "path": "thumbnail.jpg"
+      },
+      "time": 30000000,
+      "wall_distance": 6.867
+    },
+    "snapshots/c5db956e-2ec2-4fa5-b99d-b6559031fb3e/snapshot.json.1732684614000.backup": null,
+    "snapshots/c5db956e-2ec2-4fa5-b99d-b6559031fb3e/snapshot.json.1732684619000.backup": null,
+    "snapshots/c5db956e-2ec2-4fa5-b99d-b6559031fb3e/thumbnail.jpg": null
+  }
+}

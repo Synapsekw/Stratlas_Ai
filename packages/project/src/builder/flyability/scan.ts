@@ -94,8 +94,6 @@ export function byCodePoint(a: string, b: string): number {
 
 /** The picture files the import takes (python flyability/pipeline.py, `PHOTO_SUFFIXES`). */
 const PICTURE = /.(jpe?g|png)$/i;
-/** A snapshot's thermal original when its record does not name it: `<id>_thermal.jpg`. */
-const THERMAL_PICTURE = /_thermal.(jpe?g|png)$/i;
 /** The video files of a flight folder; one whose name says thermal is the thermal camera's. */
 const VIDEO = /.(mov|mp4|m4v|avi|mkv)$/i;
 const THERMAL_VIDEO = /thermal/i;
@@ -112,10 +110,12 @@ async function fileNames(dir: string): Promise<Set<string>> {
 
 /**
  * Which pictures of a snapshot an import brings: the original and the annotated one (the keys
- * `original_rbg` and `result_annotated` of its `picture`, as python flyability/export.py reads
- * them) and the thermal original (`original_thermal`, else a file `*_thermal.jpg`). Each counts
- * only when its file is in the snapshot's folder and is a picture the import takes. The adjusted
- * picture, the thumbnail and the extra camera frame are never brought.
+ * `original_rbg` and `result_annotated` of its `picture`) and the thermal original
+ * (`original_thermal`), each by the key of the record alone, as python flyability/export.py
+ * reads them: a file the record does not name is not brought, so it is not counted (a snapshot
+ * without a thermal picture brings two pictures and counts none). Each counts only when its file
+ * is in the snapshot's folder and is a picture the import takes. The adjusted picture, the
+ * thumbnail and the extra camera frame are never brought.
  */
 async function picturesOf(s: Rec): Promise<{ original: 0 | 1; annotated: 0 | 1; thermal: 0 | 1 }> {
   const pic = s.data.picture;
@@ -125,11 +125,10 @@ async function picturesOf(s: Rec): Promise<{ original: 0 | 1; annotated: 0 | 1; 
     const name = str(keys[key])?.toLowerCase() ?? '';
     return name !== '' && PICTURE.test(name) && names.has(name);
   };
-  const thermal = has('original_thermal') || [...names].some((n) => THERMAL_PICTURE.test(n));
   return {
     original: has('original_rbg') ? 1 : 0,
     annotated: has('result_annotated') ? 1 : 0,
-    thermal: thermal ? 1 : 0,
+    thermal: has('original_thermal') ? 1 : 0,
   };
 }
 
@@ -235,11 +234,12 @@ export async function scanInspectorExport(
       : 0;
 
   // A point of interest names its asset, not an inspection: those no snapshot names are left out
-  // by the import, and are counted on the export's first inspection (the picker sums an export).
+  // by the import. Their number is a count of the export, the same on each of its inspections (as
+  // python flyability/export.py gives it); the picker shows it once per export and never adds up.
   const lonePois = pois.filter((p) => !namedPois.has(idOf(p))).length;
 
   const out: InspectorScan['inspections'] = [];
-  for (const [index, insp] of inspections.entries()) {
+  for (const insp of inspections) {
     const inspId = idOf(insp);
     const own = flights
       .filter((f) => flightInsp.get(idOf(f)) === inspId)
@@ -261,7 +261,9 @@ export async function scanInspectorExport(
     const description = (str(insp.data.description) ?? '').trim().slice(0, 4000);
     out.push({
       id: inspId,
-      name: str(insp.data.name) ?? inspId,
+      // a name that is no text is no name (as the import reads it): the picker and the import
+      // then both name the space `Inspection <first 8 of the id>`
+      name: str(insp.data.name) ?? '',
       mergedCloud,
       findings: findings.get(inspId)?.size ?? 0,
       photos: photos.get(inspId) ?? 0,
@@ -291,7 +293,7 @@ export async function scanInspectorExport(
         thermal: [...films.values()].filter((v) => v.thermal > 0).length,
         bytes: [...films.values()].reduce((n, v) => n + v.bytes, 0),
       },
-      poisWithoutSnapshot: index === 0 ? lonePois : 0,
+      poisWithoutSnapshot: lonePois,
     });
   }
 

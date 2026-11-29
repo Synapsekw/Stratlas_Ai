@@ -88,10 +88,29 @@ describe('summaryView', () => {
     expect(clean.rows.find((r) => r.kind === 'findings')?.notes).toEqual([]);
   });
 
+  it('the distance note says what was counted and claims nothing of the other findings', () => {
+    // `differ` counts the findings whose point cloud lies nearer than the drone's reading; most
+    // findings are unchecked (a shorter or missing reading proves nothing), so no line may read
+    // as if the rest had been checked and agree
+    const note = t('fly.summary.differ', { count: 2 });
+    expect(note).toBe(
+      'For 2 findings the point cloud lies nearer than the distance the drone read. Look at the place of each in 3D. The reading does not confirm the place of the other findings.',
+    );
+    const v = summaryView(
+      space('s-a', INSP_A, {
+        ...summary,
+        findings: { total: 95, unrated: 0, unplaced: 0, differ: 0 },
+      }),
+      t,
+    );
+    const said = JSON.stringify(v);
+    expect(said).not.toMatch(/agree|checked|confirmed|match/i);
+  });
+
   it('what was left out is named with its count', () => {
     const v = summaryView(space('s-a', INSP_A, summary), t);
     expect(v.leftOut).toEqual([
-      '13 points of interest without a snapshot',
+      '13 points of interest without a snapshot, counted for the whole export',
       '95 adjusted pictures: they repeat the originals',
       '60 camera frames: they repeat the originals',
       '95 thumbnails',
@@ -133,7 +152,23 @@ describe('summaryView', () => {
     );
     const clouds = v.rows.find((r) => r.kind === 'clouds');
     expect(clouds?.count).toBe(2);
-    expect(clouds?.where).toBeNull();
+    // without a merged cloud every flight's cloud is shown (python flyability/pipeline.py)
+    expect(clouds?.where).toBe(
+      'In the Layers column. The export has no merged one, so the point cloud of every flight is shown.',
+    );
+    const merged = summaryView(space('s-a', INSP_A, summary), t);
+    expect(merged.rows.find((r) => r.kind === 'clouds')?.where).toBe(
+      'In the Layers column. Only the merged one is shown at first.',
+    );
+  });
+
+  it('an import brings no video yet, and says so without a signal that one is on its way', () => {
+    const v = summaryView(space('s-a', INSP_A, { ...summary, videos: undefined }), t, {
+      videoLayers: 0,
+    });
+    expect(v.leftOut).toContain('No flight video was brought: imports do not bring videos yet.');
+    expect(v.videosPreparing).toBe(false);
+    expect(v.nothingLeftOut).toBe(false);
   });
 
   it('the videos read as being prepared only while fewer of them are in the space than were brought', () => {
@@ -212,6 +247,15 @@ describe('countsList', () => {
     );
     expect(sumSummaries([])).toBeNull();
   });
+
+  it('the points of interest without a snapshot are the export’s: taken once, never added up', () => {
+    // every space of an export carries the export's number (python flyability/export.py)
+    const sum = sumSummaries([summary, summary, summary]);
+    expect(sum?.leftOut.poisWithoutSnapshot).toBe(13);
+    // what belongs to each space is added up
+    expect(sum?.leftOut.adjustedPictures).toBe(285);
+    expect(sum?.leftOut.invalidPoses).toBe(3);
+  });
 });
 
 describe('splitCount', () => {
@@ -263,5 +307,20 @@ describe('arrivalState', () => {
     expect(arrivalState(old, started, true)).toBe('unknown');
     // a job without a start time: the summary on the space is taken
     expect(arrivalState(fresh, undefined, false)).toBe('fresh');
+  });
+
+  it('the summary is stamped in whole seconds at the import’s end, the job’s start in milliseconds', () => {
+    // a first import that ends within the second it started in: its own summary is not missed
+    const quick = space('s-a', INSP_A, { ...summary, at: '2026-11-29T09:55:00Z' });
+    expect(arrivalState(quick, '2026-11-29T09:55:00.700Z', false)).toBe('fresh');
+    expect(arrivalState(quick, '2026-11-29T09:55:00.700Z', true)).toBe('fresh');
+    // a second import: the summary of the first one (ended before this job started) is never
+    // shown as this run's, before the project is read again or after
+    const earlier = space('s-a', INSP_A, { ...summary, at: '2026-11-29T09:54:59Z' });
+    expect(arrivalState(earlier, '2026-11-29T09:55:00.700Z', false)).toBe('waiting');
+    expect(arrivalState(earlier, '2026-11-29T09:55:00.700Z', true)).toBe('unknown');
+    // and its own, written when it ended, is taken
+    const later = space('s-a', INSP_A, { ...summary, at: '2026-11-29T09:58:12Z' });
+    expect(arrivalState(later, '2026-11-29T09:55:00.700Z', true)).toBe('fresh');
   });
 });

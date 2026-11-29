@@ -282,27 +282,27 @@ describe('inspector picker', () => {
       '2 flight lines',
       '95 findings',
       '288 pictures: 96 original, 96 annotated, 96 thermal',
-      '3 videos: 2 main camera, 1 thermal, 5.0 GB',
     ]);
     expect(byId('inspector-summary')?.textContent).toBe(
-      '1 space, 3 point clouds, 2 flight lines, 95 findings, 288 pictures, 3 videos',
+      '1 space, 3 point clouds, 2 flight lines, 95 findings, 288 pictures',
     );
-    // the videos are smaller copies made in the background, and can be left out
-    expect(byId('inspector-videos-a')?.parentElement?.textContent).toContain(
-      'Flight videos, 5.0 GB',
+  });
+
+  it('an import brings no video yet: none is promised, no tick is offered, and the row says so', () => {
+    openRich();
+    // the export holds videos; the import's summary will say none was brought, and so does the row
+    expect(texts('inspector-arrive-a').join(' ')).not.toMatch(/video/i);
+    expect(byId('inspector-summary')?.textContent).not.toMatch(/video/i);
+    expect(byId('inspector-videos-a')).toBeNull();
+    expect(byId('inspector-videos-not-brought-a')?.textContent).toBe(
+      'Flight videos, 5.0 GB: imports do not bring videos yet.',
     );
-    expect(byId('inspector-row-a')?.textContent).toContain(
-      'The app makes a smaller copy of each video in the background. The originals stay in the export.',
-    );
-    act(() => {
-      byId('inspector-videos-a')?.click();
-    });
-    expect(texts('inspector-arrive-a')).toHaveLength(4);
+    expect(byId('inspector-row-a')?.textContent).not.toContain('smaller copy');
     act(() => {
       byId('inspector-import')?.click();
     });
     expect(h.importFiles).toHaveBeenCalledWith(['/exp'], undefined, {
-      inspector: { inspections: [{ id: 'a', videos: false }] },
+      inspector: { inspections: [{ id: 'a' }] },
     });
   });
 
@@ -316,17 +316,17 @@ describe('inspector picker', () => {
       '1 flight line',
       '95 findings',
       '288 pictures: 96 original, 96 annotated, 96 thermal',
-      '1 video',
     ]);
   });
 
   it('says what is never read, and counts what is left out', () => {
     openRich();
+    // the adjusted pictures and the extra camera frames are left out on purpose (D16)
     expect(byId('inspector-never-read')?.textContent).toBe(
-      'Never read: flight logs and raw sensor files.',
+      'Never read: flight logs and raw sensor files. Never brought: the adjusted pictures and the extra camera frames, which repeat the originals.',
     );
     expect(byId('inspector-leftout-0')?.textContent).toBe(
-      'Left out: 26 points of interest without a snapshot',
+      'Left out: 26 points of interest without a snapshot, counted for the whole export',
     );
     // nothing left out, nothing said
     openRich(scan);
@@ -343,6 +343,7 @@ describe('inspector picker', () => {
     });
     expect(texts('inspector-arrive-a').at(-1)).toBe('No flight video in this export');
     expect(byId('inspector-videos-a')).toBeNull();
+    expect(byId('inspector-videos-not-brought-a')).toBeNull();
   });
 
   it('shows the description and when each flight was flown', () => {

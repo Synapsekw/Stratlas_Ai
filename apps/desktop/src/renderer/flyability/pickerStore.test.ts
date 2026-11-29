@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const h = vi.hoisted(() => ({
   call: vi.fn(),
   importFiles: vi.fn(() => Promise.resolve()),
-  spaces: [] as { name: string }[],
+  spaces: [] as { id?: string; name: string }[],
 }));
 vi.mock('../shell', () => ({ bridge: { call: h.call } }));
 vi.mock('../builder/state', () => ({
@@ -223,6 +223,21 @@ describe('inspector picker store', () => {
     await confirmInspectorPicker();
     expect(h.importFiles).toHaveBeenCalledWith(['/exp'], undefined, {
       inspector: { inspections: [{ id: 'a', space: 'A (exp)' }] },
+    });
+  });
+
+  it('a new space must differ from the listed spaces, never from the project itself', async () => {
+    // `main` (the project's own frame) reads "Outside the spaces" in the window: its name is free
+    h.spaces = [
+      { id: 'fly-old', name: 'Tank' },
+      { id: 'main', name: 'A' },
+    ];
+    h.call.mockResolvedValue({ ok: true, value: { ok: true, mission: one(scan) } });
+    await openInspectorPicker('/drops/exp');
+    expect(picker.getState().taken).toEqual(['Tank']);
+    await confirmInspectorPicker();
+    expect(h.importFiles).toHaveBeenCalledWith(['/exp'], undefined, {
+      inspector: { inspections: [{ id: 'a' }] },
     });
   });
 
