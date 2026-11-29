@@ -3,6 +3,36 @@
   "section": "volumetrics",
   "runs": [
     {
+      "id": "volumetrics-20261120T000000",
+      "granularity": "step",
+      "scope": "all",
+      "build": "d0237da7e",
+      "app": "0.31.0",
+      "pack": "0.35.0",
+      "startedAt": "2026-11-20T00:00:00Z",
+      "recordedAt": "2026-11-29T15:00:00Z",
+      "steps": {
+        "vol-tab-actions": { "s": "fail", "t": "2026-11-20T00:00:00Z" },
+        "vol-elevation-kit": { "s": "fail", "t": "2026-11-20T00:00:00Z" }
+      }
+    },
+    {
+      "id": "volumetrics-20261120T120000",
+      "granularity": "step",
+      "scope": "all",
+      "build": "d17798ff0",
+      "app": "0.31.0",
+      "pack": "0.35.0",
+      "startedAt": "2026-11-20T12:00:00Z",
+      "recordedAt": "2026-11-29T15:00:00Z",
+      "steps": {
+        "vol-tab-actions": { "s": "pass", "t": "2026-11-20T12:00:00Z" },
+        "vol-no-volume-history": { "s": "pass", "t": "2026-11-20T12:00:00Z" },
+        "vol-elevation-kit": { "s": "pass", "t": "2026-11-20T12:00:00Z" },
+        "vol-elevation-none": { "s": "pass", "t": "2026-11-20T12:00:00Z" }
+      }
+    },
+    {
       "id": "volumetrics-20261128T000000",
       "granularity": "section",
       "scope": "all",
@@ -74,5 +104,24 @@
       "notRun": ["vol-real-figures", "vol-adr-0013"]
     }
   ],
-  "fixes": []
+  "fixes": [
+    {
+      "step": "vol-tab-actions",
+      "openedOn": "2026-11-20",
+      "build": "d0237da7e",
+      "run": "volumetrics-20261120T000000",
+      "fixedIn": "f4577c8d2",
+      "closedOn": "2026-11-20",
+      "closedBy": "volumetrics-20261120T120000"
+    },
+    {
+      "step": "vol-elevation-kit",
+      "openedOn": "2026-11-20",
+      "build": "d0237da7e",
+      "run": "volumetrics-20261120T000000",
+      "fixedIn": "9d4caeb01",
+      "closedOn": "2026-11-20",
+      "closedBy": "volumetrics-20261120T120000"
+    }
+  ]
 }
