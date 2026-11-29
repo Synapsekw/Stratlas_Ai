@@ -11,12 +11,19 @@ import { describe, expect, it } from 'vitest';
 const root = import.meta.dirname;
 
 /** The screens that are held to the catalogue, relative to the renderer folder. */
-const FILES = ['screens/Reports.tsx'];
+const FILES = ['screens/Reports.tsx', 'survey/Cleanup.tsx'];
 
 /** Attributes whose value a person reads or hears. */
 const SPOKEN = new Set(['aria-label', 'title', 'placeholder', 'alt', 'label', 'view']);
 
 const hasWords = (text: string) => /[A-Za-z]{2,}/.test(text);
+
+/** The operators either side of which may be what shows. */
+const LOGICAL = new Set([
+  ts.SyntaxKind.QuestionQuestionToken,
+  ts.SyntaxKind.BarBarToken,
+  ts.SyntaxKind.AmpersandAmpersandToken,
+]);
 
 /** The hard-coded texts of a TSX source, as `line: text`. */
 function hardCodedText(source: string, name = 'file.tsx'): string[] {
@@ -32,19 +39,32 @@ function hardCodedText(source: string, name = 'file.tsx'): string[] {
       return [node.head.text, ...node.templateSpans.map((s) => s.literal.text)].join(' ');
     return null;
   };
+  /**
+   * The texts an expression can come to: itself, either side of a choice (`a ? 'x' : 'y'`) and
+   * both sides of `a ?? 'x'`, `a || 'x'` or `a && 'x'`.
+   */
+  const literals = (node: ts.Node): string[] => {
+    if (ts.isParenthesizedExpression(node)) return literals(node.expression);
+    if (ts.isConditionalExpression(node))
+      return [...literals(node.whenTrue), ...literals(node.whenFalse)];
+    if (ts.isBinaryExpression(node) && LOGICAL.has(node.operatorToken.kind))
+      return [...literals(node.left), ...literals(node.right)];
+    const text = literal(node);
+    return text === null ? [] : [text];
+  };
   const visit = (node: ts.Node) => {
     if (ts.isJsxText(node) && hasWords(node.text)) add(node, node.text);
     if (ts.isJsxExpression(node) && node.expression && !ts.isJsxAttribute(node.parent)) {
-      // words written as a string between the tags: {'text'} or a template with words
-      const text = literal(node.expression);
-      if (text !== null && hasWords(text)) add(node, text);
+      // words written as a string between the tags: {'text'}, a template with words, or one
+      // side of a choice
+      for (const text of literals(node.expression)) if (hasWords(text)) add(node, text);
     }
     if (ts.isJsxAttribute(node) && SPOKEN.has(node.name.getText(file)) && node.initializer) {
       const value = ts.isJsxExpression(node.initializer)
         ? node.initializer.expression
         : node.initializer;
-      const text = value ? literal(value) : null;
-      if (text !== null && hasWords(text)) add(node, `${node.name.getText(file)}="${text}"`);
+      for (const text of value ? literals(value) : [])
+        if (hasWords(text)) add(node, `${node.name.getText(file)}="${text}"`);
     }
     ts.forEachChild(node, visit);
   };
@@ -59,6 +79,8 @@ describe('text outside the catalogue', () => {
       'const b = <p>{`${String(n)} graded`}</p>;',
       'const c = <ul aria-label="Delivered reports" className="rep-files" data-testid="x" />;',
       "const d = <NoProject view={'Reports'} />;",
+      "const e = <span>{noMap ? t('fly.local.noMapTools') : 'No prepared surface.'}</span>;",
+      "const f = <button aria-label={open ? 'Fold away' : t('x')}>{busy ?? 'Make a DTM'}</button>;",
     ].join('\n');
     expect(hardCodedText(source)).toEqual([
       '1: Issue register',
@@ -66,6 +88,9 @@ describe('text outside the catalogue', () => {
       '2: graded',
       '3: aria-label="Delivered reports"',
       '4: view="Reports"',
+      '5: No prepared surface.',
+      '6: aria-label="Fold away"',
+      '6: Make a DTM',
     ]);
   });
 
@@ -75,6 +100,7 @@ describe('text outside the catalogue', () => {
       'const b = <section aria-label={t(\'nav.reports\')} data-testid="register-report" />;',
       'const c = <span>{l.value} {l.label}</span>;',
       'const d = <Icon name="report" />;',
+      "const e = <p>{block ?? t('a')} {on ? t('b') : null} {n > 0 && t('c')}</p>;",
     ].join('\n');
     expect(hardCodedText(source)).toEqual([]);
   });

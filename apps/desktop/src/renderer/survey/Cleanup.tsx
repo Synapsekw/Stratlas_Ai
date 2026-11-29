@@ -35,6 +35,7 @@ import {
 
 /** **DTM filter**: a point cloud layer and a preset to a new bare-ground surface. */
 function DtmFilterSection() {
+  const t = useT();
   const project = useWorkspace((s) => s.project);
   const busy = useQa((s) => s.busy);
   const [tools, setTools] = useState<PipelineTools | null>(null);
@@ -56,11 +57,11 @@ function DtmFilterSection() {
   const hint = DTM_PRESETS.find((p) => p.id === preset)?.hint;
   return (
     <fieldset className="qa-dtm" data-testid="dtm-filter">
-      <legend>DTM from a point cloud</legend>
+      <legend>{t('survey.cleanup.dtm.title')}</legend>
       {clouds.length > 0 && (
         <>
           <label className="sv-field">
-            <span>Point cloud</span>
+            <span>{t('survey.cleanup.dtm.cloud')}</span>
             <select
               className="sv-input"
               value={source}
@@ -79,7 +80,7 @@ function DtmFilterSection() {
             </select>
           </label>
           <label className="sv-field">
-            <span>Remove</span>
+            <span>{t('survey.cleanup.dtm.remove')}</span>
             <select
               className="sv-input"
               value={preset}
@@ -111,7 +112,7 @@ function DtmFilterSection() {
           void runDtmFilter(source, preset);
         }}
       >
-        {busy ?? 'Make a DTM'}
+        {busy ?? t('survey.cleanup.dtm.run')}
       </button>
       {block && (
         <p className="faint small" id="dtm-filter-why" data-testid="dtm-filter-why">
@@ -144,13 +145,17 @@ export function CleanupPanel() {
   // the survey in focus has a DSM or a cloud, but only in a local frame: no surface can be made
   const noMap = focus !== null && localSourceOnly(project.manifest, focus);
   return (
-    <section className="sv-card qa-card" aria-label="Cleanup and crop" data-testid="cleanup-panel">
+    <section
+      className="sv-card qa-card"
+      aria-label={t('survey.cleanup.title')}
+      data-testid="cleanup-panel"
+    >
       <div className="sv-head">
-        <h2>Cleanup and crop</h2>
+        <h2>{t('survey.cleanup.title')}</h2>
         <button
           type="button"
           className="btn sm ghost"
-          aria-label="Close"
+          aria-label={t('dialog.close')}
           onClick={() => {
             openQaPanel(null);
           }}
@@ -161,7 +166,7 @@ export function CleanupPanel() {
       {focus && !preferred && !readOnly && (
         <div className="sv-row sv-wrap">
           <span className="faint small qa-grow" data-testid="cleanup-prepare-why">
-            {noMap ? t('fly.local.noMapTools') : 'The survey in focus has no prepared surface.'}
+            {noMap ? t('fly.local.noMapTools') : t('survey.cleanup.noSurface')}
           </span>
           <button
             type="button"
@@ -172,7 +177,7 @@ export function CleanupPanel() {
               void prepareCapture(project.manifest, focus);
             }}
           >
-            {busy ?? 'Prepare its surface'}
+            {busy ?? t('survey.cleanup.prepare')}
           </button>
         </div>
       )}
@@ -181,7 +186,7 @@ export function CleanupPanel() {
         <EmptyState title={t('empty.cleanup.noSurface')} body={t('empty.cleanup.noSurfaceHint')} />
       ) : (
         <label className="sv-field">
-          <span>Surface</span>
+          <span>{t('survey.cleanup.surface')}</span>
           <select
             className="sv-input"
             value={surface ?? ''}
@@ -218,12 +223,16 @@ export function CleanupPanel() {
                       void patchEdit(e.id, { enabled: ev.target.checked });
                     }}
                   />
-                  {k + 1}. {e.kind === 'crop' ? 'Crop' : 'Cleanup'}: {e.label ?? e.id}
+                  {k + 1}.{' '}
+                  {t(
+                    e.kind === 'crop' ? 'survey.cleanup.kind.crop' : 'survey.cleanup.kind.cleanup',
+                  )}
+                  : {e.label ?? e.id}
                 </label>
                 {e.kind === 'cleanup' && (
                   <select
                     className="sv-input"
-                    aria-label="Fill"
+                    aria-label={t('survey.cleanup.fill')}
                     value={e.method ?? 'tin'}
                     disabled={readOnly}
                     onChange={(ev) => {
@@ -249,12 +258,12 @@ export function CleanupPanel() {
                     startTool('area');
                   }}
                 >
-                  <Icon name="polygon" size={12} /> Draw an area
+                  <Icon name="polygon" size={12} /> {t('survey.cleanup.draw')}
                 </button>
-                <span className="faint small">then copy it below as a cleanup or a crop.</span>
+                <span className="faint small">{t('survey.cleanup.drawThen')}</span>
               </div>
               <label className="sv-field">
-                <span>Fill a cleanup from its edge</span>
+                <span>{t('survey.cleanup.fillFrom')}</span>
                 <select
                   className="sv-input"
                   value={method}
@@ -267,9 +276,9 @@ export function CleanupPanel() {
                   <option value="thin-plate">{t('cleanup.smooth')}</option>
                 </select>
               </label>
-              <ul className="qa-edits" aria-label="Polygon measurements">
+              <ul className="qa-edits" aria-label={t('survey.cleanup.polygons')}>
                 {polygons.length === 0 && (
-                  <li className="faint small">No area or volume measurements to copy.</li>
+                  <li className="faint small">{t('survey.cleanup.noPolygons')}</li>
                 )}
                 {polygons.map((m) => (
                   <li key={m.id} className="sv-row">
@@ -282,7 +291,7 @@ export function CleanupPanel() {
                         void addEdit(editFrom('cleanup', surface, ringOf(m), m.label, method));
                       }}
                     >
-                      Copy as cleanup
+                      {t('survey.cleanup.copy')}
                     </button>
                   </li>
                 ))}
@@ -297,7 +306,7 @@ export function CleanupPanel() {
                   void runCleanup(surface);
                 }}
               >
-                {busy ?? 'Make the cleaned surface'}
+                {busy ?? t('survey.cleanup.make')}
               </button>
             </>
           )}
