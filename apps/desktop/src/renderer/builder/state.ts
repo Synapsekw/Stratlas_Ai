@@ -509,9 +509,9 @@ async function runImport(
 /**
  * An Inspector export dropped without a choice comes back as a skipped `flyability` item: the
  * picker opens on its folder. A cancelled import opens nothing, and a queued export needs no
- * notice of its own (the import card lists it as Queued). With several exports in one drop the
- * first is asked and a notice says to drop the others again afterwards. The picker store imports
- * this one, so it is loaded when needed.
+ * notice of its own (the import card lists it as Queued). Every export of the drop that still
+ * needs a choice goes to the picker store in one call (`openDroppedExports`), which decides what
+ * several of them mean. The picker store imports this one, so it is loaded when needed.
  */
 function flyabilityFollowUp(
   items: readonly ImportItem[],
@@ -521,20 +521,25 @@ function flyabilityFollowUp(
 ): void {
   if (opts?.inspector || cancelled) return;
   const asks = items.filter((i) => i.kind === 'flyability' && i.status === 'skipped');
-  const ask = asks[0];
-  if (!ask) return;
+  if (asks.length === 0) return;
   const last = (p: string) =>
     p
       .replace(/[\\/]+$/, '')
       .split(/[\\/]/)
       .pop();
-  const path = paths.find((p) => last(p) === ask.file) ?? paths[0];
-  if (path === undefined) return;
-  if (asks.length > 1)
-    toast(t('fly.picker.more', { count: asks.length - 1 }), { testId: 'flyability-more' });
+  // each asked export's own dropped path, in drop order, none twice; the first path when the
+  // names do not tell (as before)
+  const found = new Set<string>();
+  for (const ask of asks) {
+    const path = paths.find((p) => last(p) === ask.file && !found.has(p));
+    if (path !== undefined) found.add(path);
+  }
+  const first = paths[0];
+  const dropped = found.size > 0 ? [...found] : first === undefined ? [] : [first];
+  if (dropped.length === 0) return;
   // the picker's chunk failing to load (or the picker failing to open) must not go unnoticed
   void import('../flyability/pickerStore')
-    .then((m) => m.openInspectorPicker(path))
+    .then((m) => m.openDroppedExports(dropped))
     .catch(() => {
       toast(t('fly.picker.scanFailed'), { tone: 'error', testId: 'flyability-picker-failed' });
     });

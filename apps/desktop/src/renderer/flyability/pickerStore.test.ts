@@ -17,6 +17,7 @@ vi.mock('@aio/workspace', () => ({
 import {
   closeInspectorPicker,
   confirmInspectorPicker,
+  openDroppedExports,
   openInspectorPicker,
   picker,
   toggleChamberTick,
@@ -56,6 +57,35 @@ beforeEach(() => {
   clearToasts();
   closeInspectorPicker();
 });
+describe('exports dropped into an open project', () => {
+  const found = () => {
+    h.call.mockResolvedValue({ ok: true, value: { ok: true, mission: one(scan) } });
+  };
+
+  it('one dropped export opens the picker on it, with no notice', async () => {
+    found();
+    await openDroppedExports(['/drops/one']);
+    expect(picker.getState().path).toBe('/drops/one');
+    expect(toastQueue()).toEqual([]);
+  });
+
+  it('several: the first is asked and a notice says to drop the others again', async () => {
+    found();
+    await openDroppedExports(['/drops/one', '/drops/two', '/drops/three']);
+    expect(picker.getState().path).toBe('/drops/one');
+    expect(h.call).toHaveBeenCalledTimes(1);
+    expect(toastQueue().map((x) => x.message)).toEqual([
+      'Choose from this export first, then drop the other 2 again. To take every export at once, pick the folder that holds them with Flyability Inspector export.',
+    ]);
+  });
+
+  it('none: nothing opens', async () => {
+    await openDroppedExports([]);
+    expect(h.call).not.toHaveBeenCalled();
+    expect(picker.getState().path).toBeNull();
+  });
+});
+
 afterEach(() => {
   closeInspectorPicker();
 });

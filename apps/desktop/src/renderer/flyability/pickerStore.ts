@@ -72,6 +72,20 @@ export async function openInspectorPicker(path: string): Promise<void> {
   picker.setState({ path, mission, scan, choice: initialChoice(scan) });
 }
 
+/**
+ * Inspector exports dropped into an open project without a choice (`builder/state.ts` hands over
+ * every one of them, in drop order). The first is asked and a notice says to drop the others
+ * again afterwards. What happens with several is decided here and nowhere else (the one picker
+ * for any number of dropped folders is T5 of the confined-space plan).
+ */
+export async function openDroppedExports(paths: readonly string[]): Promise<void> {
+  const first = paths[0];
+  if (first === undefined) return;
+  if (paths.length > 1)
+    toast(t('fly.picker.more', { count: paths.length - 1 }), { testId: 'flyability-more' });
+  await openInspectorPicker(first);
+}
+
 export function closeInspectorPicker(): void {
   ticket++;
   picker.setState(CLOSED);

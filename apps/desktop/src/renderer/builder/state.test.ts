@@ -64,8 +64,8 @@ vi.mock('../drawings/importFlow', () => ({
   finishStagedDrawings: (...a: unknown[]) => finishStaged(...a) as unknown,
 }));
 // the picker is its own store; here only that it is asked to open
-const openInspectorPicker = vi.hoisted(() => vi.fn(() => Promise.resolve()));
-vi.mock('../flyability/pickerStore', () => ({ openInspectorPicker }));
+const openDroppedExports = vi.hoisted(() => vi.fn(() => Promise.resolve()));
+vi.mock('../flyability/pickerStore', () => ({ openDroppedExports }));
 // the store listens for progress on the preload bridge, which a test does not have
 vi.stubGlobal('window', {});
 
@@ -108,7 +108,7 @@ beforeEach(() => {
   replaceManifest.mockReset();
   finishStaged.mockReset();
   loadOrientation.mockClear();
-  openInspectorPicker.mockClear();
+  openDroppedExports.mockClear();
   clearToasts();
   openProject = P1;
   cloudScan = noClouds;
@@ -783,7 +783,7 @@ describe('importFiles, Flyability Inspector exports', () => {
     run('skipped');
     await b().importFiles(['D:\\drops\\export']);
     await vi.waitFor(() => {
-      expect(openInspectorPicker).toHaveBeenCalledWith('D:\\drops\\export');
+      expect(openDroppedExports).toHaveBeenCalledWith(['D:\\drops\\export']);
     });
   });
 
@@ -791,7 +791,7 @@ describe('importFiles, Flyability Inspector exports', () => {
     run('skipped');
     await b().importFiles(['D:\\drops\\export\\']);
     await vi.waitFor(() => {
-      expect(openInspectorPicker).toHaveBeenCalledWith('D:\\drops\\export\\');
+      expect(openDroppedExports).toHaveBeenCalledWith(['D:\\drops\\export\\']);
     });
   });
 
@@ -804,24 +804,23 @@ describe('importFiles, Flyability Inspector exports', () => {
     });
     await b().importFiles(['/drops/export']);
     await new Promise((r) => setTimeout(r, 20));
-    expect(openInspectorPicker).not.toHaveBeenCalled();
+    expect(openDroppedExports).not.toHaveBeenCalled();
   });
 
-  it('several exports in one drop: the first is asked and a notice says so', async () => {
+  it('several exports in one drop: the picker is handed every one of them, once', async () => {
     run('skipped', ['one', 'two', 'three']);
     await b().importFiles(['/drops/one', '/drops/two', '/drops/three']);
     await vi.waitFor(() => {
-      expect(openInspectorPicker).toHaveBeenCalledTimes(1);
+      expect(openDroppedExports).toHaveBeenCalledTimes(1);
     });
-    expect(openInspectorPicker).toHaveBeenCalledWith('/drops/one');
-    expect(toastQueue().map((x) => x.message)).toEqual([
-      'Choose from this export first, then drop the other 2 again. To take every export at once, pick the folder that holds them with Flyability Inspector export.',
-    ]);
+    expect(openDroppedExports).toHaveBeenCalledWith(['/drops/one', '/drops/two', '/drops/three']);
+    // what to do with several is the picker's call, not the import's
+    expect(toastQueue()).toEqual([]);
   });
 
   it('a picker that fails to open says so', async () => {
     run('skipped');
-    openInspectorPicker.mockImplementationOnce(() => Promise.reject(new Error('chunk')));
+    openDroppedExports.mockImplementationOnce(() => Promise.reject(new Error('chunk')));
     await b().importFiles(['/drops/export']);
     await vi.waitFor(() => {
       expect(toastQueue().map((x) => x.message)).toContain(
@@ -835,7 +834,7 @@ describe('importFiles, Flyability Inspector exports', () => {
     const inspector = { inspections: [{ id: 'a' }] };
     await b().importFiles(['/drops/export'], undefined, { inspector });
     expect(calls('builder:import')[0]?.[1]).toMatchObject({ inspector });
-    expect(openInspectorPicker).not.toHaveBeenCalled();
+    expect(openDroppedExports).not.toHaveBeenCalled();
   });
 
   it('a queued flyability item opens no picker and adds no toast (the card lists it)', async () => {
@@ -844,7 +843,7 @@ describe('importFiles, Flyability Inspector exports', () => {
       inspector: { inspections: [{ id: 'a' }] },
     });
     await new Promise((r) => setTimeout(r, 20));
-    expect(openInspectorPicker).not.toHaveBeenCalled();
+    expect(openDroppedExports).not.toHaveBeenCalled();
     expect(toastQueue()).toEqual([]);
     expect(b().importResult?.items[0]?.status).toBe('queued');
   });
