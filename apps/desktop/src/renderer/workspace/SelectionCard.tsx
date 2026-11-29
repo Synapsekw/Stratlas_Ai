@@ -3,6 +3,7 @@ import type { ComponentDimension, ComponentInfo } from '@aio/engine';
 import { clipKeys, correctedPhoto, looksEstimated, photoCorrection } from '@aio/geo';
 import {
   isLocalFrame,
+  layerFrame,
   shiftLocal,
   spaceOfLayer,
   type Issue,
@@ -135,6 +136,8 @@ interface CardModel {
   position?: Vec3 | undefined;
   /** The frame of its own `position` is in (`ownFrameOf`); absent: the project's map grid. */
   ownFrame?: string | undefined;
+  /** The origin of that frame (`layerFrame`): the place is printed in the frame's own X, Y, Z. */
+  ownOrigin?: Vec3 | undefined;
   rows: [string, ReactNode][];
   chips?: ReactNode;
 }
@@ -220,6 +223,7 @@ function describe(
       subtitle: `${v.lens.model === 'ftheta' ? 'f-theta' : 'pinhole'} ${String(v.lens.hfovDeg)}° lens`,
       position: pose ? shiftLocal(pose.pos, dateShiftOf(m, v.id)) : undefined,
       ownFrame: ownFrameOf(m, v) ?? undefined,
+      ownOrigin: layerFrame(m, v).origin,
       rows: [
         ['Starts', `${formatDate(new Date(start).toISOString())} · ${formatClock(start)} UTC`],
         ['Length', dur !== undefined ? formatDuration(dur) : 'Reading video'],
@@ -245,6 +249,7 @@ function describe(
       subtitle: layer.name,
       position: photo?.pos ? shiftLocal(photo.pos, dateShiftOf(m, layer.id)) : undefined,
       ownFrame: ownFrameOf(m, layer) ?? undefined,
+      ownOrigin: layerFrame(m, layer).origin,
       rows: [
         [
           'Taken',
@@ -265,6 +270,7 @@ function describe(
       subtitle: layer.name,
       position: pano?.pos ? shiftLocal(pano.pos, dateShiftOf(m, layer.id)) : undefined,
       ownFrame: ownFrameOf(m, layer) ?? undefined,
+      ownOrigin: layerFrame(m, layer).origin,
       rows: [['Heading', pano ? `${String(pano.headingDeg)}°` : 'Unknown']],
     };
   }
@@ -702,11 +708,12 @@ export function SelectionCard() {
           </div>
           <dl className="kv">
             {card.position && card.ownFrame !== undefined ? (
-              // metres of a frame of its own: no map coordinates to print beside them
+              // metres of a frame of its own, in that frame's X, Y and Z (Z up) as a finding's card
+              // prints them (`issueLocalPlace`): no map coordinates to print beside them
               <>
                 <dt>{t('fly.local.frameOf', { space: card.ownFrame })}</dt>
                 <dd className="mono" data-testid="card-own-frame">
-                  {formatLocal(card.position)}
+                  {formatLocal(localToProject(card.ownOrigin ?? [0, 0, 0], card.position))}
                 </dd>
               </>
             ) : card.position && project3 ? (

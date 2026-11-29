@@ -368,9 +368,11 @@ describe('the position line of a card in a space with its own frame', () => {
 
   it('a photo and a panorama of the space print metres of the space, and no map coordinates', () => {
     open();
+    // the space's own X, Y and Z (Z up), as a finding's card and the reports print a place there:
+    // the view's metres are x, up, south
     for (const [sel, want] of [
-      [{ kind: 'photo', id: 'p1', layer: 'tank-photos' }, 'X 1.50 Y 2.25 Z -3.00'],
-      [{ kind: 'pano', id: 'o1', layer: 'tank-panos' }, 'X 4.00 Y 5.00 Z 6.00'],
+      [{ kind: 'photo', id: 'p1', layer: 'tank-photos' }, 'X 1.50 Y 3.00 Z 2.25'],
+      [{ kind: 'pano', id: 'o1', layer: 'tank-panos' }, 'X 4.00 Y -6.00 Z 5.00'],
     ] as const) {
       act(() => {
         workspace.getState().select(sel);
@@ -412,7 +414,7 @@ describe('the position line of a card in a space with its own frame', () => {
       workspace.getState().select({ kind: 'clip', id: 'tank-video' });
       for (let i = 0; i < 5; i++) await Promise.resolve();
     });
-    expect(q('card-own-frame')?.textContent.replace(/\s+/g, ' ')).toBe('X 7.00 Y 8.00 Z 9.00');
+    expect(q('card-own-frame')?.textContent.replace(/\s+/g, ' ')).toBe('X 7.00 Y -9.00 Z 8.00');
     expect(dt()[0]).toBe('Local frame of Tank 4');
     expect(dt()).not.toContain('Site frame');
     // no align row: the flight has no map to be aligned to
