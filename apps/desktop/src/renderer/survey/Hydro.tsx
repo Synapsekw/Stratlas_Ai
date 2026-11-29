@@ -5,13 +5,16 @@
  * (forms in `HydroForms.tsx`); each runs as a pipeline job and lands in `survey/hydro/<run>/`. The
  * newest run of the tab shows on the map (outline and depth, flow path, catchments and streams, a
  * rainfall depth frame with a time slider) with its numbers and downloads. Rainfall runs whose
- * model has not met its quality target say **Preview**.
+ * model has not met its quality target say **Preview**. On a space with its own frame the panel
+ * says why it cannot run (`hydroBlock`) and greys Prepare surfaces and every form's run button.
  */
 import { useAnnotateReadOnly } from '@aio/annotate';
 import { getActiveMap, onActiveMap, type MapController } from '@aio/maps';
 import type { HydroPipeline, HydroRun } from '@aio/schema';
 import { useWorkspace } from '@aio/workspace';
 import { useEffect, useSyncExternalStore, useState } from 'react';
+import { useStore } from 'zustand';
+import { activeSpace } from '../spaces/activeSpace';
 import { Tool } from '../workspace/StageTools';
 import { attachHydroMap } from './hydroMap';
 import './hydro.css';
@@ -19,6 +22,7 @@ import { CatchmentForm, FloodForm, RainfallForm, RunoffForm } from './HydroForms
 import {
   cancelPick,
   hydro,
+  hydroBlock,
   loadHydro,
   prepareSurfaces,
   runFileUrl,
@@ -51,6 +55,16 @@ export function tabOf(run: HydroRun): HydroTab {
   if (run.pipeline === 'hydro.flood') return 'flood';
   if (run.pipeline === 'hydro.rainfall') return 'rainfall';
   return run.results.mode === 'runoff' ? 'runoff' : 'catchment';
+}
+
+/**
+ * Why terrain analysis cannot run now, or null (`hydroBlock`), read again when the project or the
+ * space on screen changes.
+ */
+export function useHydroBlock(): string | null {
+  useWorkspace((s) => s.project);
+  useStore(activeSpace(), (s) => s.byProject);
+  return hydroBlock();
 }
 
 function useActiveMap(): MapController | null {
@@ -200,6 +214,8 @@ export function HydroPanel({ map }: { map: boolean }) {
   const readOnly = useAnnotateReadOnly();
   // a prepare job at work on the project, the background one included: Prepare waits for it
   const preparing = usePrepareRunning();
+  // the space on screen has its own frame: said up front, nothing starts and is then refused
+  const block = useHydroBlock();
   const [surfaceDraft, setSurface] = useDraft('surface', '');
   const [note, setNote] = useState<string | null>(null);
   const surface = surfaces.some((s) => s.id === surfaceDraft)
@@ -209,12 +225,17 @@ export function HydroPanel({ map }: { map: boolean }) {
     setActiveSurface(surface || null);
   }, [surface]);
   const tabRuns = runs.filter((r) => tabOf(r) === tab);
-  const props = { surface, map, readOnly };
+  const props = { surface, map, readOnly, block };
   return (
     <div className="pop-form hydro-panel" data-testid="hydro-panel" aria-busy={busy}>
       <div className="pop-row">
         <strong>Hydrology</strong>
       </div>
+      {block && (
+        <p className="pop-note" id="hydro-why" data-testid="hydro-why">
+          {block}
+        </p>
+      )}
       {surfaces.length === 0 && !busy && (
         <EmptyState
           title={t('empty.hydro.title')}
@@ -222,7 +243,8 @@ export function HydroPanel({ map }: { map: boolean }) {
           action={
             <button
               type="button"
-              disabled={readOnly || preparing}
+              disabled={readOnly || preparing || block !== null}
+              aria-describedby={block ? 'hydro-why' : undefined}
               aria-busy={preparing}
               onClick={() => {
                 void prepareSurfaces().then((e) => {

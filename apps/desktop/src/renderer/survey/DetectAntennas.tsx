@@ -2,14 +2,19 @@
  * The "Detect antennas" button in the Measure workbench's Telecom family, with its options (the
  * cloud, AI labelling), the "click the tower" hint when the tower is not found (`AntennaTowerHint`,
  * also in the Antennas group), and why a run failed. The inventory is its own section
- * (`telecom/AntennasGroup.tsx`); progress shows in the jobs chip.
+ * (`telecom/AntennasGroup.tsx`); progress shows in the jobs chip. A cloud in a local frame is
+ * listed greyed with the reason in the options, never run on; with only such clouds the button is
+ * greyed with the reason.
  */
 import { Button, IconButton, Popover, t } from '@aio/ui';
 import { useWorkspace } from '@aio/workspace';
-import { useReducer, useRef, useState, type ReactElement } from 'react';
+import { useMemo, useReducer, useRef, useState, type ReactElement } from 'react';
+import { useShell } from '../shell';
+import { localAntennaClouds } from '../telecom/antennaClouds';
 import { useAntennaClouds } from '../telecom/AntennaRunner';
 import { AntennaTowerHint } from '../telecom/AntennaTowerHint';
 import { useDetectReason } from '../telecom/detectReason';
+import { localReason, noMapToolsReason } from '../tools/localFrame';
 import {
   getAiLabelPref,
   runDetection,
@@ -22,12 +27,18 @@ export function DetectAntennas(): ReactElement | null {
   const projectId = useWorkspace((s) => s.project?.id ?? null);
   const s = useAntennas((a) => a);
   const clouds = useAntennaClouds();
+  const manifest = useWorkspace((w) => w.project?.manifest ?? null);
+  const pkg = useShell((sh) => sh.pkg);
+  // the clouds in a local frame: listed greyed, as `useAntennaClouds` none in a package
+  const local = useMemo(() => (pkg === null ? localAntennaClouds(manifest) : []), [manifest, pkg]);
   const [, bump] = useReducer((n: number) => n + 1, 0);
   const [options, setOptions] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
-  const reason = useDetectReason();
+  const running = useDetectReason();
+  // only clouds in a local frame: the button says why, it never starts a run that is refused
+  const reason = clouds.length === 0 ? noMapToolsReason() : running;
 
-  if (!projectId || clouds.length === 0) return null;
+  if (!projectId || clouds.length + local.length === 0) return null;
 
   return (
     <>
@@ -60,7 +71,7 @@ export function DetectAntennas(): ReactElement | null {
           opener={opener}
           title={t('telecom.antennas.options')}
         >
-          {clouds.length > 1 && (
+          {(clouds.length > 1 || local.length > 0) && (
             <label style={{ display: 'grid', gap: 'var(--sp-2)' }}>
               {t('telecom.antennas.cloud')}
               <select
@@ -73,6 +84,11 @@ export function DetectAntennas(): ReactElement | null {
                 {clouds.map((l) => (
                   <option key={l.id} value={l.id}>
                     {l.name}
+                  </option>
+                ))}
+                {local.map((l) => (
+                  <option key={l.id} value={l.id} disabled>
+                    {l.name} ({localReason()})
                   </option>
                 ))}
               </select>

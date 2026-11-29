@@ -2,7 +2,9 @@
  * Survey QA (M11 G8, PRD SRV-10): **Check against points** for any delivered DSM or cloud (a CSV of
  * checkpoints or the M10 GCP file of a run), the compare-to-previous check, the site's QA level,
  * the RMSE table and histogram, and the hold: a failed check puts the survey on hold (a banner;
- * measurements on it are marked "survey on hold") until a person releases it with a note.
+ * measurements on it are marked "survey on hold") until a person releases it with a note. A survey
+ * whose only DSM or cloud is in a local frame is listed greyed with the reason and cannot be
+ * checked: a check needs a surface in map coordinates.
  *
  * `SurveyQaTool` is the Measure workbench's entry (QA, cleanup and crop, surveys; a point's
  * elevation history is its measurement card's elevation over time); the open panel is the right sidebar's Survey QA tab (`QaSide`). `SurveyQaMount`
@@ -23,6 +25,7 @@ import {
   isHeld,
   LEVEL_LABELS,
   loadQa,
+  localSourceOnly,
   openQaPanel,
   releaseHold,
   RMSE_LIMIT,
@@ -185,6 +188,11 @@ function QaPanelView() {
   const sel = capture ?? focus;
   const qa = sel ? all[sel] : undefined;
   const level = settings.qa.level;
+  // a survey whose DSM or cloud is only in a local frame: no surface to check, said up front
+  const local = new Set(
+    captures.filter((c) => localSourceOnly(project.manifest, c.id)).map((c) => c.id),
+  );
+  const noMap = sel !== null && local.has(sel);
   const checkpoints: Checkpoints =
     mode === 'csv' && csv.trim()
       ? { csv: csv.trim() }
@@ -219,9 +227,10 @@ function QaPanelView() {
           }}
         >
           {captures.map((c) => (
-            <option key={c.id} value={c.id}>
+            <option key={c.id} value={c.id} disabled={local.has(c.id)}>
               {c.label}
               {isHeld(all[c.id]) ? ' (on hold)' : ''}
+              {local.has(c.id) ? ` (${t('fly.local.reason')})` : ''}
             </option>
           ))}
         </select>
@@ -339,7 +348,8 @@ function QaPanelView() {
         <button
           type="button"
           className="btn sm primary"
-          disabled={readOnly || !sel || busy !== null || (mode !== 'none' && !checkpoints)}
+          disabled={readOnly || !sel || busy !== null || noMap || (mode !== 'none' && !checkpoints)}
+          aria-describedby={noMap ? 'qa-run-why' : undefined}
           data-testid="qa-run"
           onClick={() => {
             if (sel) void runQa(project.manifest, sel, level, checkpoints);
@@ -348,6 +358,11 @@ function QaPanelView() {
           {busy ?? 'Check the survey'}
         </button>
       </div>
+      {noMap && (
+        <p className="faint small" id="qa-run-why" data-testid="qa-run-why">
+          {t('fly.local.noMapTools')}
+        </p>
+      )}
       {message && (
         <p className={message.kind === 'error' ? 'qa-error' : 'qa-ok'} role="status">
           {message.text}

@@ -19,6 +19,7 @@ const h = vi.hoisted(
     calls: [string, Record<string, unknown>][];
     replies: Record<string, unknown>;
     layers: unknown[];
+    spaces: unknown[] | undefined;
     loaded: boolean;
     pick: null | ((p: [number, number, number]) => void);
     layerPick: null | ((id: string) => void);
@@ -27,6 +28,7 @@ const h = vi.hoisted(
     calls: [],
     replies: {},
     layers: [],
+    spaces: undefined,
     loaded: true,
     pick: null,
     layerPick: null,
@@ -67,7 +69,12 @@ vi.mock('@aio/workspace', async (importOriginal) => ({
       project: {
         id: 'p1',
         root: 'C:/proj',
-        manifest: { crs: { kind: 'local' }, origin: [0, 0, 0], layers: h.layers },
+        manifest: {
+          crs: { kind: 'local' },
+          origin: [0, 0, 0],
+          layers: h.layers,
+          ...(h.spaces ? { spaces: h.spaces } : {}),
+        },
       },
     }),
 }));
@@ -154,6 +161,7 @@ beforeEach(() => {
   h.calls = [];
   h.replies = {};
   h.layers = [cloud];
+  h.spaces = undefined;
   h.loaded = true;
   h.pick = null;
   h.layerPick = null;
@@ -270,6 +278,65 @@ describe('DetectAntennas', () => {
       antennaStore.setState({ message: 'No tower found.' });
     });
     expect(q('[data-testid="antenna-message"]')?.textContent).toBe('No tower found.');
+  });
+});
+
+describe('DetectAntennas with a cloud in a local frame', () => {
+  const tank = { id: 's-a', name: 'Tank', crs: { local: 'tank' }, origin: [0, 0, 0] };
+  const scan = { kind: 'pointcloud', id: 'scan-1', name: 'Tank scan', visible: true, space: 's-a' };
+  const other = { kind: 'pointcloud', id: 'cloud-2', name: 'Cloud 2', visible: true };
+  /** Open the options and read the cloud list: value, greyed, text. */
+  const cloudOptions = (): [string, boolean, string | null][] | null => {
+    act(() => {
+      document.body.querySelector<HTMLElement>('[aria-label="Detection options"]')?.click();
+    });
+    const select = document.body.querySelector<HTMLSelectElement>('.surface-pop select');
+    return select ? [...select.options].map((o) => [o.value, o.disabled, o.textContent]) : null;
+  };
+
+  it('a cloud in a local frame is listed greyed with the reason', async () => {
+    h.spaces = [tank];
+    h.layers = [cloud, scan];
+    await mount();
+    expect(q('[data-testid="detect-antennas"]')?.getAttribute('aria-disabled')).toBeNull();
+    expect(cloudOptions()).toEqual([
+      ['', false, 'Automatic'],
+      ['cloud-1', false, 'Cloud'],
+      ['scan-1', true, 'Tank scan (This space has its own frame)'],
+    ]);
+  });
+
+  it('with only such clouds the button is greyed with the reason and starts nothing', async () => {
+    h.spaces = [tank];
+    h.layers = [scan];
+    await mount();
+    const button = q('[data-testid="detect-antennas"]')!;
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    expect(button.textContent).toContain('Needs map coordinates. This space has its own frame.');
+    act(() => {
+      button.click();
+    });
+    await flush();
+    expect(channels('jobs:start')).toHaveLength(0);
+  });
+
+  it('a georeferenced project is unchanged', async () => {
+    // one cloud: no cloud list in the options
+    await mount();
+    expect(cloudOptions()).toBeNull();
+    act(() => {
+      root.unmount();
+    });
+    root = createRoot(host);
+    // two clouds: the list as before, nothing greyed
+    h.layers = [cloud, other];
+    await mount();
+    expect(q('[data-testid="detect-antennas"]')?.getAttribute('aria-disabled')).toBeNull();
+    expect(cloudOptions()).toEqual([
+      ['', false, 'Automatic'],
+      ['cloud-1', false, 'Cloud'],
+      ['cloud-2', false, 'Cloud 2'],
+    ]);
   });
 });
 

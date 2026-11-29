@@ -5,7 +5,9 @@
  * run into a new cleaned surface `<survey>-clean`. The delivered surface never changes; a
  * comparison uses the cleaned one only when a person picks it. Crops are in `Crop.tsx`.
  * **DTM filter** makes a bare-ground surface from a point cloud layer with a preset (PDAL), disabled
- * with the reason when the project has no cloud or the pipeline pack has no PDAL.
+ * with the reason when the project has no cloud or the pipeline pack has no PDAL. A cloud in a
+ * local frame is listed greyed with the reason, and a survey whose only DSM or cloud is in one
+ * cannot be prepared: the button is greyed and says why.
  */
 import { EmptyState, Icon, useT } from '@aio/ui';
 import { useWorkspace } from '@aio/workspace';
@@ -19,6 +21,7 @@ import {
   cloudLayers,
   DTM_PRESETS,
   dtmFilterBlock,
+  localSourceOnly,
   openQaPanel,
   patchEdit,
   prepareCapture,
@@ -68,8 +71,9 @@ function DtmFilterSection() {
               }}
             >
               {clouds.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
+                // a cloud in a local frame is listed greyed with the reason, never picked
+                <option key={c.id} value={c.id} disabled={c.disabledReason !== undefined}>
+                  {c.disabledReason === undefined ? c.name : `${c.name} (${c.disabledReason})`}
                 </option>
               ))}
             </select>
@@ -137,6 +141,8 @@ export function CleanupPanel() {
   const polygons = measurements.filter((m) => m.family === 'polygon' && m.points.length >= 3);
 
   if (!project) return null;
+  // the survey in focus has a DSM or a cloud, but only in a local frame: no surface can be made
+  const noMap = focus !== null && localSourceOnly(project.manifest, focus);
   return (
     <section className="sv-card qa-card" aria-label="Cleanup and crop" data-testid="cleanup-panel">
       <div className="sv-head">
@@ -154,11 +160,13 @@ export function CleanupPanel() {
       </div>
       {focus && !preferred && !readOnly && (
         <div className="sv-row sv-wrap">
-          <span className="faint small qa-grow">The survey in focus has no prepared surface.</span>
+          <span className="faint small qa-grow" data-testid="cleanup-prepare-why">
+            {noMap ? t('fly.local.noMapTools') : 'The survey in focus has no prepared surface.'}
+          </span>
           <button
             type="button"
             className="btn sm"
-            disabled={busy !== null}
+            disabled={busy !== null || noMap}
             data-testid="cleanup-prepare"
             onClick={() => {
               void prepareCapture(project.manifest, focus);

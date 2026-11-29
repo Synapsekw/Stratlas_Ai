@@ -124,6 +124,8 @@ interface FormProps {
   surface: string;
   map: boolean;
   readOnly: boolean;
+  /** Why no run can start (a space with its own frame), or null: the run button is greyed. */
+  block?: string | null;
 }
 
 /** The polygon measurements a region can come from (area and volume). */
@@ -217,7 +219,7 @@ function useRegion(
   return { ring, need, field };
 }
 
-export function FloodForm({ surface, map, readOnly }: FormProps) {
+export function FloodForm({ surface, map, readOnly, block }: FormProps) {
   const [level, setLevel] = useDraft('flood.level', '');
   const [mode, setMode] = useDraft('flood.mode', 'connected');
   const [seed, setSeed] = useDraft('flood.seed', '');
@@ -296,7 +298,7 @@ export function FloodForm({ surface, map, readOnly }: FormProps) {
       )}
       {region.field}
       <div className="pop-row">
-        <button type="submit" disabled={readOnly || !valid}>
+        <button type="submit" disabled={readOnly || !valid || !!block}>
           Flood
         </button>
       </div>
@@ -309,7 +311,7 @@ export function FloodForm({ surface, map, readOnly }: FormProps) {
   );
 }
 
-export function RunoffForm({ surface, map, readOnly }: FormProps) {
+export function RunoffForm({ surface, map, readOnly, block }: FormProps) {
   const [drop, setDrop] = useDraft('runoff.drop', '');
   const [method, setMethod] = useDraft('runoff.method', 'd8');
   const [depressions, setDepressions] = useDraft('runoff.depressions', 'breach');
@@ -352,7 +354,7 @@ export function RunoffForm({ surface, map, readOnly }: FormProps) {
       />
       {region.field}
       <div className="pop-row">
-        <button type="submit" disabled={readOnly || !pt || region.need !== null}>
+        <button type="submit" disabled={readOnly || !pt || region.need !== null || !!block}>
           Show flow path
         </button>
       </div>
@@ -365,7 +367,7 @@ export function RunoffForm({ surface, map, readOnly }: FormProps) {
   );
 }
 
-export function CatchmentForm({ surface, map, readOnly }: FormProps) {
+export function CatchmentForm({ surface, map, readOnly, block }: FormProps) {
   const [outlets, setOutlets] = useDraft('catchment.outlets', '');
   const [method, setMethod] = useDraft('catchment.method', 'd8');
   const [depressions, setDepressions] = useDraft('catchment.depressions', 'breach');
@@ -427,7 +429,7 @@ export function CatchmentForm({ surface, map, readOnly }: FormProps) {
       </label>
       {region.field}
       <div className="pop-row">
-        <button type="submit" disabled={readOnly || !valid}>
+        <button type="submit" disabled={readOnly || !valid || !!block}>
           Delineate
         </button>
       </div>
@@ -440,7 +442,7 @@ export function CatchmentForm({ surface, map, readOnly }: FormProps) {
   );
 }
 
-export function RainfallForm({ surface, readOnly }: FormProps) {
+export function RainfallForm({ surface, readOnly, block }: FormProps) {
   const [csv, setCsv] = useDraft('rain.csv', '');
   const [n, setN] = useDraft('rain.n', '0.03');
   const [infil, setInfil] = useDraft('rain.infil', '0');
@@ -559,7 +561,7 @@ export function RainfallForm({ surface, readOnly }: FormProps) {
       </label>
       {region.field}
       <div className="pop-row">
-        <button type="submit" disabled={readOnly || !valid}>
+        <button type="submit" disabled={readOnly || !valid || !!block}>
           Run rainfall
         </button>
       </div>
