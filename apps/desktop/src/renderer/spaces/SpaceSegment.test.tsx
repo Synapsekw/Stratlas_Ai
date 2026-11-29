@@ -310,11 +310,21 @@ describe('the crumb: main, and the switch guard', () => {
         spaces: [{ ...localSpace('s-a'), description: 'North boiler.' }, localSpace('s-b')],
       }),
     );
+    vi.useFakeTimers();
     render();
-    expect(q('crumb-space')?.getAttribute('title')).toBe('North boiler.');
+    // never the native tooltip (the app bans it): the app's own tip shows the description
+    expect(q('crumb-space')?.hasAttribute('title')).toBe(false);
     expect(q('crumb-space')?.getAttribute('aria-label')).toBe(
       'Space: Tank s-a. North boiler. Choose a space.',
     );
+    act(() => {
+      q('crumb-space')?.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+    });
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+    expect(document.body.textContent).toContain('North boiler.');
+    vi.useRealTimers();
   });
 });
 

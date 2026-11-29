@@ -55,10 +55,16 @@ function skipBraces(src: string, start: number): number {
   return i;
 }
 
+/** A spread in attribute position that carries a `title` key: `{...(tip ? { title: tip } : {})}`. */
+function spreadsTitle(braces: string): boolean {
+  return /^\{\s*\.\.\./.test(braces) && /(^|[\s{,(])title\s*[:,}]/.test(braces);
+}
+
 /**
  * Counts `title=` written as an attribute of an intrinsic (lowercase) JSX element: the native
- * tooltip the app bans. Component props (`<Section title=`), object keys (`title:`) and comments
- * do not count.
+ * tooltip the app bans. A `title` handed over in a spread (`{...{ title: x }}`) counts the same.
+ * Component props (`<Section title=`), object keys outside an element (`title:`) and comments do
+ * not count.
  */
 export function countDomTitleAttrs(source: string): number {
   const src = source.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/(^|[\s;{}(),])\/\/[^\n]*/g, '$1');
@@ -70,7 +76,9 @@ export function countDomTitleAttrs(source: string): number {
       const c = src[i];
       if (c === undefined || c === '>' || c === '/') break;
       if (c === '{') {
-        i = skipBraces(src, i);
+        const end = skipBraces(src, i);
+        if (spreadsTitle(src.slice(i, end))) total++;
+        i = end;
         continue;
       }
       const name = /^[\w:-]+/.exec(src.slice(i, i + 64))?.[0];
@@ -367,6 +375,13 @@ describe('countDomTitleAttrs', () => {
       '>',
     ].join('\n');
     expect(countDomTitleAttrs(src)).toBe(1);
+  });
+  it('counts a title handed over in a spread, also a conditional one', () => {
+    expect(countDomTitleAttrs('<button {...(tip ? { title: tip } : {})} />')).toBe(1);
+    expect(countDomTitleAttrs('<button {...{ title }} />')).toBe(1);
+    // a component's own props, and a spread without a title, do not count
+    expect(countDomTitleAttrs('<Section {...{ title: x }} />')).toBe(0);
+    expect(countDomTitleAttrs('<button {...rest} {...{ subtitle: 1, id: a.title }} />')).toBe(0);
   });
   it('does not count an object key, a comment or another attribute', () => {
     const src = [

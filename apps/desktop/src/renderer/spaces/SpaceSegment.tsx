@@ -1,5 +1,5 @@
 import { DEFAULT_SPACE_ID, type Space } from '@aio/schema';
-import { Icon, Menu, t, toast, useT, type MenuItem, type MenuRow } from '@aio/ui';
+import { Icon, Menu, Tip, t, toast, useT, type MenuItem, type MenuRow } from '@aio/ui';
 import { useWorkspace } from '@aio/workspace';
 import { useRef, useState, type ReactElement } from 'react';
 import { hasImportSummary } from '../flyability/summaryModel';
@@ -120,30 +120,39 @@ export function SpaceSegment(): ReactElement | null {
       );
     if (actions.length > 0) items.push({ group: t('fly.space.actions', { name }), items: actions });
   }
+  const crumb = (
+    <button
+      ref={button}
+      type="button"
+      className="proj-switch"
+      aria-expanded={open}
+      aria-haspopup="menu"
+      aria-label={
+        description
+          ? t('fly.space.crumbDescribed', { name, description })
+          : t('fly.space.crumb', { name })
+      }
+      data-testid="crumb-space"
+      onClick={() => {
+        setOpen(!open);
+      }}
+    >
+      <b dir="auto">{name}</b>
+      <Icon name="chevdown" size={12} className="faint" />
+    </button>
+  );
   return (
     <>
       {dialogs}
       <div className="proj-wrap">
-        <button
-          ref={button}
-          type="button"
-          className="proj-switch"
-          aria-expanded={open}
-          aria-haspopup="menu"
-          aria-label={
-            description
-              ? t('fly.space.crumbDescribed', { name, description })
-              : t('fly.space.crumb', { name })
-          }
-          {...(description ? { title: description } : {})}
-          data-testid="crumb-space"
-          onClick={() => {
-            setOpen(!open);
-          }}
-        >
-          <b dir="auto">{name}</b>
-          <Icon name="chevdown" size={12} className="faint" />
-        </button>
+        {/* the description shows as the app's own tip; the button's name already reads it */}
+        {description ? (
+          <Tip content={description} repeatsName>
+            {crumb}
+          </Tip>
+        ) : (
+          crumb
+        )}
         <Menu
           open={open}
           onClose={() => {
