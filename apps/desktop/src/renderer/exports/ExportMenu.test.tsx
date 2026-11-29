@@ -4,6 +4,7 @@
  * scopes (the space on screen, all spaces); a project without spaces keeps its one plain row.
  */
 import { t, type MenuItem } from '@aio/ui';
+import { spaceOfIssue } from '@aio/schema';
 import { describe, expect, it, vi } from 'vitest';
 import { sampleIssues, sampleManifest } from '../../../../../packages/project/src/export/fixtures';
 import {
@@ -56,6 +57,40 @@ describe('the Export menu of a project with spaces', () => {
     expect(run).toHaveBeenLastCalledWith('csv');
     expect(item(rows, 'geojson').disabledReason).toBe(t('fly.local.noMapTools'));
     expect(item(rows, 'house-pdf').children).toBeUndefined();
+  });
+});
+
+describe('a scope of the issue register that holds no issue', () => {
+  const manifest = spacesManifest();
+  // every issue lies in tank A: the register of tank B would be an empty report
+  const issues = spacesIssues().filter((i) => spaceOfIssue(manifest, i) === 'tank-a');
+  const run = vi.fn<(id: string, issueIds?: string[]) => void>();
+  const rows = exportMenuItems(
+    EXPORT_ACTIONS,
+    (id) => exportUnavailable(id, manifest, issues),
+    reportScopes(manifest, issues, 'tank-b'),
+    run,
+  );
+
+  it('is greyed, with the reason as the text of its row', () => {
+    const [space, all] = children(item(rows, 'report-pdf'));
+    expect(space?.disabledReason).toBe(t('fly.report.scopeEmpty'));
+    expect(space?.hint).toBe(t('fly.report.scopeEmpty'));
+    expect(all?.disabledReason).toBeUndefined();
+    expect(all?.hint).toBe(t('fly.report.issues', { count: 2 }));
+  });
+
+  it('says the same of all spaces in a project with no issue yet', () => {
+    const none = exportMenuItems(
+      EXPORT_ACTIONS,
+      (id) => exportUnavailable(id, manifest, []),
+      reportScopes(manifest, [], 'tank-b'),
+      run,
+    );
+    expect(children(item(none, 'report-pdf')).map((c) => c.disabledReason)).toEqual([
+      t('fly.report.scopeEmpty'),
+      t('fly.report.scopeEmpty'),
+    ]);
   });
 });
 

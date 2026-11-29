@@ -5,6 +5,7 @@ import { useShell } from '../shell';
 import {
   allowedActions,
   exportUnavailable,
+  scopeUnavailable,
   type ExportAction,
   type ExportActionId,
   type ReportScope,
@@ -15,7 +16,8 @@ import { useReportScopes } from './useReportScopes';
 /**
  * The rows of the Export menu. An export that cannot run is greyed with its reason (as on
  * Reports). In a project with several spaces the issue register opens a submenu with its scopes:
- * the space on screen, or all spaces; a project without spaces keeps the one plain row.
+ * the space on screen, or all spaces, and a scope that holds no issue is greyed with its reason as
+ * the row's text; a project without spaces keeps the one plain row.
  */
 export function exportMenuItems(
   actions: readonly ExportAction[],
@@ -41,15 +43,20 @@ export function exportMenuItems(
       };
     return {
       ...base,
-      children: scopes.map((s) => ({
-        id: `${a.id}:${s.id}`,
-        label: s.label,
-        hint: t('fly.report.issues', { count: s.count }),
-        testId: `export-scope-${s.id}`,
-        onSelect: () => {
-          run(a.id, s.issueIds);
-        },
-      })),
+      children: scopes.map((s) => {
+        // a scope with no issue is greyed, its reason in place of its count
+        const empty = scopeUnavailable(s);
+        return {
+          id: `${a.id}:${s.id}`,
+          label: s.label,
+          hint: empty ?? t('fly.report.issues', { count: s.count }),
+          ...(empty ? { disabledReason: empty } : {}),
+          testId: `export-scope-${s.id}`,
+          onSelect: () => {
+            run(a.id, s.issueIds);
+          },
+        };
+      }),
     };
   });
 }

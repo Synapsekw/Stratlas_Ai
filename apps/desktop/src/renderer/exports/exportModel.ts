@@ -226,6 +226,14 @@ export function reportScopes(
   ];
 }
 
+/**
+ * Why the report of a scope cannot be made, or null: a scope that holds no issue would be an empty
+ * report. The Export menu greys such a scope and shows this as the text of its row.
+ */
+export function scopeUnavailable(scope: Pick<ReportScope, 'count'>): string | null {
+  return scope.count === 0 ? t('fly.report.scopeEmpty') : null;
+}
+
 /** The scope a report is made for when none is chosen: all spaces, so no issue is left out unasked. */
 export const ALL_SPACES = 'all';
 
