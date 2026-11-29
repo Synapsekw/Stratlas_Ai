@@ -11,7 +11,7 @@ import {
   retestList,
   retestSources,
 } from './retest.mjs';
-import { SAME_BUILD_PASS } from './logic.mjs';
+import { OTHER_LINE_PASS, SAME_BUILD_PASS } from './logic.mjs';
 import { RETEST_REASONS, allSteps } from './schema.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
@@ -192,6 +192,14 @@ describe('retestList', () => {
       { more: { fixes: [openFix('sr-import-one')] } },
     );
     expect(reasonsOf(list({ ledger: skipped }), 'sr-import-one')).toEqual([{ reason: 'failed' }]);
+    // a pass on another build that the rule did not accept (it does not hold the named fix)
+    const sideways = ledgerOf(
+      { 'sr-import-one': 'pass' },
+      { more: { fixes: [{ ...openFix('sr-import-one', 'eee8888aaaa'), build: 'fff9999' }] } },
+    );
+    expect(reasonsOf(list({ ledger: sideways }), 'sr-import-one')).toEqual([
+      { reason: 'failed', detail: OTHER_LINE_PASS },
+    ]);
     const closed = { ...openFix('sr-import-one'), closedOn: '2026-11-30', closedBy: RUN };
     const done = ledgerOf({ 'sr-import-one': 'pass' }, { more: { fixes: [closed] } });
     expect(reasonsOf(list({ ledger: done }), 'sr-import-one')).toBeUndefined();

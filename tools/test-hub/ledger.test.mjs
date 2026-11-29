@@ -6,12 +6,10 @@ import {
   addRun,
   addVerdict,
   anotherBuild,
-  closeFix,
   latestAnswers,
   ledgerRun,
   markFixed,
   mergeSteps,
-  openFix,
   openFixes,
   settleFixes,
   standingAnswers,
@@ -246,28 +244,31 @@ describe('fix items', () => {
     expect(markFixed(ledger, 'sr-import-one', '111111111')).toEqual(ledger);
   });
 
-  it('never closes without a later passing run: the fixer cannot close his own item', () => {
+  it('closes only by a pass the build rule accepts: the fixer cannot close his own item', () => {
     const ledger = markFixed(record(empty(), first()), 'sr-import-one', '9f8e7d6c5');
-    expect(() => closeFix(ledger, 'sr-import-one', 'sample-rooms-20261129T101500')).toThrow(
-      /no pass of sr-import-one on a later build/,
-    );
-    expect(() => closeFix(ledger, 'sr-import-one', 'sample-rooms-20261130T090000')).toThrow(
-      /no run/,
-    );
-    expect(() => closeFix(ledger, 'sr-setup-build', 'sample-rooms-20261129T101500')).toThrow(
-      /no open fix item/,
-    );
+    // naming the fix closes nothing, and neither does recording the failing run again
     expect(openFixes(ledger)).toHaveLength(1);
-  });
-
-  it('opens by hand only for a step that failed in that run', () => {
-    const ledger = { ...record(empty(), first()), fixes: [] };
-    expect(() => openFix(ledger, 'sr-setup-build', 'sample-rooms-20261129T101500')).toThrow(
-      /did not fail/,
-    );
-    const opened = sound(openFix(ledger, 'sr-import-one', 'sample-rooms-20261129T101500'));
-    expect(opened.fixes).toHaveLength(1);
-    expect(openFix(opened, 'sr-import-one', 'sample-rooms-20261129T101500')).toEqual(opened);
+    expect(openFixes(record(ledger, first()))).toHaveLength(1);
+    // a later run that does not pass the step leaves it open, whatever the rule says
+    const yes = () => true;
+    for (const result of ['fail', 'skip'])
+      expect(openFixes(addRun(ledger, ledgerRun(later(result), 'x'), yes))).toHaveLength(1);
+    // a pass reaches the rule, with the item and the fix it names; the rule decides
+    const asked = [];
+    const rule = (answer) => (failed, passed, item) => {
+      asked.push([failed, passed, item.step, item.fixedIn]);
+      return answer;
+    };
+    const refused = addRun(ledger, ledgerRun(later(), '2026-11-30T12:00:00Z'), rule(false));
+    expect(openFixes(refused)).toHaveLength(1);
+    expect(refused.fixes[0]).toMatchObject({ fixedIn: '9f8e7d6c5', closedOn: null });
+    const closed = sound(addRun(ledger, ledgerRun(later(), '2026-11-30T12:00:00Z'), rule(true)));
+    expect(openFixes(closed)).toEqual([]);
+    expect(closed.fixes[0]).toMatchObject({ fixedIn: '9f8e7d6c5', closedOn: '2026-11-30' });
+    expect(asked).toEqual([
+      ['fbe83c150', '0a1b2c3d4', 'sr-import-one', '9f8e7d6c5'],
+      ['fbe83c150', '0a1b2c3d4', 'sr-import-one', '9f8e7d6c5'],
+    ]);
   });
 
   it('leaves the fixture ledger as it is', () => {

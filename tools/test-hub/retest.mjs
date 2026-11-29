@@ -12,9 +12,9 @@
 // So wherever git cannot tell (a commit this checkout does not have), the step is listed.
 //
 // `retestList` is pure. `retestSources` gives it what it needs from git.
-import { ARCHIVED, allSteps, fixTrailerSteps, verdictTime } from './schema.mjs';
+import { ARCHIVED, allSteps, fixTrailerSteps, sameCommit, verdictTime } from './schema.mjs';
 import { tryGit } from './facts.mjs';
-import { SAME_BUILD_PASS } from './logic.mjs';
+import { OTHER_LINE_PASS, SAME_BUILD_PASS } from './logic.mjs';
 
 /** A `covers` entry as a pattern: `**` crosses folders, `*` and `?` stay inside one name. */
 export function globToRegExp(glob) {
@@ -114,8 +114,8 @@ export function retestList({ section, revs, ledger, landed = {}, changedSince = 
   const tested = runs.length > 0 || verdicts.length > 0;
   const walkedAll = runs.some((run) => run.scope === 'all' && run.granularity === 'step');
   const listedNotRun = new Set(verdicts.flatMap((verdict) => verdict.notRun));
-  const open = new Set(
-    (ledger?.fixes ?? []).filter((fix) => fix.closedOn === null).map((fix) => fix.step),
+  const open = new Map(
+    (ledger?.fixes ?? []).filter((fix) => fix.closedOn === null).map((fix) => [fix.step, fix]),
   );
 
   const items = [];
@@ -123,12 +123,18 @@ export function retestList({ section, revs, ledger, landed = {}, changedSince = 
     const known = last.get(step.id);
     const reasons = [];
     if (known?.s === 'fail') reasons.push({ reason: 'failed' });
-    // an open item whose step passed since: record.mjs closes an item on a pass of a later
-    // build only, so this pass was given on the build the step failed on
-    else if (open.has(step.id))
+    // an open item whose step passed since: record.mjs closes an item only on a pass that can
+    // have seen the fix, so this pass was given on the build the step failed on, or on one that
+    // does not hold the fix the item names
+    else if (open.has(step.id)) {
+      const passed = known?.s === 'pass';
+      const sameBuild = passed && sameCommit(known.build, open.get(step.id).build);
       reasons.push(
-        known?.s === 'pass' ? { reason: 'failed', detail: SAME_BUILD_PASS } : { reason: 'failed' },
+        passed
+          ? { reason: 'failed', detail: sameBuild ? SAME_BUILD_PASS : OTHER_LINE_PASS }
+          : { reason: 'failed' },
       );
+    }
     if (open.has(step.id) && landed[step.id]?.length)
       reasons.push({ reason: 'fix-landed', detail: landed[step.id].join(', ') });
     if (known?.rev && known.rev !== revs[step.id]) reasons.push({ reason: 'text-changed' });

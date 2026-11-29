@@ -28,6 +28,7 @@ import { STORE, validateLedger, validateResultsFile } from './schema.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const dir = mkdtempSync(join(tmpdir(), 'test-hub-roundtrip-'));
+const fixture = (name) => join(here, '__fixtures__', `${name}.json`);
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 const SECTION = { ...readJson(join(here, '__fixtures__', 'section-valid.json')), state: 'ready' };
@@ -375,18 +376,25 @@ describe('a run of the page, recorded', () => {
 });
 
 describe('which build is later', () => {
-  it('asks git: the passing build holds the failing one and a commit more', () => {
-    const root = join(dir, 'git');
+  /** A checkout of its own under the temporary folder, with `commit(name, body)` and `git`. */
+  const checkout = (name) => {
+    const root = join(dir, name);
     mkdirSync(root, { recursive: true });
     const git = (...args) =>
       execFileSync('git', ['-C', root, ...args], { encoding: 'utf8', windowsHide: true }).trim();
     git('init', '-q', '-b', 'main');
-    const commit = (name) => {
-      writeFileSync(join(root, 'file.txt'), name);
-      git('add', 'file.txt');
-      git('-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-q', '-m', name);
+    const as = ['-c', 'user.name=t', '-c', 'user.email=t@example.com'];
+    const commit = (file, body = '') => {
+      writeFileSync(join(root, `${file}.txt`), file);
+      git('add', `${file}.txt`);
+      git(...as, 'commit', '-q', '-m', file, ...(body ? ['-m', body] : []));
       return git('rev-parse', '--short=9', 'HEAD');
     };
+    return { root, git, as, commit };
+  };
+
+  it('asks git: the passing build holds the failing one and a commit more', () => {
+    const { root, git, commit } = checkout('git');
     const one = commit('one');
     const two = commit('two');
     git('checkout', '-q', '-b', 'side', one);
@@ -394,11 +402,115 @@ describe('which build is later', () => {
     const later = laterBuild(root);
     expect(later(one, two)).toBe(true);
     expect(later(one, one.slice(0, 7))).toBe(false);
+    // a pass on an older build than the failing one closes nothing
     expect(later(two, one)).toBe(false);
-    expect(later(two, side)).toBe(false);
     // a commit this checkout does not have: another build is all that can be said
     expect(later(one, '0123456789abcdef')).toBe(true);
     expect(laterBuild(join(dir, 'no-checkout'))(one, two)).toBe(true);
+    // the failing build is not in the passing one at all (see the rebase below)
+    expect(later(two, side)).toBe(true);
     // a dozen git commands: slow while the whole project runs beside it
+  }, 60_000);
+
+  it('closes an item whose failing build was rebased away, when the pass holds the fix', () => {
+    // main: base, other. The feature branch fails on its build, is rebased onto main, gets its
+    // fix, and lands; he passes the step on main. The failing commit is in no later build.
+    const { root, git, as, commit } = checkout('git-rebase');
+    const base = commit('base');
+    git('checkout', '-q', '-b', 'feat');
+    const failing = commit('feature');
+    git('checkout', '-q', 'main');
+    commit('other');
+    git('checkout', '-q', 'feat');
+    git(...as, 'rebase', '-q', 'main');
+    const rebased = git('rev-parse', '--short=9', 'HEAD');
+    const fix = commit('fix', 'Test-step: sr-import-one');
+    git('checkout', '-q', 'main');
+    git('merge', '-q', '--ff-only', 'feat');
+    const passing = git('rev-parse', '--short=9', 'HEAD');
+    git('checkout', '-q', '-b', 'elsewhere', base);
+    const elsewhere = commit('elsewhere');
+    expect(new Set([base, failing, rebased, fix, elsewhere]).size).toBe(5);
+    expect(passing).toBe(fix);
+
+    const later = laterBuild(root);
+    expect(later(failing, passing, { fixedIn: null })).toBe(true);
+    expect(later(failing, passing, { fixedIn: fix })).toBe(true);
+    // the build after the rebase, before the fix: the named fix is not in it
+    expect(later(failing, rebased, { fixedIn: fix })).toBe(false);
+    // a fix that sits on another line than the passing build
+    expect(later(failing, passing, { fixedIn: elsewhere })).toBe(false);
+    // the very same build never closes, whatever is named
+    expect(later(failing, failing, { fixedIn: fix })).toBe(false);
+    // and an older build than the failing one does not either
+    expect(later(failing, base, { fixedIn: null })).toBe(false);
+  }, 60_000);
+
+  it('records the pass after a rebase: the item closes and names the fix', async () => {
+    const { root, git, as, commit } = checkout('git-rebase-record');
+    commit('base');
+    mkdirSync(join(root, PATHS.sections), { recursive: true });
+    writeFileSync(
+      join(root, PATHS.sections, 'sample-rooms.json'),
+      JSON.stringify({ ...readJson(fixture('section-valid')), state: 'ready' }),
+    );
+    git('checkout', '-q', '-b', 'feat');
+    const failing = commit('feature');
+    git('checkout', '-q', 'main');
+    commit('other');
+    git('checkout', '-q', 'feat');
+    git(...as, 'rebase', '-q', 'main');
+    const fix = commit('fix', 'Test-step: sr-import-one');
+    git('checkout', '-q', 'main');
+    git('merge', '-q', '--ff-only', 'feat');
+
+    const runOn = (build, stamp, s) => ({
+      id: `sample-rooms-${stamp.replaceAll(/[-:]/g, '').replace('Z', '')}`,
+      section: 'sample-rooms',
+      build,
+      app: '0.32.0',
+      pack: '0.36.0',
+      startedAt: stamp,
+      scope: 'mine',
+      verdict: null,
+      approvedAt: null,
+      steps: {
+        'sr-import-one': {
+          s,
+          c: s === 'fail' ? 'A note.' : '',
+          t: stamp.replace(':00:00Z', ':05:00Z'),
+          rev: '0123456789ab',
+          assets: [],
+        },
+      },
+    });
+    const privateDir = join(dir, 'git-rebase-private');
+    const take = (run) =>
+      record({
+        exported: {
+          format: 'quadrion-test-hub-results/1',
+          savedAt: '2026-12-02T12:00:00Z',
+          source: 'page',
+          runs: [run],
+        },
+        privateDir,
+        root,
+      });
+    await take(runOn(failing, '2026-12-01T09:00:00Z', 'fail'));
+    expect(readLedger(root, 'sample-rooms').fixes).toMatchObject([
+      { step: 'sr-import-one', build: failing, fixedIn: fix, closedOn: null },
+    ]);
+    // a pass on the failing build itself changes nothing
+    await take(runOn(failing, '2026-12-01T15:00:00Z', 'pass'));
+    expect(readLedger(root, 'sample-rooms').fixes[0].closedOn).toBe(null);
+    await take(runOn(fix, '2026-12-02T09:00:00Z', 'pass'));
+    expect(readLedger(root, 'sample-rooms').fixes).toMatchObject([
+      {
+        build: failing,
+        fixedIn: fix,
+        closedOn: '2026-12-02',
+        closedBy: 'sample-rooms-20261202T090000',
+      },
+    ]);
   }, 60_000);
 });

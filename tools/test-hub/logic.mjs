@@ -223,6 +223,10 @@ export function blockerOf(stepId, index, answers, seen = new Set()) {
 export const SAME_BUILD_PASS =
   'It passed on the build it failed on. That does not close the fix item: it waits for a build that has the fix.';
 
+/** What a pass says on a build that is not the failing one and still cannot have seen the fix. */
+export const OTHER_LINE_PASS =
+  'It passed on a build that does not hold the fix. That does not close the fix item: it waits for a build that has the fix.';
+
 /** True when the ledger of a section already holds this answer of a run of the store. */
 function isRecorded(section, answer) {
   const run = section.ledger?.runs.find((entry) => entry.id === answer.run);

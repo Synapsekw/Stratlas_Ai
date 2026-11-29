@@ -24,8 +24,9 @@
 //   --root <folder>   work on another checkout (the tests use a temporary copy)
 //
 // Recording the same export twice changes nothing. A fix item is never closed here by hand: only
-// a later pass of the step on the page closes it, and only on a build that holds the failing one
-// and at least one commit more. An archived section is history: a run of one is left out. Exit 1
+// a later pass of the step on the page closes it, and only on another build: one that holds the
+// failing one and a commit more, or, when the failing commit was rebased away, one that holds
+// the fix (`laterBuild`). An archived section is history: a run of one is left out. Exit 1
 // when something was refused or left out.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
@@ -50,6 +51,7 @@ import {
   markFixed,
   mergeSteps,
   openFixes,
+  settleFixes,
   standingAnswers,
 } from './ledger.mjs';
 import {
@@ -160,20 +162,29 @@ export function commitsSince(root, build) {
 }
 
 /**
- * Whether a pass on one build can close a fix item of another: the passing build is another
- * commit, and it holds the failing one. Where git cannot say (the folder is no checkout, or it
- * does not have one of the two commits), another commit is enough.
+ * Whether a pass on one build can close a fix item that failed on another, asked of git:
+ *
+ *   - never on the very same commit: that build cannot hold the fix;
+ *   - yes when the passing build holds the failing one and at least a commit more;
+ *   - never on an older build than the failing one;
+ *   - when the failing build is not in the passing one at all (its branch was rebased before it
+ *     landed, so the failing commit is in no later build): yes, unless the item names its fix
+ *     (`fixedIn`) and the passing build does not hold that commit.
+ *
+ * Where git cannot say (the folder is no checkout, or it does not have one of the commits),
+ * another commit is enough.
  * @returns {import('./ledger.mjs').Later}
  */
 export function laterBuild(root) {
-  return (failBuild, passBuild) => {
+  /** 0 when `a` is an ancestor of `b` (or `b` itself), 1 when it is not, else git cannot say. */
+  const ancestor = (a, b) =>
+    spawnSync('git', ['-C', root, 'merge-base', '--is-ancestor', a, b], { encoding: 'utf8' })
+      .status;
+  return (failBuild, passBuild, item) => {
     if (sameCommit(failBuild, passBuild)) return false;
-    const git = spawnSync(
-      'git',
-      ['-C', root, 'merge-base', '--is-ancestor', failBuild, passBuild],
-      { encoding: 'utf8' },
-    );
-    return git.status !== 1;
+    if (ancestor(failBuild, passBuild) !== 1) return true;
+    if (ancestor(passBuild, failBuild) === 0) return false;
+    return !item?.fixedIn || ancestor(item.fixedIn, passBuild) !== 1;
   };
 }
 
@@ -381,7 +392,9 @@ export async function record({
   const since = commits ?? ((build) => commitsSince(root, build));
   const fixItems = [];
   for (const [sectionId, settled] of ledgers) {
-    const ledger = noteFixCommits(settled, since);
+    // settled once more with the fix commits named: an item whose failing build was rebased
+    // away closes on a pass that holds its fix, and only the names say which build does
+    const ledger = settleFixes(noteFixCommits(settled, since), later);
     const file = await writeLedger(root, ledger);
     if (file) written.push(file);
     for (const item of openFixes(ledger)) {
