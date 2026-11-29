@@ -1,10 +1,11 @@
 // Find the Flyability Inspector exports in a picked folder: the export itself, or a mission folder
 // where the chambers' exports sit some levels down beside raw drone folders, reports and ROV dives.
 // The walk lists folders only (one readdir each), never opens a file, never goes into an export,
-// and stops at a depth and a folder cap so a whole drive picked by mistake stays quick.
+// and stops at a depth and a folder cap so a whole drive picked by mistake stays quick. A folder
+// picked inside an export (its `inspections` folder, one flight) is taken as that export.
 import type { InspectorMission, ProjectManifest } from '@aio/schema';
 import { readFile, readdir, realpath, stat } from 'node:fs/promises';
-import { basename, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { scanInspectorExport } from './scan';
 
 const REQUIRED = ['flights', 'maps', 'pois', 'snapshots'];
@@ -17,6 +18,11 @@ export const MISSION_MAX_DEPTH = 5;
  * a survey folder with an export somewhere inside still imports its own photos and clouds.
  */
 export const SHALLOW_WALK = { maxDepth: 1 } as const;
+/**
+ * How far above a picked folder its export may be (29 Nov 2026). The deepest folder of an export
+ * a person opens is a flight's or a snapshot's own folder, two or three levels down.
+ */
+export const EXPORT_ABOVE_MAX = 6;
 /** Folders listed at most; past it the walk stops and says so (`capped`). */
 export const MISSION_MAX_DIRS = 5000;
 
@@ -37,12 +43,20 @@ export interface ExportWalk {
   /** The loose files counted in `skipped.files`, relative to the picked folder. */
   looseFiles: string[];
   capped: boolean;
+  /**
+   * Set when the picked folder holds no export but lies inside one: that export, which is then
+   * the only entry of `exports`. Nothing beside it was walked, so nothing is reported as skipped.
+   */
+  above?: string;
 }
 
 const byName = (a: string, b: string) =>
   a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
 
-/** The exports in `path` (itself, or at most `maxDepth` levels down), and what was left out. */
+/**
+ * The exports in `path` (itself, or at most `maxDepth` levels down), and what was left out. When
+ * there is none and `path` is a folder inside an export, that export is the answer (`above`).
+ */
 export async function findInspectorExports(
   path: string,
   opts: MissionWalkOptions = {},
@@ -55,6 +69,8 @@ export async function findInspectorExports(
   const looseFiles: string[] = [];
   let visited = 0;
   let capped = false;
+  /** Whether the picked path could be listed: only a folder can lie inside an export. */
+  const picked = { isFolder: false };
   /** Real paths listed already: a junction or link is followed once, and never in a loop. */
   const seen = new Set<string>();
   const fold = (n: string) => (process.platform === 'win32' ? n.toLowerCase() : n);
@@ -90,6 +106,7 @@ export async function findInspectorExports(
       if (isDir) dirs.push(e.name);
     }
     dirs.sort(byName);
+    if (depth === 0) picked.isFolder = true;
     const names = new Set(dirs.map(fold));
     if (required.every((n) => names.has(n))) {
       exports.push(dir);
@@ -113,9 +130,54 @@ export async function findInspectorExports(
   };
 
   await visit(root, 0);
+  if (exports.length === 0 && picked.isFolder) {
+    const above = await exportAbove(root, required, fold);
+    if (above !== null)
+      return {
+        exports: [above],
+        skipped: { folders: [], files: 0 },
+        looseFiles: [],
+        capped: false,
+        above,
+      };
+  }
   const depthOf = (p: string) => p.split(sep).length;
   folders.sort((a, b) => depthOf(a) - depthOf(b) || byName(a, b));
   return { exports, skipped: { folders, files: looseFiles.length }, looseFiles, capped };
+}
+
+/** The export `dir` lies inside (one of its parents, nearest first), or null. Lists folders only. */
+async function exportAbove(
+  dir: string,
+  required: readonly string[],
+  fold: (n: string) => string,
+): Promise<string | null> {
+  let at = dir;
+  for (let up = 0; up < EXPORT_ABOVE_MAX; up++) {
+    const parent = dirname(at);
+    if (parent === at) return null;
+    at = parent;
+    let entries;
+    try {
+      entries = await readdir(at, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    const names = new Set<string>();
+    for (const e of entries) {
+      if (IGNORED.test(e.name)) continue;
+      const isDir =
+        e.isDirectory() ||
+        (e.isSymbolicLink() &&
+          (await stat(join(at, e.name)).then(
+            (x) => x.isDirectory(),
+            () => false,
+          )));
+      if (isDir) names.add(fold(e.name));
+    }
+    if (required.every((n) => names.has(n))) return at;
+  }
+  return null;
 }
 
 /** The inspection ids of an export (`inspections/<id>/inspection.json`, else the folder name). */
@@ -167,7 +229,8 @@ const sameKey = (p: string) =>
 /**
  * Every export in a picked folder, read for the picker. A chamber is named after its export
  * folder; an export picked itself is named after its sole inspection (else its asset, else the
- * folder). Two chambers of one name are told apart by their path below the picked folder.
+ * folder). Two chambers of one name are told apart by their path below the picked folder. A folder
+ * picked inside an export answers that export, with `exportAbove` naming the folder that was read.
  */
 export async function scanInspectorMission(
   path: string,
@@ -180,10 +243,11 @@ export async function scanInspectorMission(
   // one after the other: the exports often sit on one slow drive
   for (const p of walk.exports) {
     const scan = await scanInspectorExport(p, manifest);
-    const own = sameKey(p) === sameKey(root);
+    // an export read from a folder inside it is named as if it had been picked itself
+    const own = sameKey(p) === sameKey(root) || walk.above !== undefined;
     const sole = scan.inspections.length === 1 ? (scan.inspections[0]?.name.trim() ?? '') : '';
     const asset = scan.asset?.trim() ?? '';
-    const name = !own ? basename(p) : sole !== '' ? sole : asset !== '' ? asset : basename(root);
+    const name = !own ? basename(p) : sole !== '' ? sole : asset !== '' ? asset : basename(p);
     exports.push({ path: p, name, scan });
   }
   // chambers of one name: named by their last folders below the picked folder, as few as tell
@@ -211,5 +275,11 @@ export async function scanInspectorMission(
       if (!clash) break;
     }
   });
-  return { root, exports, skipped: walk.skipped, capped: walk.capped };
+  return {
+    root,
+    exports,
+    skipped: walk.skipped,
+    capped: walk.capped,
+    ...(walk.above !== undefined ? { exportAbove: walk.above } : {}),
+  };
 }

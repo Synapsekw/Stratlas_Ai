@@ -9,6 +9,7 @@ import {
   findInspectorExports,
   inspectionIdsOf,
   scanInspectorMission,
+  SHALLOW_WALK,
 } from './mission';
 
 let dir: string;
@@ -141,6 +142,41 @@ describe('findInspectorExports', () => {
     const r = await findInspectorExports(join(dir, 'gone'));
     expect(r.exports).toEqual([]);
   });
+
+  it('the `inspections` folder of an export finds the export', async () => {
+    const top = join(dir, 'Tank export');
+    await writeInspectorFixture(top);
+    const r = await findInspectorExports(join(top, 'inspections'));
+    expect(r.exports).toEqual([top]);
+    expect(r.above).toBe(top);
+    // nothing beside the export was walked, so nothing is reported as left out
+    expect(r.skipped).toEqual({ folders: [], files: 0 });
+  });
+
+  it('a folder deeper inside an export finds the export, also on the shallow walk', async () => {
+    const top = join(dir, 'Tank export');
+    await writeInspectorFixture(top);
+    const deep = join(top, 'flights', 'one', 'raw');
+    await mkdir(deep, { recursive: true });
+    expect((await findInspectorExports(deep)).exports).toEqual([top]);
+    expect((await findInspectorExports(deep, SHALLOW_WALK)).above).toBe(top);
+  });
+
+  it('a file inside an export is not taken as the export', async () => {
+    const top = join(dir, 'Tank export');
+    await writeInspectorFixture(top);
+    await file(join(top, 'snapshots', 'one.jpg'));
+    const r = await findInspectorExports(join(top, 'snapshots', 'one.jpg'));
+    expect(r.exports).toEqual([]);
+    expect(r.above).toBeUndefined();
+  });
+
+  it('a folder beside the exports of a folder of exports is not inside one', async () => {
+    await mission(dir);
+    const r = await findInspectorExports(join(dir, 'Drone', 'Report'));
+    expect(r.exports).toEqual([]);
+    expect(r.above).toBeUndefined();
+  });
 });
 
 describe('scanInspectorMission', () => {
@@ -162,6 +198,23 @@ describe('scanInspectorMission', () => {
     await writeInspectorFixture(dir, { inspectionName: 'Room 7' });
     const m = await scanInspectorMission(dir, null);
     expect(m.exports.map((e) => e.name)).toEqual(['Room 7']);
+  });
+
+  it('a folder picked inside an export is read as that export, and says so', async () => {
+    const top = join(dir, 'Tank export');
+    await writeInspectorFixture(top, { inspectionName: 'Room 7' });
+    const picked = join(top, 'inspections');
+    const m = await scanInspectorMission(picked, null);
+    expect(m.root).toBe(picked);
+    expect(m.exportAbove).toBe(top);
+    // named as if the export itself had been picked
+    expect(m.exports.map((e) => [e.path, e.name])).toEqual([[top, 'Room 7']]);
+    expect(m.skipped).toEqual({ folders: [], files: 0 });
+  });
+
+  it('an export picked itself has no export above', async () => {
+    await writeInspectorFixture(dir);
+    expect((await scanInspectorMission(dir, null)).exportAbove).toBeUndefined();
   });
 
   it('marks chambers already imported', async () => {
