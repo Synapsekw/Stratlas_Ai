@@ -9,12 +9,16 @@
  * A project runs one removal or Empty project trash at a time: two in the same second could pick
  * the same trash entry name. The journal records the files the plan names (`journaledRemovals`,
  * used by `journal.ts`).
+ * A removed space is taken out of `issues.json` and the saved measurements by the removal itself,
+ * so main remembers both files again as the removal left them (`SPACE_RECORDS`): the window's next
+ * save of either is compared with that, not with the file from before the removal.
  */
 import type * as Builder from '@aio/project/builder';
 import type { PlanJob } from '@aio/project/builder';
 import { isJournaledFile } from '@aio/journal';
 import {
   CHANGE_DIR,
+  MEASUREMENTS_FILE,
   PHOTO_RUN_FILES,
   TILESETS_FILE,
   emptyRemovalPlan,
@@ -24,7 +28,8 @@ import {
   type JobRecord,
   type RemovalPlan,
 } from '@aio/schema';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
+import { readBytesSeen, stillAsSeen } from './fsutil';
 import { samePath } from './libraryActions';
 
 export type RemovalLib = Pick<
@@ -140,6 +145,26 @@ async function stopStitches(
   }
 }
 
+/** The record files a removed space's findings and measurements are taken out of. */
+const SPACE_RECORDS = ['issues.json', MEASUREMENTS_FILE];
+
+/**
+ * The record files of a space removal that main remembers and that are still as remembered: the
+ * ones nobody else changed since the window read or saved them. Asked before the removal.
+ */
+async function recordsAsSeen(
+  root: string,
+  targets: IpcRequest<'builder:remove'>['targets'],
+): Promise<string[]> {
+  if (!targets.some((t) => 'space' in t)) return [];
+  const out: string[] = [];
+  for (const rel of SPACE_RECORDS) {
+    const file = join(root, ...rel.split('/'));
+    if (await stillAsSeen(file).catch(() => false)) out.push(file);
+  }
+  return out;
+}
+
 export async function removalPlanAnswer(
   req: IpcRequest<'builder:removePlan'>,
   d: RemovalDeps,
@@ -168,15 +193,25 @@ export async function removeAnswer(
   if (root === undefined) return { ok: false, error: notOpen(req.projectId) };
   return oneAtATime(root, async () => {
     let done: Awaited<ReturnType<RemovalLib['removeItems']>>;
+    let ours: string[];
     try {
       const lib = await load(d);
       const stuck = await stopStitches(root, req.targets, lib, d);
       if (stuck !== null) return { ok: false as const, error: stuck };
+      ours = await recordsAsSeen(root, req.targets);
       done = await lib.removeItems(root, req.targets, undefined, {
         jobs: planJobsFor(root, d.jobs()),
       });
     } catch (e) {
       return { ok: false as const, error: text(e) };
+    }
+    // the removal rewrote the space's record files: what main remembers of them follows, so the
+    // window's next save is not refused as changed by someone else. A file someone else did change
+    // before the removal keeps its old version, and that save is still refused.
+    for (const file of ours) {
+      await readBytesSeen(file).catch((e: unknown) => {
+        d.log(`Removal: ${file} could not be read again after the removal (${text(e)}).`);
+      });
     }
     // after the save only: a record cannot come back from the trash
     const kept = (id: string, why: string) => {

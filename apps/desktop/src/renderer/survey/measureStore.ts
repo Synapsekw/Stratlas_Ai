@@ -1477,19 +1477,24 @@ export function dropSpaceMeasurements(spaceId: string): number {
   const undoSame =
     undoDeletes.length === s.undoDeletes.length &&
     undoDeletes.every((u, i) => u === s.undoDeletes[i]);
-  if (gone.size === 0) {
-    if (!undoSame) set({ undoDeletes });
-    return 0;
-  }
+  // the saved copy loses the space's measurements as the file on disk did: the ones a person had
+  // deleted in the window without saving are in it too, and Revert must not bring them back
   const without = (f: MeasurementsFile): MeasurementsFile => ({
     ...f,
-    measurements: f.measurements.filter((m) => !gone.has(m.id)),
+    measurements: f.measurements.filter((m) => !gone.has(m.id) && m.space !== spaceId),
   });
   let savedText = s.savedText;
   try {
-    savedText = text(without(JSON.parse(s.savedText) as MeasurementsFile));
+    const saved = JSON.parse(s.savedText) as MeasurementsFile;
+    const left = without(saved);
+    if (left.measurements.length !== saved.measurements.length) savedText = text(left);
   } catch {
     // a saved copy that cannot be read stays as it is: the file then counts as changed
+  }
+  if (gone.size === 0) {
+    if (!undoSame || savedText !== s.savedText)
+      set({ savedText, ...(undoSame ? {} : { undoDeletes }) });
+    return 0;
   }
   const lost = s.focus !== null && gone.has(s.focus);
   set({

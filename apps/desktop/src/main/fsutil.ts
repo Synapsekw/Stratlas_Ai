@@ -196,6 +196,16 @@ export async function rememberText(
   seen.remember(file, s && { mtimeMs: s.mtimeMs, size: bytes.length, hash: sha256(bytes) });
 }
 
+/**
+ * Whether `seen` remembers the file and it is still as remembered. For a writer of this process
+ * that rewrites a remembered file some other way than `writeJsonAtomic` (a removal): asked before
+ * the rewrite, so only a file nobody else changed is remembered again after it.
+ */
+export async function stillAsSeen(file: string, seen: SeenFiles = seenFiles): Promise<boolean> {
+  const expect = seen.expect(file);
+  return expect !== undefined && unchanged(file, expect);
+}
+
 /** Refuse with `ChangedOnDiskError` unless the file is still as `expect` says. */
 async function check(file: string, expect: ExpectedVersion | undefined, name?: string) {
   if (expect === undefined) return;

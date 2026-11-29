@@ -1210,4 +1210,28 @@ describe('measurements and the space on screen', () => {
       ['b1'],
     ]);
   });
+
+  it('a save after a space was deleted never writes its measurements back', async () => {
+    await loadFile([measurement('old'), inA(), inB()]);
+    dropSpaceMeasurements('s-a');
+    // the window holds what main left in the file, and has nothing to save for it
+    expect(ids()).toEqual(['old', 'b1']);
+    expect(isDirty(measureStore.getState())).toBe(false);
+    renameMeasurement('b1', 'Wall');
+    expect(await saveMeasurements()).toBe(true);
+    expect(io.saved.measurements.map((m) => m.id)).toEqual(['old', 'b1']);
+  });
+
+  it('a measurement deleted but not saved yet goes with its space too: Revert cannot bring it back', async () => {
+    await loadFile([measurement('old'), inA(), inB()]);
+    // deleted in the window only: the file main rewrote still held it, and main took it out
+    deleteMeasurements(['a1']);
+    expect(dropSpaceMeasurements('s-a')).toBe(0);
+    expect(isDirty(measureStore.getState())).toBe(false);
+    revertMeasurements();
+    expect(ids()).toEqual(['old', 'b1']);
+    renameMeasurement('b1', 'Wall');
+    expect(await saveMeasurements()).toBe(true);
+    expect(io.saved.measurements.map((m) => m.id)).toEqual(['old', 'b1']);
+  });
 });
