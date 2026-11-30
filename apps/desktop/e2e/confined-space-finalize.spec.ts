@@ -21,8 +21,8 @@ import { ProjectManifest } from '@aio/schema';
 import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import type { Page } from '@playwright/test';
+import { basename, join } from 'node:path';
+import type { Locator, Page } from '@playwright/test';
 import sharp from 'sharp';
 import { producerItem } from './changeRun';
 import {
@@ -86,7 +86,6 @@ import {
   test as base,
   hasPdal,
   hasPipelinePython,
-  openProcessing,
   PIPELINE_ENV,
   tinyManifest,
   VENV_PYTHON,
@@ -113,6 +112,14 @@ interface Synth {
   flight_ids: string[];
   poi_ids: string[];
 }
+
+/**
+ * The gate of the flight video copies (QUADRION_TEST_VIDEO_HOLD, CONTRIBUTING.md): while this file
+ * is there, a copy job waits before its last copy, so a case sees it at work without racing it.
+ */
+const VIDEO_HOLD = join(tmpdir(), `cs-video-hold-${String(process.pid)}`);
+const holdVideos = () => writeFile(VIDEO_HOLD, 'hold');
+const releaseVideos = () => rm(VIDEO_HOLD, { force: true });
 
 /** A manifest-only pack older than Clean up in a space needs (0.37.0). */
 const OLD_PACK = join(tmpdir(), `cs-old-pack-${String(process.pid)}`);
@@ -406,6 +413,16 @@ test.describe('Confined spaces, finalized', () => {
       await expect(clean).toBeVisible();
       await expect(clean).not.toHaveAttribute('aria-disabled', 'true');
       await expect(clean.locator('.dmenu-note')).toHaveCount(0);
+      // names start in one column: Clean up has no icon, so it keeps an empty icon slot, and its
+      // name starts where the greyed row's name (above its reason) starts
+      await expect(clean.locator('.dmenu-ico')).toHaveCount(1);
+      const left = async (l: Locator) => (await l.boundingBox())?.x ?? Number.NaN;
+      const cleanName = clean.locator(':scope > span:not(.dmenu-ico):not(.sw)');
+      await expect(cleanName).toHaveCount(1);
+      await expect(cleanName).toContainText('Clean up');
+      expect(
+        Math.abs((await left(cleanName)) - (await left(model.locator('.dmenu-name')))),
+      ).toBeLessThan(0.5);
       // the greyed row starts nothing
       await model.click({ force: true });
       await expect(win.getByRole('dialog')).toHaveCount(0);
@@ -593,6 +610,41 @@ test.describe('Confined spaces, finalized', () => {
         expect(at(c)).toBeLessThan(at(head(SOUTH)));
       }
       for (const c of codes(south.id)) expect(page.lastIndexOf(c)).toBeGreaterThan(at(head(SOUTH)));
+    });
+
+    test('Inspect lists and counts only the pictures of the space on screen, and follows the crumb to the other room', async ({
+      win,
+    }) => {
+      const root = await openChamber(win);
+      const m = await manifestOf(root);
+      const north = spaceNamed(m, NORTH);
+      const south = spaceNamed(m, SOUTH);
+      const pictures = (space: string) =>
+        layersIn(m, space, 'photos').flatMap((l) => (l.items ?? []).map((i) => i.id));
+      expect(pictures(north.id).length).toBeGreaterThan(0);
+      expect(pictures(south.id).length).toBeGreaterThan(0);
+      for (const [space, other] of [
+        [north, south],
+        [south, north],
+      ] as const) {
+        await showSpace(win, space);
+        await nav(win, 'Inspect').click();
+        const mine = pictures(space.id);
+        // the heading and the All chip count the pictures of this room, and its tiles are those
+        await expect(win.locator('.insp-photos-h h2')).toHaveText(
+          new RegExp(`^Photos\\s*${String(mine.length)}$`),
+        );
+        await expect(win.getByTestId('inspect-chip-all-count')).toHaveText(String(mine.length));
+        const tiles = win.locator('.m-card.sq[data-photo]');
+        await expect(tiles).toHaveCount(mine.length);
+        const shown = await tiles.evaluateAll((els) =>
+          els.map((e) => (e as HTMLElement).dataset.photo ?? ''),
+        );
+        expect([...shown].sort()).toEqual([...mine].sort());
+        // no tile of a picture of the other room
+        for (const id of pictures(other.id))
+          await expect(win.locator(`.m-card.sq[data-photo="${id}"]`)).toHaveCount(0);
+      }
     });
 
     test('Issues, Export in a space greys GeoJSON with "Needs map coordinates" as text, and the Issues CSV ends each finding with its X, Y and Z in the frame of its space', async ({
@@ -815,6 +867,10 @@ test.describe('Confined spaces, finalized', () => {
       await openBench(win, 'changes');
       const cloud = await producerItem(win, 'cloud');
       await expect(cloud).toHaveAttribute('aria-disabled', 'true');
+      // the reason is a line of text in the entry, not only a description for a screen reader
+      const why = cloud.locator('.menu-note');
+      await expect(why).toBeVisible();
+      await expect(why).toHaveText(`Not available for these dates: ${NEEDS_MAP}`);
       await expect(cloud).toHaveAttribute(
         'aria-description',
         new RegExp(NEEDS_MAP.replace(/\./g, '\\.')),
@@ -1157,7 +1213,12 @@ test.describe('Confined spaces, finalized', () => {
     test.skip(!hasPdal(), 'the clouds need PDAL (AIO_PDAL)');
     test.skip(!ffmpegReady(), 'the videos need ffmpeg with libx264 on the PATH');
     // the copies of the videos are made on the CPU, as on a computer without a graphics card
-    const ENV = { ...PIPELINE_ENV, QUADRION_VIDEO_ENCODER: 'libx264' };
+    const ENV = {
+      ...PIPELINE_ENV,
+      QUADRION_VIDEO_ENCODER: 'libx264',
+      // no file there unless a case makes it: no job waits
+      QUADRION_TEST_VIDEO_HOLD: VIDEO_HOLD,
+    };
     test.use({ appEnv: ENV });
 
     let scratch = '';
@@ -1207,6 +1268,7 @@ test.describe('Confined spaces, finalized', () => {
     });
 
     test.afterAll(async () => {
+      await releaseVideos();
       await rm(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     });
 
@@ -1382,6 +1444,11 @@ test.describe('Confined spaces, finalized', () => {
       await expect(win.getByTestId('inspector-picker')).toHaveCount(1);
       await expect(win.getByTestId('inspector-summary')).toContainText('1 space');
       await expect(win.locator('[data-testid^="inspector-row-"]')).toHaveCount(1);
+      // the picker names the folder inside the export, and says it is brought once
+      await expect(win.locator('[data-testid^="inspector-same-export-"]')).toHaveCount(1);
+      await expect(win.getByTestId('inspector-same-export-0')).toHaveText(
+        `inspections belongs to the same export as ${basename(roomA.root)}; it is imported once.`,
+      );
       const made = (await readdir(join(dataRoot.root, 'projects'))).filter((n) => n !== 'e2e-tiny');
       expect(made).toHaveLength(1);
       const dir = join(dataRoot.root, 'projects', made[0] ?? '');
@@ -1395,7 +1462,7 @@ test.describe('Confined spaces, finalized', () => {
       expect(await jobsOf(win, 'flyability.import')).toHaveLength(1);
     });
 
-    test('an import stopped by closing the app is listed as interrupted in Processing and finishes when resumed there, and a room that waited says it is still being imported', async ({
+    test('an import stopped by closing the app is named after the restart, resumes from Processing, and the room that waited is imported again from the notice', async ({
       dataRoot,
     }) => {
       test.setTimeout(900_000);
@@ -1434,7 +1501,7 @@ test.describe('Confined spaces, finalized', () => {
         await openTiny(win);
         await recordSpaceNotices(win);
         // the job that ran is kept as interrupted; the room that only waited had no job, and its
-        // empty space is tidied away (it is imported again from Add data)
+        // empty space is tidied away until it is imported again
         await expect
           .poll(async () => (await jobsOf(win, IMPORT)).map((j) => j.status))
           .toEqual(['interrupted']);
@@ -1442,51 +1509,80 @@ test.describe('Confined spaces, finalized', () => {
           .poll(async () => (await manifestOf(dir)).spaces?.map((x) => x.name))
           .toEqual([ROOM_A]);
         expect(await crumbSpaces(win)).toEqual([ROOM_A]);
+        // one notice names the import that stopped and the room that waited
+        const note = win.getByTestId('fly-restart');
+        await expect(note).toHaveCount(1, { timeout: 30_000 });
+        await expect(note).toContainText(
+          `The import of ${ROOM_A} stopped when the app closed. Resume it in Processing.`,
+        );
+        await expect(note).toContainText(`An import that was waiting did not start: ${ROOM_B}.`);
         // the room whose import stopped still says it is being imported
         await crumbAction(win, 'summary');
         await expect(summary(win).getByTestId('import-summary-pending')).toHaveText(pendingLine);
         await closeSummary(win);
 
-        // Processing lists it as interrupted, with why, and resumes it
-        const drawer = await openProcessing(win);
-        const row = drawer
-          .getByTestId('proc-finished')
-          .locator('.job-row', { hasText: 'Flyability Inspector import' });
-        await expect(row).toHaveCount(1);
-        await expect(row).toContainText('Interrupted');
-        await row.click();
+        // Open Processing on the notice opens the drawer on the interrupted import, which resumes
+        await note.getByTestId('fly-restart-processing').click();
+        const drawer = win.getByTestId('processing-drawer');
+        await expect(drawer).toBeVisible();
         const detail = drawer.locator('.job-detail');
+        await expect(detail).toContainText('Flyability Inspector import');
         await expect(detail).toContainText('The app closed while the job ran.');
+        // the drawer opens on the job's detail, its state Interrupted
+        await expect(detail.locator('.jd-h .job-state')).toHaveText('Interrupted');
         await detail.getByRole('button', { name: 'Resume' }).click();
         await closeProcessing(win);
+
+        // the notice stays for the room that waited: Import it again puts it back in the line
+        await expect(note).toBeVisible();
+        const again = note.getByTestId('fly-restart-again');
+        await expect(again).toHaveText('Import it again');
+        await again.click();
+        await expect(note).toHaveCount(0);
+        // its space is made again (the resumed room A may already have ended, so it may not wait)
+        await expect
+          .poll(async () => (await manifestOf(dir)).spaces?.map((x) => x.name), { timeout: 60_000 })
+          .toEqual([ROOM_A, ROOM_B]);
         await expect
           .poll(async () => (await jobsOf(win, IMPORT)).map((j) => j.status), { timeout: 600_000 })
-          .toEqual(['done']);
+          .toEqual(['done', 'done']);
 
-        // it finished: the room has its clouds, flight lines and findings, and What arrived lists them
+        // both rooms arrived whole: clouds, flight lines and findings, and none is pending
         const after = await manifestOf(dir);
-        const room = spaceNamed(after, ROOM_A);
-        expect(after.spaces).toHaveLength(1);
-        expect(room.source?.pending).toBeUndefined();
-        expect(layersIn(after, room.id, 'pointcloud')).toHaveLength(3);
-        expect(layersIn(after, room.id, 'flightline')).toHaveLength(2);
-        expect(await issuesOf(dir)).toHaveLength(3);
-        await expect(crumb(win)).toHaveText(ROOM_A);
+        expect(after.spaces?.map((x) => x.name)).toEqual([ROOM_A, ROOM_B]);
+        for (const name of [ROOM_A, ROOM_B]) {
+          const room = spaceNamed(after, name);
+          expect(room.source?.pending, name).toBeUndefined();
+          expect(layersIn(after, room.id, 'pointcloud'), name).toHaveLength(3);
+          expect(layersIn(after, room.id, 'flightline'), name).toHaveLength(2);
+        }
+        expect(await issuesOf(dir)).toHaveLength(6);
+        await expect(crumb(win)).toHaveText(ROOM_B);
         await crumbAction(win, 'summary');
         await expect(summary(win).getByTestId('import-summary-pending')).toHaveCount(0);
         await expect(
           summary(win).getByTestId('import-summary-row-clouds').locator('td').first(),
         ).toHaveText('3');
         await closeSummary(win);
-        // one space in the project: nothing switched, so no notice names a space
-        expect(await spaceNotices(win)).toEqual([]);
+        // the room imported again was followed on screen, and one notice said so
+        expect(await spaceNotices(win)).toEqual([
+          `Imported: now showing ${ROOM_B}. Switch spaces in the title bar.`,
+        ]);
+      });
+
+      // the notice is shown once: the project opened again has none
+      await withApp(dataRoot, ENV, async (_app, win) => {
+        await openTiny(win);
+        await expect(crumb(win)).toBeVisible({ timeout: 30_000 });
+        await expect(win.getByTestId('fly-restart')).toHaveCount(0);
+        expect((await jobsOf(win, IMPORT)).map((j) => j.status)).toEqual(['done', 'done']);
       });
     });
 
     test.describe('in a room of a copy of the Demo chamber', () => {
       test.use({ copyAs: { id: 'e2e-chamber-clean', name: 'E2E chamber, clean up' } });
 
-      test('Clean up in a room saves the cleaned copy in the same room, and the original is saved switched off', async ({
+      test('Clean up in a room saves the cleaned copy in the same room, and the original is saved switched off and hidden in the window at once and after the project is opened again', async ({
         chamber,
         win,
       }) => {
@@ -1538,8 +1634,30 @@ test.describe('Confined spaces, finalized', () => {
         expect(saved?.visible).toBe(false);
         expect(copy?.visible).toBe(true);
         expect(await isHidden(win, copy?.id ?? '')).toBe(false);
+        // the window hides the original at once: its row greyed, its eye button offers Show
+        await expect.poll(() => isHidden(win, merged.id)).toBe(true);
+        const original = treeRow(win, merged.id);
+        await expect(original).toHaveClass(/\bhidden\b/);
+        const eye = original.getByRole('button', { name: `Show ${merged.name}`, exact: true });
+        await expect(eye).toHaveAttribute('aria-pressed', 'false');
+        await expect(treeRow(win, copy?.id ?? '')).not.toHaveClass(/\bhidden\b/);
         await expect(crumb(win)).toHaveText(NORTH);
         expect((await jobsOf(win, 'pointcloud.clean')).map((j) => j.status)).toEqual(['done']);
+
+        // opened again from disk (the window loaded afresh): the original stays hidden, the copy shows
+        await win.reload();
+        await expect(win.getByTestId('project-card').first()).toBeVisible({ timeout: 30_000 });
+        await openByCard(win, chamber.name, chamber.id);
+        await expect(win.locator('[data-scene-view] canvas').first()).toBeVisible({
+          timeout: 60_000,
+        });
+        await expect(crumb(win)).toHaveText(NORTH);
+        await unfoldDatasets(win);
+        await expect(treeRow(win, merged.id)).toHaveClass(/\bhidden\b/);
+        await expect(treeRow(win, copy?.id ?? '')).toBeVisible();
+        await expect(treeRow(win, copy?.id ?? '')).not.toHaveClass(/\bhidden\b/);
+        expect(await isHidden(win, merged.id)).toBe(true);
+        expect(await isHidden(win, copy?.id ?? '')).toBe(false);
       });
     });
 
@@ -1563,6 +1681,8 @@ test.describe('Confined spaces, finalized', () => {
       await win.waitForLoadState('domcontentloaded');
       await openTiny(win);
       await openPicker(app, win, [filmed.root]);
+      // the copies wait before their last one until the case lets them go
+      await holdVideos();
       await startImport(win, true);
 
       // the import ends and the copies start: while they are made, the space cannot be deleted
@@ -1579,19 +1699,23 @@ test.describe('Confined spaces, finalized', () => {
       expect((await manifestOf(dir)).spaces).toHaveLength(1);
 
       // cancelled in Processing: What arrived says the videos are not prepared, and offers to
+      // (held before its last copy: once the first is made, the last waits)
+      await expect.poll(states, { timeout: 420_000 }).toEqual(['ready', 'waiting']);
+      expect(await atWork(win, VIDEOS)).toBe(1);
       await cancelRunningJob(win, 'Flight videos');
       await expect.poll(() => atWork(win, VIDEOS)).toBe(0);
-      expect(await states()).toEqual(['waiting', 'waiting']);
-      expect(await videoLayers()).toHaveLength(0);
+      expect(await states()).toEqual(['ready', 'waiting']);
+      expect((await videoLayers()).map((l) => l.name)).toEqual(['Flight #1 video']);
       const summary = win.getByTestId('import-summary');
       const stopped = summary.getByTestId('import-summary-videos-stopped');
       const retry = summary.getByTestId('import-summary-videos-retry');
       await crumbAction(win, 'summary');
       await expect(stopped).toHaveText(
-        '2 videos are not prepared yet, and nothing is preparing them now.',
+        '1 video is not prepared yet, and nothing is preparing it now.',
       );
       await expect(retry).toHaveText('Prepare the videos');
-      // Prepare the videos starts the copies again, and they end ready
+      // Prepare the videos starts the copies again, and (let go) they end ready
+      await releaseVideos();
       await retry.click();
       await expect.poll(() => atWork(win, VIDEOS), { timeout: 60_000 }).toBe(1);
       await expect(stopped).toHaveCount(0);
@@ -1624,7 +1748,9 @@ test.describe('Confined spaces, finalized', () => {
       await expect(summary.getByTestId('import-summary-videos-preparing')).toHaveCount(0);
       await expect(summary).not.toContainText('ready');
 
-      // prepared again: while that copy is made, the other video dataset cannot be deleted
+      // prepared again: while that copy is made (held: it is the last one), the other video
+      // dataset cannot be deleted
+      await holdVideos();
       await retry.click();
       await expect.poll(() => atWork(win, VIDEOS), { timeout: 60_000 }).toBe(1);
       await closeSummary(win);
@@ -1636,7 +1762,8 @@ test.describe('Confined spaces, finalized', () => {
       expect(await atWork(win, VIDEOS)).toBe(1);
       await expect(treeRow(win, thermal.id)).toBeVisible();
 
-      // the copies end: both videos are datasets again
+      // let go, the copies end: both videos are datasets again
+      await releaseVideos();
       await expect.poll(() => atWork(win, VIDEOS), { timeout: 420_000 }).toBe(0);
       await expect.poll(async () => (await videoLayers()).length, { timeout: 60_000 }).toBe(2);
       expect(await states()).toEqual(['ready', 'ready']);

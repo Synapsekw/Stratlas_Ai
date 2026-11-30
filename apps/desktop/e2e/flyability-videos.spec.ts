@@ -54,12 +54,24 @@ let scratch = '';
 let filmed: Synth;
 let plain: Synth;
 
+/**
+ * The gate of the video copies (QUADRION_TEST_VIDEO_HOLD, CONTRIBUTING.md): while this file is
+ * there a copy job waits before its last copy, so the case sees the copies at work without racing.
+ */
+const VIDEO_HOLD = join(tmpdir(), `fly-video-hold-${String(process.pid)}`);
+
 test.describe('Flyability Inspector import, the flight videos', () => {
   test.skip(!hasPipelinePython(), `no Python with aio_pipelines at ${VENV_PYTHON}`);
   test.skip(!hasPdal(), 'the clouds need PDAL (AIO_PDAL)');
   test.skip(!ffmpegReady(), 'the videos need ffmpeg with libx264 on the PATH');
   // the copies are made on the CPU, as on a computer without a graphics card
-  test.use({ appEnv: { ...PIPELINE_ENV, QUADRION_VIDEO_ENCODER: 'libx264' } });
+  test.use({
+    appEnv: {
+      ...PIPELINE_ENV,
+      QUADRION_VIDEO_ENCODER: 'libx264',
+      QUADRION_TEST_VIDEO_HOLD: VIDEO_HOLD,
+    },
+  });
 
   test.beforeAll(async () => {
     scratch = await mkdtemp(join(tmpdir(), 'aio-fly-video-'));
@@ -76,6 +88,7 @@ test.describe('Flyability Inspector import, the flight videos', () => {
   });
 
   test.afterAll(async () => {
+    await rm(VIDEO_HOLD, { force: true });
     await rm(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   });
 
@@ -177,6 +190,8 @@ test.describe('Flyability Inspector import, the flight videos', () => {
     await expect(win.getByTestId('inspector-summary')).toContainText('2 videos');
 
     await watchPreparing(win);
+    // the copies wait before the last one until the summary has been seen saying so
+    await writeFile(VIDEO_HOLD, 'hold');
     await win.getByTestId('inspector-import').click();
     await expect(win.getByTestId('inspector-list')).toBeHidden();
 
@@ -194,6 +209,7 @@ test.describe('Flyability Inspector import, the flight videos', () => {
     await expect
       .poll(async () => (await preparingSeen(win)).length, { timeout: 120_000 })
       .toBeGreaterThan(0);
+    await rm(VIDEO_HOLD, { force: true });
     for (const text of await preparingSeen(win))
       expect(text).toMatch(
         /^[01] of 2 videos are ready, and the copies are \d+ % made\. Each video plays once its copy is made\.$/,
