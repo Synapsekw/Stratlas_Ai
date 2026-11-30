@@ -104,12 +104,14 @@ const SYNTH = join(REPO, 'python', 'tests', 'flyability_synth.py');
 const ROOM_A = 'Room A';
 const ROOM_B = 'Room B';
 const FILMED = 'Filmed room';
+const SHORT = 'Short reading room';
 
 /** What the generator prints of an export it wrote. */
 interface Synth {
   root: string;
   inspection_id: string;
   flight_ids: string[];
+  poi_ids: string[];
 }
 
 /** A manifest-only pack older than Clean up in a space needs (0.37.0). */
@@ -125,6 +127,36 @@ const globeDraws = (win: Page) =>
     const el = document.querySelector('[data-testid="globe-canvas"]') as GlobeProbe | null;
     return el?.__aioGlobe?.inspect() ?? null;
   });
+
+/** The rows of an RFC 4180 CSV file (quoted cells, CRLF rows, a byte order mark first). */
+function csvRows(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = '';
+  let quoted = false;
+  const body = text.replace(/^\uFEFF/, '');
+  for (let k = 0; k < body.length; k++) {
+    const c = body.charAt(k);
+    if (quoted) {
+      if (c === '"' && body[k + 1] === '"') {
+        cell += '"';
+        k++;
+      } else if (c === '"') quoted = false;
+      else cell += c;
+    } else if (c === '"') quoted = true;
+    else if (c === ',') {
+      row.push(cell);
+      cell = '';
+    } else if (c === '\n') {
+      row.push(cell.replace(/\r$/, ''));
+      rows.push(row);
+      row = [];
+      cell = '';
+    } else cell += c;
+  }
+  if (cell !== '' || row.length > 0) rows.push([...row, cell]);
+  return rows;
+}
 
 /** The suite's fixtures plus `chamber`: a copy of the Demo chamber made before the app starts. */
 const test = base.extend<ChamberFixtures>({
@@ -562,6 +594,89 @@ test.describe('Confined spaces, finalized', () => {
       }
       for (const c of codes(south.id)) expect(page.lastIndexOf(c)).toBeGreaterThan(at(head(SOUTH)));
     });
+
+    test('Issues, Export in a space greys GeoJSON with "Needs map coordinates" as text, and the Issues CSV ends each finding with its X, Y and Z in the frame of its space', async ({
+      dataRoot,
+      app,
+      win,
+    }) => {
+      test.setTimeout(180_000);
+      const out = join(dataRoot.base, 'out');
+      await mkdir(out, { recursive: true });
+      await answerSaveDialogs(app, out);
+      const root = await openChamber(win);
+      const m = await manifestOf(root);
+      const findings = await issuesOf(root);
+      const nameOf = (space: string | undefined) =>
+        (m.spaces ?? []).find((s) => s.id === space)?.name ?? '-';
+
+      // the place each finding's card prints, X, Y and Z in the frame of its space
+      const shown = new Map<string, [string, string, string]>();
+      for (const space of [spaceNamed(m, NORTH), spaceNamed(m, SOUTH)]) {
+        await showSpace(win, space);
+        const register = await issueRegister(win);
+        for (const i of findings.filter((f) => f.space === space.id)) {
+          if (!i.sightings.some((s) => s.on === 'pointcloud')) continue;
+          await issueRowIn(register, i.code).click();
+          const card = win.getByTestId('issue-card');
+          await expect(card).toHaveAttribute('data-issue', i.id);
+          const dd = card.getByTestId('issue-card-place').locator('dd');
+          await expect(dd).toHaveText(/^X -?\d+\.\d\d\s+Y -?\d+\.\d\d\s+Z -?\d+\.\d\d$/);
+          const xyz = /^X (\S+)\s+Y (\S+)\s+Z (\S+)$/.exec((await dd.textContent()) ?? '');
+          if (!xyz) throw new Error(`no place on the card of ${i.code}`);
+          shown.set(i.code, [xyz[1] ?? '', xyz[2] ?? '', xyz[3] ?? '']);
+        }
+      }
+      expect(shown.size).toBe(4);
+
+      // Issues, Export: GeoJSON greyed, its reason as the row's own text, never a tooltip
+      await nav(win, 'Issues').click();
+      await win.getByRole('button', { name: 'Export', exact: true }).click();
+      const geojson = win.getByRole('menuitem', { name: /GeoJSON/ });
+      await expect(geojson).toHaveAttribute('aria-disabled', 'true');
+      await expect(geojson).toContainText(NEEDS_MAP);
+      await expect(geojson.getByText(NEEDS_MAP)).toBeVisible();
+      await expect(geojson).not.toHaveAttribute('title');
+      // the greyed row writes nothing
+      await geojson.click({ force: true });
+      await expect(win.getByTestId('export-toast')).toHaveCount(0);
+
+      // Issues CSV: written where the save dialog said, and read back
+      const csvRow = win.getByRole('menuitem', { name: /Issues CSV/ });
+      await expect(csvRow).not.toHaveAttribute('aria-disabled', 'true');
+      await csvRow.click();
+      await expect(win.getByTestId('export-toast-message').last()).toContainText('saved to', {
+        timeout: 60_000,
+      });
+      const files = (await readdir(out)).filter((f) => f.endsWith('-issues.csv'));
+      expect(files).toHaveLength(1);
+      expect((await readdir(out)).filter((f) => f.endsWith('.geojson'))).toEqual([]);
+      const [head, ...rows] = csvRows(await readFile(join(out, files[0] ?? ''), 'utf8'));
+      if (!head) throw new Error('the CSV is empty');
+      expect(head.slice(-3)).toEqual(['local_x', 'local_y', 'local_z']);
+      const col = (name: string) => head.indexOf(name);
+      expect(rows).toHaveLength(findings.length);
+      for (const i of findings) {
+        const row = rows.find((r) => r[col('code')] === i.code);
+        if (!row) throw new Error(`no row of ${i.code} in the CSV`);
+        expect(row).toHaveLength(head.length);
+        expect(row[col('crs')]).toBe(`Local frame of ${nameOf(i.space)}`);
+        for (const c of ['easting', 'northing', 'height', 'lon', 'lat'])
+          expect(row[col(c)], `${i.code} ${c}`).toBe('');
+        const local = row.slice(-3);
+        const place = shown.get(i.code);
+        if (place) {
+          // three decimals in the file; the card prints the same X, Y and Z to two decimals
+          for (const [k, v] of local.entries()) {
+            expect(v).toMatch(/^-?\d+\.\d{3}$/);
+            expect(Math.abs(Number(v) - Number(place[k]))).toBeLessThanOrEqual(0.0051);
+          }
+        } else {
+          // a finding without a point on the cloud has no place to write
+          expect(local).toEqual(['', '', '']);
+        }
+      }
+    });
   });
 
   test.describe('in a copy of the Demo chamber whose south room has no findings', () => {
@@ -829,6 +944,65 @@ test.describe('Confined spaces, finalized', () => {
       await expect(treeRow(win, added[0]?.id ?? '')).toBeVisible();
       await expect(treeRow(win, layersIn(m, north.id, 'photos')[0]?.id ?? '')).toHaveCount(0);
     });
+
+    test('photos without a GPS position imported while a room is on screen go into that room: the crumb keeps it, its Datasets list shows them and the other room does not', async ({
+      chamber,
+      dataRoot,
+      app,
+      win,
+    }) => {
+      test.setTimeout(180_000);
+      const m = await manifestOf(chamber.dir);
+      const north = spaceNamed(m, NORTH);
+      const south = spaceNamed(m, SOUTH);
+      // two photos with a camera and a time but no GPS position, as an inside camera takes them
+      const jpeg = await sharp({
+        create: { width: 64, height: 48, channels: 3, background: '#606060' },
+      })
+        .jpeg()
+        .toBuffer();
+      const files: string[] = [];
+      for (const [i, time] of ['11:00:00', '11:00:05'].entries()) {
+        const file = join(dataRoot.base, `ROOM_000${String(i + 1)}.JPG`);
+        await writeFile(
+          file,
+          withExif(
+            { focal35: 24, width: 64, height: 48, dateTimeOriginal: `2026:04:15 ${time}` },
+            jpeg,
+          ),
+        );
+        files.push(file);
+      }
+      await openByCard(win, chamber.name, chamber.id);
+      await expect(win.locator('[data-scene-view] canvas').first()).toBeVisible({
+        timeout: 60_000,
+      });
+      await expect(crumb(win)).toHaveText(NORTH);
+
+      await answerOpenDialogs(app, files);
+      await projectMenuItem(win, 'project.addData');
+      const panel = win.getByTestId('import-panel');
+      await expect(panel).toContainText('Imported 2 of 2 files', { timeout: 60_000 });
+      // nothing stays outside: no notice of it, the room stays on screen, no Outside the spaces
+      await expect(win.getByTestId('import-outside-space')).toHaveCount(0);
+      await expect(crumb(win)).toHaveText(NORTH);
+      expect(await crumbSpaces(win)).toEqual([NORTH, SOUTH]);
+      const after = await manifestOf(chamber.dir);
+      const added = after.layers.filter((l) => !m.layers.some((x) => x.id === l.id));
+      expect(added).toHaveLength(1);
+      expect(added[0]?.kind).toBe('photos');
+      expect(added[0]?.space).toBe(north.id);
+      expect(added[0]?.items).toHaveLength(2);
+      // the room's Datasets list shows them beside its own photos; the other room's does not
+      await panel.getByRole('button', { name: 'Close' }).click();
+      await unfoldDatasets(win);
+      await expect(treeRow(win, added[0]?.id ?? '')).toBeVisible();
+      await expect(treeRow(win, layersIn(m, north.id, 'photos')[0]?.id ?? '')).toBeVisible();
+      await showSpace(win, south);
+      await unfoldDatasets(win);
+      await expect(treeRow(win, layersIn(m, south.id, 'photos')[0]?.id ?? '')).toBeVisible();
+      await expect(treeRow(win, added[0]?.id ?? '')).toHaveCount(0);
+    });
   });
 
   test.describe('housekeeping in the Demo chamber', () => {
@@ -990,6 +1164,7 @@ test.describe('Confined spaces, finalized', () => {
     let rooms = '';
     let roomA: Synth;
     let filmed: Synth;
+    let short: Synth;
 
     test.beforeAll(async () => {
       scratch = await mkdtemp(join(tmpdir(), 'aio-cs-final-'));
@@ -1017,6 +1192,17 @@ test.describe('Confined spaces, finalized', () => {
         '1280x720',
         '--video-rate',
         '30',
+      );
+      // a room whose first finding has a wall reading shorter than the point cloud's distance
+      short = synth(
+        join(scratch, 'short'),
+        '--points',
+        '100000',
+        '--seed',
+        '4104',
+        '--name',
+        SHORT,
+        '--short-reading',
       );
     });
 
@@ -1092,6 +1278,97 @@ test.describe('Confined spaces, finalized', () => {
         for (const l of layersIn(after, north.id, 'pointcloud'))
           await expect(treeRow(win, l.id)).toHaveCount(0);
       });
+    });
+
+    test('a finding whose wall reading is shorter than the point cloud distance shows both distances unmarked, then says why the two can differ', async ({
+      dataRoot,
+      app,
+      win,
+    }) => {
+      test.setTimeout(600_000);
+      await emptyTiny(dataRoot);
+      const dir = dataRoot.projectDir;
+      await openTiny(win);
+      await openPicker(app, win, [short.root]);
+      await startImport(win);
+      await expect.poll(async () => (await issuesOf(dir)).length, { timeout: 420_000 }).toBe(3);
+      await jobsSettled(win);
+      await expect(crumb(win)).toHaveText(SHORT);
+
+      // the import found the cloud farther away than the reading: not marked, the check unchecked
+      const finding = (await issuesOf(dir)).find((i) => i.external?.poi === short.poi_ids[0]);
+      if (!finding) throw new Error('no finding of the first point of interest');
+      const [wall, hit] = [finding.external?.wallDistanceM, finding.external?.hitDistanceM];
+      if (typeof wall !== 'number' || typeof hit !== 'number')
+        throw new Error('the finding has no two distances');
+      expect(hit).toBeGreaterThan(wall);
+      expect(finding.external?.locationCheck).toBe('unchecked');
+
+      // its card: the two distances, plain and without the warning mark, then the sentence on the sensor
+      const register = await issueRegister(win);
+      await issueRowIn(register, finding.code).click();
+      const card = win.getByTestId('issue-card');
+      await expect(card).toHaveAttribute('data-issue', finding.id);
+      const line = card.getByTestId('fly-location-check');
+      await expect(line).toHaveAttribute('data-tone', 'plain');
+      await expect(line.locator('svg')).toHaveCount(0);
+      await expect(line).toHaveText(
+        `Wall distance ${wall.toFixed(1)} m, point cloud ${hit.toFixed(1)} m away The two distances differ. The drone's distance sensor reads the nearest thing in a wide cone, reaches about 4 m and is often unsure of its reading; the point is where the centre of the picture meets the point cloud.`,
+      );
+      await expect(line).not.toContainText('does not match');
+    });
+
+    test('a project made by dropping an export on the Projects screen refuses photos, with or without a GPS position: only Inspector exports go into it', async ({
+      dataRoot,
+      app,
+      win,
+    }) => {
+      test.setTimeout(180_000);
+      // the drop makes the project, and the picker it opens is cancelled
+      await expect(win.getByTestId('project-card').first()).toBeVisible({ timeout: 30_000 });
+      await dropFolders(win, [roomA.root], 'Add to the library');
+      await expect(win.getByTestId('inspector-list')).toBeVisible({ timeout: 60_000 });
+      await win.getByTestId('inspector-cancel').click();
+      await expect(win.getByTestId('inspector-list')).toHaveCount(0);
+      await expect(win.getByTestId('crumb-project')).toBeVisible({ timeout: 30_000 });
+      const made = (await readdir(join(dataRoot.root, 'projects'))).filter((n) => n !== 'e2e-tiny');
+      expect(made).toHaveLength(1);
+      const dir = join(dataRoot.root, 'projects', made[0] ?? '');
+      const before = JSON.parse(await readFile(join(dir, 'manifest.json'), 'utf8')) as {
+        crs: unknown;
+        layers: unknown[];
+      };
+      expect(before.crs).toEqual({ local: 'flyability' });
+
+      // a photo with a GPS position and one without, imported from Add data
+      const jpeg = await sharp({
+        create: { width: 64, height: 48, channels: 3, background: '#707070' },
+      })
+        .jpeg()
+        .toBuffer();
+      const exif = { focal35: 24, width: 64, height: 48, dateTimeOriginal: '2026:04:15 12:00:00' };
+      const withGps = join(dataRoot.base, 'WITH_GPS.JPG');
+      const noGps = join(dataRoot.base, 'NO_POSITION.JPG');
+      await writeFile(withGps, withExif({ ...exif, lat: 12.3456, lon: 45.6789, alt: 300 }, jpeg));
+      await writeFile(noGps, withExif(exif, jpeg));
+      await answerOpenDialogs(app, [withGps, noGps]);
+      await projectMenuItem(win, 'project.addData');
+
+      // each is refused with the reason, and nothing is added to the project
+      const rows = win.getByTestId('import-panel').getByTestId('import-row');
+      await expect(rows).toHaveCount(2, { timeout: 60_000 });
+      for (const name of ['WITH_GPS.JPG', 'NO_POSITION.JPG']) {
+        const row = rows.filter({ hasText: name });
+        await expect(row).toHaveCount(1);
+        await expect(row).toHaveClass(/\berror\b/);
+        await expect(row.getByTestId('import-where')).toHaveText(
+          'Failed: Only Flyability Inspector exports can go into this project.',
+        );
+      }
+      const after = JSON.parse(await readFile(join(dir, 'manifest.json'), 'utf8')) as {
+        layers: unknown[];
+      };
+      expect(after.layers).toEqual(before.layers);
     });
 
     test('an export and a folder inside it dropped together are listed once and imported once', async ({

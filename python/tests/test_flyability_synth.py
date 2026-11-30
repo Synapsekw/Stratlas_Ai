@@ -12,7 +12,14 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from flyability_synth import BEHIND_CAMERA_M, LEVER_ARM, YAW_20_SHIFT, SynthExport, make_export
+from flyability_synth import (
+    BEHIND_CAMERA_M,
+    LEVER_ARM,
+    SHORT_READING_M,
+    YAW_20_SHIFT,
+    SynthExport,
+    make_export,
+)
 
 
 def _json(path: Path) -> dict:
@@ -148,6 +155,33 @@ def test_wall_truth_and_snapshot_fields(tmp_path: Path) -> None:
     assert p1["picture"]["properties"]["image_size"] == {"x": 8, "y": 6}
     jpg = syn.root / "snapshots" / ids[0] / "result_annotated.jpg"
     assert jpg.read_bytes()[:2] == b"\xff\xd8"
+
+
+def test_a_short_reading_is_shorter_than_the_wall_by_the_set_amount(tmp_path: Path) -> None:
+    """`short_reading`: only POI-1's reading moves, to SHORT_READING_M short of the true distance."""
+    plain = make_export(tmp_path / "plain")
+    short = make_export(tmp_path / "short", short_reading=True)
+    read = lambda syn, sid: _json(syn.root / "snapshots" / sid / "snapshot.json")["wall_distance"]  # noqa: E731
+    first = short.snapshot_ids[0]
+    assert read(short, first) == pytest.approx(
+        short.wall[first] + BEHIND_CAMERA_M - SHORT_READING_M, abs=1e-4
+    )
+    # the cloud is farther than the reading by more than the check's tolerance, within the sensor's reach
+    assert short.wall[first] + BEHIND_CAMERA_M - read(short, first) > max(0.3, 0.25 * read(short, first))
+    assert 0.5 < read(short, first) < 4.0
+    for a, b in zip(plain.snapshot_ids[1:], short.snapshot_ids[1:], strict=True):
+        assert read(plain, a) == read(short, b)
+    script = Path(__file__).with_name("flyability_synth.py")
+    out = subprocess.run(
+        [sys.executable, "-I", str(script), str(tmp_path / "cli"), "--short-reading"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    info = json.loads(out.stdout)
+    sid = info["snapshot_ids"][0]
+    reading = _json(tmp_path / "cli" / "snapshots" / sid / "snapshot.json")["wall_distance"]
+    assert reading == pytest.approx(info["wall"][sid] + BEHIND_CAMERA_M - SHORT_READING_M, abs=1e-4)
 
 
 def test_backups_privacy_and_files(tmp_path: Path) -> None:
