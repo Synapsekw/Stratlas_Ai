@@ -10,6 +10,7 @@ import { mediaPicks } from '../screens/mediaSelect';
 import { DEFAULT_MEDIA_VIEW, mediaView, setMediaView } from '../screens/mediaView';
 import { shell } from '../shell';
 import { registerPinActions } from '../shell/actions/pinActions';
+import { activeSpace } from '../spaces/activeSpace';
 import { PhotoColumn } from './PhotoColumn';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -273,6 +274,76 @@ describe('the photo column', () => {
     render({ open: { layerId: 'set', photoId: 'p3' } });
     expect(tile('p3').className).toContain('on');
     expect(byId('inspect-legend')).not.toBeNull();
+  });
+});
+
+describe('the photo column in a project of spaces', () => {
+  const room = (id: string) => ({
+    id,
+    name: `Room ${id}`,
+    crs: { local: 'flyability' },
+    origin: [0, 0, 0],
+    source: { kind: 'flyability', inspectionId: 'insp-1' },
+  });
+  const rooms = {
+    ...manifest,
+    spaces: [room('north'), room('south')],
+    layers: [
+      {
+        id: 'n-set',
+        kind: 'photos',
+        name: 'North pictures',
+        visible: true,
+        space: 'north',
+        items: [item('n1'), item('n2'), item('n3')],
+      },
+      {
+        id: 's-set',
+        kind: 'photos',
+        name: 'South pictures',
+        visible: true,
+        space: 'south',
+        items: [item('s1'), item('s2')],
+      },
+      {
+        id: 's-panos',
+        kind: 'panoramas',
+        name: 'South 360s',
+        visible: true,
+        space: 'south',
+        items: [{ id: 'sp', src: { path: 'panos/sp.jpg' }, headingDeg: 0 }],
+      },
+    ],
+  } as unknown as ProjectManifest;
+  const spaceIndex = new Map<string, PhotoFindings>([
+    ['n-set/n2', found({ issues: 1, detections: 1, drafts: 1, count: 2 })],
+    ['s-set/s1', found({ issues: 1, count: 1 })],
+  ]);
+  const heading = () => host.querySelector('.insp-photos-h h2')?.textContent;
+
+  it('lists and counts only the pictures of the room on screen', () => {
+    workspace.getState().openProject({ id: 'p1', root: 'E:/projects/p1', manifest: rooms });
+    act(() => {
+      activeSpace().getState().set('p1', 'north');
+    });
+    render({ manifest: rooms, index: spaceIndex });
+    expect(heading()).toBe('Photos 3');
+    expect(tiles()).toEqual(['n1', 'n2', 'n3']);
+    expect(byId('inspect-chip-review-count')?.textContent).toBe('1');
+    expect(byId('inspect-chip-findings-count')?.textContent).toBe('1');
+    expect(byId('inspect-chip-all-count')?.textContent).toBe('3');
+    expect(host.querySelector('[data-pano]')).toBeNull();
+    expect(onOrder).toHaveBeenLastCalledWith(
+      ['n1', 'n2', 'n3'].map((photoId) => ({ layerId: 'n-set', photoId })),
+    );
+    act(() => {
+      activeSpace().getState().set('p1', 'south');
+    });
+    expect(heading()).toBe('Photos 2');
+    expect(tiles()).toEqual(['s1', 's2']);
+    expect(byId('inspect-chip-review-count')?.textContent).toBe('0');
+    expect(byId('inspect-chip-findings-count')?.textContent).toBe('1');
+    expect(host.querySelector('[data-pano="sp"]')).not.toBeNull();
   });
 });
 

@@ -33,6 +33,8 @@ import {
   useMediaView,
 } from '../screens/mediaView';
 import { shell } from '../shell';
+import { useActiveSpace } from '../spaces/activeSpace';
+import { scopedManifest } from '../spaces/spaceModel';
 import { MediaThumb } from '../thumbs/Thumb';
 import { clipLabel, FlightTile, playClip } from './FlightTile';
 import { chipCounts, type PhotoChip } from './findings';
@@ -44,7 +46,7 @@ const PHOTO_LIMIT = 600;
  * The photo column of Inspect: the project's photos in a single column of tiles, 2 across, with
  * the chips that narrow them to what waits for review, the two badges of a tile (AI suggestions
  * waiting, confirmed findings), and everything Media did for a tile besides findings: picks, the
- * right-click actions, 360s, flights and clips.
+ * right-click actions, 360s, flights and clips. With several spaces, only the space on screen's.
  */
 export function PhotoColumn(p: {
   projectId: string;
@@ -67,7 +69,9 @@ export function PhotoColumn(p: {
   const [openFlight, setOpenFlight] = useState<string | null>(null);
   const [filterOpen, setFilterOpen] = useState(false);
 
-  const layers = manifest.layers;
+  // one space on screen: its photos, 360s and flights only, as every other list
+  const { spaceId } = useActiveSpace();
+  const layers = useMemo(() => scopedManifest(manifest, spaceId).layers, [manifest, spaceId]);
   const flights = useMemo(() => flightCards(layers, durations), [layers, durations]);
   const shownFlight = flights.find((f) => f.id === openFlight) ?? flightOf(flights, activeClip);
   const photoSets = useMemo(

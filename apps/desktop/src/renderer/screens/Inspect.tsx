@@ -80,6 +80,8 @@ import { bridge, useCall, useShell } from '../shell';
 import { thermalPhotosOf, thermalPrimed } from '../shell/actions/thermalActions';
 import { toastHost } from '../shell/actions/toastHost';
 import { PageHeader } from '../shell/PageHeader';
+import { useActiveSpace } from '../spaces/activeSpace';
+import { scopedManifest } from '../spaces/spaceModel';
 import { InlineSpotStrip, SpotHistoryButton } from '../workspace/spot/SpotHistoryEntry';
 import { useMediaPicks } from './mediaSelect';
 import { findingsIndex } from './mediaFindings';
@@ -209,13 +211,27 @@ function InspectBody(): ReactElement | null {
     () => layers.filter((l): l is PhotosLayer => l.kind === 'photos'),
     [layers],
   );
+  // with several spaces the counts, Ask AI's "all" and the empty state are the space on screen's
+  const { spaceId } = useActiveSpace();
+  const spaceLayers = useMemo(
+    () => (manifest ? scopedManifest(manifest, spaceId).layers : []),
+    [manifest, spaceId],
+  );
+  const spaceLayerIds = useMemo(() => new Set(spaceLayers.map((l) => l.id)), [spaceLayers]);
+  const spacePhotoSets = useMemo(
+    () => spaceLayers.filter((l): l is PhotosLayer => l.kind === 'photos'),
+    [spaceLayers],
+  );
   const visible = useMemo(() => visibleDetections(review), [review]);
   const index = useMemo(
     () => (manifest ? findingsIndex(manifest, issues, visible) : new Map<string, never>()),
     [manifest, issues, visible],
   );
-  const counts = useMemo(() => chipCounts(photoSets, index), [photoSets, index]);
-  const waiting = useMemo(() => visible.filter((d) => d.status === 'draft').length, [visible]);
+  const counts = useMemo(() => chipCounts(spacePhotoSets, index), [spacePhotoSets, index]);
+  const waiting = useMemo(
+    () => visible.filter((d) => d.status === 'draft' && spaceLayerIds.has(d.source.layer)).length,
+    [visible, spaceLayerIds],
+  );
   const current = useMemo(() => currentOf(review), [review]);
   const currentId = review.currentId;
 
@@ -293,10 +309,10 @@ function InspectBody(): ReactElement | null {
       : null;
 
   const allPhotos = useMemo<PhotoPick[]>(
-    () => photoSets.flatMap((s) => s.items.map((p) => ({ layerId: s.id, photoId: p.id }))),
-    [photoSets],
+    () => spacePhotoSets.flatMap((s) => s.items.map((p) => ({ layerId: s.id, photoId: p.id }))),
+    [spacePhotoSets],
   );
-  const photoLayerIds = useMemo(() => new Set(photoSets.map((s) => s.id)), [photoSets]);
+  const photoLayerIds = useMemo(() => new Set(spacePhotoSets.map((s) => s.id)), [spacePhotoSets]);
   const selectedPhotos = useMemo(
     () =>
       picks.projectId === projectId ? picks.picks.filter((p) => photoLayerIds.has(p.layerId)) : [],
@@ -368,7 +384,7 @@ function InspectBody(): ReactElement | null {
   if (!project || !manifest) return null;
 
   const position = photoPosition(order, photo);
-  const empty = !layers.some((l) =>
+  const empty = !spaceLayers.some((l) =>
     l.kind === 'photos' || l.kind === 'panoramas'
       ? l.items.length > 0
       : l.kind === 'video' || l.kind === 'walk',
