@@ -1,9 +1,10 @@
 // 3D views of issues for the report, in a small offscreen three.js scene: the project's meshes,
-// or the point clouds of a space that holds no model (a confined space).
+// or the point clouds of a space with its own frame that holds no model (a confined space).
 import { createWorkerPool, type Decoder } from '@aio/pointcloud';
 import {
   cloudFrameOrigin,
   drawnTransform,
+  isLocalSpace,
   layerFrame,
   type Layer,
   type Mat4,
@@ -95,12 +96,15 @@ export interface SnapshotOptions {
 
 /**
  * Load what the views are drawn from once (`viewLayers`): the shown mesh layers, or with no mesh
- * the point clouds. Null when the project (or the one space the manifest was cut down to) has
- * neither, or none of it could be read.
+ * the point clouds of a space with its own frame (a confined space). `manifest` is the project cut
+ * down to `space` (`spaceManifest`); `space` is null for a report that names no spaces. A survey
+ * with map coordinates is drawn from its models alone, as it always was: its clouds give no
+ * cutaway. Null when there is nothing to draw, or none of it could be read.
  */
 export async function createSnapshotter(
   projectId: string,
   manifest: ProjectManifest,
+  space: string | null,
   opts: SnapshotOptions = {},
 ): Promise<Snapshotter | null> {
   const width = opts.width ?? VIEW_W;
@@ -108,7 +112,7 @@ export async function createSnapshotter(
   const quality = opts.quality ?? 0.8;
   const { meshes, clouds } = viewLayers(manifest);
   if (meshes.length === 0) {
-    if (clouds.length === 0) return null;
+    if (clouds.length === 0 || space === null || !isLocalSpace(manifest, space)) return null;
     return cloudSnapshotter(projectId, manifest, clouds, {
       width,
       height,

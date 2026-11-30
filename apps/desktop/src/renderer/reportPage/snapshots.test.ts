@@ -1,6 +1,9 @@
+import type { Decoder } from '@aio/pointcloud';
 import type { Layer, ProjectManifest } from '@aio/schema';
-import { describe, expect, it } from 'vitest';
-import { snapshotTransform } from './snapshots';
+import { describe, expect, it, vi } from 'vitest';
+import { spacesManifest } from '../../../../../packages/project/src/export/spaceFixtures';
+import { spaceManifest } from './layout';
+import { createSnapshotter, snapshotTransform } from './snapshots';
 
 const mesh = (id: string, capture: string): Extract<Layer, { kind: 'mesh' }> => ({
   kind: 'mesh',
@@ -30,5 +33,62 @@ describe('report 3D views', () => {
     if (!jan || !jun) throw new Error('fixture');
     expect(snapshotTransform(manifest, jan).slice(12, 15)).toEqual([5, 0, 5]);
     expect(snapshotTransform(manifest, jun).slice(12, 15)).toEqual([7, 0, 4]);
+  });
+});
+
+describe('the cutaway views from a point cloud', () => {
+  // A decoder that reads nothing: enough to see whether the cloud views were attempted at all,
+  // without WebGL (no cloud is read, so no scene is made).
+  const spyDecoder = () => {
+    const dispose = vi.fn();
+    const make = vi.fn<() => Decoder>(() => ({
+      copcSource: () => Promise.reject(new Error('not read in this test')),
+      copcPage: () => Promise.reject(new Error('not read in this test')),
+      decode: () => Promise.reject(new Error('not read in this test')),
+      dispose,
+    }));
+    return { make, dispose };
+  };
+  const surveyCloud: Layer = {
+    kind: 'pointcloud',
+    id: 'survey-cloud',
+    name: 'Survey cloud',
+    visible: true,
+    src: { path: 'clouds/survey.copc.laz' },
+    format: 'copc',
+  };
+
+  it('are not drawn for a georeferenced survey with clouds and no model', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const m = spacesManifest();
+    const survey: ProjectManifest = { ...m, spaces: [], layers: [surveyCloud] };
+    const { make } = spyDecoder();
+    for (const space of ['main', null] as const) {
+      const snap = await createSnapshotter('p', spaceManifest(survey, space), space, {
+        decoder: make,
+      });
+      expect(snap).toBeNull();
+    }
+    expect(make).not.toHaveBeenCalled();
+  });
+
+  it('are not drawn outside the spaces of a project with map coordinates', async () => {
+    const m = spacesManifest();
+    const withMain: ProjectManifest = { ...m, layers: [...m.layers, surveyCloud] };
+    const { make } = spyDecoder();
+    const snap = await createSnapshotter('p', spaceManifest(withMain, 'main'), 'main', {
+      decoder: make,
+    });
+    expect(snap).toBeNull();
+    expect(make).not.toHaveBeenCalled();
+  });
+
+  it('are drawn for a space with its own frame that holds clouds and no model', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const m = spacesManifest();
+    const { make, dispose } = spyDecoder();
+    await createSnapshotter('p', spaceManifest(m, 'tank-b'), 'tank-b', { decoder: make });
+    expect(make).toHaveBeenCalledTimes(1);
+    expect(dispose).toHaveBeenCalledTimes(1);
   });
 });

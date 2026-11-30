@@ -100,7 +100,7 @@ async function photoCrop(projectId: string, row: ReportRow): Promise<string | un
  * name spaces (every layer of the project, as before).
  *
  * `createSnapshotter` gets the space's manifest and decides what it can draw: the space's models,
- * or its point clouds when it holds no model (a confined space).
+ * or its point clouds when it holds no model and has its own frame (a confined space).
  */
 async function spaceSnapshotter(
   projectId: string,
@@ -108,7 +108,7 @@ async function spaceSnapshotter(
   space: string | null,
 ): Promise<Snapshotter | null> {
   try {
-    return await createSnapshotter(projectId, spaceManifest(manifest, space));
+    return await createSnapshotter(projectId, spaceManifest(manifest, space), space);
   } catch (e) {
     console.warn('Report: no 3D views', e);
     return null;

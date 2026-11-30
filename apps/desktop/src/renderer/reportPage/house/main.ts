@@ -424,8 +424,8 @@ async function run(): Promise<void> {
   // frame of its space, so the models of another space would stand in the wrong place (as in the
   // issue register, `reportPage/main.ts`). `main` is the whole project in a project without
   // spaces. `createSnapshotter` gets the space's manifest and decides what it can draw: its models,
-  // or its point clouds when it holds no model (a view from a cloud also shows the other issues of
-  // the space at their places).
+  // or its point clouds when it holds no model and has its own frame (a view from a cloud also
+  // shows the other issues of the space at their places).
   const views = new Map<string, Snapshotter | null>();
   const snapOf = async (space: string): Promise<Snapshotter | null> => {
     // the accuracy and survey reports draw no 3D view
@@ -434,7 +434,7 @@ async function run(): Promise<void> {
     if (had !== undefined) return had;
     let made: Snapshotter | null = null;
     try {
-      made = await createSnapshotter(projectId, spaceManifest(manifest, space), {
+      made = await createSnapshotter(projectId, spaceManifest(manifest, space), space, {
         width: 760,
         height: 560,
         quality: 0.78,
