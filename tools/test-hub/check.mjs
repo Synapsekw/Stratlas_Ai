@@ -23,7 +23,8 @@
 //   - an `e2e` or `unit` proof names a file that exists and a test title declared in it;
 //   - a `{{key}}` is in the catalogue; bold text equals a catalogue text or is in `names`;
 //   - every step has a proof; a `recheck` step an `e2e`, `unit` or `run` one; no `planned` left;
-//   - an `eye` or `data` step says why in an `eye` proof.
+//   - an `eye` or `data` step says why in an `eye` proof;
+//   - every `covers` path matches a tracked file (unchecked where git cannot list them).
 // The same, but only a warning for a section that is approved already (the rule is younger):
 //   - an `eye` or `data` step has an `e2e`, `unit` or `run` proof beside its `eye` sentence;
 //   - a `run` proof names the build it ran on.
@@ -40,6 +41,7 @@ import { pathToFileURL } from 'node:url';
 import { catalogueTexts, loadCatalogue } from './catalogue.mjs';
 import { ledgerFile, PATHS, readJson, repoRoot } from './files.mjs';
 import { resolveProof } from './proofs.mjs';
+import { coveredFiles } from './retest.mjs';
 import {
   ARCHIVED,
   allSteps,
@@ -356,6 +358,45 @@ export function demoIssues(section, commitState) {
   return out;
 }
 
+/**
+ * The `covers` paths of a section, its groups and its steps that match no tracked file of the
+ * checkout. Such a path never makes a step due, so a misspelt or moved one hides every retest it
+ * was written for. Nothing is said when git could not list the files (`tracked` null).
+ * @param {import('./schema.mjs').Section} section
+ * @param {string[] | null} tracked the files of the checkout, from its root, with forward slashes
+ * @returns {{ path: string, step: string | null, code: string, text: string }[]}
+ */
+export function coversIssues(section, tracked) {
+  if (tracked === null) return [];
+  const out = [];
+  const look = (covers, where, step) =>
+    (covers ?? []).forEach((glob, k) => {
+      if (coveredFiles(tracked, [glob]).length) return;
+      out.push({
+        path: `${where}covers[${k}]`,
+        step,
+        code: 'covers-unmatched',
+        text:
+          `"${glob}" matches no file of this checkout, so a change can never make the steps it ` +
+          'covers due for a retest. Name the source path as it is now.',
+      });
+    });
+  look(section.covers, '', null);
+  section.groups.forEach((group, g) => look(group.covers, `groups[${g}].`, null));
+  for (const { step, path } of allSteps(section)) look(step.covers, `${path}.`, step.id);
+  return out;
+}
+
+/** The tracked files of a checkout, or null when git cannot list them (no checkout). */
+export function trackedFilesOf(root) {
+  const out = spawnSync('git', ['-C', root, 'ls-files'], {
+    encoding: 'utf8',
+    windowsHide: true,
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  return out.status === 0 ? out.stdout.split(/\r?\n/).filter(Boolean) : null;
+}
+
 /** How grave each demo issue is: by the state of the section, except where it says otherwise. */
 const DEMO_LEVELS = {
   'demo-unknown': () => 'error',
@@ -375,9 +416,10 @@ const jsonIn = (root, folder) =>
 /**
  * Checks every section file of a checkout, with its ledger and the occasional failures file.
  * @param {{ root?: string, ready?: string[],
- *   commitState?: (sha: string) => 'known' | 'missing' | 'unknown' }} [options] `ready` lists
- *   section ids to check by the strict rules although they still say `building` (the hand-over
- *   gate); `commitState` stands in for git (the tests)
+ *   commitState?: (sha: string) => 'known' | 'missing' | 'unknown',
+ *   trackedFiles?: string[] | null }} [options] `ready` lists section ids to check by the strict
+ *   rules although they still say `building` (the hand-over gate); `commitState` and
+ *   `trackedFiles` stand in for git (the tests)
  * @returns {Promise<{ findings: Finding[], errors: Finding[], warnings: Finding[],
  *   sections: { file: string, id: string | null, state: string | null, strict: boolean,
  *     steps: number }[] }>} `sections` in section order, `findings` in that order too
@@ -386,6 +428,7 @@ export async function checkRepo({
   root = repoRoot,
   ready = [],
   commitState = commitStateOf(root),
+  trackedFiles,
 } = {}) {
   /** @type {Finding[]} */
   const findings = [];
@@ -467,6 +510,8 @@ export async function checkRepo({
   };
 
   const sections = [];
+  /** @type {string[] | null | undefined} the checkout's files, asked of git once, when needed */
+  let tracked;
   for (const { file, value, id, sound: isSound } of entries) {
     const state = typeof value?.state === 'string' ? value.state : null;
     if (!isSound) {
@@ -490,6 +535,10 @@ export async function checkRepo({
       }
       for (const issue of demoIssues(value, commitState))
         add(DEMO_LEVELS[issue.code](strict), file, id, issue);
+      if (tracked === undefined)
+        tracked = trackedFiles === undefined ? trackedFilesOf(root) : trackedFiles;
+      for (const issue of coversIssues(value, tracked))
+        add(strict ? 'error' : 'warning', file, id, issue);
     }
 
     const ledgerPath = ledgerFile(id);

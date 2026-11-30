@@ -80,6 +80,8 @@ Start from `tools/test-hub/__fixtures__/section-valid.json`. Every field not lis
 
 A group has `id` (a slug, unique in the section), `phase`, `title`, `steps` (at least one) and optionally `covers`.
 
+`covers` is not added up: a step uses its own list, else its group's, else the section's. Give each step or group the source paths that implement what it checks (its components, stores, packages and pipeline code), not a whole folder that other features share: a broad list makes every step due whenever anything near it changes. The page names the changed path that made a step due. Every path must match a file of the checkout (`covers-unmatched`, a warning while building, an error from `ready`), since a misspelt or moved path never makes a step due.
+
 ### Phases
 
 A group's phase never comes before the phase of the group above it. The order is fixed:

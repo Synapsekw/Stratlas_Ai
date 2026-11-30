@@ -8,6 +8,7 @@ import {
   approvalIssues,
   checkRepo,
   commitStateOf,
+  coversIssues,
   orderIssues,
   parseArgs,
   report,
@@ -573,6 +574,48 @@ describe('the hand-over gate', () => {
   it('reports a section id that is not there', async () => {
     const gated = await check([base], {}, { ready: ['no-rooms'] });
     expect(lines(gated)).toEqual(['error --ready unknown-section']);
+  });
+});
+
+describe('covers: a path that names no file of the checkout', () => {
+  const tracked = ['apps/desktop/src/renderer/rooms/RoomList.tsx', 'packages/rooms/src/area.ts'];
+  const withCovers = (state) =>
+    changed((s) => {
+      s.state = state;
+      s.covers = ['packages/rooms/**', 'packages/room/**'];
+      s.groups[1].covers = ['apps/desktop/src/renderer/rooms/*.tsx'];
+      step(s, 'ck-import-one').covers = ['apps/desktop/src/renderer/rooms/RoomLst.tsx'];
+    });
+
+  it('lists every covers path that matches no tracked file, with its place and step', () => {
+    const issues = coversIssues(withCovers('ready'), tracked);
+    expect(issues.map((issue) => `${issue.path} ${issue.step} ${issue.code}`)).toEqual([
+      'covers[1] null covers-unmatched',
+      'groups[1].steps[0].covers[0] ck-import-one covers-unmatched',
+    ]);
+    expect(issues[0].text).toContain('packages/room/**');
+    expect(issues[0].text).toMatch(/can never make the steps it covers due/);
+  });
+
+  it('finds nothing to say when every path matches, or when git cannot list the files', () => {
+    const sound = withCovers('ready');
+    sound.covers = ['packages/rooms/**'];
+    delete step(sound, 'ck-import-one').covers;
+    expect(coversIssues(sound, tracked)).toEqual([]);
+    expect(coversIssues(withCovers('ready'), null)).toEqual([]);
+  });
+
+  it('is an error from ready, a warning while building', async () => {
+    const strict = await check([withCovers('ready')], {}, { trackedFiles: tracked });
+    expect(lines(strict)).toEqual([
+      'error covers[1] covers-unmatched',
+      'error groups[1].steps[0].covers[0] covers-unmatched',
+    ]);
+    const draft = await check([withCovers('building')], {}, { trackedFiles: tracked });
+    expect(lines(draft)).toEqual([
+      'warning covers[1] covers-unmatched',
+      'warning groups[1].steps[0].covers[0] covers-unmatched',
+    ]);
   });
 });
 
