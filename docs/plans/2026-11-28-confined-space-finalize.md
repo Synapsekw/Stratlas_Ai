@@ -552,6 +552,50 @@ The gaps the end-to-end spec found, and the ten findings of the independent revi
 
 **The test hub section** `docs/testing/sections/confined-spaces.json` was rewritten against the app as built: the 28 steps below as the spine, split where a step holds several checks, in the nine phases; every label through its text key; every step with its e2e or unit proof; `demos` names the Demo chamber at `f7127cefb`. It stays `building`: `check.mjs --ready confined-spaces` reports only the dated real runs that steps 26 to 28 still need, which the next task adds.
 
+### T11 proof run (30 Nov 2026)
+
+The real export of section 8 was imported and walked in the app, read only, with every project, copy, picture and log of the run kept in a private folder outside the repository. The export was named to the app and the specs only through `QUADRION_REAL_INSPECTOR_EXPORT`. Window 1100 x 720, display scale 1, WARP, one worker, windows off-screen. The import and the video copies ran on build `4cf5bdbe2`, the walk, the report and the counts again on `09935003a` (after the four fixes below).
+
+**The two real-data cases**, the CI way: `flyability-import.spec.ts`, "@realdata imports a real export", passed in 7.8 min; `confined-space-finalize.spec.ts`, "@realdata a real export dropped on the Projects screen imports, and What arrived counts what the project then holds", passed in 7.8 min. Each made its project in a throwaway test profile in the system temp folder (the real-data guard refuses a data root on the founder's data drive folder), deleted after the case.
+
+**Import (steps 26, `cs-real-import`).** Dropped on **Projects**, the picker opened in 1 s and listed 2 inspections with 12 flights, 14 point clouds, 192 findings, 576 pictures and 24 videos (24 GB per inspection). Both converted one after the other and arrived as 2 spaces in 7 min 56 s.
+
+**Counts (`cs-real-counts`).** The export's own records were counted by a separate script and compared with **What arrived** of each space. All match:
+
+| In the export                                      | Space 1    | Space 2    | What arrived says                        |
+| -------------------------------------------------- | ---------- | ---------- | ---------------------------------------- |
+| Flights                                            | 6          | 6          | 6 flights each, with start and duration  |
+| Point clouds (per flight and merged)               | 6 + 1      | 6 + 1      | 7 point clouds each                      |
+| Flight lines                                       | 6          | 6          | 6 each                                   |
+| Snapshots, one finding each                        | 95         | 97         | 95 and 97 findings                       |
+| Pictures: original, annotated, thermal             | 95 of each | 97 of each | 285 and 291 pictures                     |
+| Main camera files (flights in two files)           | 8 (2)      | 10 (4)     | 6 main camera videos per space, joined   |
+| Thermal videos                                     | 6          | 6          | 6 thermal per space                      |
+| Extra camera frames, adjusted pictures, thumbnails | 63, 95, 95 | 55, 97, 97 | listed under **Left out**                |
+| Points of interest without a snapshot (export)     | 26         |            | "26 ... counted for the whole export"    |
+| Findings without a point on the cloud              |            |            | 3 and 5, each told to use **Move point** |
+
+One difference, not a defect: the export holds 193 snapshot folders for 192 records; the folder without a record is read by nothing and counted nowhere. The 26 points of interest without a snapshot and the 8 findings without a point agree with section 8.
+
+**Places (`cs-real-places`).** 184 of the 192 findings have a point on the cloud. Measured outside the app, each lies within 0.26 m of the nearest point of its space's merged cloud (median 0.05 m, cloud thinned to one point in four), so every pin sits on a surface of the cloud. The location check now marks none: 43 agree, 141 say the two distances differ, 8 have no point. Ten findings (five that differ, five that agree; none is marked) were opened in 3D with their pictures. Whether each pin sits on the surface the picture shows stays his eye.
+
+**Videos (`cs-real-videos`).** The founder asked that long CPU-heavy jobs wait for his window, so only the space of the second inspection was imported with its videos and its copy job was cancelled once two flights were done: flight 1 (one file) and flight 2 (two files joined), main camera and thermal. The 4 copies were made in the background by the GPU encoder (`h264_nvenc`) in 150 s, about 58 MB of source a second. **What arrived** then said "8 videos are not prepared yet, and nothing is preparing them now." with **Prepare the videos**. **Open in video** on three findings (one of flight 1, two of flight 2) rested the player on the finding's second (182.334, 256.395 and 190.574 s); the frame taken from the copy at that second with ffmpeg shows the finding's picture each time. The joined copy lasts 410.68 s, the sum of its two files (386.39 and 24.29 s); no finding of that flight falls in its second file. The export's 3,197 files kept their size and time.
+
+Not run: the copies of the other 20 videos (18 main camera files, 51.4 GB of main and thermal video in all). That full-set copy is pending the founder's window: at the measured speed about 15 minutes on this computer, about 5 GB of copies.
+
+**Report (`cs-real-report`).** The issue register for **All spaces**: 200 pages in 49 s, one group per space, all 192 findings, a 3D view from the point cloud for each of the 184 with a point and "No point on the point cloud" for the other 8, positions as X, Y, Z in the local frame of the space, no latitude or longitude. The project report lists the 192 findings under the two space headings and carries no pictures, as designed. The issues CSV ends each finding with `local_x`, `local_y`, `local_z`. Looked at by eye: the 3D views show the whole shaft from outside with the point marked; the wall in the finding's picture cannot be recognised in them. Whether that reads as a hand-over is his eye.
+
+**Defects found on the real export, each reproduced on synthetic data and fixed test first:**
+
+| Defect                                                                                                                                         | Fix                                                                                | Commit      |
+| ---------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ----------- |
+| The picker and **What arrived** printed a flight as "Flight #1, 26 Nov 2024, 6:23": the duration read as a time of day, the start had no clock | The start as a day and a UTC clock, the duration as "flown for 6:23"               | `5e7456ae7` |
+| The two videos of a flight were grouped in **Datasets** as "Flight #" with rows "1 video" and "1 thermal video"                                | A number right after a number sign is the flight's own and stays in the group name | `2c31d6ede` |
+| The issue card and the register named a finding's flight "Flight #1 path" (its flight line)                                                    | The name the import recorded for the flight comes first                            | `f101e7623` |
+| The plain ground's opaque surface at the take-off height hid every room below it, while the flight lines and pins drew over an empty ground    | A space with its own frame draws the ground's grid only                            | `09935003a` |
+
+Also found on the way: `pnpm demo:chamber` takes `--room <folder>` with the generator's options (the test hub's data V uses it), and the test hub's git-driven checks get 30 s under the full suite's load.
+
 ## 5. The founder's test list
 
 One list for the whole section. It replaces the "How to test" lists of the notes of 1 Nov, 9 Nov (three) and 19 Nov 2026. The steps were rewritten on 29 Nov 2026 (T10) against the app as built, with the labels it shows (`en/flyability.ts`); the guide chapter `docs/guide/48-confined-space-inspections.md` describes the same behaviour for a user. The founder tests from the test hub page: its section file `docs/testing/sections/confined-spaces.json` carries these steps and is brought in line with this list by the task after T10. Each step has a "Checked by" line: the e2e case that drives that exact route today, or "needs his eye" or "needs his data".

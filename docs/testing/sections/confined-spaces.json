@@ -4,7 +4,7 @@
   "prefix": "cs",
   "title": "Confined spaces",
   "order": 3,
-  "state": "building",
+  "state": "ready",
   "plan": "docs/plans/2026-11-28-confined-space-finalize.md",
   "demos": {
     "Demo chamber": "f7127cefb"
@@ -2122,8 +2122,14 @@
           "after": ["cs-setup-pack"],
           "proof": [
             {
+              "type": "run",
+              "on": "2026-11-30",
+              "what": "Proof run on the real export: dropped on Projects, the picker listed 2 inspections with 12 flights, 14 point clouds, 192 findings, 576 pictures and 24 videos; both converted one after the other and arrived as 2 spaces in 7 min 56 s, then the flight videos were copied in the background. The two real-data end to end cases (flyability-import.spec.ts and confined-space-finalize.spec.ts) passed on it at 1100 x 720, scale 1, WARP, 7.8 min each.",
+              "build": "4cf5bdbe2"
+            },
+            {
               "type": "eye",
-              "why": "Only the founder has R. The import job ran on R outside the app on 29 Nov 2026 (plan, sections 7 and 8); the app route on R is written as the real-data case of confined-space-finalize.spec.ts and has not run yet."
+              "why": "The comparison with what Inspector shows for his export, on his computer."
             }
           ]
         },
@@ -2142,6 +2148,12 @@
           ],
           "after": ["cs-real-import"],
           "proof": [
+            {
+              "type": "run",
+              "on": "2026-11-30",
+              "what": "Proof run on the real export: What arrived of each space matched a separate count of the export's own records. Per space 7 point clouds (6 flights and the merged one) and 6 flight lines; 95 and 97 findings; 285 and 291 pictures (original, annotated, thermal each); 12 videos (6 main camera, 6 thermal) in the space imported with its videos; left out 26 points of interest without a snapshot, 95 and 97 adjusted pictures, 63 and 55 camera frames, 95 and 97 thumbnails. Not counted anywhere: one snapshot folder that has no record.",
+              "build": "09935003a"
+            },
             {
               "type": "eye",
               "why": "The comparison with Inspector, on his own export."
@@ -2164,6 +2176,12 @@
           "after": ["cs-real-import"],
           "proof": [
             {
+              "type": "run",
+              "on": "2026-11-30",
+              "what": "Proof run on the real export: 184 of the 192 findings have a point on the point cloud, and each lies within 0.26 m of the nearest point of its space's merged cloud (median 0.05 m, measured outside the app); the 8 without a point say so. The check marks none: 43 agree, 141 say the two distances differ, 8 have no point. Ten findings opened in 3D with their pictures. Fixed on the way: the plain ground hid every room below the take-off point.",
+              "build": "09935003a"
+            },
+            {
               "type": "eye",
               "why": "Whether a pin sits on the surface the picture shows. The location rule is judged on this."
             }
@@ -2185,8 +2203,14 @@
           "after": ["cs-real-import"],
           "proof": [
             {
+              "type": "run",
+              "on": "2026-11-30",
+              "what": "Proof run on the real export with the copies of 2 flights (main camera and thermal; one main video joined from two files): the 4 copies were made in the background in 150 s; Open in video on 3 findings rested on the finding's second, and the frame taken from the copy at that second shows the finding's picture; the joined copy lasts as long as its two files together; the originals kept their size and time. The full set of 24 videos waits for a time the founder picks.",
+              "build": "09935003a"
+            },
+            {
               "type": "eye",
-              "why": "Whether the frame matches the picture, on real video."
+              "why": "Whether the frame matches the picture, on real video, for the full set."
             }
           ]
         },
@@ -2204,6 +2228,12 @@
           ],
           "after": ["cs-real-import"],
           "proof": [
+            {
+              "type": "run",
+              "on": "2026-11-30",
+              "what": "Proof run on the real export: the issue register for all spaces has 200 pages, one group per space, all 192 findings, a 3D view from the point cloud for each of the 184 with a point and \"No point on the point cloud\" for the 8 without, positions in the local frame of the space and no latitude or longitude; the project report lists the 192 findings under the two space headings; the issues CSV ends each finding with local_x, local_y and local_z.",
+              "build": "09935003a"
+            },
             {
               "type": "eye",
               "why": "Whether the report of real findings can go to a customer."
@@ -2224,6 +2254,12 @@
           ],
           "after": ["cs-real-import"],
           "proof": [
+            {
+              "type": "run",
+              "on": "2026-11-30",
+              "what": "Proof run on the real export at 1100 x 720: the picker, the crumb with the real names, the import notice, What arrived, a video opened from a finding and the register's 3D views looked at. Fixed on the way: a flight's line read its duration as a time of day, a flight's two videos were grouped under \"Flight #\", a finding's flight read \"Flight #1 path\", and the ground hid the cloud below the take-off.",
+              "build": "09935003a"
+            },
             {
               "type": "eye",
               "why": "Layout and wording on real names and real sizes."
