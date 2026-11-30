@@ -2136,9 +2136,13 @@ describe('GLB georeference on import (engineering model 5.6)', () => {
         file: 'inspections',
         kind: 'flyability',
         status: 'skipped',
-        message: inspectorSameExport('export'),
+        message: inspectorSameExport('inspections', 'export'),
       }),
     ]);
+    // the picker's words (`fly.picker.sameExport`)
+    expect(inspectorSameExport('inspections', 'export')).toBe(
+      'inspections belongs to the same export as export; it is imported once.',
+    );
     expect((await readManifestFile(root)).spaces?.map((s) => s.name)).toEqual(['Tank 1']);
   });
 

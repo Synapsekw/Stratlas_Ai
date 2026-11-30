@@ -17,6 +17,7 @@ import {
   toggleInspection,
   toggleVideos,
   type Choice,
+  type PickerMission,
 } from './pickerModel';
 
 export { isInspectorUiOn } from './flag';
@@ -30,7 +31,7 @@ interface PickerState {
   /** The folders are being read: the picker is open and says so, with nothing to tick yet. */
   reading: boolean;
   /** Every export found; null when the picker was opened on one bare scan (tests). */
-  mission?: InspectorMission | null;
+  mission?: PickerMission | null;
   /** All the exports' inspections as one scan (the per-inspection ticks). */
   scan: InspectorScan | null;
   choice: Choice | null;
@@ -50,7 +51,7 @@ const CLOSED: PickerState = {
 /** The mission the picker shows: the one scanned, or the bare scan as a mission of one. */
 export function pickerMission(
   s: Pick<PickerState, 'path' | 'mission' | 'scan'>,
-): InspectorMission | null {
+): PickerMission | null {
   if (s.mission) return s.mission;
   return s.path !== null && s.scan ? missionOfScan(s.path, s.scan) : null;
 }

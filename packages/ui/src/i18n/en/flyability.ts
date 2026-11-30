@@ -50,6 +50,9 @@ export const enFlyability = {
   'fly.picker.noCloud': 'No point cloud: findings will have no location check',
   'fly.picker.readFrom': 'Read the export in {folder}: the folder you picked is inside it.',
   'fly.picker.renamed': 'Will be named {name}: this project already has a space of that name.',
+  // the same words as the import's own answer without the picker (`inspectorSameExport` in
+  // packages/project builder/raw.ts)
+  'fly.picker.sameExport': '{folder} belongs to the same export as {export}; it is imported once.',
   'fly.picker.videos': 'Flight videos, {size}',
   'fly.picker.videosHint':
     'The app makes a smaller copy of each video in the background. The originals stay in the export.',
@@ -83,6 +86,20 @@ export const enFlyability = {
   'fly.queue.failed': 'Did not start: {error}',
   'fly.queue.failedToast_one': 'A waiting import did not start.',
   'fly.queue.failedToast_other': '{count} waiting imports did not start.',
+  // after a restart: what the app's closing stopped in the project's import line (30 Nov 2026)
+  'fly.restart.stopped_one':
+    'The import of {names} stopped when the app closed. Resume it in Processing.',
+  'fly.restart.stopped_other':
+    '{count} imports stopped when the app closed: {names}. Resume them in Processing.',
+  'fly.restart.waited_one': 'An import that was waiting did not start: {names}.',
+  'fly.restart.waited_other': '{count} imports that were waiting did not start: {names}.',
+  'fly.restart.missing_one':
+    'The export folder of {names} is no longer there: import it from Flyability Inspector export... once it is back.',
+  'fly.restart.missing_other':
+    'The export folders of {names} are no longer there: import them from Flyability Inspector export... once they are back.',
+  'fly.restart.processing': 'Open Processing',
+  'fly.restart.again_one': 'Import it again',
+  'fly.restart.again_other': 'Import them again',
   'fly.addData': 'Flyability Inspector export...',
   // the first "Add first" line of a new confined space project
   'fly.starter.export': 'The Flyability Inspector export of the inspection: drop its folder here',

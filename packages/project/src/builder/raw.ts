@@ -271,9 +271,12 @@ const THUMB_PX = 480;
 export const INSPECTOR_CHOOSE = 'Choose the inspections to import.';
 /** A folder none of whose exports holds a chosen inspection. */
 export const INSPECTOR_NONE_CHOSEN = 'None of the chosen inspections is in this folder.';
-/** A dropped folder of an export another dropped folder already brings (`name`): one import. */
-export const inspectorSameExport = (name: string): string =>
-  `The same export as ${name}: it is imported once.`;
+/**
+ * A dropped folder (`folder`) of an export another dropped folder already brings (`name`): one
+ * import. The picker says the same (`fly.picker.sameExport`).
+ */
+export const inspectorSameExport = (folder: string, name: string): string =>
+  `${folder} belongs to the same export as ${name}; it is imported once.`;
 /** An Inspector import that starts when the one before it has ended. */
 export const INSPECTOR_WAITING = 'Waits for the import before it, then converts.';
 
@@ -849,7 +852,7 @@ async function importRaw(
               message:
                 sameAs === undefined
                   ? INSPECTOR_NONE_CHOSEN
-                  : inspectorSameExport(basename(sameAs)),
+                  : inspectorSameExport(name, basename(sameAs)),
             });
           // one job per chamber, in folder order; the app runs them one at a time
           for (const p of planned)

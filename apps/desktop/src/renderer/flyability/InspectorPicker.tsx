@@ -12,6 +12,7 @@ import {
   spaceNames,
   videosOn,
   type Choice,
+  type PickerMission,
   type SpacePlan,
 } from './pickerModel';
 import {
@@ -315,7 +316,7 @@ function ChamberBlock({
 }
 
 /** What was found, what is never read and what was left out, above the list. */
-function MissionSummary({ mission }: { mission: InspectorMission }) {
+function MissionSummary({ mission }: { mission: PickerMission }) {
   const t = useT();
   const totals = missionTotals(mission);
   const { folders, files } = mission.skipped;
@@ -340,6 +341,15 @@ function MissionSummary({ mission }: { mission: InspectorMission }) {
           {t('fly.picker.readFrom', { folder: mission.exportAbove })}
         </p>
       )}
+      {mission.sameExport?.map((s, k) => (
+        <p
+          key={`${s.folder}-${String(k)}`}
+          className="fly-read-from"
+          data-testid={`inspector-same-export-${String(k)}`}
+        >
+          {t('fly.picker.sameExport', { folder: s.folder, export: s.as })}
+        </p>
+      ))}
       <p className="fly-never" data-testid="inspector-never-read">
         {t('fly.picker.neverRead')}
       </p>

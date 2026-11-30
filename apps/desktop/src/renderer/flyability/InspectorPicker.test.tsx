@@ -459,6 +459,28 @@ describe('inspector picker', () => {
     });
   });
 
+  it('an export and a folder inside it dropped together: one export, and a quiet line per merged folder', () => {
+    const exp = {
+      ...mission,
+      root: '/drops/Room A',
+      exports: [{ path: '/drops/Room A', name: 'First', scan: rich }],
+    };
+    openMission(
+      mergeMissions([
+        { path: '/drops/Room A', mission: exp },
+        {
+          path: '/drops/Room A/inspections',
+          mission: { ...exp, root: '/drops/Room A/inspections', exportAbove: '/drops/Room A' },
+        },
+      ]),
+    );
+    expect(host.ownerDocument.querySelectorAll('[data-testid^="inspector-row-"]')).toHaveLength(1);
+    expect(byId('inspector-same-export-0')?.textContent).toBe(
+      'inspections belongs to the same export as Room A; it is imported once.',
+    );
+    expect(byId('inspector-same-export-1')).toBeNull();
+  });
+
   it('a folder picked inside an export says which export was read', () => {
     openMission({
       root: '/exp/inspections',

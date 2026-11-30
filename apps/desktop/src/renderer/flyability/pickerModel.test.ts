@@ -497,6 +497,30 @@ describe('picker model, several dropped folders', () => {
       { path: 'd:\\drops\\room a\\', mission: single('d:\\drops\\room a\\', 'a') },
     ]);
     expect(m.exports).toHaveLength(1);
+    expect(m.sameExport).toBeUndefined();
+  });
+
+  it('an export and a folder inside it are listed once, and the folder is named as merged', () => {
+    const inner: InspectorMission = {
+      ...single('D:\\drops\\Room A', 'a'),
+      root: 'D:\\drops\\Room A\\inspections',
+      exportAbove: 'D:\\drops\\Room A',
+    };
+    const m = mergeMissions([
+      { path: 'D:\\drops\\Room A', mission: single('D:\\drops\\Room A', 'a') },
+      { path: 'D:\\drops\\Room A\\inspections', mission: inner },
+      { path: 'D:/drops/Room B', mission: single('D:/drops/Room B', 'b') },
+    ]);
+    expect(m.exports.map((e) => e.name)).toEqual(['Room A', 'Room B']);
+    expect(m.sameExport).toEqual([{ folder: 'inspections', as: 'Room A' }]);
+  });
+
+  it('a folder that brings a new export besides a listed one is not named as merged', () => {
+    const m = mergeMissions([
+      { path: '/m/x/Chamber A', mission: single('/m/x/Chamber A', 'a') },
+      { path: '/m', mission },
+    ]);
+    expect(m.sameExport).toBeUndefined();
   });
 
   it('reads the last folder of a path', () => {

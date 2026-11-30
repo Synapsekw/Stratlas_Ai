@@ -157,21 +157,39 @@ function isPicked(mission: InspectorMission, e: Export): boolean {
   );
 }
 
+/** A dropped folder whose one export another dropped folder (`as`) already brings. */
+export interface SameExport {
+  /** The dropped folder's name. */
+  folder: string;
+  /** The name of the dropped folder that brings the export. */
+  as: string;
+}
+
+/** The mission the picker shows: several dropped folders also say which of them were merged. */
+export type PickerMission = InspectorMission & {
+  /** Dropped folders of an export listed already: each is imported once (absent when none). */
+  sameExport?: readonly SameExport[];
+};
+
 /**
  * Several folders read at once (dropped together) as the one mission the picker shows, in drop
  * order. One folder is its own mission, untouched. With several, each dropped export is listed
  * like an export of a folder of exports: named after its folder. An export met twice is listed
- * once; a dropped folder that holds no export is named among the skipped folders, and what a
- * folder of exports skipped is listed under that folder's name.
+ * once, and a dropped folder that only repeats an export listed already (an export and its
+ * `inspections` folder) is named in `sameExport`; a dropped folder that holds no export is named
+ * among the skipped folders, and what a folder of exports skipped is listed under that folder's
+ * name.
  */
 export function mergeMissions(
   found: readonly { path: string; mission: InspectorMission }[],
-): InspectorMission {
+): PickerMission {
   const [only] = found;
   if (only && found.length === 1) return only.mission;
   const exports: Export[] = [];
-  const seen = new Set<string>();
+  /** Each export listed, by folder: the dropped folder that brought it. */
+  const broughtBy = new Map<string, string>();
   const folders: string[] = [];
+  const sameExport: SameExport[] = [];
   let files = 0;
   let capped = false;
   for (const { path, mission } of found) {
@@ -180,16 +198,30 @@ export function mergeMissions(
       folders.push(folderName(path));
       continue;
     }
+    const sole = mission.exports.length === 1 ? mission.exports[0] : undefined;
+    const as = sole ? broughtBy.get(folderKey(sole.path)) : undefined;
+    if (sole && as !== undefined) {
+      // the export folder itself again says nothing: it is listed under its own name
+      if (folderKey(path) !== folderKey(sole.path))
+        sameExport.push({ folder: folderName(path), as });
+      continue;
+    }
     files += mission.skipped.files;
     folders.push(...mission.skipped.folders.map((f) => `${folderName(path)}/${f}`));
     for (const e of mission.exports) {
       const key = folderKey(e.path);
-      if (seen.has(key)) continue;
-      seen.add(key);
+      if (broughtBy.has(key)) continue;
+      broughtBy.set(key, folderName(path));
       exports.push(isPicked(mission, e) ? { ...e, name: folderName(e.path) } : e);
     }
   }
-  return { root: '', exports, skipped: { folders, files }, capped };
+  return {
+    root: '',
+    exports,
+    skipped: { folders, files },
+    capped,
+    ...(sameExport.length > 0 ? { sameExport } : {}),
+  };
 }
 
 /** Whether all, some or none of an export's inspections come in. */
