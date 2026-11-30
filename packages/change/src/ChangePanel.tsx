@@ -161,7 +161,7 @@ function detailText(item: ChangeItem, t: ReturnType<typeof useT>): string {
 
 /**
  * The Find changes menu: one item per registered producer, greyed with what the dates lack when
- * it cannot run for them.
+ * it cannot run for them, said as a line under the label.
  */
 export function producerItems(
   producers: readonly ChangeProducer[],
@@ -170,11 +170,14 @@ export function producerItems(
 ): MenuEntry[] {
   return producers.map((p) => {
     const ok = ctx ? p.available(ctx) : t('change.producerNoDates');
+    const why = ok !== true ? t('change.producerMissing', { why: ok }) : null;
     return {
       id: p.id,
       label: p.menuLabel ?? p.label,
       testId: `change-producer-${p.id}`,
-      ...(ok !== true ? { disabledReason: t('change.producerMissing', { why: ok }) } : {}),
+      // greyed with the reason on screen too (a muted line under the label), not only for a
+      // screen reader: a cloud of a space with its own frame says so here
+      ...(why !== null ? { disabledReason: why, note: why } : {}),
       onSelect: () => {
         run(p);
       },

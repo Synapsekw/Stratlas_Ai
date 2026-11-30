@@ -320,12 +320,23 @@ describe('the Changes panel and a line-up', () => {
       const items = [
         ...document.querySelectorAll('[data-testid="change-run-menu"] [role="menuitem"]'),
       ];
-      expect(items.map((i) => i.textContent)).toEqual(['Imagery', 'Surface']);
+      // the label of each (a greyed one carries its reason on a line of its own)
+      expect(
+        items.map(
+          (i) => (i.querySelector('.menu-name') ?? i.querySelector('.row-label'))?.textContent,
+        ),
+      ).toEqual(['Imagery', 'Surface']);
       const surface = inBody('change-producer-surface');
       expect(surface?.getAttribute('aria-disabled')).toBe('true');
       expect(surface?.getAttribute('aria-description')).toBe(
         'Not available for these dates: needs a DSM on each date',
       );
+      // the reason is on screen too, a muted line under the label, as the other greyed tools say it
+      expect(surface?.querySelector('.menu-note')?.textContent).toBe(
+        'Not available for these dates: needs a DSM on each date',
+      );
+      expect(surface?.hasAttribute('title')).toBe(false);
+      expect(inBody('change-producer-raster')?.querySelector('.menu-note')).toBeNull();
       await act(async () => {
         surface?.click();
         inBody('change-producer-raster')?.click();
