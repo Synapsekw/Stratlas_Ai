@@ -79,6 +79,7 @@ function Row({ row, onShow }: { row: ArrivedRow; onShow: (kind: ArrivedKind) => 
 export function ImportSummary({
   space,
   copying = false,
+  queued = false,
   percent = 0,
   named = false,
   layers,
@@ -87,6 +88,8 @@ export function ImportSummary({
 }: {
   space: Space;
   copying?: boolean;
+  /** The space's copies wait in the app's line for another space's (review C1). */
+  queued?: boolean;
   percent?: number;
   named?: boolean;
   layers?: ReadonlySet<string>;
@@ -94,7 +97,7 @@ export function ImportSummary({
   onRetry?: () => void;
 }) {
   const t = useT();
-  const v = summaryView(space, t, { copying, percent, ...(layers ? { layers } : {}) });
+  const v = summaryView(space, t, { copying, queued, percent, ...(layers ? { layers } : {}) });
   return (
     <section className="fly-arrived" data-testid="import-summary-space" data-space={space.id}>
       {named && (
@@ -131,7 +134,7 @@ export function ImportSummary({
                 <p
                   key={l.state}
                   className="fly-arrived-video"
-                  role={l.state === 'preparing' ? 'status' : undefined}
+                  role={l.state === 'preparing' || l.state === 'queued' ? 'status' : undefined}
                   data-tone={l.warn ? 'warn' : undefined}
                   data-testid={`import-summary-videos-${l.state}`}
                 >
@@ -186,7 +189,8 @@ export function ImportSummaryHost() {
     () => new Set(layerList.flatMap((l) => (l.kind === 'video' ? [l.id] : []))),
     [layerList],
   );
-  const { copying, percent } = useVideoCopying();
+  // where each space's own copies stand (review C5: another space's job is not this one's)
+  const copiesOf = useVideoCopying();
   if (!open) return null;
   if (open.projectId !== projectId) return null;
   const shown = open.spaceIds.flatMap((id) => spaces.filter((s) => s.id === id));
@@ -212,8 +216,7 @@ export function ImportSummaryHost() {
             space={space}
             named={shown.length > 1}
             layers={videos}
-            copying={copying}
-            percent={percent}
+            {...copiesOf(space.source?.inspectionId)}
             onRetry={() => {
               void retryVideos(space);
             }}

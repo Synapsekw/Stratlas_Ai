@@ -2,28 +2,55 @@ import type { JobRecord, Space } from '@aio/schema';
 import { t, toast } from '@aio/ui';
 import { useWorkspace, workspace } from '@aio/workspace';
 import { sameFolder } from '../jobs';
-import { jobs, useJobs } from '../shell';
-import { VIDEO_JOB } from './videoAt';
+import { bridge, jobs, useJobs } from '../shell';
+import { namesInspection, VIDEO_JOB } from './videoAt';
+import { copyStateOf, laneAt, useVideoLane, type CopyState } from './videoLane';
 
 const IMPORT_JOB = 'flyability.import';
 const AT_WORK: ReadonlySet<string> = new Set(['starting', 'running']);
 
-/** The copy job of a project that is at work, if any (the newest one). */
-export function copyJob(list: readonly JobRecord[], root: string): JobRecord | null {
+/**
+ * The copy job of a project that is at work, if any (the newest one); with `inspection`, one of
+ * that inspection's space only (review C5: another space's job is not this one's).
+ */
+export function copyJob(
+  list: readonly JobRecord[],
+  root: string,
+  inspection?: string,
+): JobRecord | null {
   return (
     list.find(
-      (j) => j.pipeline === VIDEO_JOB && sameFolder(j.project, root) && AT_WORK.has(j.status),
+      (j) =>
+        j.pipeline === VIDEO_JOB &&
+        sameFolder(j.project, root) &&
+        AT_WORK.has(j.status) &&
+        (inspection === undefined || namesInspection(j, inspection)),
     ) ?? null
   );
 }
 
-/** Whether the open project's flight videos are being copied now, and how far the job is. */
-export function useVideoCopying(): { copying: boolean; percent: number } {
+/**
+ * Where the copies of each space of the open project stand: a copy job of that space at work
+ * (with how far it is), waiting their turn in the app's line, or neither.
+ */
+export function useVideoCopying(): (inspection: string | undefined) => {
+  copying: boolean;
+  queued: boolean;
+  percent: number;
+} {
   const root = useWorkspace((s) => s.project?.root ?? null);
-  const progress = useJobs((s) =>
-    root === null ? null : (copyJob(s.jobs, root)?.progress ?? null),
-  );
-  return { copying: progress !== null, percent: progress ?? 0 };
+  const list = useJobs((s) => s.jobs);
+  const lane = useVideoLane(root);
+  return (inspection) => {
+    if (root === null || inspection === undefined)
+      return { copying: false, queued: false, percent: 0 };
+    const state = copyStateOf(list, lane, root, inspection);
+    return {
+      copying: state === 'running',
+      queued: state === 'queued',
+      percent: copyJob(list, root, inspection)?.progress ?? 0,
+    };
+  };
 }
 
 /**
@@ -35,57 +62,67 @@ export function sourceOf(
   root: string,
   inspectionId: string,
 ): string | null {
-  const named = (j: JobRecord): boolean => {
-    const ins = j.params.inspections;
-    return (
-      Array.isArray(ins) &&
-      ins.some((i: unknown) =>
-        typeof i === 'string'
-          ? i === inspectionId
-          : (i as { id?: unknown } | null)?.id === inspectionId,
-      )
-    );
-  };
   const found = [...list]
     .filter(
       (j) =>
         (j.pipeline === IMPORT_JOB || j.pipeline === VIDEO_JOB) &&
         sameFolder(j.project, root) &&
         typeof j.params.src === 'string' &&
-        named(j),
+        namesInspection(j, inspectionId),
     )
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
   return typeof found?.params.src === 'string' ? found.params.src : null;
 }
 
+/** Where a space's copies stand now, as the window knows it. */
+export function copyStateNow(root: string, inspection: string): CopyState {
+  return copyStateOf(jobs.getState().jobs, laneAt(root), root, inspection);
+}
+
+const already = (
+  key: 'fly.summary.videosRunning' | 'fly.summary.videosWaiting' | 'fly.summary.videosQueuedNow',
+) => {
+  toast(t(key), { id: 'fly-videos-retry', testId: 'fly-videos-retry' });
+};
+
 /**
- * **Prepare the videos**: start the copy job for a space's inspection again. It makes only the
- * copies that are not there. Without a job that names the export folder it says to import the
- * export again (which also starts the copies).
+ * **Prepare the videos**: start the copy job for a space's inspection again. It goes through
+ * main's video lane (review C1): one copy job at a time, and never a second one on a space whose
+ * copies are being made or already wait; then it says so where the person clicked. The job makes
+ * only the copies that are not there. Without a job that names the export folder it says to
+ * import the export again (which also starts the copies).
  */
 export async function retryVideos(space: Pick<Space, 'source'>): Promise<boolean> {
   const project = workspace.getState().project;
   const inspection = space.source?.inspectionId;
   if (!project || inspection === undefined) return false;
-  const list = jobs.getState().jobs;
-  if (copyJob(list, project.root)) return true;
-  const src = sourceOf(list, project.root, inspection);
+  const now = copyStateNow(project.root, inspection);
+  if (now !== null) {
+    already(now === 'running' ? 'fly.summary.videosRunning' : 'fly.summary.videosWaiting');
+    return true;
+  }
+  const src = sourceOf(jobs.getState().jobs, project.root, inspection);
   if (src === null) {
     toast(t('fly.summary.videosNoSource'), { id: 'fly-videos-retry', testId: 'fly-videos-retry' });
     return false;
   }
-  const error = await jobs.getState().start({
-    pipeline: VIDEO_JOB,
-    project: project.root,
-    params: { src, inspections: [inspection] },
+  const r = await bridge.call('builder:prepareVideos', {
+    projectId: project.id,
+    src,
+    inspectionId: inspection,
   });
-  if (error !== null) {
-    toast(t('fly.summary.videosRetryFailed', { error }), {
+  const error = !r.ok ? r.error : r.value.ok ? null : r.value.error;
+  if (error !== null || !r.ok || !r.value.ok) {
+    toast(t('fly.summary.videosRetryFailed', { error: error ?? '' }), {
       tone: 'warn',
       id: 'fly-videos-retry',
       testId: 'fly-videos-retry',
     });
     return false;
   }
+  const state = r.value.state;
+  if (state === 'queued') already('fly.summary.videosQueuedNow');
+  else if (state === 'running') already('fly.summary.videosRunning');
+  else if (state === 'waiting') already('fly.summary.videosWaiting');
   return true;
 }

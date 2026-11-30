@@ -192,6 +192,26 @@ describe('the restart notice', () => {
     expect(t?.body).toBeUndefined();
   });
 
+  it('names the spaces whose flight videos go on by themselves (review C2)', async () => {
+    h.answers.set('p1', notice({ waiting: [], videos: ['Tank 1', 'Tank 2'] }));
+    open('p1');
+    off = connectRestartNotice();
+    await flush();
+    const t = toastQueue().find((x) => x.testId === 'fly-restart');
+    expect(t?.detail).toBe(
+      'The flight videos of Tank 1, Tank 2 were being prepared when the app closed; they go on now.',
+    );
+    // only videos: the sentence is the message, and there is nothing to press
+    h.answers.set('p2', notice({ interrupted: [], waiting: [], videos: ['Tank 3'] }));
+    open('p2');
+    await flush();
+    const only = toastQueue().find((x) => x.testId === 'fly-restart');
+    expect(only?.message).toBe(
+      'The flight videos of Tank 3 were being prepared when the app closed; they go on now.',
+    );
+    expect(only?.body).toBeUndefined();
+  });
+
   it('shows nothing when nothing was stopped, and asks once per opening', async () => {
     off = connectRestartNotice();
     open('p1');

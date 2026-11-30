@@ -18,11 +18,16 @@ const h = vi.hoisted(() => ({
     toggleSidebar: vi.fn(() => Promise.resolve()),
   },
   chooseStrip: vi.fn(),
-  copying: { copying: false, percent: 0 },
+  copying: { copying: false, queued: false, percent: 0 },
+  /** The inspections whose own copies are at work or wait (review C5); empty: all, as `copying` says. */
+  only: null as string | null,
   retryVideos: vi.fn<(space: unknown) => Promise<boolean>>(() => Promise.resolve(true)),
 }));
 vi.mock('./videoRetry', () => ({
-  useVideoCopying: () => h.copying,
+  useVideoCopying: () => (inspection: string | undefined) =>
+    h.only === null || h.only === inspection
+      ? h.copying
+      : { copying: false, queued: false, percent: 0 },
   retryVideos: h.retryVideos,
 }));
 vi.mock('../shell', () => ({ shell: { getState: () => h.shell } }));
@@ -174,7 +179,7 @@ describe('What arrived', () => {
   const made = (...ns: number[]) => ns.map((n) => videoLayer(`s-a-f${String(n)}-video`, 's-a'));
 
   it('says how far the videos are while their copies are being made, and offers no second start', () => {
-    h.copying = { copying: true, percent: 0.5 };
+    h.copying = { copying: true, queued: false, percent: 0.5 };
     open(withCopies('ready', 'waiting', 'waiting'), 's-a', made(0));
     const line = byId('import-summary-videos-preparing');
     expect(line?.textContent).toBe(
@@ -182,7 +187,51 @@ describe('What arrived', () => {
     );
     expect(line?.getAttribute('role')).toBe('status');
     expect(byId('import-summary-videos-retry')).toBeNull();
-    h.copying = { copying: false, percent: 0 };
+    h.copying = { copying: false, queued: false, percent: 0 };
+  });
+
+  it("another space's copy job is not this space's: its videos read as not prepared (C5)", () => {
+    h.copying = { copying: true, queued: false, percent: 0.5 };
+    h.only = 'another inspection';
+    open(withCopies('ready', 'waiting'), 's-a', made(0));
+    expect(byId('import-summary-videos-preparing')).toBeNull();
+    expect(byId('import-summary-videos-stopped')?.textContent).toBe(
+      '1 video is not prepared yet, and nothing is preparing it now.',
+    );
+    expect(byId('import-summary-videos-retry')).not.toBeNull();
+    h.only = null;
+    h.copying = { copying: false, queued: false, percent: 0 };
+  });
+
+  it("says the space's videos wait their turn in the app's line, and offers no start (C1)", () => {
+    h.copying = { copying: false, queued: true, percent: 0 };
+    open(withCopies('ready', 'waiting', 'waiting'), 's-a', made(0));
+    const line = byId('import-summary-videos-queued');
+    expect(line?.textContent).toBe(
+      '2 videos wait for the videos of another space, then are prepared.',
+    );
+    expect(line?.getAttribute('role')).toBe('status');
+    expect(byId('import-summary-videos-stopped')).toBeNull();
+    expect(byId('import-summary-videos-retry')).toBeNull();
+    h.copying = { copying: false, queued: false, percent: 0 };
+  });
+
+  it('says the videos were left out and the earlier copies are kept, with nothing to prepare', () => {
+    const kept = withCopies('ready', 'ready').at(0);
+    const summary = kept?.source.summary;
+    if (!kept || !summary?.videos) throw new Error('fixture');
+    const left = {
+      ...kept,
+      source: {
+        ...kept.source,
+        summary: { ...summary, videos: { ...summary.videos, leftOut: true } },
+      },
+    };
+    open([left], 's-a', made(0, 1));
+    expect(byId('import-summary-videos-leftOut')?.textContent).toBe(
+      'The flight videos were left out of this import; 2 copies from an earlier import are kept.',
+    );
+    expect(byId('import-summary-videos-retry')).toBeNull();
   });
 
   it('says when copies failed, lost their original or had no room, and prepares them again', () => {

@@ -35,6 +35,9 @@ export function restartLines(n: InspectorRestartNotice): string[] {
   const gone = n.waiting.filter((w) => w.missing);
   if (gone.length > 0)
     lines.push(t('fly.restart.missing', { count: gone.length, names: names(gone) }));
+  // the copies of flight videos the closing stopped go on by themselves (review C2)
+  if (n.videos && n.videos.length > 0)
+    lines.push(t('fly.restart.videos', { names: n.videos.join(', ') }));
   return lines;
 }
 

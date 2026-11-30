@@ -65,6 +65,7 @@ import {
 import { copyEnded } from './flyability/videoAt';
 import { connectFollowImport, followImport, importFinished } from './flyability/followImport';
 import { connectRestartNotice } from './flyability/restartNotice';
+import { connectVideoLane } from './flyability/videoLane';
 import { compareStore, engineClient, isStale, seriesStale } from './survey/compareStore';
 import { convertAfterJob, knownTemplates, measureStore } from './survey/measureStore';
 import { bridge, jobs, shell, useShell } from './shell';
@@ -598,6 +599,8 @@ export function App() {
     const stopFollowImport = connectFollowImport(jobs);
     // after a restart: what the closing stopped in the open project's Inspector imports, once
     const stopRestartNotice = connectRestartNotice();
+    // which spaces wait for their flight video copies in main's line (review C1)
+    const stopVideoLane = connectVideoLane();
     // a change run wrote its change set: the Changes panel reads the project's sets again
     const stopChangeReload = jobs.subscribe((s, prev) => {
       const project = workspace.getState().project;
@@ -744,6 +747,7 @@ export function App() {
       stopJobReload();
       stopFollowImport();
       stopRestartNotice();
+      stopVideoLane();
       stopFarWatch();
       stopLineUp();
       stopSurfaces();

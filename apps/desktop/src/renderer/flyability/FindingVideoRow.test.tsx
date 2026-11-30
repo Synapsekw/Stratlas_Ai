@@ -7,20 +7,31 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const h = vi.hoisted(() => ({
-  jobs: [] as unknown[],
-  openVideoAt: vi.fn<(layer: unknown, t: number) => boolean>(() => true),
-  start: vi.fn<(req: unknown) => Promise<string | null>>(() => Promise.resolve(null)),
-}));
+type Answer =
+  { ok: true; state: 'started' | 'queued' | 'running' | 'waiting' } | { ok: false; error: string };
+const h = vi.hoisted(() => {
+  const state = {
+    jobs: [] as unknown[],
+    openVideoAt: vi.fn<(layer: unknown, t: number) => boolean>(() => true),
+    start: vi.fn<(req: unknown) => Promise<string | null>>(() => Promise.resolve(null)),
+    answer: { ok: true, state: 'started' } as Answer,
+    call: vi.fn<(channel: string, req: unknown) => Promise<unknown>>(),
+  };
+  state.call.mockImplementation(() => Promise.resolve({ ok: true, value: state.answer }));
+  return state;
+});
 vi.mock('../shell', () => ({
   useJobs: (pick: (s: { jobs: unknown[] }) => unknown) => pick({ jobs: h.jobs }),
   jobs: { getState: () => ({ jobs: h.jobs, start: h.start }) },
+  bridge: { call: h.call },
 }));
 vi.mock('./videoOpen', () => ({ openVideoAt: h.openVideoAt }));
 
 import { FindingVideoRow, momentClock } from './FindingVideoRow';
 import { copyEnded } from './videoAt';
+import { noteVideoLane } from './videoLane';
 import { copyJob, retryVideos, sourceOf } from './videoRetry';
+import { clearToasts, toastQueue } from '@aio/ui';
 
 const ROOT = 'E:/projects/tank';
 const FLIGHT = 'f1f1f1f1-0000-4000-8000-000000000001';
@@ -132,6 +143,9 @@ afterEach(() => {
   });
   host?.remove();
   h.jobs = [];
+  h.answer = { ok: true, state: 'started' };
+  noteVideoLane(ROOT, { waiting: [], running: [] });
+  clearToasts();
   vi.clearAllMocks();
   workspace.getState().closeProject();
 });
@@ -178,6 +192,45 @@ describe('the flight video on a finding card', () => {
     expect(row()?.textContent).toBe(text);
     expect(row()?.getAttribute('data-state')).toBe(shown);
     expect(row()?.getAttribute('data-tone')).toBe(tone);
+  });
+
+  it("another space's copy job does not make this finding's video read as prepared (C5)", () => {
+    h.jobs = [job({ params: { src: 'D:/other', inspections: ['insp-b'] } })];
+    show('waiting', false);
+    expect(row()?.getAttribute('data-state')).toBe('stopped');
+  });
+
+  it("says the video waits its turn while the space's copies wait in the app's line", () => {
+    noteVideoLane(ROOT, { waiting: ['insp-a'], running: [] });
+    show('waiting', false);
+    expect(row()?.getAttribute('data-state')).toBe('queued');
+    expect(row()?.textContent).toBe(
+      'The video of this flight waits for the videos of another space, then is prepared.',
+    );
+    expect(row()?.getAttribute('role')).toBe('status');
+  });
+
+  it('a copy that waits again never plays, though its layer is there (C4)', () => {
+    show('waiting', true);
+    expect(row()?.getAttribute('data-state')).toBe('stopped');
+    expect(document.querySelector('[data-testid="fly-video-open"]')).toBeNull();
+  });
+
+  it('a finding with no moment says so and opens the video at its start (C9)', () => {
+    const noMoment = {
+      ...issue,
+      external: { ...issue.external, video: undefined },
+    } as unknown as Issue;
+    show('ready', true, noMoment);
+    expect(row()?.getAttribute('data-state')).toBe('nomoment');
+    expect(row()?.textContent).toContain('When this finding was taken in the video is not known.');
+    const button = document.querySelector<HTMLElement>('[data-testid="fly-video-open"]');
+    expect(button?.textContent).toBe('Open the video at its start');
+    act(() => {
+      button?.click();
+    });
+    expect(h.openVideoAt.mock.calls[0]?.[0]).toMatchObject({ id: LAYER });
+    expect(h.openVideoAt.mock.calls[0]?.[1]).toBe(0);
   });
 
   it('shows nothing on an issue that is no imported finding', () => {
@@ -230,11 +283,13 @@ describe('the copies of the flight videos', () => {
     ];
     expect(copyJob(list, ROOT)).toBeNull();
     expect(copyJob([job({ status: 'starting' })], ROOT)?.id).toBe('v1');
+    expect(copyJob([job({ status: 'starting' })], ROOT, 'insp-a')?.id).toBe('v1');
+    expect(copyJob([job({ status: 'starting' })], ROOT, 'insp-b')).toBeNull();
     expect(sourceOf(list, ROOT, 'insp-a')).toBe('D:/newer');
     expect(sourceOf(list, ROOT, 'insp-b')).toBeNull();
   });
 
-  it('Prepare the videos starts the copy job for the inspection, and not a second one', async () => {
+  it('Prepare the videos asks main to prepare the inspection, and starts no job itself (C1)', async () => {
     workspace
       .getState()
       .openProject({ id: 'p1', root: ROOT, manifest: manifest('waiting', false) });
@@ -242,19 +297,60 @@ describe('the copies of the flight videos', () => {
     if (!space) throw new Error('fixture');
     h.jobs = [job({ status: 'cancelled' })];
     expect(await retryVideos(space)).toBe(true);
-    expect(h.start).toHaveBeenCalledWith({
-      pipeline: 'flyability.videos',
-      project: ROOT,
-      params: { src: 'D:/export', inspections: ['insp-a'] },
+    expect(h.call).toHaveBeenCalledWith('builder:prepareVideos', {
+      projectId: 'p1',
+      src: 'D:/export',
+      inspectionId: 'insp-a',
     });
-    h.start.mockClear();
+    expect(h.start).not.toHaveBeenCalled();
+    expect(toastQueue()).toEqual([]);
+    // main answers that it waits, or that it was already in the line: said where it was clicked
+    for (const [state, text] of [
+      [
+        'queued',
+        'The videos of this space wait for the videos of another space, then are prepared.',
+      ],
+      ['running', 'The videos of this space are being prepared now.'],
+      ['waiting', 'The videos of this space already wait their turn.'],
+    ] as const) {
+      clearToasts();
+      h.answer = { ok: true, state };
+      expect(await retryVideos(space)).toBe(true);
+      expect(toastQueue().map((x) => [x.testId, x.message])).toEqual([['fly-videos-retry', text]]);
+    }
+    clearToasts();
+    h.answer = { ok: false, error: 'no processing tools' };
+    expect(await retryVideos(space)).toBe(false);
+    expect(toastQueue()[0]?.message).toBe('The videos could not be prepared: no processing tools');
+  });
+
+  it("Prepare the videos asks nothing while the space's own copies are made or wait", async () => {
+    workspace
+      .getState()
+      .openProject({ id: 'p1', root: ROOT, manifest: manifest('waiting', false) });
+    const space = workspace.getState().project?.manifest.spaces?.[0];
+    if (!space) throw new Error('fixture');
     h.jobs = [job({ status: 'running' })];
     expect(await retryVideos(space)).toBe(true);
-    expect(h.start).not.toHaveBeenCalled();
-    // no job names the export any more: nothing is started
+    expect(h.call).not.toHaveBeenCalled();
+    expect(toastQueue()[0]?.message).toBe('The videos of this space are being prepared now.');
+    // another space's job at work: this space's videos are asked for (C5)
+    h.jobs = [
+      job({ status: 'running', params: { src: 'D:/x', inspections: ['insp-b'] } }),
+      job({ id: 'v0', status: 'done' }),
+    ];
+    expect(await retryVideos(space)).toBe(true);
+    expect(h.call).toHaveBeenCalledTimes(1);
+    // waiting in main's line
+    h.call.mockClear();
+    noteVideoLane(ROOT, { waiting: ['insp-a'], running: [] });
+    expect(await retryVideos(space)).toBe(true);
+    expect(h.call).not.toHaveBeenCalled();
+    // no job names the export any more: nothing is asked
+    noteVideoLane(ROOT, { waiting: [], running: [] });
     h.jobs = [];
     expect(await retryVideos(space)).toBe(false);
-    expect(h.start).not.toHaveBeenCalled();
+    expect(h.call).not.toHaveBeenCalled();
   });
 
   it('Prepare the videos works the same after the space was renamed', async () => {
@@ -268,12 +364,11 @@ describe('the copies of the flight videos', () => {
     if (space?.name !== 'North tank') throw new Error('fixture');
     // the jobs name the inspection, never the space's name
     h.jobs = [job({ status: 'cancelled' })];
-    h.start.mockClear();
     expect(await retryVideos(space)).toBe(true);
-    expect(h.start).toHaveBeenCalledWith({
-      pipeline: 'flyability.videos',
-      project: ROOT,
-      params: { src: 'D:/export', inspections: ['insp-a'] },
+    expect(h.call).toHaveBeenCalledWith('builder:prepareVideos', {
+      projectId: 'p1',
+      src: 'D:/export',
+      inspectionId: 'insp-a',
     });
   });
 });

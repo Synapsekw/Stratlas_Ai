@@ -5,7 +5,7 @@ import {
   type JobRecord,
 } from '@aio/schema';
 import { describe, expect, it } from 'vitest';
-import { clockAt, copyingVideos, standingCopies, videoMoment } from './videoAt';
+import { clockAt, copyingVideos, findingInspection, standingCopies, videoMoment } from './videoAt';
 
 const FLIGHT = 'f1f1f1f1-0000-4000-8000-000000000001';
 const OTHER = 'f2f2f2f2-0000-4000-8000-000000000002';
@@ -150,11 +150,51 @@ describe('a finding in its flight video', () => {
       ).toBe(state);
   });
 
-  it('a layer that is there wins over an old state', () => {
-    // the summary still says waiting (it is written a moment later than the layer is read)
+  it('a copy that is not made never plays, even with its layer there (review C4)', () => {
+    // the copy job writes the state and the layer in one write: a layer beside a copy that waits
+    // is one whose original changed since (a re-import), not one about to be ready
+    expect(videoMoment(manifest('waiting', true), finding({ layer: LAYER, t: 2 }), false)).toEqual({
+      state: 'stopped',
+    });
     expect(
-      videoMoment(manifest('waiting', true), finding({ layer: LAYER, t: 2 }), false),
-    ).toMatchObject({ state: 'ready', t: 2 });
+      videoMoment(manifest('waiting', true), finding({ layer: LAYER, t: 2 }), 'running'),
+    ).toEqual({ state: 'preparing' });
+    for (const state of ['failed', 'gone', 'space'] as const)
+      expect(videoMoment(manifest(state, true), finding({ layer: LAYER, t: 2 }), false)).toEqual({
+        state,
+      });
+  });
+
+  it('a stale copy: the finding names a layer that is gone and the copy waits again (C4)', () => {
+    const m = manifest('waiting', false);
+    expect(videoMoment(m, finding({ layer: LAYER, t: 2 }), 'running')).toEqual({
+      state: 'preparing',
+    });
+    expect(videoMoment(m, finding({ layer: LAYER, t: 2 }), null)).toEqual({ state: 'stopped' });
+  });
+
+  it("says it waits its turn while the space's copies wait in the app's line", () => {
+    const m = manifest('waiting', false);
+    expect(videoMoment(m, finding({ layer: LAYER, t: 2 }), 'queued')).toEqual({ state: 'queued' });
+    expect(videoMoment(m, finding(null), 'queued')).toEqual({ state: 'queued' });
+  });
+
+  it('a finding whose moment is unknown says so and opens the video at its start (C9)', () => {
+    const at = videoMoment(manifest('ready', true), finding(null), false);
+    expect(at).toMatchObject({ state: 'nomoment', layer: { id: LAYER } });
+    // not made yet: where the copy stands, as for any finding
+    expect(videoMoment(manifest('waiting', false), finding(null), 'running')).toEqual({
+      state: 'preparing',
+    });
+  });
+
+  it("knows the inspection whose space holds a finding's video", () => {
+    expect(findingInspection(manifest('ready', true), finding({ layer: LAYER, t: 2 }))).toBe(
+      'aaaaaaaa',
+    );
+    expect(findingInspection(manifest('ready', true), finding(null))).toBe('aaaaaaaa');
+    expect(findingInspection(manifest('ready', true), finding(null, OTHER))).toBeUndefined();
+    expect(findingInspection(manifest('ready', true), {})).toBeUndefined();
   });
 
   it('says none when the flight has no video, the videos were left out or the moment is unknown', () => {
@@ -162,8 +202,6 @@ describe('a finding in its flight video', () => {
       state: 'none',
     });
     expect(videoMoment(manifest(null, false), finding(null), false)).toEqual({ state: 'none' });
-    // the video is there, but the export did not say when it started: no moment to open
-    expect(videoMoment(manifest('ready', true), finding(null), false)).toEqual({ state: 'none' });
     // a finding made before the videos came, whose flight's copy still waits
     expect(videoMoment(manifest('waiting', false), finding(null), true)).toEqual({
       state: 'preparing',
@@ -197,5 +235,16 @@ describe('a finding in its flight video', () => {
     expect(copyingVideos([job({ status: 'cancelled' })], 'C:/Projects/Tank')).toBe(false);
     expect(copyingVideos([job({})], 'C:/Projects/Other')).toBe(false);
     expect(copyingVideos([job({ pipeline: 'flyability.import' })], 'C:/Projects/Tank')).toBe(false);
+    // another space's copy job is not this space's (review C5)
+    const mine = job({ params: { inspections: ['aaaaaaaa'] } });
+    expect(copyingVideos([mine], 'C:/Projects/Tank', 'aaaaaaaa')).toBe(true);
+    expect(copyingVideos([mine], 'C:/Projects/Tank', 'bbbbbbbb')).toBe(false);
+    expect(
+      copyingVideos(
+        [job({ params: { inspections: [{ id: 'bbbbbbbb' }] } })],
+        'C:/Projects/Tank',
+        'bbbbbbbb',
+      ),
+    ).toBe(true);
   });
 });

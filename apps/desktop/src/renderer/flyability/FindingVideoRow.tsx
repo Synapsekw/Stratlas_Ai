@@ -2,12 +2,14 @@ import type { Issue } from '@aio/schema';
 import { Icon, useT, type MessageKey } from '@aio/ui';
 import { useWorkspace } from '@aio/workspace';
 import { useJobs } from '../shell';
-import { copyingVideos, videoMoment, type VideoMoment } from './videoAt';
+import { findingInspection, videoMoment, type VideoMoment } from './videoAt';
+import { copyStateOf, useVideoLane } from './videoLane';
 import { openVideoAt } from './videoOpen';
 
 /** One line for each way a finding can be without its video. */
-const LINE: Record<Exclude<VideoMoment['state'], 'ready'>, MessageKey> = {
+const LINE: Record<Exclude<VideoMoment['state'], 'ready' | 'nomoment'>, MessageKey> = {
   preparing: 'fly.video.preparing',
+  queued: 'fly.video.queued',
   stopped: 'fly.video.stopped',
   failed: 'fly.video.failed',
   gone: 'fly.video.gone',
@@ -32,10 +34,31 @@ export function FindingVideoRow({ issue }: { issue: Issue }) {
   const t = useT();
   const manifest = useWorkspace((s) => s.project?.manifest ?? null);
   const root = useWorkspace((s) => s.project?.root ?? null);
-  const copying = useJobs((s) => root !== null && copyingVideos(s.jobs, root));
+  const lane = useVideoLane(root);
+  // where the copies of THIS finding's space stand: another space's job is not this one's
+  const inspection = manifest ? findingInspection(manifest, issue) : undefined;
+  const line = useJobs((s) => (root === null ? null : copyStateOf(s.jobs, lane, root, inspection)));
   if (!manifest) return null;
-  const at = videoMoment(manifest, issue, copying);
+  const at = videoMoment(manifest, issue, line);
   if (!at) return null;
+  if (at.state === 'nomoment')
+    // the export did not say when the video started: the flight's video opens at its start
+    return (
+      <div className="ic-loc" data-testid="fly-video-row" data-state="nomoment">
+        <span>{t('fly.video.noMoment')}</span>
+        <button
+          type="button"
+          className="btn sm"
+          data-testid="fly-video-open"
+          onClick={() => {
+            openVideoAt(at.layer, 0);
+          }}
+        >
+          <Icon name="play" size={12} />
+          {t('fly.video.openStart')}
+        </button>
+      </div>
+    );
   if (at.state === 'ready')
     return (
       <div className="ic-loc" data-testid="fly-video-row" data-state="ready">
@@ -57,7 +80,7 @@ export function FindingVideoRow({ issue }: { issue: Issue }) {
   return (
     <div
       className="ic-loc"
-      role={at.state === 'preparing' ? 'status' : undefined}
+      role={at.state === 'preparing' || at.state === 'queued' ? 'status' : undefined}
       data-testid="fly-video-row"
       data-state={at.state}
       data-tone={warn ? 'warn' : undefined}

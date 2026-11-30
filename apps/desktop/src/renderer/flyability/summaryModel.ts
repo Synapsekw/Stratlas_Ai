@@ -57,7 +57,7 @@ export interface SummaryView {
 
 /** One state of the video copies, said in a line; `warn`: the person has to act on it. */
 export interface VideoLine {
-  state: 'preparing' | 'stopped' | 'failed' | 'gone' | 'space';
+  state: 'preparing' | 'queued' | 'stopped' | 'failed' | 'gone' | 'space' | 'leftOut';
   text: string;
   warn: boolean;
 }
@@ -72,7 +72,12 @@ export interface VideoLine {
 export function videoLines(
   s: InspectorImportSummary,
   t: T,
-  opts: { copying?: boolean; percent?: number; layers?: ReadonlySet<string> } = {},
+  opts: {
+    copying?: boolean;
+    queued?: boolean;
+    percent?: number;
+    layers?: ReadonlySet<string>;
+  } = {},
 ): VideoLine[] {
   const written = s.videos?.copies ?? [];
   // against the project's layers a ready copy whose video dataset was deleted is not ready
@@ -81,6 +86,13 @@ export function videoLines(
     copies.filter((c) => c.state === state).length;
   const waiting = count('waiting');
   const lines: VideoLine[] = [];
+  // this import left the videos out, and the copies an earlier import made are kept
+  if (s.videos?.leftOut === true)
+    lines.push({
+      state: 'leftOut',
+      warn: false,
+      text: t('fly.summary.videosLeftOut', { count: copies.length }),
+    });
   if (waiting > 0 && opts.copying === true)
     lines.push({
       state: 'preparing',
@@ -90,6 +102,13 @@ export function videoLines(
         total: copies.length,
         percent: Math.round(Math.min(1, Math.max(0, opts.percent ?? 0)) * 100),
       }),
+    });
+  // the space's copies wait in the app's line for another space's (review C1)
+  else if (waiting > 0 && opts.queued === true)
+    lines.push({
+      state: 'queued',
+      warn: false,
+      text: t('fly.summary.videosQueued', { count: waiting }),
     });
   else if (waiting > 0)
     lines.push({
@@ -157,7 +176,12 @@ function leftOutLines(s: InspectorImportSummary, t: T): string[] {
 export function summaryView(
   space: Pick<Space, 'source' | 'description'>,
   t: T,
-  opts: { copying?: boolean; percent?: number; layers?: ReadonlySet<string> } = {},
+  opts: {
+    copying?: boolean;
+    queued?: boolean;
+    percent?: number;
+    layers?: ReadonlySet<string>;
+  } = {},
 ): SummaryView {
   const s = space.source?.summary;
   const description = space.description?.trim() ? space.description.trim() : null;
@@ -246,7 +270,10 @@ export function summaryView(
     nothingLeftOut: leftOut.length === 0,
     videosPreparing: lines.some((l) => l.state === 'preparing'),
     videoLines: lines,
-    videosRetry: opts.copying !== true && lines.length > 0,
+    // nothing to prepare while the space's copies are made or wait, or when the only line says
+    // the videos were left out
+    videosRetry:
+      opts.copying !== true && opts.queued !== true && lines.some((l) => l.state !== 'leftOut'),
   };
 }
 
