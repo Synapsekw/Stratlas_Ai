@@ -1,5 +1,6 @@
 import type { InspectorMission, InspectorScan } from '@aio/schema';
-import { Button, Dialog, formatBytes, formatDate, formatDuration, useT } from '@aio/ui';
+import { Button, Dialog, formatBytes, formatDuration, useT } from '@aio/ui';
+import { captureTime } from '../issueCard/flightLine';
 import {
   arrivals,
   chamberTick,
@@ -40,7 +41,8 @@ type T = ReturnType<typeof useT>;
 /** A flight's name with when it was flown and how long, as far as the export says. */
 function flightLabel(t: T, f: Flight): string {
   if (f.startedAt === undefined) return f.name;
-  const date = formatDate(f.startedAt);
+  // the start with its clock, and the duration said as one ("flown for 6:23", not a time of day)
+  const date = captureTime(f.startedAt);
   return f.durationS === undefined
     ? t('fly.picker.flightDate', { name: f.name, date })
     : t('fly.summary.flight', { name: f.name, date, duration: formatDuration(f.durationS * 1000) });

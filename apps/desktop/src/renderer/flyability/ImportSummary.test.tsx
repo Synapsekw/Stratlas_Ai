@@ -149,7 +149,9 @@ describe('What arrived', () => {
     expect(cell('pictures')?.textContent).toContain('95 original, 95 annotated, 93 thermal');
     expect(cell('videos')?.textContent).toContain('2 main camera, 1 thermal, 1.0 GB');
     expect(byId('import-summary-description')?.textContent).toContain('After cleaning');
-    expect(byId('import-summary-flights')?.textContent).toContain('Flight 1, 20 Nov 2026, 8:32');
+    expect(byId('import-summary-flights')?.textContent).toContain(
+      'Flight 1, 20 Nov 2026, 08:00:00 UTC, flown for 8:32',
+    );
     const left = byId('import-summary-leftout')?.textContent ?? '';
     expect(left).toContain('13 points of interest without a snapshot');
     expect(left).toContain('95 adjusted pictures: they repeat the originals');

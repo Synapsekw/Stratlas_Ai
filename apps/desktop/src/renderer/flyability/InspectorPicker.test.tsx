@@ -367,7 +367,7 @@ describe('inspector picker', () => {
       'Description: North tank, after cleaning',
     );
     expect(byId('inspector-flight-f0')?.parentElement?.textContent).toBe(
-      'Flight 1, 27 Nov 2024, 1:02',
+      'Flight 1, 27 Nov 2024, 05:16:53 UTC, flown for 1:02',
     );
     expect(byId('inspector-flight-f1')?.parentElement?.textContent).toBe('Flight 2');
   });

@@ -138,9 +138,13 @@ describe('summaryView', () => {
     expect(summaryView(space('s-a', INSP_A, noVideo), t).nothingLeftOut).toBe(false);
   });
 
-  it('lists the flights with the date and duration the export has', () => {
+  it('lists the flights with the start, as a day and a UTC clock, and how long each flew', () => {
     const v = summaryView(space('s-a', INSP_A, summary), t);
-    expect(v.flights).toEqual(['Flight 1, 20 Nov 2026, 8:32', 'Flight 2', 'Flight 3, 20 Nov 2026']);
+    expect(v.flights).toEqual([
+      'Flight 1, 20 Nov 2026, 08:00:00 UTC, flown for 8:32',
+      'Flight 2',
+      'Flight 3, 20 Nov 2026, 09:30:00 UTC',
+    ]);
     const none = summaryView(space('s-a', INSP_A, { ...summary, flights: undefined }), t);
     expect(none.flights).toEqual([]);
   });

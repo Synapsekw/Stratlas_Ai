@@ -1,5 +1,6 @@
 import type { InspectorImportSummary, ProjectManifest, Space } from '@aio/schema';
-import { formatBytes, formatDate, formatDuration, type t as translate } from '@aio/ui';
+import { formatBytes, formatDuration, type t as translate } from '@aio/ui';
+import { captureTime } from '../issueCard/flightLine';
 import { standingCopies } from './videoAt';
 
 /*
@@ -137,12 +138,14 @@ const picturesOf = (s: InspectorImportSummary) =>
 const videosOf = (s: InspectorImportSummary) => (s.videos ? s.videos.main + s.videos.thermal : 0);
 
 function flightLine(f: NonNullable<InspectorImportSummary['flights']>[number], t: T): string {
-  const date = f.startedAt === undefined ? null : formatDate(f.startedAt);
+  // the start with its clock, and the duration said as one: "6:23" alone reads as a time of day
+  const date = f.startedAt === undefined ? null : captureTime(f.startedAt);
   const duration = f.durationS === undefined ? null : formatDuration(f.durationS * 1000);
   if (date !== null && duration !== null)
     return t('fly.summary.flight', { name: f.name, date, duration });
-  // the export has only one of the two, or neither: the line names what it has
-  return [f.name, date, duration].filter((x) => x !== null).join(', ');
+  if (duration !== null) return t('fly.summary.flightDuration', { name: f.name, duration });
+  // the export has the start only, or neither: the line names what it has
+  return [f.name, date].filter((x) => x !== null).join(', ');
 }
 
 function leftOutLines(s: InspectorImportSummary, t: T): string[] {

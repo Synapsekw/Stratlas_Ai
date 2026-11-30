@@ -203,7 +203,9 @@ export const enFlyability = {
   'fly.summary.where.videos': 'In the footage strip. A finding opens its video at its moment.',
   'fly.summary.description': 'Description',
   'fly.summary.flights': 'Flights',
-  'fly.summary.flight': '{name}, {date}, {duration}',
+  // {date} is the start as a day and a UTC clock; {duration} says how long it flew ("6:23")
+  'fly.summary.flight': '{name}, {date}, flown for {duration}',
+  'fly.summary.flightDuration': '{name}, flown for {duration}',
   'fly.summary.unrated_one':
     '{count} finding has no rating: the export gave none. Set its severity in Issues.',
   'fly.summary.unrated_other':
