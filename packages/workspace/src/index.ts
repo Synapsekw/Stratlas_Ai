@@ -118,7 +118,8 @@ export interface WorkspaceActions {
   closeProject(): void;
   /**
    * Replace the open project's manifest after an edit (import, alignment). Clock, selection and
-   * visibility stay; new layers saved as hidden start hidden.
+   * visibility stay; new layers saved as hidden start hidden, and a known layer the new manifest
+   * saves switched off (it was saved on) is hidden at once.
    */
   replaceManifest(manifest: ProjectManifest): void;
   /** Seek: the clock and the workspace's `nowMs` move at once. */
@@ -205,8 +206,13 @@ export function createWorkspace(): StoreApi<Workspace> {
     replaceManifest: (manifest) => {
       const { project, hidden, activeClip } = get();
       if (!project) return;
-      const known = new Set(project.manifest.layers.map((l) => l.id));
-      const added = manifest.layers.filter((l) => !known.has(l.id) && !l.visible);
+      const known = new Map(project.manifest.layers.map((l) => [l.id, l.visible]));
+      // new layers saved hidden, and known ones the new manifest saves switched off (a saved
+      // cleaned copy switches its original off): both start hidden. A layer whose saved state
+      // did not change keeps what the person chose in this session.
+      const added = manifest.layers.filter(
+        (l) => !l.visible && (!known.has(l.id) || known.get(l.id) === true),
+      );
       const clip = activeClip ? null : manifest.layers.find((l) => l.kind === 'video');
       set({
         project: { ...project, manifest },

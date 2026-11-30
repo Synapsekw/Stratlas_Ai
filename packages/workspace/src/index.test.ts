@@ -181,6 +181,28 @@ describe('replaceManifest', () => {
     expect(ws.getState().hidden).toEqual({ tank: true, new: true });
   });
 
+  it('hides a known layer the new manifest saves as switched off (a saved cleaned copy)', () => {
+    const ws = createWorkspace();
+    ws.getState().openProject({ id: 'hcl', root: 'R', manifest });
+    expect(ws.getState().isLayerVisible('f110')).toBe(true);
+    const off = {
+      ...manifest,
+      layers: manifest.layers.map((l) => (l.id === 'f110' ? { ...l, visible: false } : l)),
+    };
+    ws.getState().replaceManifest(off);
+    expect(ws.getState().isLayerVisible('f110')).toBe(false);
+    expect(ws.getState().hidden).toEqual({ tank: true, f110: true });
+  });
+
+  it('leaves a layer the person switched on alone while its saved state does not change', () => {
+    const ws = createWorkspace();
+    ws.getState().openProject({ id: 'hcl', root: 'R', manifest });
+    // saved hidden, switched on in this session: a reload that keeps it saved hidden keeps it on
+    ws.getState().setLayerVisible('tank', true);
+    ws.getState().replaceManifest({ ...manifest, name: 'Renamed' });
+    expect(ws.getState().isLayerVisible('tank')).toBe(true);
+  });
+
   it('makes the first imported clip active when none was', () => {
     const ws = createWorkspace();
     const noClips = { ...manifest, layers: manifest.layers.filter((l) => l.kind !== 'video') };
