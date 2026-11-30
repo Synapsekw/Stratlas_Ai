@@ -9,13 +9,6 @@
   "demos": {
     "Demo chamber": "f7127cefb"
   },
-  "covers": [
-    "apps/desktop/src/renderer/flyability/**",
-    "apps/desktop/src/renderer/spaces/**",
-    "apps/desktop/src/main/inspectorLane.ts",
-    "packages/project/src/builder/flyability/**",
-    "python/src/aio_pipelines/flyability/**"
-  ],
   "data": {
     "X": "A generated export folder of two rooms, `north-room` (with flight videos) and `south-room` (without), each one export. Write it with `pnpm demo:chamber --export <folder>` into a folder that does not hold them yet. It holds no client data.",
     "N": "A copy of the room `north-room` of X with every point cloud file (`.laz`, `.las`) taken out of the folders under its `maps` folder.",
@@ -38,6 +31,7 @@
           "expect": "Both read the same commit, and the app version is {{app}}. If they differ, stop: this page describes another build.",
           "needs": [],
           "after": [],
+          "covers": ["apps/desktop/src/renderer/screens/settings/About.tsx"],
           "proof": [
             {
               "type": "e2e",
@@ -63,6 +57,11 @@
             }
           ],
           "after": ["cs-setup-build"],
+          "covers": [
+            "apps/desktop/src/renderer/screens/settings/ProcessingTools.tsx",
+            "apps/desktop/src/main/builder.ts",
+            "apps/desktop/src/main/library.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -99,6 +98,10 @@
             }
           ],
           "after": ["cs-setup-build"],
+          "covers": [
+            "tools/demo/chamber-demo.mjs",
+            "apps/desktop/src/renderer/spaces/SpaceSegment.tsx"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -122,6 +125,13 @@
           "names": ["New project", "Confined space inspection", "Add first"],
           "needs": [],
           "after": ["cs-setup-pack"],
+          "covers": [
+            "apps/desktop/src/renderer/builder/NewProjectWizard.tsx",
+            "apps/desktop/src/renderer/builder/model.ts",
+            "apps/desktop/src/renderer/tools/toolSets.ts",
+            "apps/desktop/src/renderer/survey/measureCatalogue.ts",
+            "packages/project/src/builder/templates.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -141,6 +151,31 @@
       "id": "import",
       "phase": "import",
       "title": "Import an export",
+      "covers": [
+        "apps/desktop/src/renderer/flyability/InspectorPicker.tsx",
+        "apps/desktop/src/renderer/flyability/pickerModel.ts",
+        "apps/desktop/src/renderer/flyability/pickerStore.ts",
+        "apps/desktop/src/renderer/flyability/flyability.css",
+        "packages/project/src/builder/flyability/mission.ts",
+        "packages/project/src/builder/flyability/scan.ts",
+        "apps/desktop/src/main/builder.ts",
+        "packages/schema/src/inspectorImport.ts",
+        "python/src/aio_pipelines/flyability/**",
+        "python/src/aio_pipelines/spaces.py",
+        "apps/desktop/src/renderer/spaces/SpaceSegment.tsx",
+        "apps/desktop/src/renderer/spaces/activeSpace.ts",
+        "apps/desktop/src/renderer/spaces/spaceModel.ts",
+        "apps/desktop/src/renderer/spaces/switchGuard.ts",
+        "apps/desktop/src/renderer/spaces/spaceWork.ts",
+        "packages/project/src/builder/raw.ts",
+        "apps/desktop/src/main/inspectorLane.ts",
+        "apps/desktop/src/main/jobSpaces.ts",
+        "apps/desktop/src/renderer/builder/ImportPanel.tsx",
+        "apps/desktop/src/renderer/builder/state.ts",
+        "apps/desktop/src/renderer/flyability/queueWatch.ts",
+        "apps/desktop/src/renderer/flyability/followImport.ts",
+        "packages/schema/src/spaces.ts"
+      ],
       "steps": [
         {
           "id": "cs-import-pick",
@@ -158,6 +193,17 @@
             }
           ],
           "after": ["cs-setup-project"],
+          "covers": [
+            "apps/desktop/src/renderer/flyability/InspectorPicker.tsx",
+            "apps/desktop/src/renderer/flyability/pickerModel.ts",
+            "apps/desktop/src/renderer/flyability/pickerStore.ts",
+            "apps/desktop/src/renderer/flyability/flyability.css",
+            "packages/project/src/builder/flyability/mission.ts",
+            "packages/project/src/builder/flyability/scan.ts",
+            "apps/desktop/src/main/builder.ts",
+            "packages/schema/src/inspectorImport.ts",
+            "apps/desktop/src/renderer/shell/actions/projectActions.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -185,6 +231,16 @@
             }
           ],
           "after": ["cs-import-pick"],
+          "covers": [
+            "apps/desktop/src/renderer/flyability/InspectorPicker.tsx",
+            "apps/desktop/src/renderer/flyability/pickerModel.ts",
+            "apps/desktop/src/renderer/flyability/pickerStore.ts",
+            "apps/desktop/src/renderer/flyability/flyability.css",
+            "packages/project/src/builder/flyability/mission.ts",
+            "packages/project/src/builder/flyability/scan.ts",
+            "apps/desktop/src/main/builder.ts",
+            "packages/schema/src/inspectorImport.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -215,6 +271,13 @@
             }
           ],
           "after": ["cs-import-pick"],
+          "covers": [
+            "apps/desktop/src/renderer/flyability/InspectorPicker.tsx",
+            "apps/desktop/src/renderer/flyability/pickerModel.ts",
+            "apps/desktop/src/renderer/flyability/pickerStore.ts",
+            "apps/desktop/src/renderer/flyability/flyability.css",
+            "packages/schema/src/inspectorImport.ts"
+          ],
           "proof": [
             {
               "type": "unit",
@@ -379,6 +442,33 @@
             }
           ],
           "after": ["cs-edge-inside"],
+          "covers": [
+            "apps/desktop/src/renderer/flyability/InspectorPicker.tsx",
+            "apps/desktop/src/renderer/flyability/pickerModel.ts",
+            "apps/desktop/src/renderer/flyability/pickerStore.ts",
+            "apps/desktop/src/renderer/flyability/flyability.css",
+            "packages/project/src/builder/flyability/mission.ts",
+            "packages/project/src/builder/flyability/scan.ts",
+            "apps/desktop/src/main/builder.ts",
+            "packages/schema/src/inspectorImport.ts",
+            "python/src/aio_pipelines/flyability/**",
+            "python/src/aio_pipelines/spaces.py",
+            "apps/desktop/src/renderer/spaces/SpaceSegment.tsx",
+            "apps/desktop/src/renderer/spaces/activeSpace.ts",
+            "apps/desktop/src/renderer/spaces/spaceModel.ts",
+            "apps/desktop/src/renderer/spaces/switchGuard.ts",
+            "apps/desktop/src/renderer/spaces/spaceWork.ts",
+            "packages/project/src/builder/raw.ts",
+            "apps/desktop/src/main/inspectorLane.ts",
+            "apps/desktop/src/main/jobSpaces.ts",
+            "apps/desktop/src/renderer/builder/ImportPanel.tsx",
+            "apps/desktop/src/renderer/builder/state.ts",
+            "apps/desktop/src/renderer/flyability/queueWatch.ts",
+            "apps/desktop/src/renderer/flyability/followImport.ts",
+            "packages/schema/src/spaces.ts",
+            "apps/desktop/src/renderer/spaces/SpaceDialogs.tsx",
+            "apps/desktop/src/renderer/spaces/spaceActions.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -437,6 +527,32 @@
             }
           ],
           "after": ["cs-setup-pack"],
+          "covers": [
+            "apps/desktop/src/renderer/flyability/InspectorPicker.tsx",
+            "apps/desktop/src/renderer/flyability/pickerModel.ts",
+            "apps/desktop/src/renderer/flyability/pickerStore.ts",
+            "apps/desktop/src/renderer/flyability/flyability.css",
+            "packages/project/src/builder/flyability/mission.ts",
+            "packages/project/src/builder/flyability/scan.ts",
+            "apps/desktop/src/main/builder.ts",
+            "packages/schema/src/inspectorImport.ts",
+            "python/src/aio_pipelines/flyability/**",
+            "python/src/aio_pipelines/spaces.py",
+            "apps/desktop/src/renderer/spaces/SpaceSegment.tsx",
+            "apps/desktop/src/renderer/spaces/activeSpace.ts",
+            "apps/desktop/src/renderer/spaces/spaceModel.ts",
+            "apps/desktop/src/renderer/spaces/switchGuard.ts",
+            "apps/desktop/src/renderer/spaces/spaceWork.ts",
+            "packages/project/src/builder/raw.ts",
+            "apps/desktop/src/main/inspectorLane.ts",
+            "apps/desktop/src/main/jobSpaces.ts",
+            "apps/desktop/src/renderer/builder/ImportPanel.tsx",
+            "apps/desktop/src/renderer/builder/state.ts",
+            "apps/desktop/src/renderer/flyability/queueWatch.ts",
+            "apps/desktop/src/renderer/flyability/followImport.ts",
+            "packages/schema/src/spaces.ts",
+            "apps/desktop/src/main/library.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -519,6 +635,17 @@
       "id": "confirm",
       "phase": "confirm",
       "title": "Confirm what arrived",
+      "covers": [
+        "apps/desktop/src/renderer/flyability/ImportSummary.tsx",
+        "apps/desktop/src/renderer/flyability/importSummary.css",
+        "apps/desktop/src/renderer/flyability/summaryModel.ts",
+        "apps/desktop/src/renderer/flyability/summaryStore.ts",
+        "apps/desktop/src/renderer/flyability/summaryGo.ts",
+        "apps/desktop/src/renderer/spaces/SpaceSegment.tsx",
+        "packages/schema/src/inspectorImport.ts",
+        "apps/desktop/src/renderer/builder/ImportPanel.tsx",
+        "python/src/aio_pipelines/flyability/**"
+      ],
       "steps": [
         {
           "id": "cs-confirm-dialog",
@@ -565,6 +692,18 @@
             }
           ],
           "after": ["cs-confirm-dialog", "cs-import-will-arrive"],
+          "covers": [
+            "apps/desktop/src/renderer/flyability/ImportSummary.tsx",
+            "apps/desktop/src/renderer/flyability/importSummary.css",
+            "apps/desktop/src/renderer/flyability/summaryModel.ts",
+            "apps/desktop/src/renderer/flyability/summaryStore.ts",
+            "apps/desktop/src/renderer/flyability/summaryGo.ts",
+            "apps/desktop/src/renderer/spaces/SpaceSegment.tsx",
+            "packages/schema/src/inspectorImport.ts",
+            "apps/desktop/src/renderer/builder/ImportPanel.tsx",
+            "python/src/aio_pipelines/flyability/**",
+            "apps/desktop/src/renderer/flyability/pickerModel.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -591,6 +730,20 @@
             }
           ],
           "after": ["cs-confirm-dialog"],
+          "covers": [
+            "apps/desktop/src/renderer/flyability/ImportSummary.tsx",
+            "apps/desktop/src/renderer/flyability/importSummary.css",
+            "apps/desktop/src/renderer/flyability/summaryModel.ts",
+            "apps/desktop/src/renderer/flyability/summaryStore.ts",
+            "apps/desktop/src/renderer/flyability/summaryGo.ts",
+            "apps/desktop/src/renderer/spaces/SpaceSegment.tsx",
+            "packages/schema/src/inspectorImport.ts",
+            "apps/desktop/src/renderer/builder/ImportPanel.tsx",
+            "python/src/aio_pipelines/flyability/**",
+            "apps/desktop/src/renderer/workspace/video/videoScope.ts",
+            "apps/desktop/src/renderer/workspace/video/videoDockStore.ts",
+            "packages/ui/src/timeline/model.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -641,6 +794,15 @@
       "id": "view",
       "phase": "view",
       "title": "Look around a space",
+      "covers": [
+        "apps/desktop/src/renderer/spaces/SpaceSegment.tsx",
+        "apps/desktop/src/renderer/spaces/activeSpace.ts",
+        "apps/desktop/src/renderer/spaces/spaceModel.ts",
+        "apps/desktop/src/renderer/spaces/switchGuard.ts",
+        "apps/desktop/src/renderer/spaces/spaceWork.ts",
+        "apps/desktop/src/renderer/spaces/SpacesMount.tsx",
+        "packages/schema/src/spaces.ts"
+      ],
       "steps": [
         {
           "id": "cs-view-crumb",
@@ -655,6 +817,17 @@
             }
           ],
           "after": ["cs-view-demo"],
+          "covers": [
+            "apps/desktop/src/renderer/spaces/SpaceSegment.tsx",
+            "apps/desktop/src/renderer/spaces/activeSpace.ts",
+            "apps/desktop/src/renderer/spaces/spaceModel.ts",
+            "apps/desktop/src/renderer/spaces/switchGuard.ts",
+            "apps/desktop/src/renderer/spaces/spaceWork.ts",
+            "apps/desktop/src/renderer/spaces/SpacesMount.tsx",
+            "apps/desktop/src/renderer/spaces/splitMap.ts",
+            "packages/schema/src/spaces.ts",
+            "apps/desktop/src/renderer/tools/registry.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -687,6 +860,15 @@
             }
           ],
           "after": ["cs-view-demo"],
+          "covers": [
+            "apps/desktop/src/renderer/spaces/SpacesMount.tsx",
+            "apps/desktop/src/renderer/spaces/spaceModel.ts",
+            "packages/schema/src/spaces.ts",
+            "apps/desktop/src/renderer/workspace/SceneCursor.tsx",
+            "packages/engine/src/stage/environment.ts",
+            "python/src/aio_pipelines/flyability/**",
+            "python/src/aio_pipelines/spaces.py"
+          ],
           "proof": [
             {
               "type": "unit",
@@ -712,6 +894,14 @@
             }
           ],
           "after": ["cs-view-demo"],
+          "covers": [
+            "apps/desktop/src/renderer/flyability/FlightlineSection.tsx",
+            "apps/desktop/src/renderer/flyability/flightlineDisplay.ts",
+            "apps/desktop/src/renderer/flyability/flightlineModel.ts",
+            "apps/desktop/src/renderer/flyability/flightlineScene.ts",
+            "apps/desktop/src/renderer/spaces/SpacesMount.tsx",
+            "apps/desktop/src/renderer/workspace/workbench/panelData.ts"
+          ],
           "proof": [
             {
               "type": "unit",
@@ -751,6 +941,21 @@
             }
           ],
           "after": ["cs-work-tool-open"],
+          "covers": [
+            "apps/desktop/src/renderer/flyability/videoAt.ts",
+            "apps/desktop/src/renderer/flyability/videoLane.ts",
+            "apps/desktop/src/renderer/flyability/videoRetry.ts",
+            "apps/desktop/src/renderer/flyability/videoOpen.ts",
+            "apps/desktop/src/renderer/flyability/FindingVideoRow.tsx",
+            "apps/desktop/src/renderer/flyability/ImportSummary.tsx",
+            "apps/desktop/src/renderer/flyability/summaryModel.ts",
+            "apps/desktop/src/main/inspectorVideos.ts",
+            "python/src/aio_pipelines/flyability/video.py",
+            "apps/desktop/src/renderer/workspace/video/videoScope.ts",
+            "apps/desktop/src/renderer/workspace/video/videoDockStore.ts",
+            "packages/ui/src/timeline/model.ts",
+            "apps/desktop/src/renderer/flyability/summaryStore.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -783,6 +988,18 @@
             }
           ],
           "after": ["cs-view-demo"],
+          "covers": [
+            "apps/desktop/src/renderer/flyability/videoAt.ts",
+            "apps/desktop/src/renderer/flyability/videoLane.ts",
+            "apps/desktop/src/renderer/flyability/videoRetry.ts",
+            "apps/desktop/src/renderer/flyability/videoOpen.ts",
+            "apps/desktop/src/renderer/flyability/FindingVideoRow.tsx",
+            "apps/desktop/src/renderer/flyability/ImportSummary.tsx",
+            "apps/desktop/src/renderer/flyability/summaryModel.ts",
+            "apps/desktop/src/main/inspectorVideos.ts",
+            "python/src/aio_pipelines/flyability/video.py",
+            "apps/desktop/src/renderer/issueCard/IssueCard.tsx"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -806,6 +1023,20 @@
       "id": "work",
       "phase": "work",
       "title": "Work in a space",
+      "covers": [
+        "apps/desktop/src/renderer/issueCard/IssueCard.tsx",
+        "apps/desktop/src/renderer/issueCard/issueCard.css",
+        "apps/desktop/src/renderer/issueCard/model.ts",
+        "apps/desktop/src/renderer/issueCard/flightLine.ts",
+        "apps/desktop/src/renderer/issueCard/evidence.ts",
+        "apps/desktop/src/renderer/flyability/LocationCheckRow.tsx",
+        "apps/desktop/src/renderer/flyability/locationCheck.ts",
+        "apps/desktop/src/renderer/flyability/FindingVideoRow.tsx",
+        "apps/desktop/src/renderer/spaces/spaceModel.ts",
+        "packages/schema/src/spaces.ts",
+        "apps/desktop/src/renderer/spaces/SpacesMount.tsx",
+        "apps/desktop/src/renderer/spaces/activeSpace.ts"
+      ],
       "steps": [
         {
           "id": "cs-work-card",
@@ -852,6 +1083,13 @@
             }
           ],
           "after": ["cs-work-card"],
+          "covers": [
+            "apps/desktop/src/renderer/issueCard/IssueCard.tsx",
+            "apps/desktop/src/renderer/issueCard/evidence.ts",
+            "apps/desktop/src/renderer/issueCard/Lightbox.tsx",
+            "apps/desktop/src/renderer/issueCard/issueCard.css",
+            "python/src/aio_pipelines/flyability/findings.py"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -879,6 +1117,12 @@
             }
           ],
           "after": ["cs-work-card"],
+          "covers": [
+            "apps/desktop/src/renderer/flyability/locationCheck.ts",
+            "apps/desktop/src/renderer/flyability/LocationCheckRow.tsx",
+            "apps/desktop/src/renderer/issueCard/IssueCard.tsx",
+            "python/src/aio_pipelines/flyability/findings.py"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -910,6 +1154,12 @@
             }
           ],
           "after": ["cs-work-location-line"],
+          "covers": [
+            "apps/desktop/src/renderer/flyability/locationCheck.ts",
+            "apps/desktop/src/renderer/flyability/LocationCheckRow.tsx",
+            "apps/desktop/src/renderer/issueCard/IssueCard.tsx",
+            "python/src/aio_pipelines/flyability/findings.py"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -937,6 +1187,10 @@
             }
           ],
           "after": ["cs-work-card"],
+          "covers": [
+            "apps/desktop/src/renderer/workspace/SelectionCard.tsx",
+            "packages/schema/src/spaces.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -962,6 +1216,18 @@
             }
           ],
           "after": ["cs-work-tool-open"],
+          "covers": [
+            "apps/desktop/src/renderer/flyability/movePoint.ts",
+            "apps/desktop/src/renderer/flyability/MovePointMount.tsx",
+            "apps/desktop/src/renderer/flyability/IssueMenuMount.tsx",
+            "apps/desktop/src/renderer/flyability/issueMenuStore.ts",
+            "apps/desktop/src/renderer/shell/actions/findingActions.tsx",
+            "apps/desktop/src/renderer/flyability/locationCheck.ts",
+            "apps/desktop/src/renderer/flyability/pickerModel.ts",
+            "packages/project/src/import/keep.ts",
+            "python/src/aio_pipelines/flyability/**",
+            "python/src/aio_pipelines/spaces.py"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -989,6 +1255,12 @@
             }
           ],
           "after": ["cs-work-tool-open"],
+          "covers": [
+            "apps/desktop/src/renderer/survey/measureStore.ts",
+            "apps/desktop/src/renderer/survey/measureFrame.ts",
+            "apps/desktop/src/renderer/survey/measureScene.ts",
+            "packages/schema/src/spaces.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -1011,6 +1283,15 @@
             }
           ],
           "after": ["cs-work-measure"],
+          "covers": [
+            "apps/desktop/src/renderer/spaces/SpacesMount.tsx",
+            "apps/desktop/src/renderer/spaces/spaceModel.ts",
+            "apps/desktop/src/renderer/spaces/activeSpace.ts",
+            "apps/desktop/src/renderer/spaces/issueSpaces.ts",
+            "apps/desktop/src/renderer/screens/Issues.tsx",
+            "apps/desktop/src/renderer/survey/measureStore.ts",
+            "packages/schema/src/spaces.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -1043,6 +1324,14 @@
             }
           ],
           "after": ["cs-view-demo"],
+          "covers": [
+            "apps/desktop/src/renderer/inspect/ReviewQueue.tsx",
+            "apps/desktop/src/renderer/inspect/PhotoColumn.tsx",
+            "apps/desktop/src/renderer/inspect/actions.ts",
+            "apps/desktop/src/renderer/screens/Inspect.tsx",
+            "apps/desktop/src/renderer/spaces/activeSpace.ts",
+            "apps/desktop/src/renderer/spaces/spaceModel.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -1070,6 +1359,11 @@
             }
           ],
           "after": ["cs-work-measure"],
+          "covers": [
+            "apps/desktop/src/renderer/spaces/SpaceSegment.tsx",
+            "apps/desktop/src/renderer/spaces/switchGuard.ts",
+            "apps/desktop/src/renderer/spaces/spaceWork.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -1097,6 +1391,18 @@
             }
           ],
           "after": ["cs-work-tool-open"],
+          "covers": [
+            "apps/desktop/src/renderer/builder/outsideSpace.ts",
+            "apps/desktop/src/renderer/builder/state.ts",
+            "packages/project/src/builder/raw.ts",
+            "packages/schema/src/spaces.ts",
+            "apps/desktop/src/main/jobSpaces.ts",
+            "apps/desktop/src/renderer/spaces/outsideHeld.ts",
+            "apps/desktop/src/renderer/spaces/outsideFeed.ts",
+            "apps/desktop/src/renderer/spaces/SpaceSegment.tsx",
+            "apps/desktop/src/renderer/spaces/spaceModel.ts",
+            "apps/desktop/src/renderer/spaces/SpacesMount.tsx"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -1124,6 +1430,18 @@
             }
           ],
           "after": ["cs-work-add-other"],
+          "covers": [
+            "apps/desktop/src/renderer/builder/outsideSpace.ts",
+            "apps/desktop/src/renderer/builder/state.ts",
+            "packages/project/src/builder/raw.ts",
+            "packages/schema/src/spaces.ts",
+            "apps/desktop/src/main/jobSpaces.ts",
+            "apps/desktop/src/renderer/spaces/outsideHeld.ts",
+            "apps/desktop/src/renderer/spaces/outsideFeed.ts",
+            "apps/desktop/src/renderer/spaces/SpaceSegment.tsx",
+            "apps/desktop/src/renderer/spaces/spaceModel.ts",
+            "apps/desktop/src/renderer/spaces/SpacesMount.tsx"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -1151,6 +1469,15 @@
             }
           ],
           "after": ["cs-work-tool-open"],
+          "covers": [
+            "apps/desktop/src/renderer/spaces/SpaceSegment.tsx",
+            "apps/desktop/src/renderer/spaces/SpaceDialogs.tsx",
+            "apps/desktop/src/renderer/spaces/spaceActions.ts",
+            "apps/desktop/src/renderer/spaces/switchGuard.ts",
+            "apps/desktop/src/renderer/spaces/spaceWork.ts",
+            "apps/desktop/src/main/builder.ts",
+            "packages/schema/src/spaces.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -1177,6 +1504,17 @@
             }
           ],
           "after": ["cs-import-clash"],
+          "covers": [
+            "apps/desktop/src/renderer/spaces/SpaceSegment.tsx",
+            "apps/desktop/src/renderer/spaces/SpaceDialogs.tsx",
+            "apps/desktop/src/renderer/spaces/spaceActions.ts",
+            "apps/desktop/src/renderer/spaces/switchGuard.ts",
+            "apps/desktop/src/renderer/spaces/spaceWork.ts",
+            "packages/project/src/builder/removePlan.ts",
+            "packages/project/src/builder/remove.ts",
+            "apps/desktop/src/main/removal.ts",
+            "apps/desktop/src/renderer/shell/removalModel.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -1212,6 +1550,17 @@
             }
           ],
           "after": ["cs-work-measure"],
+          "covers": [
+            "apps/desktop/src/renderer/spaces/SpaceSegment.tsx",
+            "apps/desktop/src/renderer/spaces/SpaceDialogs.tsx",
+            "apps/desktop/src/renderer/spaces/spaceActions.ts",
+            "apps/desktop/src/renderer/spaces/switchGuard.ts",
+            "apps/desktop/src/renderer/spaces/spaceWork.ts",
+            "packages/project/src/builder/removePlan.ts",
+            "apps/desktop/src/main/removal.ts",
+            "apps/desktop/src/main/builder.ts",
+            "apps/desktop/src/main/inspectorVideos.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -1236,6 +1585,11 @@
       "id": "tools",
       "phase": "tools",
       "title": "Tools in a frame of its own",
+      "covers": [
+        "apps/desktop/src/renderer/tools/localFrame.ts",
+        "packages/schema/src/spaces.ts",
+        "apps/desktop/src/renderer/shell/actions/kindActions.tsx"
+      ],
       "steps": [
         {
           "id": "cs-tools-greyed",
@@ -1250,6 +1604,17 @@
             }
           ],
           "after": ["cs-view-demo"],
+          "covers": [
+            "apps/desktop/src/renderer/tools/localFrame.ts",
+            "packages/schema/src/spaces.ts",
+            "apps/desktop/src/renderer/tools/registry.ts",
+            "apps/desktop/src/renderer/survey/Cleanup.tsx",
+            "apps/desktop/src/renderer/survey/Qa.tsx",
+            "apps/desktop/src/renderer/survey/qaStore.ts",
+            "apps/desktop/src/renderer/survey/surfaceStates.ts",
+            "apps/desktop/src/renderer/change/producers/cloud.ts",
+            "packages/change/src/ChangePanel.tsx"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -1277,6 +1642,12 @@
             }
           ],
           "after": ["cs-view-demo"],
+          "covers": [
+            "apps/desktop/src/renderer/tools/localFrame.ts",
+            "packages/schema/src/spaces.ts",
+            "apps/desktop/src/renderer/shell/actions/kindActions.tsx",
+            "packages/ui/src/actions/ContextMenu.tsx"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -1299,6 +1670,12 @@
             }
           ],
           "after": ["cs-view-demo"],
+          "covers": [
+            "apps/desktop/src/renderer/tools/localFrame.ts",
+            "packages/schema/src/spaces.ts",
+            "apps/desktop/src/renderer/shell/actions/kindActions.tsx",
+            "packages/ui/src/actions/ContextMenu.tsx"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -1324,6 +1701,14 @@
             }
           ],
           "after": ["cs-tools-drop"],
+          "covers": [
+            "apps/desktop/src/renderer/pointcloud/CleanupPanel.tsx",
+            "apps/desktop/src/renderer/pointcloud/cleanupScene.ts",
+            "apps/desktop/src/main/pointcloudCleanup.ts",
+            "python/src/aio_pipelines/survey/cleanup.py",
+            "python/src/aio_pipelines/spaces.py",
+            "apps/desktop/src/renderer/shell/actions/kindActions.tsx"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -1350,6 +1735,10 @@
             }
           ],
           "after": ["cs-view-demo"],
+          "covers": [
+            "apps/desktop/src/renderer/globe/GlobeScreen.tsx",
+            "packages/schema/src/spaces.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -1369,6 +1758,18 @@
       "id": "report",
       "phase": "report",
       "title": "Report and export",
+      "covers": [
+        "apps/desktop/src/renderer/exports/exportModel.ts",
+        "apps/desktop/src/renderer/exports/useReportScopes.ts",
+        "apps/desktop/src/renderer/exports/ExportMenu.tsx",
+        "apps/desktop/src/renderer/screens/Reports.tsx",
+        "apps/desktop/src/renderer/reportPage/layout.ts",
+        "packages/project/src/export/report.ts",
+        "packages/project/src/export/facts.ts",
+        "apps/desktop/src/renderer/reportPage/main.ts",
+        "apps/desktop/src/renderer/reportPage/report.css",
+        "apps/desktop/src/renderer/issueCard/flightLine.ts"
+      ],
       "steps": [
         {
           "id": "cs-report-scope",
@@ -1383,6 +1784,14 @@
             }
           ],
           "after": ["cs-view-demo"],
+          "covers": [
+            "apps/desktop/src/renderer/exports/exportModel.ts",
+            "apps/desktop/src/renderer/exports/useReportScopes.ts",
+            "apps/desktop/src/renderer/exports/ExportMenu.tsx",
+            "apps/desktop/src/renderer/screens/Reports.tsx",
+            "apps/desktop/src/renderer/reportPage/layout.ts",
+            "packages/project/src/export/report.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -1410,6 +1819,15 @@
             }
           ],
           "after": ["cs-report-scope"],
+          "covers": [
+            "packages/project/src/export/report.ts",
+            "packages/project/src/export/facts.ts",
+            "apps/desktop/src/renderer/reportPage/layout.ts",
+            "apps/desktop/src/renderer/reportPage/main.ts",
+            "apps/desktop/src/renderer/reportPage/report.css",
+            "apps/desktop/src/renderer/issueCard/flightLine.ts",
+            "packages/schema/src/spaces.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -1445,6 +1863,12 @@
             }
           ],
           "after": ["cs-report-register"],
+          "covers": [
+            "apps/desktop/src/renderer/reportPage/cloudView.ts",
+            "apps/desktop/src/renderer/reportPage/snapshots.ts",
+            "apps/desktop/src/renderer/reportPage/layout.ts",
+            "apps/desktop/src/renderer/reportPage/main.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -1470,6 +1894,11 @@
             }
           ],
           "after": ["cs-view-demo"],
+          "covers": [
+            "packages/project/src/export/house.ts",
+            "apps/desktop/src/renderer/reportPage/house/**",
+            "apps/desktop/src/renderer/screens/Reports.tsx"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -1497,6 +1926,12 @@
             }
           ],
           "after": ["cs-work-tool-open"],
+          "covers": [
+            "apps/desktop/src/renderer/exports/exportModel.ts",
+            "apps/desktop/src/renderer/exports/useReportScopes.ts",
+            "apps/desktop/src/renderer/exports/ExportMenu.tsx",
+            "apps/desktop/src/renderer/screens/Reports.tsx"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -1526,6 +1961,13 @@
             }
           ],
           "after": ["cs-work-measure"],
+          "covers": [
+            "apps/desktop/src/renderer/survey/ExportDialog.tsx",
+            "apps/desktop/src/renderer/survey/exportHelpers.ts",
+            "packages/project/src/export/surveyCsv.ts",
+            "python/src/aio_pipelines/survey/export.py",
+            "python/src/aio_pipelines/export/frame.py"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -1552,6 +1994,10 @@
             }
           ],
           "after": ["cs-report-csv"],
+          "covers": [
+            "apps/desktop/src/renderer/survey/ExportDialog.tsx",
+            "apps/desktop/src/renderer/survey/exportHelpers.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -1574,6 +2020,14 @@
             }
           ],
           "after": ["cs-work-card"],
+          "covers": [
+            "apps/desktop/src/renderer/exports/exportModel.ts",
+            "apps/desktop/src/renderer/exports/ExportMenu.tsx",
+            "packages/project/src/export/csv.ts",
+            "packages/project/src/export/report.ts",
+            "packages/project/src/export/geojson.ts",
+            "packages/project/src/export/facts.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -1608,6 +2062,16 @@
           "expect": "The picker reads {{fly.picker.noneFound}} and {{fly.picker.noneHint}} Nothing is imported.",
           "needs": [],
           "after": ["cs-setup-project"],
+          "covers": [
+            "apps/desktop/src/renderer/flyability/InspectorPicker.tsx",
+            "apps/desktop/src/renderer/flyability/pickerModel.ts",
+            "apps/desktop/src/renderer/flyability/pickerStore.ts",
+            "apps/desktop/src/renderer/flyability/flyability.css",
+            "packages/project/src/builder/flyability/mission.ts",
+            "packages/project/src/builder/flyability/scan.ts",
+            "apps/desktop/src/main/builder.ts",
+            "packages/schema/src/inspectorImport.ts"
+          ],
           "proof": [
             {
               "type": "unit",
@@ -1637,6 +2101,24 @@
             }
           ],
           "after": ["cs-setup-project"],
+          "covers": [
+            "apps/desktop/src/renderer/flyability/InspectorPicker.tsx",
+            "apps/desktop/src/renderer/flyability/pickerModel.ts",
+            "apps/desktop/src/renderer/flyability/pickerStore.ts",
+            "apps/desktop/src/renderer/flyability/flyability.css",
+            "packages/project/src/builder/flyability/mission.ts",
+            "packages/project/src/builder/flyability/scan.ts",
+            "apps/desktop/src/main/builder.ts",
+            "packages/schema/src/inspectorImport.ts",
+            "apps/desktop/src/renderer/flyability/ImportSummary.tsx",
+            "apps/desktop/src/renderer/flyability/importSummary.css",
+            "apps/desktop/src/renderer/flyability/summaryModel.ts",
+            "apps/desktop/src/renderer/flyability/summaryStore.ts",
+            "apps/desktop/src/renderer/flyability/summaryGo.ts",
+            "python/src/aio_pipelines/flyability/**",
+            "python/src/aio_pipelines/spaces.py",
+            "apps/desktop/src/renderer/flyability/locationCheck.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -1670,6 +2152,20 @@
             }
           ],
           "after": ["cs-setup-project"],
+          "covers": [
+            "apps/desktop/src/renderer/flyability/restartNotice.tsx",
+            "apps/desktop/src/main/inspectorLane.ts",
+            "apps/desktop/src/main/inspectorLaneMemo.ts",
+            "apps/desktop/src/main/inspectorVideos.ts",
+            "packages/schema/src/inspectorImport.ts",
+            "apps/desktop/src/renderer/flyability/ImportSummary.tsx",
+            "apps/desktop/src/renderer/flyability/importSummary.css",
+            "apps/desktop/src/renderer/flyability/summaryModel.ts",
+            "apps/desktop/src/renderer/flyability/summaryStore.ts",
+            "apps/desktop/src/renderer/flyability/summaryGo.ts",
+            "apps/desktop/src/renderer/builder/ImportPanel.tsx",
+            "apps/desktop/src/renderer/flyability/queueWatch.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -1722,6 +2218,15 @@
             }
           ],
           "after": ["cs-edge-resume"],
+          "covers": [
+            "apps/desktop/src/renderer/flyability/restartNotice.tsx",
+            "apps/desktop/src/main/inspectorLane.ts",
+            "apps/desktop/src/main/inspectorLaneMemo.ts",
+            "apps/desktop/src/main/inspectorVideos.ts",
+            "packages/schema/src/inspectorImport.ts",
+            "apps/desktop/src/renderer/flyability/pickerStore.ts",
+            "packages/project/src/builder/raw.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -1766,6 +2271,13 @@
             }
           ],
           "after": ["cs-edge-resume"],
+          "covers": [
+            "apps/desktop/src/main/inspectorLane.ts",
+            "apps/desktop/src/renderer/flyability/followImport.ts",
+            "apps/desktop/src/renderer/flyability/queueWatch.ts",
+            "apps/desktop/src/renderer/builder/ImportPanel.tsx",
+            "packages/project/src/builder/raw.ts"
+          ],
           "proof": [
             {
               "type": "unit",
@@ -1800,6 +2312,21 @@
             }
           ],
           "after": ["cs-import-second"],
+          "covers": [
+            "apps/desktop/src/renderer/flyability/InspectorPicker.tsx",
+            "apps/desktop/src/renderer/flyability/pickerModel.ts",
+            "apps/desktop/src/renderer/flyability/pickerStore.ts",
+            "apps/desktop/src/renderer/flyability/flyability.css",
+            "apps/desktop/src/renderer/flyability/ImportSummary.tsx",
+            "apps/desktop/src/renderer/flyability/importSummary.css",
+            "apps/desktop/src/renderer/flyability/summaryModel.ts",
+            "apps/desktop/src/renderer/flyability/summaryStore.ts",
+            "apps/desktop/src/renderer/flyability/summaryGo.ts",
+            "python/src/aio_pipelines/flyability/**",
+            "python/src/aio_pipelines/spaces.py",
+            "packages/project/src/builder/raw.ts",
+            "packages/project/src/import/keep.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -1829,6 +2356,13 @@
             }
           ],
           "after": ["cs-setup-project"],
+          "covers": [
+            "apps/desktop/src/main/inspectorLane.ts",
+            "packages/project/src/builder/flyability/emptySpaces.ts",
+            "apps/desktop/src/renderer/builder/ImportPanel.tsx",
+            "apps/desktop/src/renderer/flyability/queueWatch.ts",
+            "apps/desktop/src/renderer/spaces/SpaceSegment.tsx"
+          ],
           "proof": [
             {
               "type": "unit",
@@ -1859,6 +2393,17 @@
             }
           ],
           "after": ["cs-view-videos"],
+          "covers": [
+            "apps/desktop/src/renderer/flyability/videoAt.ts",
+            "apps/desktop/src/renderer/flyability/videoLane.ts",
+            "apps/desktop/src/renderer/flyability/videoRetry.ts",
+            "apps/desktop/src/renderer/flyability/videoOpen.ts",
+            "apps/desktop/src/renderer/flyability/FindingVideoRow.tsx",
+            "apps/desktop/src/renderer/flyability/ImportSummary.tsx",
+            "apps/desktop/src/renderer/flyability/summaryModel.ts",
+            "apps/desktop/src/main/inspectorVideos.ts",
+            "python/src/aio_pipelines/flyability/video.py"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -1889,6 +2434,17 @@
             }
           ],
           "after": ["cs-setup-project"],
+          "covers": [
+            "apps/desktop/src/renderer/flyability/videoAt.ts",
+            "apps/desktop/src/renderer/flyability/videoLane.ts",
+            "apps/desktop/src/renderer/flyability/videoRetry.ts",
+            "apps/desktop/src/renderer/flyability/videoOpen.ts",
+            "apps/desktop/src/renderer/flyability/FindingVideoRow.tsx",
+            "apps/desktop/src/renderer/flyability/ImportSummary.tsx",
+            "apps/desktop/src/renderer/flyability/summaryModel.ts",
+            "apps/desktop/src/main/inspectorVideos.ts",
+            "python/src/aio_pipelines/flyability/video.py"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -1919,6 +2475,13 @@
             }
           ],
           "after": ["cs-edge-videos-wait"],
+          "covers": [
+            "apps/desktop/src/main/inspectorVideos.ts",
+            "apps/desktop/src/renderer/flyability/videoRetry.ts",
+            "apps/desktop/src/renderer/flyability/videoLane.ts",
+            "apps/desktop/src/renderer/flyability/ImportSummary.tsx",
+            "apps/desktop/src/renderer/flyability/summaryModel.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -1953,6 +2516,12 @@
             }
           ],
           "after": ["cs-setup-project"],
+          "covers": [
+            "apps/desktop/src/renderer/flyability/FindingVideoRow.tsx",
+            "apps/desktop/src/renderer/flyability/videoAt.ts",
+            "apps/desktop/src/renderer/flyability/videoOpen.ts",
+            "python/src/aio_pipelines/flyability/video.py"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -1978,6 +2547,18 @@
             }
           ],
           "after": ["cs-view-videos"],
+          "covers": [
+            "apps/desktop/src/renderer/flyability/videoAt.ts",
+            "apps/desktop/src/renderer/flyability/videoLane.ts",
+            "apps/desktop/src/renderer/flyability/videoRetry.ts",
+            "apps/desktop/src/renderer/flyability/videoOpen.ts",
+            "apps/desktop/src/renderer/flyability/FindingVideoRow.tsx",
+            "apps/desktop/src/renderer/flyability/ImportSummary.tsx",
+            "apps/desktop/src/renderer/flyability/summaryModel.ts",
+            "apps/desktop/src/main/inspectorVideos.ts",
+            "python/src/aio_pipelines/flyability/video.py",
+            "python/src/aio_pipelines/flyability/pipeline.py"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -2008,6 +2589,10 @@
             }
           ],
           "after": ["cs-tools-clean-up"],
+          "covers": [
+            "apps/desktop/src/main/pointcloudCleanup.ts",
+            "apps/desktop/src/renderer/pointcloud/CleanupPanel.tsx"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -2032,6 +2617,7 @@
             }
           ],
           "after": ["cs-setup-pack"],
+          "covers": ["apps/desktop/src/main/builder.ts", "apps/desktop/src/main/library.ts"],
           "proof": [
             {
               "type": "e2e",
@@ -2058,6 +2644,10 @@
             }
           ],
           "after": ["cs-edge-drop-projects"],
+          "covers": [
+            "packages/project/src/builder/raw.ts",
+            "apps/desktop/src/renderer/builder/state.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -2084,6 +2674,11 @@
             }
           ],
           "after": ["cs-setup-pack"],
+          "covers": [
+            "apps/desktop/src/renderer/flyability/ImportSummary.tsx",
+            "apps/desktop/src/renderer/flyability/summaryModel.ts",
+            "apps/desktop/src/renderer/flyability/summaryStore.ts"
+          ],
           "proof": [
             {
               "type": "unit",
@@ -2120,6 +2715,33 @@
             }
           ],
           "after": ["cs-setup-pack"],
+          "covers": [
+            "apps/desktop/src/renderer/flyability/InspectorPicker.tsx",
+            "apps/desktop/src/renderer/flyability/pickerModel.ts",
+            "apps/desktop/src/renderer/flyability/pickerStore.ts",
+            "apps/desktop/src/renderer/flyability/flyability.css",
+            "packages/project/src/builder/flyability/mission.ts",
+            "packages/project/src/builder/flyability/scan.ts",
+            "apps/desktop/src/main/builder.ts",
+            "packages/schema/src/inspectorImport.ts",
+            "python/src/aio_pipelines/flyability/**",
+            "python/src/aio_pipelines/spaces.py",
+            "apps/desktop/src/renderer/spaces/SpaceSegment.tsx",
+            "apps/desktop/src/renderer/spaces/activeSpace.ts",
+            "apps/desktop/src/renderer/spaces/spaceModel.ts",
+            "apps/desktop/src/renderer/spaces/switchGuard.ts",
+            "apps/desktop/src/renderer/spaces/spaceWork.ts",
+            "packages/project/src/builder/raw.ts",
+            "apps/desktop/src/main/inspectorLane.ts",
+            "apps/desktop/src/main/jobSpaces.ts",
+            "apps/desktop/src/renderer/builder/ImportPanel.tsx",
+            "apps/desktop/src/renderer/builder/state.ts",
+            "apps/desktop/src/renderer/flyability/queueWatch.ts",
+            "apps/desktop/src/renderer/flyability/followImport.ts",
+            "packages/schema/src/spaces.ts",
+            "apps/desktop/src/main/library.ts",
+            "apps/desktop/src/main/inspectorVideos.ts"
+          ],
           "proof": [
             {
               "type": "run",
@@ -2147,6 +2769,17 @@
             }
           ],
           "after": ["cs-real-import"],
+          "covers": [
+            "apps/desktop/src/renderer/flyability/ImportSummary.tsx",
+            "apps/desktop/src/renderer/flyability/importSummary.css",
+            "apps/desktop/src/renderer/flyability/summaryModel.ts",
+            "apps/desktop/src/renderer/flyability/summaryStore.ts",
+            "apps/desktop/src/renderer/flyability/summaryGo.ts",
+            "apps/desktop/src/renderer/spaces/SpaceSegment.tsx",
+            "packages/schema/src/inspectorImport.ts",
+            "apps/desktop/src/renderer/builder/ImportPanel.tsx",
+            "python/src/aio_pipelines/flyability/**"
+          ],
           "proof": [
             {
               "type": "run",
@@ -2174,6 +2807,15 @@
             }
           ],
           "after": ["cs-real-import"],
+          "covers": [
+            "apps/desktop/src/renderer/flyability/locationCheck.ts",
+            "apps/desktop/src/renderer/flyability/LocationCheckRow.tsx",
+            "apps/desktop/src/renderer/issueCard/IssueCard.tsx",
+            "python/src/aio_pipelines/flyability/findings.py",
+            "python/src/aio_pipelines/flyability/frames.py",
+            "apps/desktop/src/renderer/spaces/SpacesMount.tsx",
+            "packages/engine/src/stage/environment.ts"
+          ],
           "proof": [
             {
               "type": "run",
@@ -2201,6 +2843,20 @@
             }
           ],
           "after": ["cs-real-import"],
+          "covers": [
+            "apps/desktop/src/renderer/flyability/videoAt.ts",
+            "apps/desktop/src/renderer/flyability/videoLane.ts",
+            "apps/desktop/src/renderer/flyability/videoRetry.ts",
+            "apps/desktop/src/renderer/flyability/videoOpen.ts",
+            "apps/desktop/src/renderer/flyability/FindingVideoRow.tsx",
+            "apps/desktop/src/renderer/flyability/ImportSummary.tsx",
+            "apps/desktop/src/renderer/flyability/summaryModel.ts",
+            "apps/desktop/src/main/inspectorVideos.ts",
+            "python/src/aio_pipelines/flyability/video.py",
+            "apps/desktop/src/renderer/workspace/video/videoScope.ts",
+            "apps/desktop/src/renderer/workspace/video/videoDockStore.ts",
+            "packages/ui/src/timeline/model.ts"
+          ],
           "proof": [
             {
               "type": "run",
@@ -2227,6 +2883,23 @@
             }
           ],
           "after": ["cs-real-import"],
+          "covers": [
+            "apps/desktop/src/renderer/exports/exportModel.ts",
+            "apps/desktop/src/renderer/exports/useReportScopes.ts",
+            "apps/desktop/src/renderer/exports/ExportMenu.tsx",
+            "apps/desktop/src/renderer/screens/Reports.tsx",
+            "apps/desktop/src/renderer/reportPage/layout.ts",
+            "packages/project/src/export/report.ts",
+            "packages/project/src/export/facts.ts",
+            "apps/desktop/src/renderer/reportPage/main.ts",
+            "apps/desktop/src/renderer/reportPage/report.css",
+            "apps/desktop/src/renderer/issueCard/flightLine.ts",
+            "apps/desktop/src/renderer/reportPage/cloudView.ts",
+            "apps/desktop/src/renderer/reportPage/snapshots.ts",
+            "packages/project/src/export/house.ts",
+            "apps/desktop/src/renderer/reportPage/house/**",
+            "packages/project/src/export/csv.ts"
+          ],
           "proof": [
             {
               "type": "run",
@@ -2253,6 +2926,30 @@
             }
           ],
           "after": ["cs-real-import"],
+          "covers": [
+            "apps/desktop/src/renderer/flyability/InspectorPicker.tsx",
+            "apps/desktop/src/renderer/flyability/pickerModel.ts",
+            "apps/desktop/src/renderer/flyability/pickerStore.ts",
+            "apps/desktop/src/renderer/flyability/flyability.css",
+            "apps/desktop/src/renderer/flyability/ImportSummary.tsx",
+            "apps/desktop/src/renderer/flyability/importSummary.css",
+            "apps/desktop/src/renderer/flyability/summaryModel.ts",
+            "apps/desktop/src/renderer/flyability/summaryStore.ts",
+            "apps/desktop/src/renderer/flyability/summaryGo.ts",
+            "apps/desktop/src/renderer/flyability/videoAt.ts",
+            "apps/desktop/src/renderer/flyability/videoLane.ts",
+            "apps/desktop/src/renderer/flyability/videoRetry.ts",
+            "apps/desktop/src/renderer/flyability/videoOpen.ts",
+            "apps/desktop/src/renderer/flyability/FindingVideoRow.tsx",
+            "apps/desktop/src/main/inspectorVideos.ts",
+            "python/src/aio_pipelines/flyability/video.py",
+            "apps/desktop/src/renderer/reportPage/cloudView.ts",
+            "apps/desktop/src/renderer/reportPage/snapshots.ts",
+            "apps/desktop/src/renderer/reportPage/layout.ts",
+            "apps/desktop/src/renderer/reportPage/main.ts",
+            "apps/desktop/src/renderer/spaces/SpaceSegment.tsx",
+            "apps/desktop/src/renderer/flyability/followImport.ts"
+          ],
           "proof": [
             {
               "type": "run",

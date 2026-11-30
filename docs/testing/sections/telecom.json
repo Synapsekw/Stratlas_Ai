@@ -6,22 +6,14 @@
   "order": 2,
   "state": "approved",
   "plan": "docs/plans/2026-11-22-telecom-finalize.md",
-  "covers": [
-    "apps/desktop/src/renderer/telecom/**",
-    "apps/desktop/src/renderer/rf/**",
-    "apps/desktop/src/renderer/workspace/workbench/project/**",
-    "apps/desktop/src/renderer/workspace/workbench/benches/RfBench*",
-    "packages/rf/**",
-    "python/src/aio_pipelines/telecom/**",
-    "python/src/aio_pipelines/rf/**",
-    "tools/demo/tower-demo.mjs"
-  ],
   "data": {
     "F": "Your own tower project, with antenna values known from an as-built record or a climb.",
     "G": "A GIS program on your PC that opens a GeoTIFF.",
     "P": "An AI provider with a vision model, set up in Settings, and photo consent given in the project."
   },
-  "demos": { "Demo tower": "a2a59e64a" },
+  "demos": {
+    "Demo tower": "a2a59e64a"
+  },
   "groups": [
     {
       "id": "setup",
@@ -37,13 +29,21 @@
           "expect": "Both read the same commit, and the app version is {{app}}.",
           "needs": [],
           "after": [],
+          "covers": [
+            "apps/desktop/src/renderer/screens/settings/About.tsx",
+            "apps/desktop/src/renderer/screens/Projects.tsx",
+            "apps/desktop/package.json"
+          ],
           "proof": [
             {
               "type": "e2e",
               "spec": "platform.spec.ts",
               "test": "about lists the version, folders and licences, and refuses an unsigned installer"
             },
-            { "type": "eye", "why": "Only the tester sees the app in front of him." }
+            {
+              "type": "eye",
+              "why": "Only the tester sees the app in front of him."
+            }
           ]
         },
         {
@@ -53,15 +53,29 @@
           "where": "{{nav.settings}} > {{settings.page.tools}}",
           "do": "Read {{tools.version}}. If it is lower than {{pack}}, click {{tools.choose}} and pick the processing tools archive of this build. The development app runs the tools of the checkout; if it shows an older number, run `uv sync --frozen` in `python/` and start it again.",
           "expect": "{{tools.version}} reads {{pack}}. Antenna detection, Flag antenna and Coverage of this list need it.",
-          "needs": [{ "pack": "current" }],
+          "needs": [
+            {
+              "pack": "current"
+            }
+          ],
           "after": ["tel-setup-build"],
+          "covers": [
+            "apps/desktop/src/renderer/screens/settings/ProcessingTools.tsx",
+            "apps/desktop/src/main/jobs/packInstall.ts",
+            "python/pyproject.toml",
+            "apps/desktop/src/main/telecomPack.ts",
+            "apps/desktop/src/main/rfPack.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
               "spec": "processing-tools.spec.ts",
               "test": "the start notice leads to Settings, where a pack file installs and processing follows"
             },
-            { "type": "eye", "why": "Only the tester sees which tools his own app has." }
+            {
+              "type": "eye",
+              "why": "Only the tester sees which tools his own app has."
+            }
           ]
         },
         {
@@ -72,8 +86,21 @@
           "do": "Look for the card **Demo tower**. If it is missing, build it with `pnpm demo:build` (or alone with `pnpm demo:tower`) and start the app with `QUADRION_DEMO` set to the built demo folder.",
           "expect": "The card is there and the project opens: a 40 m lattice tower as a point cloud with 10 photos and one survey date, and no antennas yet.",
           "names": ["Demo tower"],
-          "needs": [{ "demo": "Demo tower" }],
+          "needs": [
+            {
+              "demo": "Demo tower"
+            }
+          ],
           "after": ["tel-setup-build"],
+          "covers": [
+            "tools/demo/tower-demo.mjs",
+            "tools/demo/tower-truth.json",
+            "tools/demo/build-demo.mjs",
+            "python/tests/antenna_synth.py",
+            "apps/desktop/src/main/demo.ts",
+            "apps/desktop/src/renderer/survey/surfacesWatch.ts",
+            "python/src/aio_pipelines/survey/prepare.py"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -108,6 +135,22 @@
           "names": ["New project", "Telecom towers"],
           "needs": [],
           "after": ["tel-setup-build"],
+          "covers": [
+            "apps/desktop/src/renderer/builder/model.ts",
+            "apps/desktop/src/renderer/builder/NewProjectWizard.tsx",
+            "packages/ui/src/icons/paths.tsx",
+            "packages/schema/src/builder.ts",
+            "apps/desktop/src/renderer/tools/toolSets.ts",
+            "apps/desktop/src/renderer/tools/useToolSets.ts",
+            "apps/desktop/src/renderer/survey/measureCatalogue.ts",
+            "apps/desktop/src/renderer/workspace/workbench/benches/MeasureBench.tsx",
+            "apps/desktop/src/renderer/workspace/workbench/project/projectGroups.ts",
+            "apps/desktop/src/renderer/workspace/workbench/project/groupRegistry.ts",
+            "apps/desktop/src/renderer/workspace/workbench/project/ProjectList.tsx",
+            "apps/desktop/src/renderer/telecom/AntennasGroup.tsx",
+            "apps/desktop/src/renderer/workspace/workbench/project/groups/SectorsGroup.tsx",
+            "apps/desktop/src/renderer/workspace/workbench/project/groups/CoveragePlanGroup.tsx"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -129,8 +172,32 @@
           "do": "The list reads {{telecom.antennas.empty.none.title}} with a {{telecom.antennas.detect}} button. Click it.",
           "expect": "The job runs as {{jobs.telecom.antennas}} with a spinner in the top bar of the view, and the list fills with 8 units. The same button is still under {{wb.panel.tools}} > {{wb.sec.measure}} > {{measureCat.family.telecom}}. The job takes about 3 seconds here, so the figure stays at 0 % until the list fills.",
           "names": ["Demo tower"],
-          "needs": [{ "demo": "Demo tower" }, { "pack": "current" }],
+          "needs": [
+            {
+              "demo": "Demo tower"
+            },
+            {
+              "pack": "current"
+            }
+          ],
           "after": ["tel-setup-pack", "tel-setup-demo"],
+          "covers": [
+            "apps/desktop/src/renderer/telecom/AntennasGroup.tsx",
+            "apps/desktop/src/renderer/telecom/AntennaInventory.tsx",
+            "apps/desktop/src/renderer/telecom/AntennaRow.tsx",
+            "apps/desktop/src/renderer/telecom/AntennaRunner.tsx",
+            "apps/desktop/src/renderer/telecom/AntennaTowerHint.tsx",
+            "apps/desktop/src/renderer/telecom/antennaStore.ts",
+            "apps/desktop/src/renderer/telecom/antennaClouds.ts",
+            "apps/desktop/src/renderer/telecom/detectReason.ts",
+            "apps/desktop/src/renderer/telecom/antennaScene.ts",
+            "apps/desktop/src/renderer/survey/DetectAntennas.tsx",
+            "apps/desktop/src/renderer/survey/TelecomTools.tsx",
+            "apps/desktop/src/main/telecom.ts",
+            "apps/desktop/src/main/telecomPack.ts",
+            "packages/schema/src/antennas.ts",
+            "python/src/aio_pipelines/telecom/**"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -159,8 +226,33 @@
           "do": "Click a box in 3D.",
           "expect": "Its row opens with its details: {{telecom.antennas.value.azimuth}} (true north), {{telecom.antennas.value.downtilt}}, {{telecom.antennas.value.plumb}}, {{telecom.antennas.card.altitude}}, {{telecom.antennas.card.points}} and {{telecom.antennas.card.size}}. {{telecom.antennas.card.altitude}} and the name label in 3D (for example \"A3 · alt 423.5 m\") show the same altitude with one decimal. The row itself shows {{project.antennas.col.az}}, {{project.antennas.col.tilt}} and {{project.antennas.col.status}}, no altitude. With photos shown, a photo frame that stands nearer than the box takes the click and opens the photo.",
           "asks": "Should a box win over a photo frame whatever the depth?",
-          "needs": [{ "demo": "Demo tower" }],
+          "needs": [
+            {
+              "demo": "Demo tower"
+            }
+          ],
           "after": ["tel-detect-empty"],
+          "covers": [
+            "apps/desktop/src/renderer/telecom/AntennaRunner.tsx",
+            "apps/desktop/src/renderer/telecom/antennaScene.ts",
+            "apps/desktop/src/renderer/telecom/antennaStore.ts",
+            "apps/desktop/src/renderer/telecom/AntennasGroup.tsx",
+            "apps/desktop/src/renderer/telecom/AntennaInventory.tsx",
+            "apps/desktop/src/renderer/telecom/AntennaRow.tsx",
+            "apps/desktop/src/renderer/telecom/AntennaDetails.tsx",
+            "apps/desktop/src/renderer/telecom/AntennaTypedValues.tsx",
+            "apps/desktop/src/renderer/telecom/antennaFormat.ts",
+            "apps/desktop/src/renderer/telecom/antennaLabels.ts",
+            "apps/desktop/src/renderer/telecom/antennaMeasure.ts",
+            "apps/desktop/src/renderer/telecom/antennaVisibility.ts",
+            "apps/desktop/src/renderer/telecom/screenProjection.ts",
+            "apps/desktop/src/renderer/telecom/antennaShift.ts",
+            "apps/desktop/src/renderer/workspace/workbench/project/antennaFollow.ts",
+            "apps/desktop/src/renderer/workspace/workbench/project/useRevealRow.ts",
+            "apps/desktop/src/renderer/workspace/workbench/project/projectListStore.ts",
+            "packages/engine/src/stage/Stage.ts",
+            "packages/engine/src/adapters/photos.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -189,8 +281,31 @@
           "do": "Switch {{telecom.antennas.labels.title}} to {{telecom.antennas.labels.off}}, {{telecom.antennas.labels.selected}} and {{telecom.antennas.labels.all}}, and select the dish. Right-click a unit and choose {{actions.antenna.hide}}, then {{actions.antenna.show}}, then {{actions.antenna.soloKind}}.",
           "expect": "The dish shows one label, {{telecom.antennas.value.diameter}} 0.59 m (as measured; its true diameter is 0.60 m), and no width, height or depth. The menu is the same on a row and in 3D.",
           "asks": "Should neighbouring label pins avoid each other, and should hiding one unit on right-click stay?",
-          "needs": [{ "demo": "Demo tower" }],
+          "needs": [
+            {
+              "demo": "Demo tower"
+            }
+          ],
           "after": ["tel-detect-empty"],
+          "covers": [
+            "apps/desktop/src/renderer/telecom/AntennaLabelsControl.tsx",
+            "apps/desktop/src/renderer/telecom/antennaLabels.ts",
+            "apps/desktop/src/renderer/telecom/antennaMeasure.ts",
+            "apps/desktop/src/renderer/telecom/antennaVisibility.ts",
+            "apps/desktop/src/renderer/telecom/antennaScene.ts",
+            "apps/desktop/src/renderer/telecom/screenProjection.ts",
+            "apps/desktop/src/renderer/telecom/antennaStore.ts",
+            "apps/desktop/src/renderer/telecom/AntennaRunner.tsx",
+            "apps/desktop/src/renderer/telecom/AntennaMenu.tsx",
+            "apps/desktop/src/renderer/telecom/AntennasGroup.tsx",
+            "apps/desktop/src/renderer/telecom/AntennaInventory.tsx",
+            "apps/desktop/src/renderer/telecom/AntennaRow.tsx",
+            "apps/desktop/src/renderer/shell/actions/antennaActions.tsx",
+            "packages/ui/src/actions/registry.ts",
+            "apps/desktop/src/renderer/survey/telecom.css",
+            "python/src/aio_pipelines/telecom/boxes.py",
+            "python/src/aio_pipelines/telecom/measure.py"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -228,8 +343,28 @@
           "do": "Select a unit that reads {{telecom.antennas.status.draft}} and press `A`, then `A` again. Do the same with {{telecom.antennas.accept}} in the details, with the bulk bar (tick two rows) and with the right-click menu. Then the same with `R` and {{telecom.antennas.reject}}. Open {{nav.settings}} > {{settings.page.keyboard}}.",
           "expect": "The first press accepts (or rejects), the second returns the unit to {{telecom.antennas.status.draft}}, from every route. {{telecom.antennas.accept}} and {{telecom.antennas.reject}} stay live while a job runs. The keys are listed under {{keys.scope.antenna}}.",
           "asks": "Should the A and R keys stay?",
-          "needs": [{ "demo": "Demo tower" }],
+          "needs": [
+            {
+              "demo": "Demo tower"
+            }
+          ],
           "after": ["tel-detect-empty"],
+          "covers": [
+            "apps/desktop/src/renderer/telecom/antennaStore.ts",
+            "apps/desktop/src/renderer/telecom/useAntennaKeys.ts",
+            "apps/desktop/src/renderer/telecom/AntennaDetails.tsx",
+            "apps/desktop/src/renderer/telecom/AntennaBulkBar.tsx",
+            "apps/desktop/src/renderer/telecom/AntennaMenu.tsx",
+            "apps/desktop/src/renderer/telecom/AntennaRow.tsx",
+            "apps/desktop/src/renderer/telecom/AntennaInventory.tsx",
+            "apps/desktop/src/renderer/telecom/AntennasGroup.tsx",
+            "apps/desktop/src/renderer/shell/actions/antennaActions.tsx",
+            "packages/ui/src/actions/registry.ts",
+            "packages/ui/src/shortcuts.ts",
+            "apps/desktop/src/renderer/screens/settings/Keyboard.tsx",
+            "apps/desktop/src/main/telecom.ts",
+            "packages/schema/src/antennas.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -264,8 +399,26 @@
           "where": "{{wb.panel.project}} > {{project.caption}} > {{project.group.antennas}}",
           "do": "Type an azimuth in a row. Open the details and click {{telecom.antennas.typed.reset}} under {{telecom.antennas.typed.title}}.",
           "expect": "{{telecom.antennas.value.azimuth}} in the details shows the typed value and its tip says {{telecom.antennas.basis.user}}. The row shows the typed value with no mark of its own. {{telecom.antennas.typed.reset}} brings the measured value back.",
-          "needs": [{ "demo": "Demo tower" }],
+          "needs": [
+            {
+              "demo": "Demo tower"
+            }
+          ],
           "after": ["tel-detect-empty"],
+          "covers": [
+            "apps/desktop/src/renderer/telecom/AntennaRow.tsx",
+            "apps/desktop/src/renderer/telecom/AntennaDetails.tsx",
+            "apps/desktop/src/renderer/telecom/AntennaTypedValues.tsx",
+            "apps/desktop/src/renderer/telecom/antennaTyped.ts",
+            "apps/desktop/src/renderer/telecom/antennaStore.ts",
+            "apps/desktop/src/renderer/telecom/antennaFormat.ts",
+            "apps/desktop/src/renderer/telecom/AntennaInventory.tsx",
+            "apps/desktop/src/renderer/telecom/AntennasGroup.tsx",
+            "apps/desktop/src/main/telecom.ts",
+            "packages/schema/src/antennas.ts",
+            "python/src/aio_pipelines/telecom/merge.py",
+            "python/src/aio_pipelines/telecom/pipeline.py"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -292,8 +445,30 @@
           "do": "Select a panel, drag its top arrow and release. Drag again and press `Esc` while dragging.",
           "expect": "The chip by the cursor shows the size. `Esc` puts the box back. On release the unit is measured again and counts as a flagged one. A size dragged more than 2 cm past what the points measure is kept as {{telecom.antennas.basis.user}}. A resize has no Undo: use {{telecom.antennas.typed.reset}} or drag back.",
           "asks": "Should the 2 cm rule or the missing Undo for a resize change?",
-          "needs": [{ "demo": "Demo tower" }, { "pack": "current" }],
+          "needs": [
+            {
+              "demo": "Demo tower"
+            },
+            {
+              "pack": "current"
+            }
+          ],
           "after": ["tel-detect-empty"],
+          "covers": [
+            "apps/desktop/src/renderer/telecom/antennaHandles.ts",
+            "apps/desktop/src/renderer/telecom/antennaBoxEdit.ts",
+            "apps/desktop/src/renderer/telecom/antennaTyped.ts",
+            "apps/desktop/src/renderer/telecom/antennaMeasure.ts",
+            "apps/desktop/src/renderer/telecom/antennaStore.ts",
+            "apps/desktop/src/renderer/telecom/AntennaRunner.tsx",
+            "apps/desktop/src/renderer/telecom/antennaScene.ts",
+            "apps/desktop/src/renderer/telecom/antennaFlag.ts",
+            "apps/desktop/src/renderer/telecom/AntennaTypedValues.tsx",
+            "apps/desktop/src/renderer/survey/telecom.css",
+            "apps/desktop/src/main/telecom.ts",
+            "packages/schema/src/antennas.ts",
+            "python/src/aio_pipelines/telecom/**"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -313,8 +488,34 @@
           "where": "{{wb.panel.project}} > {{project.caption}} > {{project.group.antennas}}, the header",
           "do": "Detection misses the small radio near the inner ring on the south side. Click {{telecom.antennas.flag.button}}, outline the whole radio from in front, then {{telecom.antennas.flag.measure}}.",
           "expect": "A measured unit of about 0.30 x 0.40 x 0.15 m, not {{telecom.antennas.notMeasured}}. An outline round only a thin strip of a unit can still read {{telecom.antennas.notMeasured}} (a known limit).",
-          "needs": [{ "demo": "Demo tower" }, { "pack": "current" }],
+          "needs": [
+            {
+              "demo": "Demo tower"
+            },
+            {
+              "pack": "current"
+            }
+          ],
           "after": ["tel-detect-empty"],
+          "covers": [
+            "apps/desktop/src/renderer/telecom/AntennaFlagTool.tsx",
+            "apps/desktop/src/renderer/telecom/antennaFlag.ts",
+            "apps/desktop/src/renderer/telecom/flagScene.ts",
+            "apps/desktop/src/renderer/telecom/antennaStore.ts",
+            "apps/desktop/src/renderer/telecom/AntennasGroup.tsx",
+            "apps/desktop/src/renderer/telecom/AntennaRunner.tsx",
+            "apps/desktop/src/renderer/telecom/antennaClouds.ts",
+            "apps/desktop/src/renderer/telecom/antennaShift.ts",
+            "apps/desktop/src/renderer/telecom/antennaScene.ts",
+            "packages/engine/src/tools/pcpolygon.ts",
+            "packages/engine/src/stage/Stage.ts",
+            "packages/pointcloud/src/cleanup/count.ts",
+            "apps/desktop/src/renderer/pointcloud/cleanupScene.ts",
+            "apps/desktop/src/renderer/survey/pointerBusy.ts",
+            "apps/desktop/src/main/telecom.ts",
+            "packages/schema/src/antennas.ts",
+            "python/src/aio_pipelines/telecom/**"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -341,8 +542,28 @@
           "do": "Fold the {{project.group.antennas}} group, right-click a box in 3D and choose {{actions.antenna.redraw}}, then {{telecom.antennas.flag.cancel}}. Pick another {{telecom.antennas.card.kind}} in the details, close the project and open it again.",
           "expect": "The group opens and shows the tool, {{telecom.antennas.flag.cancel}} ends it, and the {{wb.panel.project}} tab stays in front after the tool stops. The new kind is marked {{telecom.antennas.kindBasis.user}} and is still there after the reopen.",
           "asks": "Should the Project tab stay in front after a tool stops?",
-          "needs": [{ "demo": "Demo tower" }],
+          "needs": [
+            {
+              "demo": "Demo tower"
+            }
+          ],
           "after": ["tel-detect-empty"],
+          "covers": [
+            "apps/desktop/src/renderer/telecom/AntennaMenu.tsx",
+            "apps/desktop/src/renderer/telecom/AntennaRunner.tsx",
+            "apps/desktop/src/renderer/telecom/antennaScene.ts",
+            "apps/desktop/src/renderer/telecom/AntennaFlagTool.tsx",
+            "apps/desktop/src/renderer/telecom/antennaStore.ts",
+            "apps/desktop/src/renderer/telecom/AntennasGroup.tsx",
+            "apps/desktop/src/renderer/telecom/AntennaDetails.tsx",
+            "apps/desktop/src/renderer/shell/actions/antennaActions.tsx",
+            "packages/ui/src/actions/registry.ts",
+            "apps/desktop/src/renderer/workspace/workbench/project/useRevealRow.ts",
+            "apps/desktop/src/renderer/workspace/workbench/project/projectListStore.ts",
+            "apps/desktop/src/renderer/workspace/workbench/project/antennaFollow.ts",
+            "apps/desktop/src/main/telecom.ts",
+            "packages/schema/src/antennas.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -374,8 +595,25 @@
           "where": "{{wb.panel.project}} > {{project.caption}} > {{project.group.antennas}}",
           "do": "Accept the panels. Right-click an accepted antenna and choose {{actions.antenna.openCoverage}}. Later, while a run is going, choose {{actions.rf.coverage}} in the project menu.",
           "expect": "The {{wb.tab.rf}} tab opens on that unit. {{actions.rf.coverage}} opens the tab during a run too.",
-          "needs": [{ "demo": "Demo tower" }],
+          "needs": [
+            {
+              "demo": "Demo tower"
+            }
+          ],
           "after": ["tel-review-rule"],
+          "covers": [
+            "apps/desktop/src/renderer/shell/actions/antennaActions.tsx",
+            "apps/desktop/src/renderer/shell/actions/rfActions.tsx",
+            "apps/desktop/src/renderer/telecom/AntennaMenu.tsx",
+            "packages/ui/src/actions/registry.ts",
+            "apps/desktop/src/renderer/rf/rfTab.ts",
+            "apps/desktop/src/renderer/rf/rfStore.ts",
+            "apps/desktop/src/renderer/rf/runClient.ts",
+            "apps/desktop/src/renderer/rf/panel/StepAntennas.tsx",
+            "apps/desktop/src/renderer/rf/panel/StepSectors.tsx",
+            "apps/desktop/src/renderer/workspace/workbench/benches/RfBench.tsx",
+            "apps/desktop/src/renderer/workspace/workbench/project/groups/SectorsGroup.tsx"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -406,8 +644,36 @@
           "where": "{{wb.tab.rf}}",
           "do": "Click {{rf.steps.ai.autoplan}} with {{rf.autoplan.source.rules}}, review the plan and click {{rf.autoplan.apply}}. Look at {{wb.panel.project}} > {{project.caption}} > {{project.group.sectors}}, then click {{rf.save}}.",
           "expect": "Sectors with an {{rf.sector.azimuth}} each. {{project.group.sectors}} says {{project.sectors.unsaved}} until {{rf.save}}, then lists the sectors with their azimuth.",
-          "needs": [{ "demo": "Demo tower" }],
+          "needs": [
+            {
+              "demo": "Demo tower"
+            }
+          ],
           "after": ["tel-coverage-open"],
+          "covers": [
+            "apps/desktop/src/renderer/rf/autoplan/autoplanStore.ts",
+            "apps/desktop/src/renderer/rf/autoplan/bandFit.ts",
+            "apps/desktop/src/renderer/rf/autoplan/planText.ts",
+            "apps/desktop/src/renderer/rf/autoplan/proposal.ts",
+            "apps/desktop/src/renderer/rf/autoplan/rules.ts",
+            "apps/desktop/src/renderer/rf/autoplan/sectors.ts",
+            "apps/desktop/src/renderer/rf/autoplan/types.ts",
+            "apps/desktop/src/renderer/rf/AutoplanDialog.tsx",
+            "apps/desktop/src/renderer/rf/CoverageChip.tsx",
+            "apps/desktop/src/renderer/rf/panel/AiCard.tsx",
+            "apps/desktop/src/renderer/rf/panel/StepSectors.tsx",
+            "apps/desktop/src/renderer/rf/rfStore.ts",
+            "apps/desktop/src/renderer/rf/rfModel.ts",
+            "apps/desktop/src/renderer/rf/rfFields.ts",
+            "apps/desktop/src/renderer/rf/rfDefaults.ts",
+            "apps/desktop/src/renderer/workspace/workbench/benches/RfBench.tsx",
+            "apps/desktop/src/renderer/workspace/workbench/project/groups/SectorsGroup.tsx",
+            "packages/ai/src/rfPlan.ts",
+            "packages/rf/src/sectors.ts",
+            "packages/rf/src/bands.ts",
+            "apps/desktop/src/main/rf.ts",
+            "packages/schema/src/rf.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -438,8 +704,20 @@
           "where": "{{wb.panel.project}} > {{project.caption}} > {{project.group.sectors}}, and step 2 of {{wb.tab.rf}}",
           "do": "Change a power in Coverage and do not save. Rename a sector with {{project.sectors.rename}} in the list, and another in the name field of an open sector row in Coverage. Then click {{rf.revert}}.",
           "expect": "One name in both places. A rename is saved at once, and the other unsaved changes stay unsaved: {{rf.revert}} drops them and keeps the new names.",
-          "needs": [{ "demo": "Demo tower" }],
+          "needs": [
+            {
+              "demo": "Demo tower"
+            }
+          ],
           "after": ["tel-coverage-plan"],
+          "covers": [
+            "apps/desktop/src/renderer/rf/rfStore.ts",
+            "apps/desktop/src/renderer/rf/panel/StepSectors.tsx",
+            "apps/desktop/src/renderer/workspace/workbench/project/groups/SectorsGroup.tsx",
+            "apps/desktop/src/renderer/workspace/workbench/benches/RfBench.tsx",
+            "apps/desktop/src/main/rf.ts",
+            "packages/schema/src/rf.ts"
+          ],
           "proof": [
             {
               "type": "unit",
@@ -465,8 +743,59 @@
           "where": "Step 3 of {{wb.tab.rf}}",
           "do": "Click {{rf.results.run}}, the one button of the step.",
           "expect": "The layer shows on the Map with its legend in the bottom right corner. The results say {{rf.results.unverified}}. {{wb.panel.project}} > {{project.caption}} > {{project.group.coverage}} counts 1.",
-          "needs": [{ "demo": "Demo tower" }, { "pack": "current" }],
+          "needs": [
+            {
+              "demo": "Demo tower"
+            },
+            {
+              "pack": "current"
+            }
+          ],
           "after": ["tel-coverage-plan"],
+          "covers": [
+            "apps/desktop/src/renderer/rf/runClient.ts",
+            "apps/desktop/src/renderer/rf/run.worker.ts",
+            "apps/desktop/src/renderer/rf/runGrids.ts",
+            "apps/desktop/src/renderer/rf/RfLayer.tsx",
+            "apps/desktop/src/renderer/rf/coverageCanvas.ts",
+            "apps/desktop/src/renderer/rf/coverageDisplay.ts",
+            "apps/desktop/src/renderer/rf/coverageDraw.ts",
+            "apps/desktop/src/renderer/rf/coverageGrids.ts",
+            "apps/desktop/src/renderer/rf/coverageImage.ts",
+            "apps/desktop/src/renderer/rf/coverageMap.ts",
+            "apps/desktop/src/renderer/rf/coverageRamp.ts",
+            "apps/desktop/src/renderer/rf/coverageScene.ts",
+            "apps/desktop/src/renderer/rf/coverageStore.ts",
+            "apps/desktop/src/renderer/rf/dsmGround.ts",
+            "apps/desktop/src/renderer/rf/CoverageLegend.tsx",
+            "apps/desktop/src/renderer/rf/StageCoverageLegend.tsx",
+            "apps/desktop/src/renderer/rf/CoverageGroup.tsx",
+            "apps/desktop/src/renderer/rf/CoverageChip.tsx",
+            "apps/desktop/src/renderer/rf/rfStore.ts",
+            "apps/desktop/src/renderer/rf/rfText.ts",
+            "apps/desktop/src/renderer/rf/rfModel.ts",
+            "apps/desktop/src/renderer/rf/rfFields.ts",
+            "apps/desktop/src/renderer/rf/rfDefaults.ts",
+            "apps/desktop/src/renderer/rf/rf.css",
+            "apps/desktop/src/renderer/workspace/workbench/benches/RfBench.tsx",
+            "apps/desktop/src/renderer/workspace/workbench/project/groups/CoveragePlanGroup.tsx",
+            "apps/desktop/src/renderer/workspace/overlaySlots.ts",
+            "apps/desktop/src/main/rf.ts",
+            "apps/desktop/src/main/rfPack.ts",
+            "python/src/aio_pipelines/rf/**",
+            "packages/rf/src/bands.ts",
+            "packages/rf/src/budget.ts",
+            "packages/rf/src/catalogue.ts",
+            "packages/rf/src/geometry.ts",
+            "packages/rf/src/gridTiff.ts",
+            "packages/rf/src/ground.ts",
+            "packages/rf/src/msi.ts",
+            "packages/rf/src/pattern.ts",
+            "packages/rf/src/propagation.ts",
+            "packages/rf/src/sectors.ts",
+            "packages/rf/catalogue/**",
+            "packages/schema/src/rf.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -492,8 +821,24 @@
           "where": "{{wb.tab.rf}}",
           "do": "Change a power, click {{rf.save}}, close the project and open it again.",
           "expect": "Step 3 says {{rf.results.planChanged}} and the chip in the view says {{rf.chip.planChanged}}.",
-          "needs": [{ "demo": "Demo tower" }],
+          "needs": [
+            {
+              "demo": "Demo tower"
+            }
+          ],
           "after": ["tel-coverage-run"],
+          "covers": [
+            "apps/desktop/src/renderer/rf/CoverageChip.tsx",
+            "apps/desktop/src/renderer/rf/rfStore.ts",
+            "apps/desktop/src/renderer/rf/rfText.ts",
+            "apps/desktop/src/renderer/rf/runClient.ts",
+            "apps/desktop/src/renderer/rf/rfFields.ts",
+            "apps/desktop/src/renderer/rf/panel/StepSectors.tsx",
+            "apps/desktop/src/renderer/workspace/workbench/benches/RfBench.tsx",
+            "apps/desktop/src/main/rf.ts",
+            "python/src/aio_pipelines/rf/pipeline.py",
+            "packages/schema/src/rf.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -516,8 +861,35 @@
           "where": "{{wb.panel.project}} > {{project.caption}} > {{project.group.antennas}}",
           "do": "Delete a unit that is in a saved sector with {{actions.antenna.delete}}. Then click {{telecom.antennas.undo.undo}} in the notice at the bottom left of the 3D view. Run {{telecom.antennas.detect}} again. Then delete a unit without undoing and detect once more.",
           "expect": "The dialog asks first and names the sector. After the undo the unit is back in the list with its photo crop, its place in its sector and its RF settings in Coverage, and a new detection adds no second copy. A delete that is not undone stays gone after a new detection. Deleting the last antenna of a sector takes the sector out of {{project.group.sectors}} at once, and the undo brings it back.",
-          "needs": [{ "demo": "Demo tower" }, { "pack": "current" }],
+          "needs": [
+            {
+              "demo": "Demo tower"
+            },
+            {
+              "pack": "current"
+            }
+          ],
           "after": ["tel-coverage-plan"],
+          "covers": [
+            "apps/desktop/src/renderer/telecom/antennaDelete.ts",
+            "apps/desktop/src/renderer/telecom/AntennaDeleteDialog.tsx",
+            "apps/desktop/src/renderer/telecom/AntennaUndoNotice.tsx",
+            "apps/desktop/src/renderer/telecom/antennaStore.ts",
+            "apps/desktop/src/renderer/telecom/AntennaDetails.tsx",
+            "apps/desktop/src/renderer/telecom/AntennaRow.tsx",
+            "apps/desktop/src/renderer/telecom/AntennaInventory.tsx",
+            "apps/desktop/src/renderer/telecom/AntennasGroup.tsx",
+            "apps/desktop/src/renderer/telecom/AntennaMenu.tsx",
+            "apps/desktop/src/renderer/shell/actions/antennaActions.tsx",
+            "apps/desktop/src/renderer/rf/rfStore.ts",
+            "apps/desktop/src/renderer/workspace/workbench/project/groups/SectorsGroup.tsx",
+            "apps/desktop/src/main/telecom.ts",
+            "apps/desktop/src/main/telecomPack.ts",
+            "apps/desktop/src/main/rf.ts",
+            "python/src/aio_pipelines/telecom/**",
+            "packages/schema/src/antennas.ts",
+            "packages/schema/src/rf.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -550,8 +922,25 @@
           "where": "{{wb.panel.tools}} > {{wb.sec.measure}} > {{measureCat.family.telecom}}",
           "do": "Use {{telecom.tools.name.azimuth}} (three points on a face edge, {{telecom.tools.flip}} if needed), {{telecom.tools.name.tilt}} (bottom and top of one edge) and {{telecom.tools.name.clearance}} (two endpoints). Then {{telecom.tools.save}}.",
           "expect": "Each saved row carries the name of its tool under {{wb.panel.project}} > {{project.caption}} > {{project.group.measurements}}. {{telecom.tools.name.tilt}} is an unsigned lean from vertical, unlike the signed {{telecom.antennas.value.downtilt}} of the list.",
-          "needs": [{ "demo": "Demo tower" }],
+          "needs": [
+            {
+              "demo": "Demo tower"
+            }
+          ],
           "after": ["tel-setup-demo"],
+          "covers": [
+            "apps/desktop/src/renderer/survey/TelecomTools.tsx",
+            "apps/desktop/src/renderer/survey/telecom.css",
+            "apps/desktop/src/renderer/survey/measureStore.ts",
+            "apps/desktop/src/renderer/survey/measureCatalogue.ts",
+            "apps/desktop/src/renderer/survey/measureRows.ts",
+            "apps/desktop/src/renderer/survey/card/cardModel.ts",
+            "apps/desktop/src/renderer/workspace/workbench/project/groups/MeasurementsGroup.tsx",
+            "packages/survey/src/tools/telecom.ts",
+            "packages/survey/src/tools/readout.ts",
+            "packages/survey/src/tools/draw.ts",
+            "packages/survey/src/tools/edit.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -579,8 +968,21 @@
           "where": "{{wb.panel.tools}} > {{wb.sec.measure}} > {{measureCat.family.siteData}}",
           "do": "Click {{telecom.antennas.csv.tool}}, then {{telecom.antennas.csv}}. Do it again with {{telecom.antennas.csv.drafts}} ticked.",
           "expect": "One row per accepted unit with the values of its details. Drafts too with {{telecom.antennas.csv.drafts}}. A rejected unit is never in the file.",
-          "needs": [{ "demo": "Demo tower" }],
+          "needs": [
+            {
+              "demo": "Demo tower"
+            }
+          ],
           "after": ["tel-review-rule"],
+          "covers": [
+            "apps/desktop/src/renderer/telecom/AntennaCsvTool.tsx",
+            "apps/desktop/src/renderer/telecom/antennaCsv.ts",
+            "apps/desktop/src/renderer/telecom/antennaFormat.ts",
+            "apps/desktop/src/renderer/telecom/antennaTyped.ts",
+            "apps/desktop/src/renderer/telecom/antennaStore.ts",
+            "apps/desktop/src/renderer/workspace/workbench/benches/MeasureBench.tsx",
+            "packages/schema/src/antennas.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -606,8 +1008,23 @@
           "where": "The exported CSV",
           "do": "Compare the rows of the CSV with the true values in `tools/demo/tower-truth.json`.",
           "expect": "Every found unit is within 3 degrees in azimuth, 1 degree in downtilt and 0.2 m in centre altitude. The tower is generated, with little noise, so this proves the job and its conventions, not accuracy on a real tower.",
-          "needs": [{ "demo": "Demo tower" }, { "pack": "current" }],
+          "needs": [
+            {
+              "demo": "Demo tower"
+            },
+            {
+              "pack": "current"
+            }
+          ],
           "after": ["tel-export-csv"],
+          "covers": [
+            "python/src/aio_pipelines/telecom/**",
+            "apps/desktop/src/renderer/telecom/antennaCsv.ts",
+            "apps/desktop/src/renderer/telecom/antennaFormat.ts",
+            "tools/demo/tower-demo.mjs",
+            "tools/demo/tower-truth.json",
+            "python/tests/antenna_synth.py"
+          ],
           "proof": [
             {
               "type": "run",
@@ -623,8 +1040,23 @@
           "where": "Step 3 of {{wb.tab.rf}}",
           "do": "Before any run, look at {{rf.results.export}}. With a finished run chosen, click {{rf.results.export}} > {{rf.results.exportTiff}} and save the file.",
           "expect": "{{rf.results.export}} is greyed with {{rf.results.exportNeedsRun}} until a finished run is chosen. Then a GeoTIFF file is written.",
-          "needs": [{ "demo": "Demo tower" }, { "pack": "current" }],
+          "needs": [
+            {
+              "demo": "Demo tower"
+            },
+            {
+              "pack": "current"
+            }
+          ],
           "after": ["tel-coverage-run"],
+          "covers": [
+            "apps/desktop/src/renderer/workspace/workbench/benches/RfBench.tsx",
+            "apps/desktop/src/main/rf/export.ts",
+            "apps/desktop/src/main/rf.ts",
+            "packages/rf/src/gridTiff.ts",
+            "apps/desktop/src/renderer/rf/runClient.ts",
+            "apps/desktop/src/renderer/rf/rfStore.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -658,8 +1090,20 @@
           "do": "In Explorer open **Properties** of `telecom/antennas.json` in the project folder and tick **Read-only**. Delete a unit in the app. Clear **Read-only** afterwards.",
           "expect": "The reason shows in the {{project.group.antennas}} group and the unit stays.",
           "names": ["Properties", "Read-only"],
-          "needs": [{ "demo": "Demo tower" }],
+          "needs": [
+            {
+              "demo": "Demo tower"
+            }
+          ],
           "after": ["tel-detect-empty"],
+          "covers": [
+            "apps/desktop/src/renderer/telecom/AntennasGroup.tsx",
+            "apps/desktop/src/renderer/telecom/antennaDelete.ts",
+            "apps/desktop/src/renderer/telecom/AntennaDeleteDialog.tsx",
+            "apps/desktop/src/renderer/telecom/AntennaRow.tsx",
+            "apps/desktop/src/renderer/telecom/antennaStore.ts",
+            "apps/desktop/src/main/telecom.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -675,8 +1119,25 @@
           "where": "{{wb.tab.rf}}",
           "do": "Make a CSV with the header row `antenna,sector,band,notes`, one row per antenna name and one row for a name that does not exist. Pick it with {{rf.steps.ai.useExport}}. Then pick the same file under {{rf.steps.advanced.title}} > {{rf.csv.open}}.",
           "expect": "A line under each button says what it does. The review names `notes` as a cell export column that is not used and shows the unknown row as a line that matches no antenna, with its text. The CSV import lists `notes` as a column that is not used.",
-          "needs": [{ "demo": "Demo tower" }],
+          "needs": [
+            {
+              "demo": "Demo tower"
+            }
+          ],
           "after": ["tel-coverage-plan"],
+          "covers": [
+            "apps/desktop/src/renderer/rf/cellCsv.ts",
+            "apps/desktop/src/renderer/rf/AutoplanDialog.tsx",
+            "apps/desktop/src/renderer/rf/CsvImport.tsx",
+            "apps/desktop/src/renderer/rf/autoplan/exportMatch.ts",
+            "apps/desktop/src/renderer/rf/autoplan/autoplanStore.ts",
+            "apps/desktop/src/renderer/rf/autoplan/planText.ts",
+            "apps/desktop/src/renderer/rf/panel/AiCard.tsx",
+            "apps/desktop/src/renderer/rf/panel/AdvancedFold.tsx",
+            "apps/desktop/src/renderer/rf/rfStore.ts",
+            "apps/desktop/src/renderer/rf/rfFields.ts",
+            "apps/desktop/src/renderer/workspace/workbench/benches/RfBench.tsx"
+          ],
           "proof": [
             {
               "type": "unit",
@@ -709,6 +1170,16 @@
           "expect": "The list shows {{project.group.measurements}}, {{project.group.issues}}, then {{project.group.antennas}}, and the {{measureCat.family.telecom}} tools are folded below {{measureCat.family.polygon}}.",
           "needs": [],
           "after": ["tel-setup-build"],
+          "covers": [
+            "apps/desktop/src/renderer/workspace/workbench/project/projectGroups.ts",
+            "apps/desktop/src/renderer/workspace/workbench/project/groupRegistry.ts",
+            "apps/desktop/src/renderer/workspace/workbench/project/ProjectList.tsx",
+            "apps/desktop/src/renderer/telecom/AntennasGroup.tsx",
+            "apps/desktop/src/renderer/tools/toolSets.ts",
+            "apps/desktop/src/renderer/tools/useToolSets.ts",
+            "apps/desktop/src/renderer/survey/measureCatalogue.ts",
+            "apps/desktop/src/renderer/workspace/workbench/benches/MeasureBench.tsx"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -726,15 +1197,38 @@
           "expect": "Nothing is cut off or lies on another control. The legend sits in the bottom right corner, clear of the dates chip. In Split view it stands in the bottom right corner whatever pane is there, so it can lie over a photo pane (a known limit). The angle label can cover the height label.",
           "asks": "What looks wrong, if anything?",
           "names": ["Telecom towers"],
-          "needs": [{ "demo": "Demo tower" }],
+          "needs": [
+            {
+              "demo": "Demo tower"
+            }
+          ],
           "after": ["tel-drag-face", "tel-coverage-run"],
+          "covers": [
+            "packages/ui/src/icons/paths.tsx",
+            "apps/desktop/src/renderer/builder/NewProjectWizard.tsx",
+            "apps/desktop/src/renderer/telecom/antennaGroup.css",
+            "apps/desktop/src/renderer/telecom/AntennaInventory.tsx",
+            "apps/desktop/src/renderer/telecom/AntennaRow.tsx",
+            "apps/desktop/src/renderer/telecom/antennaMeasure.ts",
+            "apps/desktop/src/renderer/telecom/antennaLabels.ts",
+            "apps/desktop/src/renderer/telecom/antennaHandles.ts",
+            "apps/desktop/src/renderer/survey/telecom.css",
+            "apps/desktop/src/renderer/rf/CoverageLegend.tsx",
+            "apps/desktop/src/renderer/rf/StageCoverageLegend.tsx",
+            "apps/desktop/src/renderer/rf/rf.css",
+            "apps/desktop/src/renderer/workspace/overlaySlots.ts",
+            "apps/desktop/src/renderer/workspace/DatesOnScreen.tsx"
+          ],
           "proof": [
             {
               "type": "e2e",
               "spec": "antenna-box-handles.spec.ts",
               "test": "drags the top face of an antenna box up its panel and keeps it through a re-run"
             },
-            { "type": "eye", "why": "Only a person can judge how these look." }
+            {
+              "type": "eye",
+              "why": "Only a person can judge how these look."
+            }
           ]
         }
       ]
@@ -751,8 +1245,27 @@
           "where": "{{wb.panel.project}} > {{project.caption}} > {{project.group.antennas}}, {{telecom.antennas.options}}",
           "do": "With P set up, tick {{telecom.antennas.aiLabel}} and click {{telecom.antennas.detect}}.",
           "expect": "{{telecom.antennas.ai.title}} shows the number of crops and the provider, and nothing is sent before {{telecom.antennas.ai.send}}. Only the kind changes, marked {{telecom.antennas.kindBasis.ai}}.",
-          "needs": [{ "data": "P" }, { "demo": "Demo tower" }, { "pack": "current" }],
+          "needs": [
+            {
+              "data": "P"
+            },
+            {
+              "demo": "Demo tower"
+            },
+            {
+              "pack": "current"
+            }
+          ],
           "after": ["tel-detect-empty"],
+          "covers": [
+            "apps/desktop/src/renderer/survey/DetectAntennas.tsx",
+            "apps/desktop/src/renderer/telecom/AntennaSendPreview.tsx",
+            "apps/desktop/src/renderer/telecom/antennaStore.ts",
+            "apps/desktop/src/renderer/telecom/AntennaRunner.tsx",
+            "apps/desktop/src/renderer/telecom/AntennaDetails.tsx",
+            "apps/desktop/src/main/telecomAi.ts",
+            "packages/ai/src/antennaLabel.ts"
+          ],
           "proof": [
             {
               "type": "unit",
@@ -773,8 +1286,18 @@
           "do": "Open the GeoTIFF of the coverage export in G.",
           "expect": "The grid opens at the place of the tower, with the signal values of the run.",
           "asks": "Does the grid lie where the tower is?",
-          "needs": [{ "data": "G" }],
+          "needs": [
+            {
+              "data": "G"
+            }
+          ],
           "after": ["tel-coverage-export"],
+          "covers": [
+            "apps/desktop/src/main/rf/export.ts",
+            "apps/desktop/src/main/rf.ts",
+            "packages/rf/src/gridTiff.ts",
+            "python/src/aio_pipelines/rf/**"
+          ],
           "proof": [
             {
               "type": "eye",
@@ -790,8 +1313,21 @@
           "do": "Run {{telecom.antennas.detect}} on F, accept the units and export the CSV. Compare at least five antennas by hand with the values known from the as-built record or the climb.",
           "expect": "Azimuth within 3 degrees, downtilt within 1 degree, centre altitude within 0.2 m.",
           "asks": "Which antennas are outside the tolerance, and by how much?",
-          "needs": [{ "data": "F" }, { "pack": "current" }],
+          "needs": [
+            {
+              "data": "F"
+            },
+            {
+              "pack": "current"
+            }
+          ],
           "after": ["tel-export-csv"],
+          "covers": [
+            "python/src/aio_pipelines/telecom/**",
+            "apps/desktop/src/renderer/telecom/antennaCsv.ts",
+            "apps/desktop/src/renderer/telecom/antennaFormat.ts",
+            "apps/desktop/src/renderer/telecom/AntennaCsvTool.tsx"
+          ],
           "proof": [
             {
               "type": "eye",

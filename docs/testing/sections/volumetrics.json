@@ -6,16 +6,6 @@
   "order": 1,
   "state": "approved",
   "plan": "docs/plans/2026-11-18-volumetrics-finalize.md",
-  "covers": [
-    "apps/desktop/src/renderer/survey/**",
-    "apps/desktop/src/renderer/report/volumetric/**",
-    "apps/desktop/src/renderer/reportPage/volumetric/**",
-    "apps/desktop/src/renderer/change/area/**",
-    "packages/volumetric/**",
-    "packages/survey/**",
-    "packages/project/src/export/volumetric*",
-    "python/src/aio_pipelines/volumetric/**"
-  ],
   "data": {
     "Q": "The Quarry demo: four piles and three survey dates. A generated project, written by `pnpm demo:survey --out <folder>`; it is not on the Projects screen by itself.",
     "E": "The Earthworks demo, written by the same command. \"Freshly written\" means a new copy whose survey surfaces were never prepared.",
@@ -24,7 +14,10 @@
     "F": "Your own two-date stockpile project.",
     "X": "Your reference figures for F as a CSV with the header `pile,date,volume_m3`: one row per pile and survey date (dates as YYYY-MM-DD, volumes in cubic metres, pile names as in the project) and a row with the pile `TOTAL` for the site total of each date."
   },
-  "demos": { "Demo change site": "3e41facbd", "Demo tank farm": "c5ae248bb" },
+  "demos": {
+    "Demo change site": "3e41facbd",
+    "Demo tank farm": "c5ae248bb"
+  },
   "groups": [
     {
       "id": "setup",
@@ -40,13 +33,20 @@
           "expect": "Both read the same commit, and the app version is {{app}}.",
           "needs": [],
           "after": [],
+          "covers": [
+            "apps/desktop/src/renderer/screens/settings/About.tsx",
+            "apps/desktop/src/renderer/buildStamp.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
               "spec": "platform.spec.ts",
               "test": "about lists the version, folders and licences, and refuses an unsigned installer"
             },
-            { "type": "eye", "why": "Only the tester sees the app in front of him." }
+            {
+              "type": "eye",
+              "why": "Only the tester sees the app in front of him."
+            }
           ]
         },
         {
@@ -56,15 +56,29 @@
           "where": "{{nav.settings}} > {{settings.page.tools}}",
           "do": "Read {{tools.version}}. If it is lower than {{pack}}, click {{tools.choose}} and pick the processing tools archive of this build. The development app runs the tools of the checkout; if it shows an older number, run `uv sync --frozen` in `python/` and start it again.",
           "expect": "{{tools.version}} reads {{pack}}. Building a stockpile project and preparing the survey surfaces use these tools.",
-          "needs": [{ "pack": "current" }],
+          "needs": [
+            {
+              "pack": "current"
+            }
+          ],
           "after": ["vol-setup-build"],
+          "covers": [
+            "apps/desktop/src/renderer/screens/settings/ProcessingTools.tsx",
+            "apps/desktop/src/renderer/processingTools.ts",
+            "apps/desktop/src/renderer/processingToolsStore.ts",
+            "apps/desktop/src/main/jobs/pack.ts",
+            "apps/desktop/src/main/jobs/packInstall.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
               "spec": "processing-tools.spec.ts",
               "test": "the start notice leads to Settings, where a pack file installs and processing follows"
             },
-            { "type": "eye", "why": "Only the tester sees which tools his own app has." }
+            {
+              "type": "eye",
+              "why": "Only the tester sees which tools his own app has."
+            }
           ]
         },
         {
@@ -76,12 +90,27 @@
           "expect": "Each of these projects opens. Wait until every survey date reads \"ready\" before measuring in one.",
           "names": ["Demo tank farm", "Demo change site"],
           "needs": [
-            { "data": "Q" },
-            { "data": "E" },
-            { "demo": "Demo tank farm" },
-            { "demo": "Demo change site" }
+            {
+              "data": "Q"
+            },
+            {
+              "data": "E"
+            },
+            {
+              "demo": "Demo tank farm"
+            },
+            {
+              "demo": "Demo change site"
+            }
           ],
           "after": ["vol-setup-build"],
+          "covers": [
+            "apps/desktop/src/main/demo.ts",
+            "apps/desktop/src/renderer/screens/Projects.tsx",
+            "tools/demo/build-demo.mjs",
+            "tools/demo/build-change-demo.mjs",
+            "tools/demo/survey-demo.mjs"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -116,8 +145,29 @@
             "Create project",
             "Volumetric survey"
           ],
-          "needs": [{ "data": "S" }, { "pack": "current" }],
+          "needs": [
+            {
+              "data": "S"
+            },
+            {
+              "pack": "current"
+            }
+          ],
           "after": ["vol-setup-pack", "vol-setup-projects"],
+          "covers": [
+            "apps/desktop/src/renderer/builder/NewProjectWizard.tsx",
+            "apps/desktop/src/renderer/builder/VolumetricSurveys.tsx",
+            "apps/desktop/src/renderer/builder/surveys.ts",
+            "python/src/aio_pipelines/volumetric/**",
+            "apps/desktop/src/renderer/survey/measureStore.ts",
+            "apps/desktop/src/renderer/survey/measureRows.ts",
+            "apps/desktop/src/renderer/survey/kitHeights.ts",
+            "apps/desktop/src/renderer/survey/kitSurface.ts",
+            "apps/desktop/src/renderer/survey/kitAccept.ts",
+            "packages/survey/src/calc/kitPiles.ts",
+            "packages/volumetric/src/model/dsm.ts",
+            "packages/volumetric/src/model/kitdata.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -133,8 +183,27 @@
           "where": "A freshly written E, the {{wb.jobs}} chip",
           "do": "Open the project and click the {{wb.jobs}} chip to open the {{processing.title}} drawer. Cancel the job, then close and reopen the project.",
           "expect": "One job, {{surface.preparing.title}}. The card of a distance line lists both dates, preparing and then ready. A cancelled job stops and does not start again until the project is reopened.",
-          "needs": [{ "data": "E" }, { "pack": "current" }],
+          "needs": [
+            {
+              "data": "E"
+            },
+            {
+              "pack": "current"
+            }
+          ],
           "after": ["vol-setup-pack", "vol-setup-projects"],
+          "covers": [
+            "apps/desktop/src/renderer/survey/surfacesWatch.ts",
+            "apps/desktop/src/renderer/survey/surfaceStates.ts",
+            "apps/desktop/src/renderer/survey/PreparingCard.tsx",
+            "apps/desktop/src/renderer/survey/kitSurface.ts",
+            "python/src/aio_pipelines/survey/prepare.py",
+            "python/src/aio_pipelines/survey/grid.py",
+            "python/src/aio_pipelines/survey/tin.py",
+            "apps/desktop/src/renderer/survey/compareStore.ts",
+            "apps/desktop/src/renderer/survey/card/slots.tsx",
+            "apps/desktop/src/renderer/charts/SurfaceChips.tsx"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -155,8 +224,22 @@
           "where": "{{nav.settings}} > {{settings.page.tools}}",
           "do": "Switch off {{settings.autoPrepare.label}}. Open a freshly written E. Click {{surface.state.prepare}} on a date chip. Switch the setting on again afterwards.",
           "expect": "Nothing starts on opening. The date chips offer {{surface.state.prepare}}, which starts the job.",
-          "needs": [{ "data": "E" }, { "pack": "current" }],
+          "needs": [
+            {
+              "data": "E"
+            },
+            {
+              "pack": "current"
+            }
+          ],
           "after": ["vol-surfaces-auto"],
+          "covers": [
+            "apps/desktop/src/renderer/screens/settings/ProcessingEngine.tsx",
+            "apps/desktop/src/renderer/survey/surfacesWatch.ts",
+            "apps/desktop/src/renderer/survey/surfaceStates.ts",
+            "apps/desktop/src/renderer/survey/card/slots.tsx",
+            "apps/desktop/src/renderer/charts/SurfaceChips.tsx"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -179,8 +262,22 @@
           "where": "K, the 3D view",
           "do": "Open K, switch to 3D and tilt the view.",
           "expect": "The pile outlines lie on the piles, not under the ground.",
-          "needs": [{ "data": "K" }],
+          "needs": [
+            {
+              "data": "K"
+            }
+          ],
           "after": ["vol-setup-projects"],
+          "covers": [
+            "apps/desktop/src/renderer/survey/kitHeights.ts",
+            "apps/desktop/src/renderer/survey/kitSurface.ts",
+            "apps/desktop/src/renderer/survey/kitAccept.ts",
+            "packages/survey/src/calc/kitPiles.ts",
+            "packages/volumetric/src/model/dsm.ts",
+            "packages/volumetric/src/model/kitdata.ts",
+            "apps/desktop/src/renderer/survey/measureStore.ts",
+            "apps/desktop/src/renderer/survey/measureScene.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -207,8 +304,42 @@
           "where": "Q: the 3D view, the Map, the left sidebar and {{wb.panel.project}} > {{wb.tab.volumes}}",
           "do": "Click a pile in 3D, then its outline on the Map, its row in the left sidebar and its row in the list. Fold the right panel and click a pile again; press `Esc` twice.",
           "expect": "The pile panel opens in {{wb.panel.selection}} each time, with {{pile.volume}}, {{pile.tonnes}}, the change since the previous survey and {{pile.back}}, which goes to the list. With the right panel folded the panel shows in a drawer: one `Esc` closes the drawer, a second lets the pile go.",
-          "needs": [{ "data": "Q" }],
+          "needs": [
+            {
+              "data": "Q"
+            }
+          ],
           "after": ["vol-setup-projects"],
+          "covers": [
+            "apps/desktop/src/renderer/survey/pile/**",
+            "packages/survey/src/engine/**",
+            "packages/survey/src/totals.ts",
+            "apps/desktop/src/renderer/survey/compareStore.ts",
+            "apps/desktop/src/renderer/survey/engineClient.ts",
+            "apps/desktop/src/renderer/survey/engineProtocol.ts",
+            "apps/desktop/src/renderer/survey/engineServe.ts",
+            "apps/desktop/src/renderer/survey/engine.worker.ts",
+            "apps/desktop/src/renderer/survey/seriesRule.ts",
+            "packages/survey/src/calc/materials.ts",
+            "apps/desktop/src/renderer/survey/volumes/surveyDates.ts",
+            "apps/desktop/src/renderer/survey/volumes/materialsDraft.ts",
+            "apps/desktop/src/renderer/survey/measureStore.ts",
+            "apps/desktop/src/renderer/survey/measurePick.ts",
+            "apps/desktop/src/renderer/survey/measureHits.ts",
+            "apps/desktop/src/renderer/survey/volumesPick.ts",
+            "apps/desktop/src/renderer/survey/stageEscape.ts",
+            "apps/desktop/src/renderer/survey/measureRows.ts",
+            "apps/desktop/src/renderer/survey/Comparison.tsx",
+            "apps/desktop/src/renderer/survey/card/VolumeDetail.tsx",
+            "apps/desktop/src/renderer/survey/useInventory.ts",
+            "apps/desktop/src/renderer/survey/volumes/InventoryPane.tsx",
+            "apps/desktop/src/renderer/workspace/workbench/benches/VolumesBench.tsx",
+            "apps/desktop/src/renderer/workspace/workbench/FrontBody.tsx",
+            "apps/desktop/src/renderer/workspace/workbench/Drawer.tsx",
+            "apps/desktop/src/renderer/workspace/workbench/drawerStore.ts",
+            "apps/desktop/src/renderer/workspace/workbench/measureFollow.ts",
+            "apps/desktop/src/renderer/workspace/workbench/project/groups/MeasurementsGroup.tsx"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -239,8 +370,16 @@
           "where": "Q, the 3D view with a pile open",
           "do": "Open a pile in 3D. Click {{pile.next}} at the top of the panel.",
           "expect": "A red pile over a blue base in a glass box. The next pile opens and the camera moves to it.",
-          "needs": [{ "data": "Q" }],
+          "needs": [
+            {
+              "data": "Q"
+            }
+          ],
           "after": ["vol-same-panel"],
+          "covers": [
+            "apps/desktop/src/renderer/survey/pile/**",
+            "apps/desktop/src/renderer/survey/measureScene.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -265,8 +404,13 @@
           "where": "The pile panel in {{wb.panel.selection}}",
           "do": "Under {{pile.surface}} click {{pile.surface.height}}, then {{pile.surface.solid}}.",
           "expect": "The pile shades from blue to red with a {{pile.look.legend}} legend, then is solid red again.",
-          "needs": [{ "data": "Q" }],
+          "needs": [
+            {
+              "data": "Q"
+            }
+          ],
           "after": ["vol-pile-look"],
+          "covers": ["apps/desktop/src/renderer/survey/pile/**"],
           "proof": [
             {
               "type": "e2e",
@@ -283,15 +427,27 @@
           "do": "Open a pile whose toe is drawn tight against it. Look at the 3D labels where piles sit close together.",
           "expect": "The glass box and the base still read well, and the labels can be told apart.",
           "asks": "Should all labels show without hovering?",
-          "needs": [{ "data": "Q" }],
+          "needs": [
+            {
+              "data": "Q"
+            }
+          ],
           "after": ["vol-pile-look"],
+          "covers": [
+            "apps/desktop/src/renderer/survey/pile/**",
+            "apps/desktop/src/renderer/survey/measureScene.ts",
+            "apps/desktop/src/renderer/survey/labelDeclutter.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
               "spec": "pile-panel.spec.ts",
               "test": "an opened pile shows as its glass box, framed, Solid or Height, and Edit boundary from its menu"
             },
-            { "type": "eye", "why": "Only a person can judge how these look." }
+            {
+              "type": "eye",
+              "why": "Only a person can judge how these look."
+            }
           ]
         }
       ]
@@ -308,8 +464,36 @@
           "where": "{{wb.panel.project}} > {{wb.tab.volumes}} > {{volumes.segment.inventory}}",
           "do": "Open the list on Q. Make the window as small as it goes.",
           "expect": "Piles by material with subtotals and a site total that is their sum. Nothing scrolls sideways. A {{vol.view.notCounted}} list shows only when a pile is left out of the total; Q has none, so look for it on a project with a stale pile.",
-          "needs": [{ "data": "Q" }],
+          "needs": [
+            {
+              "data": "Q"
+            }
+          ],
           "after": ["vol-setup-projects"],
+          "covers": [
+            "apps/desktop/src/renderer/survey/volumes/InventoryPane.tsx",
+            "apps/desktop/src/renderer/survey/volumes/inventory.ts",
+            "apps/desktop/src/renderer/survey/volumes/volumes.css",
+            "apps/desktop/src/renderer/survey/volumes/VolumesHeader.tsx",
+            "apps/desktop/src/renderer/survey/volumes/volumesPane.ts",
+            "apps/desktop/src/renderer/survey/useInventory.ts",
+            "apps/desktop/src/renderer/survey/BulkTotals.tsx",
+            "apps/desktop/src/renderer/workspace/workbench/benches/VolumesBench.tsx",
+            "packages/survey/src/calc/bulk.ts",
+            "packages/survey/src/calc/figures.ts",
+            "packages/survey/src/engine/**",
+            "packages/survey/src/totals.ts",
+            "apps/desktop/src/renderer/survey/compareStore.ts",
+            "apps/desktop/src/renderer/survey/engineClient.ts",
+            "apps/desktop/src/renderer/survey/engineProtocol.ts",
+            "apps/desktop/src/renderer/survey/engineServe.ts",
+            "apps/desktop/src/renderer/survey/engine.worker.ts",
+            "apps/desktop/src/renderer/survey/seriesRule.ts",
+            "packages/survey/src/calc/materials.ts",
+            "apps/desktop/src/renderer/survey/volumes/surveyDates.ts",
+            "apps/desktop/src/renderer/survey/volumes/materialsDraft.ts",
+            "apps/desktop/src/renderer/survey/card/baseNames.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -330,8 +514,28 @@
           "where": "{{wb.panel.project}} > {{wb.tab.volumes}} > {{volumes.segment.cutFill}}",
           "do": "Pick another {{cutfill.from}} and {{cutfill.to}}. Switch {{cutfill.insidePiles}} and {{cutfill.wholeSite}}. Change {{cutfill.ignoreUnder}}. Click the bar of a pile.",
           "expect": "The totals and the bars follow each change, and the pile opens.",
-          "needs": [{ "data": "Q" }],
+          "needs": [
+            {
+              "data": "Q"
+            }
+          ],
           "after": ["vol-inventory"],
+          "covers": [
+            "packages/survey/src/engine/**",
+            "packages/survey/src/totals.ts",
+            "apps/desktop/src/renderer/survey/compareStore.ts",
+            "apps/desktop/src/renderer/survey/engineClient.ts",
+            "apps/desktop/src/renderer/survey/engineProtocol.ts",
+            "apps/desktop/src/renderer/survey/engineServe.ts",
+            "apps/desktop/src/renderer/survey/engine.worker.ts",
+            "apps/desktop/src/renderer/survey/seriesRule.ts",
+            "apps/desktop/src/renderer/survey/volumes/CutFillPane.tsx",
+            "apps/desktop/src/renderer/survey/volumes/cutFill.ts",
+            "apps/desktop/src/renderer/survey/volumes/cutFill.css",
+            "apps/desktop/src/renderer/survey/useInventory.ts",
+            "apps/desktop/src/renderer/workspace/dates/compareDates.ts",
+            "apps/desktop/src/renderer/workspace/workbench/benches/VolumesBench.tsx"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -347,8 +551,28 @@
           "where": "{{wb.panel.layers}} > {{wb.sec.show}}",
           "do": "On Q switch {{show.photo}}, {{show.elevation}} and {{show.cutFill}}, then {{show.outlines}} and {{show.labels}}.",
           "expect": "The terrain recolours. With no pile open, {{show.cutFill}} colours the whole site with a legend in the view. The colouring does not hide a 3D model.",
-          "needs": [{ "data": "Q" }],
+          "needs": [
+            {
+              "data": "Q"
+            }
+          ],
           "after": ["vol-setup-projects"],
+          "covers": [
+            "apps/desktop/src/renderer/workspace/StageShow.tsx",
+            "apps/desktop/src/renderer/workspace/stageShow.css",
+            "apps/desktop/src/renderer/workspace/stagePrefs.ts",
+            "apps/desktop/src/renderer/workspace/stageCutFill.tsx",
+            "apps/desktop/src/renderer/workspace/StageLegends.tsx",
+            "apps/desktop/src/renderer/survey/heatScene.ts",
+            "apps/desktop/src/renderer/survey/heatLegend.tsx",
+            "apps/desktop/src/renderer/survey/heatLegendView.tsx",
+            "apps/desktop/src/renderer/survey/measureScene.ts",
+            "apps/desktop/src/renderer/survey/labelDeclutter.ts",
+            "apps/desktop/src/renderer/survey/volumes/volumesPane.ts",
+            "apps/desktop/src/renderer/survey/compareStore.ts",
+            "apps/desktop/src/renderer/survey/engineServe.ts",
+            "packages/survey/src/calc/heatmap.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -373,8 +597,24 @@
           "where": "K, {{wb.panel.layers}} > {{wb.sec.show}}",
           "do": "Switch the view to the Map, then click {{show.elevation}}.",
           "expect": "The view switches to 3D with the elevation colours and their legend, and a notice reads {{show.elevation.in3d}}.",
-          "needs": [{ "data": "K" }],
+          "needs": [
+            {
+              "data": "K"
+            }
+          ],
           "after": ["vol-old-piles-on-ground"],
+          "covers": [
+            "apps/desktop/src/renderer/workspace/StageShow.tsx",
+            "apps/desktop/src/renderer/workspace/stageShow.css",
+            "apps/desktop/src/renderer/workspace/stagePrefs.ts",
+            "apps/desktop/src/renderer/workspace/workbench/view.ts",
+            "apps/desktop/src/renderer/survey/heatScene.ts",
+            "apps/desktop/src/renderer/survey/heatLegend.tsx",
+            "apps/desktop/src/renderer/survey/heatLegendView.tsx",
+            "packages/volumetric/src/store.ts",
+            "packages/volumetric/src/scene/**",
+            "packages/volumetric/src/components/VolumetricStage.tsx"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -390,8 +630,24 @@
           "where": "Q, the strip at the bottom",
           "do": "Click a survey marker. Switch {{strip.mode.volume}}, {{strip.mode.tonnes}} and {{strip.mode.cutFill}}. Drag the playhead. Open a pile, then click the chip with the tip {{strip.clearPile}}.",
           "expect": "The date, the pile labels, the pile rows of the left sidebar and the header of the list follow. With a pile open the strip shows the line of that pile, and the chip brings the site back.",
-          "needs": [{ "data": "Q" }],
+          "needs": [
+            {
+              "data": "Q"
+            }
+          ],
           "after": ["vol-setup-projects"],
+          "covers": [
+            "apps/desktop/src/renderer/workspace/dates/**",
+            "apps/desktop/src/renderer/workspace/timeline.ts",
+            "apps/desktop/src/renderer/workspace/timelinePref.ts",
+            "apps/desktop/src/renderer/workspace/volumeDates.ts",
+            "apps/desktop/src/renderer/survey/measureRows.ts",
+            "apps/desktop/src/renderer/survey/measureScene.ts",
+            "apps/desktop/src/renderer/survey/volumes/VolumesHeader.tsx",
+            "apps/desktop/src/renderer/survey/useInventory.ts",
+            "packages/survey/src/calc/timeline.ts",
+            "apps/desktop/src/renderer/workspace/workbench/project/groups/MeasurementsGroup.tsx"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -422,8 +678,17 @@
           "where": "Q, the strip at the bottom",
           "do": "Click {{strip.compare}} and drag the brackets. Click the play button ({{strip.play}}), then press `Esc`.",
           "expect": "The band shows the change between the brackets. Play steps through every date and the top of the view reads \"Playing\" with the date. `Esc` stops. While playing, the Map fades from one photo to the next and 3D swaps halfway.",
-          "needs": [{ "data": "Q" }],
+          "needs": [
+            {
+              "data": "Q"
+            }
+          ],
           "after": ["vol-dates-strip"],
+          "covers": [
+            "apps/desktop/src/renderer/workspace/dates/**",
+            "apps/desktop/src/renderer/workspace/timeline.ts",
+            "apps/desktop/src/renderer/workspace/StageShow.tsx"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -449,8 +714,17 @@
           "do": "Switch between {{strip.switch.dates}} and {{strip.switch.footage}}. Close the project and open it again.",
           "expect": "The bar switches between the dates strip and the footage timeline, and remembers the choice.",
           "names": ["Demo tank farm"],
-          "needs": [{ "demo": "Demo tank farm" }],
+          "needs": [
+            {
+              "demo": "Demo tank farm"
+            }
+          ],
           "after": ["vol-setup-projects"],
+          "covers": [
+            "apps/desktop/src/renderer/workspace/BottomSwitch.tsx",
+            "apps/desktop/src/renderer/workspace/timelinePref.ts",
+            "apps/desktop/src/renderer/layout/useApplyPreset.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -473,8 +747,37 @@
           "where": "Q, {{wb.panel.tools}} > {{wb.sec.measure}} > {{measureCat.tool.volume}}",
           "do": "Click four points round the toe of a pile. Click {{measureBench.save}} (`Enter`) in the live card, then {{measureBench.stop}} (`Esc`), because the tool stays up for the next volume. In the card click {{vol.card.recompute}}.",
           "expect": "The new measurement first reads {{vol.status.notComputed}} with {{pile.base}}: {{base.smart}}. After {{vol.card.recompute}} it has a volume. The list has one row more, under the measurements of that date, and the number beside {{wb.tab.volumes}} equals the number of rows.",
-          "needs": [{ "data": "Q" }],
+          "needs": [
+            {
+              "data": "Q"
+            }
+          ],
           "after": ["vol-inventory"],
+          "covers": [
+            "packages/survey/src/engine/**",
+            "packages/survey/src/totals.ts",
+            "apps/desktop/src/renderer/survey/compareStore.ts",
+            "apps/desktop/src/renderer/survey/engineClient.ts",
+            "apps/desktop/src/renderer/survey/engineProtocol.ts",
+            "apps/desktop/src/renderer/survey/engineServe.ts",
+            "apps/desktop/src/renderer/survey/engine.worker.ts",
+            "apps/desktop/src/renderer/survey/seriesRule.ts",
+            "apps/desktop/src/renderer/survey/card/BasePicker.tsx",
+            "apps/desktop/src/renderer/survey/card/baseNames.ts",
+            "apps/desktop/src/renderer/survey/BaseEditor.tsx",
+            "apps/desktop/src/renderer/workspace/tools/measure.tsx",
+            "apps/desktop/src/renderer/workspace/workbench/benches/MeasureBench.tsx",
+            "apps/desktop/src/renderer/workspace/workbench/tabs/PanelSections.tsx",
+            "apps/desktop/src/renderer/survey/measureCatalogue.ts",
+            "apps/desktop/src/renderer/survey/measureStore.ts",
+            "apps/desktop/src/renderer/survey/measureScene.ts",
+            "apps/desktop/src/renderer/survey/measureRows.ts",
+            "apps/desktop/src/renderer/survey/card/MeasureCard.tsx",
+            "apps/desktop/src/renderer/survey/card/VolumeDetail.tsx",
+            "apps/desktop/src/renderer/survey/volumes/InventoryPane.tsx",
+            "packages/survey/src/tools/draw.ts",
+            "packages/survey/src/tools/measure.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -490,8 +793,29 @@
           "where": "Q, the 3D view",
           "do": "Right-click a pile and choose {{actions.measure.editBoundary}}. Drag a corner, then click {{pile.edit.done}}.",
           "expect": "The volume changes and the glass box returns.",
-          "needs": [{ "data": "Q" }],
+          "needs": [
+            {
+              "data": "Q"
+            }
+          ],
           "after": ["vol-pile-look"],
+          "covers": [
+            "apps/desktop/src/renderer/survey/pile/**",
+            "packages/survey/src/engine/**",
+            "packages/survey/src/totals.ts",
+            "apps/desktop/src/renderer/survey/compareStore.ts",
+            "apps/desktop/src/renderer/survey/engineClient.ts",
+            "apps/desktop/src/renderer/survey/engineProtocol.ts",
+            "apps/desktop/src/renderer/survey/engineServe.ts",
+            "apps/desktop/src/renderer/survey/engine.worker.ts",
+            "apps/desktop/src/renderer/survey/seriesRule.ts",
+            "apps/desktop/src/renderer/shell/actions/measureActions.tsx",
+            "apps/desktop/src/renderer/survey/MeasureMenu.tsx",
+            "apps/desktop/src/renderer/survey/measurePick.ts",
+            "apps/desktop/src/renderer/survey/measureScene.ts",
+            "apps/desktop/src/renderer/survey/measureStore.ts",
+            "packages/survey/src/tools/edit.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -507,8 +831,34 @@
           "where": "The pile panel in {{wb.panel.selection}}",
           "do": "Click the {{pile.base}} chip and choose {{base.lowest}}; wait for the figure. Save the measurements ({{wb.panel.tools}} > {{wb.sec.measure}} > {{measureBench.save}}) and export {{reports.action.stockpileCsv}} from the export menu. Switch back to {{base.smart}} and save. Choose {{actions.project.close}} in the project switcher and open the project again.",
           "expect": "The figure follows each change and is larger on {{base.lowest}}. The panel, the caption of the inventory and the base column of the CSV say the same base name. After the reopen the base and the figure are the same, with nothing stale. {{reports.action.stockpileCsv}} prints the project as saved, so save first.",
-          "needs": [{ "data": "Q" }],
+          "needs": [
+            {
+              "data": "Q"
+            }
+          ],
           "after": ["vol-same-panel"],
+          "covers": [
+            "apps/desktop/src/renderer/survey/pile/**",
+            "packages/survey/src/engine/**",
+            "packages/survey/src/totals.ts",
+            "apps/desktop/src/renderer/survey/compareStore.ts",
+            "apps/desktop/src/renderer/survey/engineClient.ts",
+            "apps/desktop/src/renderer/survey/engineProtocol.ts",
+            "apps/desktop/src/renderer/survey/engineServe.ts",
+            "apps/desktop/src/renderer/survey/engine.worker.ts",
+            "apps/desktop/src/renderer/survey/seriesRule.ts",
+            "apps/desktop/src/renderer/survey/card/BasePicker.tsx",
+            "apps/desktop/src/renderer/survey/card/baseNames.ts",
+            "apps/desktop/src/renderer/survey/BaseEditor.tsx",
+            "apps/desktop/src/renderer/survey/measureStore.ts",
+            "apps/desktop/src/renderer/survey/volumes/InventoryPane.tsx",
+            "packages/project/src/export/surveyCsv.ts",
+            "packages/project/src/export/baseNames.ts",
+            "apps/desktop/src/renderer/reportPage/house/surveyData.ts",
+            "apps/desktop/src/renderer/exports/exportModel.ts",
+            "apps/desktop/src/renderer/exports/ExportMenu.tsx",
+            "apps/desktop/src/main/exports/reportWindow.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -525,8 +875,28 @@
           "do": "Under {{pile.base}} choose {{base.custom}}. Select two corner rows and click **Interpolate between**. Select a corner and click **Use ground here**.",
           "expect": "The corners move onto the line, the row reads an offset of 0 and the volume updates.",
           "names": ["Interpolate between", "Use ground here"],
-          "needs": [{ "data": "E" }],
+          "needs": [
+            {
+              "data": "E"
+            }
+          ],
           "after": ["vol-surfaces-auto"],
+          "covers": [
+            "packages/survey/src/engine/**",
+            "packages/survey/src/totals.ts",
+            "apps/desktop/src/renderer/survey/compareStore.ts",
+            "apps/desktop/src/renderer/survey/engineClient.ts",
+            "apps/desktop/src/renderer/survey/engineProtocol.ts",
+            "apps/desktop/src/renderer/survey/engineServe.ts",
+            "apps/desktop/src/renderer/survey/engine.worker.ts",
+            "apps/desktop/src/renderer/survey/seriesRule.ts",
+            "apps/desktop/src/renderer/survey/card/BasePicker.tsx",
+            "apps/desktop/src/renderer/survey/card/baseNames.ts",
+            "apps/desktop/src/renderer/survey/BaseEditor.tsx",
+            "apps/desktop/src/renderer/survey/measureStore.ts",
+            "apps/desktop/src/renderer/survey/dateSurfaces.ts",
+            "apps/desktop/src/renderer/survey/card/VolumeDetail.tsx"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -542,8 +912,25 @@
           "where": "The pile panel in {{wb.panel.selection}}, {{pile.tab.profile}}",
           "do": "Hover the chart. Drag the A, B and turn handles in the view. Click the chart to pin a point, press `Esc`, then double-click the chart.",
           "expect": "A marker follows on the pile in 3D and on the Map. The chart follows the handles. `Esc` clears the pin, and a double-click flies to the point.",
-          "needs": [{ "data": "Q" }],
+          "needs": [
+            {
+              "data": "Q"
+            }
+          ],
           "after": ["vol-same-panel"],
+          "covers": [
+            "apps/desktop/src/renderer/survey/pile/**",
+            "apps/desktop/src/renderer/survey/linkedHover.ts",
+            "apps/desktop/src/renderer/survey/linkedHoverGeom.ts",
+            "apps/desktop/src/renderer/survey/hoverScene.ts",
+            "apps/desktop/src/renderer/survey/useLinkedChart.ts",
+            "apps/desktop/src/renderer/survey/sectionStore.ts",
+            "apps/desktop/src/renderer/survey/sectionEngine.ts",
+            "apps/desktop/src/renderer/survey/section.worker.ts",
+            "apps/desktop/src/renderer/survey/sectionMap.ts",
+            "apps/desktop/src/renderer/charts/ProfileChart.tsx",
+            "packages/survey/src/section/**"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -579,8 +966,20 @@
           "where": "Q, the Map with one pile open",
           "do": "Zoom out and click a neighbouring pile close to the line of the open pile.",
           "expect": "The neighbouring pile opens; the line does not take the click.",
-          "needs": [{ "data": "Q" }],
+          "needs": [
+            {
+              "data": "Q"
+            }
+          ],
           "after": ["vol-profile-marker"],
+          "covers": [
+            "apps/desktop/src/renderer/survey/hoverScene.ts",
+            "apps/desktop/src/renderer/survey/linkedHover.ts",
+            "apps/desktop/src/renderer/survey/measurePick.ts",
+            "apps/desktop/src/renderer/survey/measureHits.ts",
+            "apps/desktop/src/renderer/survey/pile/openPile.ts",
+            "apps/desktop/src/renderer/survey/pile/pileAxisScene.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -596,8 +995,22 @@
           "where": "The pile panel in {{wb.panel.selection}}, {{pile.tab.profile}}",
           "do": "Click {{pile.openLarger}}. With the Map showing, double-click the chart in the window.",
           "expect": "One window opens and leaves the view usable. The point lands in the visible part of the view, above the window.",
-          "needs": [{ "data": "Q" }],
+          "needs": [
+            {
+              "data": "Q"
+            }
+          ],
           "after": ["vol-profile-marker"],
+          "covers": [
+            "apps/desktop/src/renderer/survey/SectionWindow.tsx",
+            "apps/desktop/src/renderer/survey/SectionDock.tsx",
+            "apps/desktop/src/renderer/survey/SectionBody.tsx",
+            "apps/desktop/src/renderer/survey/sectionStore.ts",
+            "apps/desktop/src/renderer/survey/hoverScene.ts",
+            "apps/desktop/src/renderer/survey/linkedHover.ts",
+            "apps/desktop/src/renderer/survey/pile/PileProfile.tsx",
+            "apps/desktop/src/renderer/survey/pile/pileFly.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -619,8 +1032,13 @@
           "do": "Click {{pile.tab.profile}}, then {{pile.tab.history}}.",
           "expect": "On {{pile.tab.profile}}, {{pile.openLarger}}, **Export PNG** and {{chart.addToReport}} are the first row under the tabs. On {{pile.tab.history}}, the switch between m³, t and {{pile.history.both}} and the CSV export are on the first line. Neither needs scrolling up, down or sideways.",
           "names": ["Export PNG"],
-          "needs": [{ "data": "Q" }],
+          "needs": [
+            {
+              "data": "Q"
+            }
+          ],
           "after": ["vol-same-panel"],
+          "covers": ["apps/desktop/src/renderer/survey/pile/**"],
           "proof": [
             {
               "type": "e2e",
@@ -636,8 +1054,30 @@
           "where": "The pile panel in {{wb.panel.selection}}, {{pile.tab.history}}",
           "do": "Click {{chart.export}} {{chart.csv}} on the first line and save the file.",
           "expect": "One row per survey date. The file is named after the pile and ends in `-Volume-over-time.csv`, with the volume, the change and the tonnage per date, each tonnage at the density of its date. There is no density column.",
-          "needs": [{ "data": "Q" }],
+          "needs": [
+            {
+              "data": "Q"
+            }
+          ],
           "after": ["vol-tab-actions"],
+          "covers": [
+            "packages/survey/src/engine/**",
+            "packages/survey/src/totals.ts",
+            "apps/desktop/src/renderer/survey/compareStore.ts",
+            "apps/desktop/src/renderer/survey/engineClient.ts",
+            "apps/desktop/src/renderer/survey/engineProtocol.ts",
+            "apps/desktop/src/renderer/survey/engineServe.ts",
+            "apps/desktop/src/renderer/survey/engine.worker.ts",
+            "apps/desktop/src/renderer/survey/seriesRule.ts",
+            "packages/survey/src/calc/materials.ts",
+            "apps/desktop/src/renderer/survey/volumes/surveyDates.ts",
+            "apps/desktop/src/renderer/survey/volumes/materialsDraft.ts",
+            "apps/desktop/src/renderer/survey/pile/PileHistory.tsx",
+            "apps/desktop/src/renderer/survey/pile/PilePanel.tsx",
+            "apps/desktop/src/renderer/survey/pile/pileView.ts",
+            "apps/desktop/src/renderer/survey/exportHelpers.ts",
+            "packages/project/src/export/surveyCsv.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -658,8 +1098,26 @@
           "where": "The pile panel in {{wb.panel.selection}}, {{pile.tab.history}}",
           "do": "Open the outline drawn earlier before it has a result, or draw a new one and leave it without {{vol.card.recompute}}. Click {{pile.tab.history}}, then {{vol.card.recompute}} beside the line.",
           "expect": "The tab reads {{pile.history.none}} with the CSV export greyed. After {{vol.card.recompute}} the table fills with a row per survey date.",
-          "needs": [{ "data": "Q" }],
+          "needs": [
+            {
+              "data": "Q"
+            }
+          ],
           "after": ["vol-draw-pile", "vol-tab-actions"],
+          "covers": [
+            "packages/survey/src/engine/**",
+            "packages/survey/src/totals.ts",
+            "apps/desktop/src/renderer/survey/compareStore.ts",
+            "apps/desktop/src/renderer/survey/engineClient.ts",
+            "apps/desktop/src/renderer/survey/engineProtocol.ts",
+            "apps/desktop/src/renderer/survey/engineServe.ts",
+            "apps/desktop/src/renderer/survey/engine.worker.ts",
+            "apps/desktop/src/renderer/survey/seriesRule.ts",
+            "apps/desktop/src/renderer/survey/pile/PileHistory.tsx",
+            "apps/desktop/src/renderer/survey/pile/PilePanel.tsx",
+            "apps/desktop/src/renderer/survey/card/VolumeDetail.tsx",
+            "apps/desktop/src/renderer/survey/volumes/seriesRun.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -676,8 +1134,18 @@
           "do": "Open **Material and calculators** and type a figure in **Weighed tonnage (t)**. Close the project and open it again.",
           "expect": "The note {{vol.weighedNotSaved}} and an **Achieved density** show. After the reopen the figure is gone.",
           "names": ["Material and calculators", "Weighed tonnage (t)", "Achieved density"],
-          "needs": [{ "data": "Q" }],
+          "needs": [
+            {
+              "data": "Q"
+            }
+          ],
           "after": ["vol-same-panel"],
+          "covers": [
+            "apps/desktop/src/renderer/survey/Calculators.tsx",
+            "apps/desktop/src/renderer/survey/pile/PileOverview.tsx",
+            "packages/survey/src/calc/calculators.ts",
+            "apps/desktop/src/renderer/survey/measureStore.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -693,8 +1161,22 @@
           "where": "{{wb.panel.project}} > {{wb.tab.volumes}} > {{volumes.segment.materials}}",
           "do": "Click a material, set its density from the latest survey date and click {{materials.save}}.",
           "expect": "Earlier dates keep their tonnes. {{materials.history}} of the material lists both densities.",
-          "needs": [{ "data": "Q" }],
+          "needs": [
+            {
+              "data": "Q"
+            }
+          ],
           "after": ["vol-inventory"],
+          "covers": [
+            "packages/survey/src/calc/materials.ts",
+            "apps/desktop/src/renderer/survey/volumes/surveyDates.ts",
+            "apps/desktop/src/renderer/survey/volumes/materialsDraft.ts",
+            "apps/desktop/src/renderer/survey/volumes/MaterialsPane.tsx",
+            "apps/desktop/src/renderer/survey/volumes/materials.css",
+            "apps/desktop/src/renderer/survey/Materials.tsx",
+            "apps/desktop/src/renderer/survey/useInventory.ts",
+            "apps/desktop/src/renderer/survey/measureStore.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -711,8 +1193,24 @@
           "do": "With one pile left: select a pile under {{stockpiles.group}}, choose {{actions.measure.delete}} and save the measurements. Under {{nav.settings}} > {{settings.page.tools}} > {{processing.advanced.title}} pick the pipeline **Volumetric survey**, leave the folder and the job file as they are, click **Start job** and wait for the end. With no pile left: delete the last pile and save; the list reads {{empty.volumes.title}}; click {{mcard.detectPiles}}, then {{processing.dialog.start}}.",
           "expect": "The deleted piles stay gone and a note says how many were not added again; it stays until dismissed. A kept pile is there once. {{mcard.detectPiles}} shows only while the list is empty, and works only in a project made with the survey data page of the wizard.",
           "names": ["Volumetric survey", "Start job"],
-          "needs": [{ "data": "S" }, { "pack": "current" }],
+          "needs": [
+            {
+              "data": "S"
+            },
+            {
+              "pack": "current"
+            }
+          ],
           "after": ["vol-build-project"],
+          "covers": [
+            "python/src/aio_pipelines/volumetric/**",
+            "apps/desktop/src/renderer/survey/measureStore.ts",
+            "packages/survey/src/calc/kitPiles.ts",
+            "apps/desktop/src/renderer/survey/kitAccept.ts",
+            "apps/desktop/src/renderer/survey/volumes/InventoryPane.tsx",
+            "apps/desktop/src/renderer/shell/actions/measureActions.tsx",
+            "apps/desktop/src/renderer/processing/PipelineForm.tsx"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -735,8 +1233,21 @@
           "where": "{{wb.panel.tools}} > {{wb.sec.volumes}}",
           "do": "Open the section on Q.",
           "expect": "Exactly {{mcard.drawVolume}} and {{vol.swipe}}. No table, and no second pair of dates.",
-          "needs": [{ "data": "Q" }],
+          "needs": [
+            {
+              "data": "Q"
+            }
+          ],
           "after": ["vol-setup-projects"],
+          "covers": [
+            "apps/desktop/src/renderer/tools/registry.ts",
+            "apps/desktop/src/renderer/tools/toolSets.ts",
+            "apps/desktop/src/renderer/tools/ToolRows.tsx",
+            "apps/desktop/src/renderer/workspace/workbench/tabs/ToolsTab.tsx",
+            "apps/desktop/src/renderer/workspace/workbench/benches/VolumesBench.tsx",
+            "apps/desktop/src/renderer/shell/Palette.tsx",
+            "apps/desktop/src/renderer/shell/paletteIndex.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -758,8 +1269,28 @@
           "do": "Right-click a polygon and choose {{actions.area.compare}}. Tick {{change.area.volumes}} and click {{change.area.run}}. While the comparison runs, try to delete its layer row. When it has ended, delete the row.",
           "expect": "Exactly one new layer row for that area; the originals stay in their date folders. While a job runs the delete is refused with a message to cancel it first. Afterwards the delete puts the layer list back as it was.",
           "names": ["Demo change site"],
-          "needs": [{ "demo": "Demo change site" }, { "pack": "current" }],
+          "needs": [
+            {
+              "demo": "Demo change site"
+            },
+            {
+              "pack": "current"
+            }
+          ],
           "after": ["vol-setup-pack", "vol-setup-projects"],
+          "covers": [
+            "apps/desktop/src/renderer/change/area/**",
+            "apps/desktop/src/renderer/shell/actions/areaActions.tsx",
+            "apps/desktop/src/renderer/change/producers/raster.ts",
+            "apps/desktop/src/renderer/change/producers/register.ts",
+            "apps/desktop/src/renderer/change/useChangeOverlays.ts",
+            "packages/project/src/builder/removePlan.ts",
+            "packages/project/src/builder/remove.ts",
+            "apps/desktop/src/main/removal.ts",
+            "python/src/aio_pipelines/change/raster.py",
+            "python/src/aio_pipelines/change/surface.py",
+            "python/src/aio_pipelines/change/derived.py"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -787,8 +1318,21 @@
           "where": "{{wb.panel.project}} > {{wb.tab.volumes}}, the header",
           "do": "Click {{volumes.export}} and save the file.",
           "expect": "A file `Volume-over-time.csv` with one row per pile and survey date, as on screen. This is not {{reports.action.stockpileCsv}}, which prints the project as saved.",
-          "needs": [{ "data": "Q" }],
+          "needs": [
+            {
+              "data": "Q"
+            }
+          ],
           "after": ["vol-inventory"],
+          "covers": [
+            "packages/survey/src/calc/materials.ts",
+            "apps/desktop/src/renderer/survey/volumes/surveyDates.ts",
+            "apps/desktop/src/renderer/survey/volumes/materialsDraft.ts",
+            "apps/desktop/src/renderer/survey/volumes/VolumesHeader.tsx",
+            "apps/desktop/src/renderer/survey/useInventory.ts",
+            "apps/desktop/src/renderer/survey/exportHelpers.ts",
+            "packages/project/src/export/surveyCsv.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -804,8 +1348,13 @@
           "where": "{{nav.reports}}",
           "do": "Open the screen on Q and read the two descriptions.",
           "expect": "Under {{reports.house.title}}: the full survey record, with the stockpile inventory and the volume over time inside. Under {{vreport.block}} > {{vreport.title}}: the hand-over for a customer, as PDF or as one offline HTML file.",
-          "needs": [{ "data": "Q" }],
+          "needs": [
+            {
+              "data": "Q"
+            }
+          ],
           "after": ["vol-setup-projects"],
+          "covers": ["apps/desktop/src/renderer/screens/Reports.tsx"],
           "proof": [
             {
               "type": "e2e",
@@ -821,8 +1370,27 @@
           "where": "{{nav.reports}} > {{vreport.block}} > {{vreport.title}}",
           "do": "Click {{vreport.open}}. The line above the preview reads {{vreport.pictures.none}}; click {{vreport.pictures.takeNow}} (the export takes them too).",
           "expect": "A card, {{vreport.pictures.progressTitle}}, counts the pictures and offers {{vreport.pictures.stop}}. Then the preview shows the site photo with numbered markers and the own pictures of each pile. The number of each marker matches its row in the table.",
-          "needs": [{ "data": "Q" }],
+          "needs": [
+            {
+              "data": "Q"
+            }
+          ],
           "after": ["vol-report-which"],
+          "covers": [
+            "apps/desktop/src/renderer/report/volumetric/**",
+            "apps/desktop/src/renderer/reportPage/volumetric/**",
+            "packages/project/src/export/volumetric.ts",
+            "apps/desktop/src/main/exports/reportWindow.ts",
+            "apps/desktop/src/main/exports/run.ts",
+            "apps/desktop/src/main/exports/jobs.ts",
+            "apps/desktop/src/main/reportViews.ts",
+            "apps/desktop/src/renderer/survey/pile/pileLook.ts",
+            "apps/desktop/src/renderer/survey/pile/pileBase.ts",
+            "apps/desktop/src/renderer/survey/pile/pileLookState.ts",
+            "apps/desktop/src/renderer/workspace/StageShow.tsx",
+            "apps/desktop/src/renderer/workspace/stageCutFill.tsx",
+            "apps/desktop/src/renderer/screens/Reports.tsx"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -842,8 +1410,21 @@
           "where": "{{nav.reports}} > {{vreport.block}} > {{vreport.title}}, the editor",
           "do": "Edit {{vreport.field.title}} and {{vreport.field.summary}}. Click {{vreport.reset}}. Switch {{vreport.pages.piles}} off and on.",
           "expect": "The preview follows as you type, the reset brings the generated text back, and a page switched off leaves the preview. One page always stays on.",
-          "needs": [{ "data": "Q" }],
+          "needs": [
+            {
+              "data": "Q"
+            }
+          ],
           "after": ["vol-report-pictures"],
+          "covers": [
+            "apps/desktop/src/renderer/report/volumetric/**",
+            "apps/desktop/src/renderer/reportPage/volumetric/**",
+            "packages/project/src/export/volumetric.ts",
+            "apps/desktop/src/main/exports/reportWindow.ts",
+            "apps/desktop/src/main/exports/run.ts",
+            "apps/desktop/src/main/exports/jobs.ts",
+            "apps/desktop/src/main/reportText.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -864,15 +1445,41 @@
           "where": "{{nav.reports}} > {{vreport.block}} > {{vreport.title}}, the editor",
           "do": "Click {{vreport.export.pdf}} and save. Then click it again without changing anything.",
           "expect": "Pictures are taken first when there are none or the data changed, under the same card, which then reads {{vreport.pictures.progressWritingPdf}}. The PDF has the summary, the site overview, the pile pages with two piles per page and the change page, with the figures and base names of the list. The second export takes no pictures and finishes in seconds. The branding is yours.",
-          "needs": [{ "data": "Q" }],
+          "needs": [
+            {
+              "data": "Q"
+            }
+          ],
           "after": ["vol-report-pictures"],
+          "covers": [
+            "apps/desktop/src/renderer/report/volumetric/**",
+            "apps/desktop/src/renderer/reportPage/volumetric/**",
+            "packages/project/src/export/volumetric.ts",
+            "apps/desktop/src/main/exports/reportWindow.ts",
+            "apps/desktop/src/main/exports/run.ts",
+            "apps/desktop/src/main/exports/jobs.ts",
+            "apps/desktop/src/main/reportViews.ts",
+            "apps/desktop/src/renderer/survey/pile/pileLook.ts",
+            "apps/desktop/src/renderer/survey/pile/pileBase.ts",
+            "apps/desktop/src/renderer/survey/pile/pileLookState.ts",
+            "apps/desktop/src/renderer/workspace/StageShow.tsx",
+            "apps/desktop/src/renderer/workspace/stageCutFill.tsx",
+            "apps/desktop/src/main/reportText.ts",
+            "apps/desktop/src/main/branding.ts",
+            "apps/desktop/src/renderer/reportPage/house/main.ts",
+            "apps/desktop/src/renderer/reportPage/house/surveyData.ts",
+            "apps/desktop/src/renderer/survey/card/baseNames.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
               "spec": "volumetric-report.spec.ts",
               "test": "the volumetric report shows the Volumes tab figures, prints them to PDF and exports an offline HTML file"
             },
-            { "type": "eye", "why": "Whether the branding is right is for a person to judge." }
+            {
+              "type": "eye",
+              "why": "Whether the branding is right is for a person to judge."
+            }
           ]
         },
         {
@@ -883,8 +1490,34 @@
           "do": "Read the PDF page by page.",
           "expect": "Page 1 counts the piles and the measured ones under the title and lists every pile; a pile without a volume reads {{vreport.notComputed}}, and overlapping piles are named in a warning. The site overview has the photo, the elevation map and the 3D view with the pile numbers and no black area. Each pile card has the photo with the outline and the profile line, a 3D picture dated the latest survey, the earlier photo and the profile, with every caption on one line. The last page shows the change between the surveys.",
           "asks": "Which page reads badly, if one does?",
-          "needs": [{ "data": "Q" }],
+          "needs": [
+            {
+              "data": "Q"
+            }
+          ],
           "after": ["vol-report-pdf"],
+          "covers": [
+            "apps/desktop/src/renderer/report/volumetric/**",
+            "apps/desktop/src/renderer/reportPage/volumetric/**",
+            "packages/project/src/export/volumetric.ts",
+            "apps/desktop/src/main/exports/reportWindow.ts",
+            "apps/desktop/src/main/exports/run.ts",
+            "apps/desktop/src/main/exports/jobs.ts",
+            "apps/desktop/src/main/reportViews.ts",
+            "apps/desktop/src/renderer/survey/pile/pileLook.ts",
+            "apps/desktop/src/renderer/survey/pile/pileBase.ts",
+            "apps/desktop/src/renderer/survey/pile/pileLookState.ts",
+            "apps/desktop/src/renderer/workspace/StageShow.tsx",
+            "apps/desktop/src/renderer/workspace/stageCutFill.tsx",
+            "apps/desktop/src/renderer/reportPage/house/main.ts",
+            "apps/desktop/src/renderer/reportPage/house/surveyData.ts",
+            "apps/desktop/src/renderer/survey/card/baseNames.ts",
+            "apps/desktop/src/renderer/survey/volumes/cutFill.ts",
+            "apps/desktop/src/renderer/survey/volumes/surveyDates.ts",
+            "apps/desktop/src/renderer/survey/heatLegendView.tsx",
+            "apps/desktop/src/renderer/charts/ProfileChart.tsx",
+            "apps/desktop/src/renderer/charts/exaggeration.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -896,7 +1529,10 @@
               "on": "2026-11-22",
               "what": "The export on a temporary copy of a real two-date stockpile project: seven pages, the rows without a volume, the overlap warning, 24 captions each on one line, no black in the site photo and the elevation map."
             },
-            { "type": "eye", "why": "How the pages read is for a person to judge." }
+            {
+              "type": "eye",
+              "why": "How the pages read is for a person to judge."
+            }
           ]
         },
         {
@@ -906,8 +1542,26 @@
           "where": "{{nav.reports}} > {{vreport.block}} > {{vreport.title}}, the editor",
           "do": "Change the base of one pile and save, then open the report. Click {{vreport.export.pdf}} and let it finish. Then move one corner of a pile boundary and save, open the report, click {{vreport.export.pdf}} and click {{vreport.pictures.stop}} while the card counts.",
           "expect": "After the change the line above the preview reads {{vreport.pictures.stale}}, and the export takes the pictures again; the 3D picture of that pile stands on the new base. After the stop a message says {{vreport.pictures.stopped}}, no save dialog appears, nothing is saved and the editor is back as it was.",
-          "needs": [{ "data": "Q" }],
+          "needs": [
+            {
+              "data": "Q"
+            }
+          ],
           "after": ["vol-report-pdf", "vol-change-base"],
+          "covers": [
+            "apps/desktop/src/renderer/report/volumetric/**",
+            "apps/desktop/src/renderer/reportPage/volumetric/**",
+            "packages/project/src/export/volumetric.ts",
+            "apps/desktop/src/main/exports/reportWindow.ts",
+            "apps/desktop/src/main/exports/run.ts",
+            "apps/desktop/src/main/exports/jobs.ts",
+            "apps/desktop/src/main/reportViews.ts",
+            "apps/desktop/src/renderer/survey/pile/pileLook.ts",
+            "apps/desktop/src/renderer/survey/pile/pileBase.ts",
+            "apps/desktop/src/renderer/survey/pile/pileLookState.ts",
+            "apps/desktop/src/renderer/workspace/StageShow.tsx",
+            "apps/desktop/src/renderer/workspace/stageCutFill.tsx"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -933,8 +1587,22 @@
           "where": "{{nav.reports}} > {{vreport.block}} > {{vreport.title}}, the editor, then a browser",
           "do": "Click {{vreport.export.html}} and save. Open the file with Wi-Fi off. Use the date, view and unit switches, click a pile, make the window narrow, then click {{vreport.viewer.csv}} and {{vreport.viewer.savePdf}}.",
           "expect": "Everything works without a network. A pile without a volume is listed as {{vreport.notComputed}}. Numbers of piles whose outlines lie on each other stand side by side, also in a narrow window. In the CSV a pile at or under zero has empty tonnes cells while its volume is there.",
-          "needs": [{ "data": "Q" }],
+          "needs": [
+            {
+              "data": "Q"
+            }
+          ],
           "after": ["vol-report-pdf"],
+          "covers": [
+            "apps/desktop/src/renderer/report/volumetric/**",
+            "apps/desktop/src/renderer/reportPage/volumetric/**",
+            "packages/project/src/export/volumetric.ts",
+            "apps/desktop/src/main/exports/reportWindow.ts",
+            "apps/desktop/src/main/exports/run.ts",
+            "apps/desktop/src/main/exports/jobs.ts",
+            "apps/desktop/src/renderer/reportPage/house/main.ts",
+            "apps/desktop/src/renderer/reportPage/house/surveyData.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -965,8 +1633,21 @@
           "do": "Find a pile that is flat or under its base. If there is none, draw an outline on level ground with {{wb.panel.tools}} > {{wb.sec.measure}} > {{measureCat.tool.volume}}, save, click {{vol.card.recompute}} and export again.",
           "expect": "Its 3D picture shows a low box, about a sixteenth of the width of the pile, not a tall empty one. The picture of a normal pile looks as before.",
           "asks": "Does the height of the low box look right?",
-          "needs": [{ "data": "Q" }],
+          "needs": [
+            {
+              "data": "Q"
+            }
+          ],
           "after": ["vol-report-pdf"],
+          "covers": [
+            "apps/desktop/src/renderer/report/volumetric/**",
+            "apps/desktop/src/main/reportViews.ts",
+            "apps/desktop/src/renderer/survey/pile/pileLook.ts",
+            "apps/desktop/src/renderer/survey/pile/pileBase.ts",
+            "apps/desktop/src/renderer/survey/pile/pileLookState.ts",
+            "apps/desktop/src/renderer/workspace/StageShow.tsx",
+            "apps/desktop/src/renderer/workspace/stageCutFill.tsx"
+          ],
           "proof": [
             {
               "type": "unit",
@@ -991,8 +1672,16 @@
           "where": "{{nav.reports}} > {{vreport.block}} > {{vreport.title}}",
           "do": "Choose {{actions.project.close}} in the project switcher, open the project again and open the report.",
           "expect": "The edits are still in the editor.",
-          "needs": [{ "data": "Q" }],
+          "needs": [
+            {
+              "data": "Q"
+            }
+          ],
           "after": ["vol-report-edit"],
+          "covers": [
+            "apps/desktop/src/renderer/report/volumetric/**",
+            "apps/desktop/src/main/reportText.ts"
+          ],
           "proof": [
             {
               "type": "e2e",
@@ -1016,8 +1705,18 @@
           "do": "Change the base of a pile, save and do not export the report. Make a package with {{library.menu.export}}, open it, open its volumetric report and click {{vreport.export.pdf}}. Then do the same with a package of a project whose report was never exported.",
           "expect": "In the first package the line above the preview reads {{vreport.pictures.stalePackage}} with no button; the file saves at once and a second message says the same. In the second a message says at once {{vreport.pictures.nonePackage}} and no pictures are taken.",
           "asks": "The message that the file was saved waits behind the one about the pictures. Should that order be turned?",
-          "needs": [{ "data": "Q" }],
+          "needs": [
+            {
+              "data": "Q"
+            }
+          ],
           "after": ["vol-report-stale-stop"],
+          "covers": [
+            "apps/desktop/src/renderer/report/volumetric/**",
+            "apps/desktop/src/main/reportViews.ts",
+            "apps/desktop/src/main/reportText.ts",
+            "apps/desktop/src/main/packages.ts"
+          ],
           "proof": [
             {
               "type": "unit",
@@ -1050,6 +1749,11 @@
           "expect": "The button is greyed and its tip reads {{show.elevation.none}}.",
           "needs": [],
           "after": ["vol-setup-build"],
+          "covers": [
+            "apps/desktop/src/renderer/workspace/StageShow.tsx",
+            "apps/desktop/src/renderer/workspace/stageShow.css",
+            "apps/desktop/src/renderer/workspace/stagePrefs.ts"
+          ],
           "proof": [
             {
               "type": "unit",
@@ -1073,8 +1777,43 @@
           "do": "Set `QUADRION_WINDOW_SIZE` to `1100x720`, `QUADRION_E2E_SCALE` to `1`, `QUADRION_E2E_SWGL` to `warp` and `QUADRION_E2E_VOLUME_REFERENCE` to the path of X. Run the spec of `apps/desktop/e2e` whose tests are titled \"@realdata the stockpile project\" with `npx playwright test e2e/<that spec> --workers=1`. It takes about 15 minutes, works on a temporary copy and never writes the real project.",
           "expect": "The run passes: the site totals are within 1 % and each pile within 5 % of X. If not, it prints a table of pile, date, our figure, the reference and the difference in per cent. Piles found on one side only are listed, not failed.",
           "asks": "Which piles or totals are outside the margin?",
-          "needs": [{ "data": "F" }, { "data": "X" }],
+          "needs": [
+            {
+              "data": "F"
+            },
+            {
+              "data": "X"
+            }
+          ],
           "after": ["vol-setup-pack"],
+          "covers": [
+            "packages/survey/src/engine/**",
+            "packages/survey/src/totals.ts",
+            "apps/desktop/src/renderer/survey/compareStore.ts",
+            "apps/desktop/src/renderer/survey/engineClient.ts",
+            "apps/desktop/src/renderer/survey/engineProtocol.ts",
+            "apps/desktop/src/renderer/survey/engineServe.ts",
+            "apps/desktop/src/renderer/survey/engine.worker.ts",
+            "apps/desktop/src/renderer/survey/seriesRule.ts",
+            "apps/desktop/src/renderer/survey/surfacesWatch.ts",
+            "apps/desktop/src/renderer/survey/surfaceStates.ts",
+            "apps/desktop/src/renderer/survey/PreparingCard.tsx",
+            "apps/desktop/src/renderer/survey/kitSurface.ts",
+            "python/src/aio_pipelines/survey/prepare.py",
+            "python/src/aio_pipelines/survey/grid.py",
+            "python/src/aio_pipelines/survey/tin.py",
+            "apps/desktop/src/renderer/survey/kitHeights.ts",
+            "apps/desktop/src/renderer/survey/kitAccept.ts",
+            "packages/survey/src/calc/kitPiles.ts",
+            "packages/volumetric/src/model/dsm.ts",
+            "packages/volumetric/src/model/kitdata.ts",
+            "apps/desktop/src/renderer/survey/card/BasePicker.tsx",
+            "apps/desktop/src/renderer/survey/card/baseNames.ts",
+            "apps/desktop/src/renderer/survey/BaseEditor.tsx",
+            "packages/survey/src/calc/**",
+            "apps/desktop/src/renderer/survey/dateSurfaces.ts",
+            "apps/desktop/src/renderer/survey/measureStore.ts"
+          ],
           "proof": [
             {
               "type": "run",
@@ -1097,6 +1836,7 @@
           "asks": "Do you approve it, or what should change?",
           "needs": [],
           "after": ["vol-setup-build"],
+          "covers": ["docs/architecture/adr/0013-one-volume-engine.md"],
           "proof": [
             {
               "type": "eye",
