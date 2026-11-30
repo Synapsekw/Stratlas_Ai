@@ -36,7 +36,7 @@ Pick the top folder of the export: the one that holds `assets`, `flights`, `insp
 
 - **A folder inside an export** works too, for example `inspections` or the folder of one flight. {product} reads the export around it, and the picker says so: "Read the export in ...: the folder you picked is inside it."
 - **A folder that holds several exports** lists every export in it. Each becomes a space named after its own folder.
-- **Several folders in one drop** open one picker that lists them all. Two folders of the same export are listed once and imported once.
+- **Several folders in one drop** open one picker that lists them all. Two folders of the same export are listed once and imported once, and the picker says so: "[folder] belongs to the same export as [export]; it is imported once."
 - A folder with no export in it answers "No Flyability Inspector export found in this folder", with a hint that names the top folder by what it holds.
 
 While a large folder is read the picker says "Reading the export...".
@@ -62,7 +62,7 @@ Click **Import**.
 
 The import card shows "Converting, 40 %". Several spaces convert one after the other. An import takes minutes, not hours, because the videos are not part of it: they are prepared afterwards (see [Flight videos](#flight-videos)).
 
-If you close {product} while an import runs, open **Processing** afterwards: the import is listed as Interrupted. Resume it there. A room that was still waiting in line is not imported; import it again.
+If you close {product} while an import runs, the next time you open the project a notice says which import stopped and which imports were still waiting and did not start. **Open Processing** shows the stopped import, listed as Interrupted: resume it there. **Import them again** starts the waiting ones again with the same choices (inspections, flights and videos, space names). If the export folder of a waiting import is no longer there, the notice names it; import it again from **Flyability Inspector export...** once the folder is back. The notice shows once.
 
 A first import into a project leaves you in its one space, with no notice. In a project with more than one space, when the last import of the line ends:
 
