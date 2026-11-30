@@ -320,6 +320,20 @@ async function jsonFiles(dir) {
   return out.sort();
 }
 
+/**
+ * The JSON files under `root` (`.json`, `.jsonl`, `.geojson`, folder-relative with `/`) that still
+ * name the build's working folder `work`, with either slash.
+ */
+export async function pathsLeftIn(root, work) {
+  const needles = [work, work.replace(/\\/g, '/'), JSON.stringify(work).slice(1, -1)];
+  const out = [];
+  for (const f of await filesBy(root, (n) => /\.(json|jsonl|geojson)$/i.test(n))) {
+    const text = await readFile(f, 'utf8');
+    if (needles.some((s) => text.includes(s))) out.push(relative(root, f).replace(/\\/g, '/'));
+  }
+  return out;
+}
+
 async function filesBy(dir, test) {
   const out = [];
   for (const e of await readdir(dir, { withFileTypes: true })) {
@@ -422,9 +436,9 @@ export async function buildChamberDemo({ out, python, log = () => undefined }) {
       throw new Error(
         `the flight videos were not all copied (${String(videos)} layers, ${String(copies.length)} planned, ${String(unmade.length)} not ready)`,
       );
-    for (const text of [JSON.stringify(m), JSON.stringify(issues)])
-      if (text.includes(work) || text.includes(work.replace(/\\/g, '/')))
-        throw new Error('a path of this computer is left in the project');
+    const traced = await pathsLeftIn(root, work);
+    if (traced.length > 0)
+      throw new Error(`a path of this computer is left in the project: ${traced.join(', ')}`);
 
     // the project card's picture: the first finding's wall, wide
     await sharp(Buffer.from(chamberPicture(CHAMBER_ROOMS[0].seed, 'annotated').buffer), {

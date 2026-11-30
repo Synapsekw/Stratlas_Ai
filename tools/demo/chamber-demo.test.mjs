@@ -7,7 +7,7 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -21,6 +21,7 @@ import {
   buildChamberDemo,
   chamberPicture,
   findPdal,
+  pathsLeftIn,
   writeChamberExport,
 } from './chamber-demo.mjs';
 import { checkFolder } from './check-no-client-data.mjs';
@@ -62,6 +63,33 @@ describe('the pictures of the Demo chamber', () => {
     expect(Buffer.from(a).equals(Buffer.from(chamberPicture(7, 'annotated')))).toBe(false);
     expect(Buffer.from(a).equals(Buffer.from(chamberPicture(7, 'thermal')))).toBe(false);
     expect(a).toHaveLength(480 * 360 * 3);
+  });
+});
+
+describe('the trace check of the Demo chamber', () => {
+  let root;
+  beforeAll(async () => {
+    root = await mkdtemp(join(tmpdir(), 'chamber-trace-test-'));
+  });
+  afterAll(async () => {
+    if (root) await rm(root, { recursive: true, force: true });
+  });
+
+  it('finds a path of the build in any JSON file of the project, not only manifest and issues', async () => {
+    const work = join(tmpdir(), 'quadrion-chamber-demo-abc123');
+    await writeFile(join(root, 'manifest.json'), JSON.stringify({ id: CHAMBER_ID }));
+    await writeFile(join(root, 'issues.json'), JSON.stringify({ issues: [] }));
+    expect(await pathsLeftIn(root, work)).toEqual([]);
+    await mkdir(join(root, 'spaces', 'north'), { recursive: true });
+    await writeFile(
+      join(root, 'spaces', 'north', 'summary.json'),
+      JSON.stringify({ src: join(work, 'export', 'north-room') }),
+    );
+    await writeFile(
+      join(root, 'journal.jsonl'),
+      `${JSON.stringify({ op: 'x', src: `${work.replace(/\\/g, '/')}/data` })}\n`,
+    );
+    expect(await pathsLeftIn(root, work)).toEqual(['journal.jsonl', 'spaces/north/summary.json']);
   });
 });
 
