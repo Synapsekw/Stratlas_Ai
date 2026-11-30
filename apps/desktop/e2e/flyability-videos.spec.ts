@@ -1,6 +1,6 @@
 import { ProjectManifest } from '@aio/schema';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ElectronApplication, Page } from '@playwright/test';
@@ -8,12 +8,27 @@ import {
   expect,
   hasPdal,
   hasPipelinePython,
+  closeProcessing,
+  openProcessing,
   PIPELINE_ENV,
   processingChip,
   test,
   tinyManifest,
   VENV_PYTHON,
 } from './fixtures';
+import {
+  atWork,
+  cancelRunningJob,
+  closeSummary,
+  crumb,
+  crumbAction,
+  jobsOf,
+  manifestOf as liteManifest,
+  nav,
+  showSpace,
+  spaceNamed,
+  withApp,
+} from './confinedSpace';
 import { ffmpegReady } from './walkFixture';
 
 /**
@@ -53,6 +68,21 @@ interface IssueLite {
 let scratch = '';
 let filmed: Synth;
 let plain: Synth;
+// the cases of the video lane: one room; two rooms in one folder; and one export each for a
+// changed video, a re-import without videos and a video whose start is not known
+let solo: Synth;
+let pair = '';
+let one: Synth;
+let two: Synth;
+let changing: Synth;
+let kept: Synth;
+let noMoment: Synth;
+const SOLO = 'Solo room';
+const ONE = 'Room one';
+const TWO = 'Room two';
+const CHANGING = 'Changing room';
+const KEPT = 'Kept room';
+const NO_MOMENT = 'Room without a video start';
 
 /**
  * The gate of the video copies (QUADRION_TEST_VIDEO_HOLD, CONTRIBUTING.md): while this file is
@@ -65,13 +95,12 @@ test.describe('Flyability Inspector import, the flight videos', () => {
   test.skip(!hasPdal(), 'the clouds need PDAL (AIO_PDAL)');
   test.skip(!ffmpegReady(), 'the videos need ffmpeg with libx264 on the PATH');
   // the copies are made on the CPU, as on a computer without a graphics card
-  test.use({
-    appEnv: {
-      ...PIPELINE_ENV,
-      QUADRION_VIDEO_ENCODER: 'libx264',
-      QUADRION_TEST_VIDEO_HOLD: VIDEO_HOLD,
-    },
-  });
+  const ENV = {
+    ...PIPELINE_ENV,
+    QUADRION_VIDEO_ENCODER: 'libx264',
+    QUADRION_TEST_VIDEO_HOLD: VIDEO_HOLD,
+  };
+  test.use({ appEnv: ENV });
 
   test.beforeAll(async () => {
     scratch = await mkdtemp(join(tmpdir(), 'aio-fly-video-'));
@@ -85,6 +114,23 @@ test.describe('Flyability Inspector import, the flight videos', () => {
     // a picture large enough that the copy takes a few seconds: it is watched being made
     filmed = synth('filmed', '--videos', '--video-size', '1280x720', '--video-rate', '30');
     plain = synth('plain');
+    solo = synth('solo', '--videos', '--seed', '5101', '--name', SOLO);
+    pair = join(scratch, 'pair');
+    await mkdir(pair, { recursive: true });
+    one = synth(join('pair', ONE), '--videos', '--seed', '5102', '--name', ONE);
+    two = synth(join('pair', TWO), '--videos', '--seed', '5103', '--name', TWO);
+    changing = synth('changing', '--videos', '--seed', '5104', '--name', CHANGING);
+    kept = synth('kept', '--videos', '--seed', '5105', '--name', KEPT);
+    noMoment = synth(
+      'no-moment',
+      '--videos',
+      '--seed',
+      '5106',
+      '--name',
+      NO_MOMENT,
+      '--video-offset-us',
+      '0',
+    );
   });
 
   test.afterAll(async () => {
@@ -326,5 +372,365 @@ test.describe('Flyability Inspector import, the flight videos', () => {
     await expect(state).toHaveText('The copy of the video of this flight could not be made.');
     await expect(state).toHaveAttribute('data-state', 'failed');
     await expect(win.getByTestId('fly-video-open')).toHaveCount(0);
+  });
+
+  // ---------------------------------------------------------------------------------------------
+  // The video lane (review C1, C2, C9), every case held by the gate file where it watches a copy
+  // job at work: a copy job waits before its last copy while VIDEO_HOLD is there, so nothing here
+  // races an encode.
+
+  const VIDEOS = 'flyability.videos';
+  const IMPORT = 'flyability.import';
+  const hold = () => writeFile(VIDEO_HOLD, 'hold');
+  const release = () => rm(VIDEO_HOLD, { force: true });
+  test.afterEach(async () => {
+    await release();
+  });
+
+  /** Where the copies of the space of `inspection` stand, in the project file ([] before it is there). */
+  const statesOf = async (dir: string, inspection: string) =>
+    (
+      (await liteManifest(dir)).spaces?.find((x) => x.source?.inspectionId === inspection)?.source
+        ?.summary?.videos?.copies ?? []
+    ).map((c) => c.state);
+  /** The video jobs of the project at work now. */
+  const videoJobsAtWork = (win: Page) => atWork(win, VIDEOS);
+
+  /**
+   * "Flyability Inspector export..." in the open project, with `folder` picked, and the
+   * inspection `id` (imported before, so listed unticked) ticked again, with its videos or not.
+   */
+  async function pickAgain(
+    app: ElectronApplication,
+    win: Page,
+    folder: string,
+    id: string,
+    videos: boolean,
+  ) {
+    await nav(win, 'Scene').click();
+    await app.evaluate(({ dialog }, path) => {
+      dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [path] });
+    }, folder);
+    await win.locator('.sb-tree .tree-h .caps').click({ button: 'right' });
+    await win.getByTestId('ctx-item-project.addInspector').click();
+    await expect(win.getByTestId('inspector-list')).toBeVisible({ timeout: 30_000 });
+    await expect(win.getByTestId(`inspector-imported-${id}`)).toHaveText(
+      'Already imported, will merge',
+    );
+    await win.getByTestId(`inspector-tick-${id}`).check();
+    const tick = win.getByTestId(`inspector-videos-${id}`);
+    if (videos) await tick.check();
+    else await tick.uncheck();
+    await expect(tick).toBeChecked({ checked: videos });
+  }
+
+  /** The card of the finding of point of interest `poi`; its video line. */
+  async function videoLineOf(win: Page, dir: string, poi: string) {
+    const finding = (await findingsOf(dir)).find((i) => i.external?.poi === poi);
+    if (!finding) throw new Error(`no finding of point of interest ${poi}`);
+    await (await issueRow(win, finding.code)).click();
+    await expect(win.getByTestId('issue-card')).toHaveAttribute('data-issue', finding.id);
+    return win.getByTestId('issue-card').getByTestId('fly-video-row');
+  }
+
+  /** The video player popped out for `layer`. */
+  const playerOf = (win: Page, layer: string) =>
+    win.locator(`[data-video-window="${layer}"] video:visible`).first();
+
+  test('a second start of the copies while they are made starts nothing: Resume in Processing says they are being prepared now, and one copy job stays at work', async ({
+    dataRoot,
+    app,
+    win,
+  }) => {
+    test.setTimeout(420_000);
+    const dir = dataRoot.projectDir;
+    await openPicker(app, win, solo.root);
+    await hold();
+    await win.getByTestId('inspector-import').click();
+    await expect(win.getByTestId('inspector-list')).toBeHidden();
+    // held before its last copy: the first is made, one job at work
+    await expect
+      .poll(() => statesOf(dir, solo.inspection_id), { timeout: 300_000 })
+      .toEqual(['ready', 'waiting']);
+    expect(await videoJobsAtWork(win)).toBe(1);
+    // cancelled, then started again from What arrived: held again before the copy left
+    await cancelRunningJob(win, 'Flight videos');
+    await expect.poll(() => videoJobsAtWork(win)).toBe(0);
+    await crumbAction(win, 'summary');
+    const summary = win.getByTestId('import-summary');
+    await summary.getByTestId('import-summary-videos-retry').click();
+    await expect.poll(() => videoJobsAtWork(win), { timeout: 60_000 }).toBe(1);
+    // while it runs What arrived offers no second start
+    await expect(summary.getByTestId('import-summary-videos-retry')).toHaveCount(0);
+    await closeSummary(win);
+
+    // the cancelled job resumed in Processing: the lane answers, and nothing more starts
+    const drawer = await openProcessing(win);
+    const cancelled = drawer
+      .getByTestId('proc-finished')
+      .locator('.job-row', { hasText: 'Flight videos' });
+    await expect(cancelled).toHaveCount(1);
+    await expect(cancelled).toContainText('Cancelled');
+    await cancelled.click();
+    const detail = drawer.locator('.job-detail');
+    await detail.getByRole('button', { name: 'Resume' }).click();
+    await expect(detail).toContainText('The videos of this space are being prepared now.');
+    await closeProcessing(win);
+    expect(await videoJobsAtWork(win)).toBe(1);
+    // the cancelled one stays cancelled beside the one at work: no third job
+    const statuses = (await jobsOf(win, VIDEOS)).map((j) => j.status);
+    expect(statuses).toHaveLength(2);
+    expect(statuses.filter((x) => x === 'cancelled')).toHaveLength(1);
+
+    // let go: the one job ends with both copies
+    await release();
+    await expect
+      .poll(() => statesOf(dir, solo.inspection_id), { timeout: 300_000 })
+      .toEqual(['ready', 'ready']);
+    await expect.poll(() => videoJobsAtWork(win), { timeout: 60_000 }).toBe(0);
+    expect((await jobsOf(win, VIDEOS)).map((j) => j.status).sort()).toEqual(['cancelled', 'done']);
+  });
+
+  test('the videos of a second space wait for the copies of the first: What arrived and its finding say so, and once let go it starts by itself and both end ready', async ({
+    dataRoot,
+    app,
+    win,
+  }) => {
+    test.setTimeout(600_000);
+    const dir = dataRoot.projectDir;
+    await openPicker(app, win, pair);
+    await expect(win.getByTestId('inspector-summary')).toContainText('2 spaces');
+    await hold();
+    await win.getByTestId('inspector-import').click();
+    await expect(win.getByTestId('inspector-list')).toBeHidden();
+    // both rooms imported; the first room's copies are held, the second room's wait their turn
+    await expect
+      .poll(async () => (await jobsOf(win, IMPORT)).map((j) => j.status), { timeout: 420_000 })
+      .toEqual(['done', 'done']);
+    await expect
+      .poll(() => statesOf(dir, one.inspection_id), { timeout: 300_000 })
+      .toEqual(['ready', 'waiting']);
+    expect(await videoJobsAtWork(win)).toBe(1);
+    expect(await statesOf(dir, two.inspection_id)).toEqual(['waiting', 'waiting']);
+
+    // What arrived of the second room: they wait for another space, nothing to start
+    await showSpace(win, spaceNamed(await liteManifest(dir), TWO));
+    await crumbAction(win, 'summary');
+    const summary = win.getByTestId('import-summary');
+    await expect(summary.getByTestId('import-summary-videos-queued')).toHaveText(
+      '2 videos wait for the videos of another space, then are prepared.',
+    );
+    await expect(summary.getByTestId('import-summary-videos-preparing')).toHaveCount(0);
+    await expect(summary.getByTestId('import-summary-videos-retry')).toHaveCount(0);
+    await closeSummary(win);
+    // and its finding of the filmed flight
+    const line = await videoLineOf(win, dir, two.poi_ids[1] ?? '');
+    await expect(line).toHaveAttribute('data-state', 'queued');
+    await expect(line).toHaveText(
+      'The video of this flight waits for the videos of another space, then is prepared.',
+    );
+    await expect(win.getByTestId('fly-video-open')).toHaveCount(0);
+
+    // let go: the first ends, the second starts by itself, and both end ready
+    await release();
+    await expect
+      .poll(
+        async () => [
+          await statesOf(dir, one.inspection_id),
+          await statesOf(dir, two.inspection_id),
+        ],
+        { timeout: 420_000 },
+      )
+      .toEqual([
+        ['ready', 'ready'],
+        ['ready', 'ready'],
+      ]);
+    await expect.poll(() => videoJobsAtWork(win), { timeout: 60_000 }).toBe(0);
+    expect((await jobsOf(win, VIDEOS)).map((j) => j.status)).toEqual(['done', 'done']);
+    await expect(line).toHaveAttribute('data-state', 'ready');
+    await expect(win.getByTestId('fly-video-open')).toBeVisible();
+  });
+
+  test('an export imported again after its video changed remakes the copy, and until then its finding offers no video', async ({
+    dataRoot,
+    app,
+    win,
+  }) => {
+    test.setTimeout(600_000);
+    const dir = dataRoot.projectDir;
+    await openPicker(app, win, changing.root);
+    await win.getByTestId('inspector-import').click();
+    await expect(win.getByTestId('inspector-list')).toBeHidden();
+    await expect
+      .poll(() => statesOf(dir, changing.inspection_id), { timeout: 420_000 })
+      .toEqual(['ready', 'ready']);
+    await jobsSettled(win);
+    const line = await videoLineOf(win, dir, changing.poi_ids[1] ?? '');
+    await expect(line).toHaveAttribute('data-state', 'ready');
+
+    // the first file of the main camera recording changes on disk (a later time on it)
+    const original = join(changing.root, 'flights', changing.flight_ids[0] ?? '', '000_0001.MOV');
+    const later = new Date(Date.now() + 3_600_000);
+    await utimes(original, later, later);
+    // imported again: the copy of the main video is remade (held), the thermal one is kept
+    await hold();
+    await pickAgain(app, win, changing.root, changing.inspection_id, true);
+    await win.getByTestId('inspector-import').click();
+    await expect(win.getByTestId('inspector-list')).toBeHidden();
+    await expect
+      .poll(async () => (await jobsOf(win, IMPORT)).map((j) => j.status), { timeout: 420_000 })
+      .toEqual(['done', 'done']);
+    await expect.poll(() => videoJobsAtWork(win), { timeout: 120_000 }).toBe(1);
+    const again = await videoLineOf(win, dir, changing.poi_ids[1] ?? '');
+    await expect(again).toHaveAttribute('data-state', /^(preparing|stopped)$/);
+    await expect(win.getByTestId('fly-video-open')).toHaveCount(0);
+    expect(await statesOf(dir, changing.inspection_id)).toContain('waiting');
+
+    // let go: the copy is made again and the finding opens its video
+    await release();
+    await expect
+      .poll(() => statesOf(dir, changing.inspection_id), { timeout: 300_000 })
+      .toEqual(['ready', 'ready']);
+    await expect(again).toHaveAttribute('data-state', 'ready', { timeout: 60_000 });
+    await expect(win.getByTestId('fly-video-open')).toHaveCount(1);
+  });
+
+  test('copies at work and waiting when the app closes go on by themselves after a restart, and the restart notice says so once', async ({
+    dataRoot,
+  }) => {
+    test.setTimeout(900_000);
+    const dir = dataRoot.projectDir;
+    const openTiny = async (win: Page) => {
+      await win.getByTestId('project-card').filter({ hasText: 'E2E tiny project' }).first().click();
+      await expect(win.getByTestId('crumb-project')).toBeVisible({ timeout: 30_000 });
+    };
+    await withApp(dataRoot, ENV, async (app, win) => {
+      await openPicker(app, win, pair);
+      await hold();
+      await win.getByTestId('inspector-import').click();
+      await expect(win.getByTestId('inspector-list')).toBeHidden();
+      await expect
+        .poll(async () => (await jobsOf(win, IMPORT)).map((j) => j.status), { timeout: 420_000 })
+        .toEqual(['done', 'done']);
+      // the first room's copies held at work, the second room's waiting, when the app closes
+      await expect
+        .poll(() => statesOf(dir, one.inspection_id), { timeout: 300_000 })
+        .toEqual(['ready', 'waiting']);
+      expect(await videoJobsAtWork(win)).toBe(1);
+      expect(await statesOf(dir, two.inspection_id)).toEqual(['waiting', 'waiting']);
+    });
+
+    await withApp(dataRoot, ENV, async (_app, win) => {
+      await openTiny(win);
+      const note = win.getByTestId('fly-restart');
+      await expect(note).toHaveCount(1, { timeout: 60_000 });
+      await expect(note).toContainText(
+        `The flight videos of ${ONE}, ${TWO} were being prepared when the app closed; they go on now.`,
+      );
+      // let go: with no click, the copies go on one space after the other, and both end ready
+      await release();
+      await expect
+        .poll(
+          async () => [
+            await statesOf(dir, one.inspection_id),
+            await statesOf(dir, two.inspection_id),
+          ],
+          {
+            timeout: 420_000,
+          },
+        )
+        .toEqual([
+          ['ready', 'ready'],
+          ['ready', 'ready'],
+        ]);
+      await expect.poll(() => videoJobsAtWork(win), { timeout: 60_000 }).toBe(0);
+      const done = (await jobsOf(win, VIDEOS)).filter((j) => j.status === 'done');
+      expect(done.length).toBeGreaterThanOrEqual(2);
+    });
+
+    // the notice is said once
+    await withApp(dataRoot, ENV, async (_app, win) => {
+      await openTiny(win);
+      await expect(crumb(win)).toBeVisible({ timeout: 30_000 });
+      await expect(win.getByTestId('fly-restart')).toHaveCount(0);
+    });
+  });
+
+  test('an export imported again without its flight videos keeps the copies of the earlier import, says so, and its finding still plays', async ({
+    dataRoot,
+    app,
+    win,
+  }) => {
+    test.setTimeout(600_000);
+    const dir = dataRoot.projectDir;
+    await openPicker(app, win, kept.root);
+    await win.getByTestId('inspector-import').click();
+    await expect(win.getByTestId('inspector-list')).toBeHidden();
+    await expect
+      .poll(() => statesOf(dir, kept.inspection_id), { timeout: 420_000 })
+      .toEqual(['ready', 'ready']);
+    await jobsSettled(win);
+
+    // imported again with Flight videos unticked
+    await pickAgain(app, win, kept.root, kept.inspection_id, false);
+    await win.getByTestId('inspector-import').click();
+    await expect(win.getByTestId('inspector-list')).toBeHidden();
+    await expect
+      .poll(async () => (await jobsOf(win, IMPORT)).map((j) => j.status), { timeout: 420_000 })
+      .toEqual(['done', 'done']);
+    await jobsSettled(win);
+    expect(await jobsOf(win, VIDEOS)).toHaveLength(1);
+    await crumbAction(win, 'summary');
+    const summary = win.getByTestId('import-summary');
+    await expect(summary.getByTestId('import-summary-videos-leftOut')).toHaveText(
+      'The flight videos were left out of this import; 2 copies from an earlier import are kept.',
+    );
+    await expect(summary.getByTestId('import-summary-videos-retry')).toHaveCount(0);
+    await closeSummary(win);
+
+    // the kept copy still plays at the finding's moment
+    const main = (await manifestOf(dir)).layers.find((l) => l.name === 'Flight #1 video');
+    if (!main) throw new Error('no main camera video');
+    const line = await videoLineOf(win, dir, kept.poi_ids[1] ?? '');
+    await expect(line).toHaveAttribute('data-state', 'ready');
+    await win.getByTestId('fly-video-open').click();
+    const player = playerOf(win, main.id);
+    await expect(player).toBeVisible({ timeout: 60_000 });
+    await expect
+      .poll(() => player.evaluate((v: HTMLVideoElement) => v.currentTime), { timeout: 60_000 })
+      .toBeGreaterThan(38.5);
+  });
+
+  test('a finding of a flight whose export does not say when its video started opens the video at its start', async ({
+    dataRoot,
+    app,
+    win,
+  }) => {
+    test.setTimeout(420_000);
+    const dir = dataRoot.projectDir;
+    await openPicker(app, win, noMoment.root);
+    await win.getByTestId('inspector-import').click();
+    await expect(win.getByTestId('inspector-list')).toBeHidden();
+    await expect
+      .poll(() => statesOf(dir, noMoment.inspection_id), { timeout: 420_000 })
+      .toEqual(['ready', 'ready']);
+    await jobsSettled(win);
+    const finding = (await findingsOf(dir)).find((i) => i.external?.poi === noMoment.poi_ids[1]);
+    expect(finding?.external?.video).toBeUndefined();
+    const main = (await manifestOf(dir)).layers.find((l) => l.name === 'Flight #1 video');
+    if (!main) throw new Error('no main camera video');
+
+    const line = await videoLineOf(win, dir, noMoment.poi_ids[1] ?? '');
+    await expect(line).toHaveAttribute('data-state', 'nomoment');
+    await expect(line).toContainText('When this finding was taken in the video is not known.');
+    const open = line.getByTestId('fly-video-open');
+    await expect(open).toHaveText('Open the video at its start');
+    await open.click();
+    const player = playerOf(win, main.id);
+    await expect(player).toBeVisible({ timeout: 60_000 });
+    await expect
+      .poll(() => player.evaluate((v: HTMLVideoElement) => v.readyState), { timeout: 60_000 })
+      .toBeGreaterThan(0);
+    expect(await player.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeLessThan(0.5);
   });
 });

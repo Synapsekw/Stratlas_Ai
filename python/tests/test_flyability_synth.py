@@ -184,6 +184,26 @@ def test_a_short_reading_is_shorter_than_the_wall_by_the_set_amount(tmp_path: Pa
     assert reading == pytest.approx(info["wall"][sid] + BEHIND_CAMERA_M - SHORT_READING_M, abs=1e-4)
 
 
+def test_a_video_offset_of_zero_is_written_and_leaves_no_moment(tmp_path: Path) -> None:
+    """`video_offset_us=0`: every flight says 0, and no snapshot has a second in its video."""
+    syn = make_export(tmp_path / "zero", video_offset_us=0)
+    for f in _flights(syn).values():
+        assert f["time_sync"]["video_offset"] == 0
+    assert syn.video_second == {}
+    plain = make_export(tmp_path / "plain")
+    assert {f["time_sync"]["video_offset"] for f in _flights(plain).values()} == {1_000_000}
+    script = Path(__file__).with_name("flyability_synth.py")
+    out = subprocess.run(
+        [sys.executable, "-I", str(script), str(tmp_path / "cli"), "--video-offset-us", "0"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    info = json.loads(out.stdout)
+    flight = _json(tmp_path / "cli" / "flights" / info["flight_ids"][0] / "flight.json")
+    assert flight["time_sync"]["video_offset"] == 0
+
+
 def test_backups_privacy_and_files(tmp_path: Path) -> None:
     syn = make_export(tmp_path / "exp")
     jsons = list(syn.root.rglob("*.json"))

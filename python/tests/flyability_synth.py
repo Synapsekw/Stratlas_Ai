@@ -24,13 +24,17 @@ With `short_reading` the first finding's wall-distance reading (POI-1, High) is 
 shorter than the camera's true distance to the wall, as when the sensor reads something nearer in
 its cone: its location check is then "unchecked" with both distances, the cloud farther away.
 
+`video_offset_us` is what each flight's `time_sync.video_offset` says (default one second); 0, as
+on exports that do not know when the video started, leaves every finding without a moment in its
+video (`video_second` is then empty).
+
 A second room: `seed` fixes every id and which points are sampled, and `name` and `description`
 name the inspection, so another seed and name written to a folder beside the first give a second
 room of the same export layout (a folder of two exports). The clock is fixed: every date in the
 export is a constant, none is read from the computer, so the same arguments write the same bytes.
 
 Runs as a script too (`python flyability_synth.py <root> [--generation 2024|2025] [--points N] [--videos]
-[--seed N] [--name TEXT] [--description TEXT] [--short-reading]`) and prints a small JSON summary of the ids; it
+[--seed N] [--name TEXT] [--description TEXT] [--short-reading] [--video-offset-us N]`) and prints a small JSON summary of the ids; it
 imports only the standard library and numpy.
 """
 
@@ -330,6 +334,7 @@ def make_export(
     name: str = ROOM_NAME,
     description: str = ROOM_DESCRIPTION,
     short_reading: bool = False,
+    video_offset_us: int = VIDEO_OFFSET_US,
 ) -> SynthExport:
     """``seed`` fixes every id: another seed gives another inspection, named ``name``."""
     rng = random.Random(seed)
@@ -412,8 +417,8 @@ def make_export(
         syn.hit[sid] = None if hit is None else [float(v) for v in hit]
         syn.camera_position[sid] = [float(v) for v in cam]
         syn.snapshot_flight[sid] = flight_ids[fi]
-        if videos and fi == 0:
-            syn.video_second[sid] = float(secs) - VIDEO_OFFSET_US / 1e6
+        if videos and fi == 0 and video_offset_us > 0:
+            syn.video_second[sid] = float(secs) - video_offset_us / 1e6
         waypoints[fi].append((float(secs), pos, yaw))
 
         if short_reading and pi == 0:
@@ -565,7 +570,7 @@ def make_export(
                 "datetime_utc": epoch + 100 * fi,
                 "duration": 60_000_000,
                 "time_sync": {
-                    "video_offset": VIDEO_OFFSET_US,
+                    "video_offset": video_offset_us,
                     "phase_start_time": 20_000_000,
                     "phase_end_time": 80_000_000,
                     "av_offset": 0,
@@ -687,6 +692,8 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--description", default=ROOM_DESCRIPTION)
     # POI-1's wall reading shorter than the cloud distance (its location check "unchecked")
     ap.add_argument("--short-reading", action="store_true")
+    # what time_sync.video_offset says; 0: when the video started is not known
+    ap.add_argument("--video-offset-us", type=int, default=VIDEO_OFFSET_US)
     args = ap.parse_args(argv)
     syn = make_export(
         args.root,
@@ -699,6 +706,7 @@ def main(argv: list[str] | None = None) -> None:
         name=args.name,
         description=args.description,
         short_reading=args.short_reading,
+        video_offset_us=args.video_offset_us,
     )
     print(
         json.dumps(
