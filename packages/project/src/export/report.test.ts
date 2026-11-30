@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { sampleIssues, sampleManifest } from './fixtures';
 import {
   CSV_COLUMNS,
+  flightName,
   geoJsonRefusal,
   isThermalPhoto,
   issueFrame,
@@ -183,6 +184,31 @@ describe('the issue register of a project with spaces', () => {
     );
     const r = model({ ...m, spaces }, spacesIssues());
     expect(r.rows.find((x) => x.code === 'F02')?.flight?.name).toBe('Shell course 2');
+  });
+});
+
+describe('the name of an Inspector flight', () => {
+  // an import names the flight "Flight #1" and its flight line "Flight #1 path"
+  const named = () => {
+    const m = spacesManifest();
+    const line = m.layers.find((l) => l.id === 'line-a1');
+    if (line) line.name = 'Flight #1 path';
+    const space = (m.spaces ?? []).find((s) => s.id === 'tank-a') as
+      { source?: { summary?: { flights?: { id: string; name: string }[] } } } | undefined;
+    if (space?.source?.summary)
+      space.source.summary.flights = [{ id: 'flight-a1', name: 'Flight #1' }];
+    else if (space?.source)
+      space.source.summary = { flights: [{ id: 'flight-a1', name: 'Flight #1' }] };
+    return m;
+  };
+
+  it('is the name the import recorded for the flight, not the name of its flight line', () => {
+    expect(flightName(named(), 'flight-a1')).toBe('Flight #1');
+  });
+
+  it('is the flight line name when the import recorded none, and the id start without either', () => {
+    expect(flightName(spacesManifest(), 'flight-a1')).toBe('Flight 1');
+    expect(flightName(spacesManifest(), 'abcdef0123456789')).toBe('abcdef01');
   });
 });
 

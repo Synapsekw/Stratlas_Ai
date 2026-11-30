@@ -158,15 +158,16 @@ function normalOf(issue: Issue): Vec3 | null {
 const crsText = (crs: Crs) => ('epsg' in crs ? `EPSG:${String(crs.epsg)}` : 'project CRS');
 
 /**
- * The name of an Inspector flight in the project: that of its flight line, else the name the
- * import recorded for it, else the start of its id.
+ * The name of an Inspector flight in the project: the name the import recorded for it ("Flight
+ * #1"), else that of its flight line (which an import names "Flight #1 path"), else the start of
+ * its id.
  */
 export function flightName(m: ProjectManifest, flight: string): string {
-  for (const l of m.layers) if (l.kind === 'flightline' && l.flight === flight) return l.name;
   for (const s of m.spaces ?? []) {
     const named = s.source?.summary?.flights?.find((f) => f.id === flight)?.name.trim();
     if (named) return named;
   }
+  for (const l of m.layers) if (l.kind === 'flightline' && l.flight === flight) return l.name;
   return flight.slice(0, 8);
 }
 

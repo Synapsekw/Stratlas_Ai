@@ -220,8 +220,14 @@ test.describe('Confined spaces, finalized', () => {
           l.kind === 'flightline' && l.id.includes((agreed.external?.flight ?? '-').slice(0, 8)),
       );
       if (!flightLayer) throw new Error('no flight line of the finding');
+      // the flight by the name the import recorded ("Flight #1"), not its line's ("Flight #1 path")
+      const recorded = (
+        north as { source?: { summary?: { flights?: { id: string; name: string }[] } } }
+      ).source?.summary?.flights?.find((f) => f.id === agreed.external?.flight)?.name;
+      if (!recorded) throw new Error('the import recorded no name for the flight');
+      expect(flightLayer.name).not.toBe(recorded);
       await expect(card.getByTestId('issue-card-flight')).toHaveText(
-        `${flightLayer.name}, ${cardTime(agreed.external?.capturedAt ?? '')}`,
+        `${recorded}, ${cardTime(agreed.external?.capturedAt ?? '')}`,
       );
       await expect(card.getByTestId('issue-card-space')).toHaveText(`Space${NORTH}`);
       const place = card.getByTestId('issue-card-place');
