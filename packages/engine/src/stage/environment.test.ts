@@ -25,6 +25,28 @@ function view(env: Environment, target: Vector3, dist: number) {
 const pixelAt = (cam: PerspectiveCamera, dist: number, height: number) =>
   (2 * dist * Math.tan((cam.fov * Math.PI) / 360)) / height;
 
+describe('the plain ground of a space with its own frame', () => {
+  it('can leave out its opaque surface, which would hide a room below y = 0; the grid stays', () => {
+    // an indoor drone's shaft: the take-off is the origin and the rooms lie tens of metres below
+    const env = new Environment(new Scene(), fakeRenderer(720));
+    env.setGroundVisible(true);
+    expect(env.ground.visible).toBe(true);
+    env.setGroundSurface(false);
+    expect(env.ground.visible).toBe(false);
+    expect(env.grid.visible).toBe(true);
+    // the content changing shows the ground again: the surface stays out
+    env.setGroundVisible(true);
+    expect(env.ground.visible).toBe(false);
+    // terrain hides both, and the surface comes back with the ground once it is allowed again
+    env.setGroundVisible(false);
+    expect(env.grid.visible).toBe(false);
+    env.setGroundSurface(true);
+    expect(env.ground.visible).toBe(false);
+    env.setGroundVisible(true);
+    expect(env.ground.visible).toBe(true);
+  });
+});
+
 describe('ground placement', () => {
   it('keeps the grid and the ground under model faces lying on y = 0 (a tank plinth)', () => {
     // HCl: a 10 m tank on a plinth whose top is at y = 0, orbited from 3 to 140 m

@@ -111,6 +111,7 @@ import { SurveyQaMount } from '../survey/Qa';
 // --- telecom antenna runner (telecom-ui) ---
 import { AntennaRunner } from '../telecom/AntennaRunner';
 // --- end telecom antenna runner ---
+import { useActiveSpace } from '../spaces/activeSpace';
 import { useGroundFollowsLayers, useSiteBasemapLayer } from './siteBasemap';
 import { useStreetMap3d } from './streetMap3d';
 import { StageBasemapChip, useStageBasemap } from './MapMenus';
@@ -892,6 +893,12 @@ export function Stage() {
   useCutaway(engine);
   // sky or studio, time of day and water, per project
   useStageEnvironment(engine);
+  // a space with its own frame: its rooms lie below the take-off at y = 0, so the plain ground
+  // draws its grid only (its surface would hide the cloud under the flight lines and pins)
+  const { mapAvailable } = useActiveSpace();
+  useEffect(() => {
+    engine?.setGroundSurface(mapAvailable);
+  }, [engine, mapAvailable]);
   // the offline street map under the site in 3D
   const project = useWorkspace((s) => s.project);
   const streetMap = useStreetMap3d();

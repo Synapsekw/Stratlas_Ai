@@ -255,6 +255,11 @@ export interface EngineStage extends SceneHandle {
    */
   readonly environment: EnvironmentInfo;
   setEnvironment(patch: Partial<EnvironmentSettings>): void;
+  /**
+   * Draw the plain ground's opaque surface (true, the default) or only its grid: off while a space
+   * with its own frame is on screen, whose rooms lie below the take-off at y = 0.
+   */
+  setGroundSurface(on: boolean): void;
   /** Listen for tool or section changes, for toolbar state. */
   onStateChange(cb: () => void): () => void;
   /** The node under the mouse, with its component record (hover brief). */

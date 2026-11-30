@@ -222,6 +222,10 @@ const TONE: Record<EnvironmentMode, { mapping: ToneMapping; exposure: number }> 
 export class Environment {
   readonly sun: DirectionalLight;
   readonly ground: Mesh;
+  /** The ground is shown (no terrain stands in for it); its surface also needs `groundSurface`. */
+  private groundShown = true;
+  /** The opaque surface of the plain ground is drawn (`setGroundSurface`). */
+  private groundSurface = true;
   readonly groundUniforms: GroundUniforms = createGroundUniforms();
   private readonly hemi: HemisphereLight;
   private readonly dome: Mesh;
@@ -658,8 +662,19 @@ export class Environment {
   }
 
   setGroundVisible(v: boolean) {
-    this.ground.visible = v;
+    this.groundShown = v;
+    this.ground.visible = v && this.groundSurface;
     this.grid.visible = v;
+  }
+
+  /**
+   * Whether the plain ground draws its opaque surface (the grid draws either way). Off for a
+   * space with its own frame: an indoor drone's take-off is its origin, and the rooms below
+   * y = 0 would be hidden under the surface while their flight lines and pins draw over it.
+   */
+  setGroundSurface(on: boolean) {
+    this.groundSurface = on;
+    this.ground.visible = this.groundShown && on;
   }
 
   /* --------------------------------------------------------------------- water */

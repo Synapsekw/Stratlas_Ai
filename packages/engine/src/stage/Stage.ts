@@ -1177,6 +1177,15 @@ export class Stage implements EngineStage {
     };
   }
 
+  /**
+   * Draw the plain ground's opaque surface, or only its grid: the app turns the surface off while
+   * a space with its own frame is on screen, whose rooms lie below the take-off at y = 0.
+   */
+  setGroundSurface(on: boolean): void {
+    this.env.setGroundSurface(on);
+    this.requestRender();
+  }
+
   setEnvironment(patch: Partial<EnvironmentSettings>): void {
     const next = { ...this.envSettings };
     if (patch.mode === 'sky' || patch.mode === 'studio') next.mode = patch.mode;
