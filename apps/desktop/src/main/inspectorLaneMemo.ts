@@ -4,6 +4,7 @@ import { dirname } from 'node:path';
 import { z } from 'zod';
 import { readJson, writeJsonAtomic } from './fsutil';
 import type { LaneMemo, LaneMemoStore } from './inspectorLane';
+import type { VideoLaneMemo, VideoLaneStore } from './inspectorVideos';
 
 const LineEntry = z.object({
   project: z.string(),
@@ -51,14 +52,46 @@ export function inspectorLaneMemo(file: string): LaneMemoStore & { saveSync(m: L
     },
     /** As the app quits, when promises may not get to run. */
     saveSync(m) {
-      const tmp = `${file}.${String(process.pid)}.quit.tmp`;
-      try {
-        mkdirSync(dirname(file), { recursive: true });
-        writeFileSync(tmp, `${JSON.stringify(m, null, 2)}\n`, 'utf8');
-        renameSync(tmp, file);
-      } catch (e) {
-        console.error(`Could not write the Inspector import line on quit: ${String(e)}`);
-      }
+      writeSync(file, m, 'Inspector import line');
+    },
+  };
+}
+
+function writeSync(file: string, data: unknown, what: string): void {
+  const tmp = `${file}.${String(process.pid)}.quit.tmp`;
+  try {
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(tmp, `${JSON.stringify(data, null, 2)}\n`, 'utf8');
+    renameSync(tmp, file);
+  } catch (e) {
+    console.error(`Could not write the ${what} on quit: ${String(e)}`);
+  }
+}
+
+const VideoEntry = z.object({
+  project: z.string(),
+  src: z.string(),
+  inspections: z.array(z.string()),
+  resume: z.string().optional(),
+});
+
+/**
+ * The flight video lane kept in the app data (`inspector-videos.json`, 30 Nov 2026, review C2):
+ * the copy job that runs (as a resume) and the ones that wait, in order (`inspectorVideoLane`).
+ * Written and read as `inspectorLaneMemo` does.
+ */
+export function videoLaneMemo(file: string): VideoLaneStore & { saveSync(m: VideoLaneMemo): void } {
+  return {
+    async load() {
+      const raw = await readJson(file).catch(() => undefined);
+      const m = z.object({ line: z.array(z.unknown()) }).safeParse(raw);
+      return { line: m.success ? (valid(m.data.line, VideoEntry) as VideoLaneMemo['line']) : [] };
+    },
+    async save(m) {
+      await writeJsonAtomic(file, m);
+    },
+    saveSync(m) {
+      writeSync(file, m, 'flight video line');
     },
   };
 }

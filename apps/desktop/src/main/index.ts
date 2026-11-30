@@ -98,8 +98,13 @@ import { convertMedia } from './convertMedia';
 import { rotateProjectPhoto } from './rotatePhoto';
 import { builderPipelineJobs } from './builderJobs';
 import { INSPECTOR_QUEUED, inspectorLane } from './inspectorLane';
-import { inspectorLaneMemo } from './inspectorLaneMemo';
-import { dropCopiesOfRemovedSpaces, inspectorVideoLane } from './inspectorVideos';
+import { inspectorLaneMemo, videoLaneMemo } from './inspectorLaneMemo';
+import {
+  dropCopiesOfRemovedSpaces,
+  inspectorVideoLane,
+  VIDEOS,
+  videoStartAnswer,
+} from './inspectorVideos';
 import { jobSpaceFiler, noteJobSpace } from './jobSpaces';
 import {
   listProjectWalks,
@@ -1260,10 +1265,33 @@ const inspectorQueue = inspectorLane({
   },
 });
 /** The smaller copies of an Inspector import's flight videos: after the import, one job at a time. */
+const videoMemo = videoLaneMemo(join(app.getPath('userData'), 'inspector-videos.json'));
 const videoQueue = inspectorVideoLane({
   start: (req) => jobs.start(req),
   log: (line) => {
     appLog.write('warn', [line]);
+  },
+  // a copy job at work that the lane did not start (none should be) holds the line too
+  busy: async () =>
+    (await jobs.list()).jobs.some(
+      (j) =>
+        j.pipeline === VIDEOS &&
+        (j.status === 'starting' || j.status === 'running' || j.status === 'cancelling'),
+    ),
+  record: (id) => jobs.get(id),
+  // kept on disk: the copies that waited go on after a close of the app (review C2)
+  memo: videoMemo,
+  exists: (path) =>
+    stat(path).then(
+      () => true,
+      () => false,
+    ),
+  // What arrived and the findings say which spaces wait for their copies (review C1)
+  notify: (project, lane) => {
+    const parsed = ipcEvents['builder:videoLane'].safeParse({ project, ...lane });
+    const win = mainWindow ?? BrowserWindow.getAllWindows()[0];
+    if (parsed.success && win && !win.isDestroyed())
+      win.webContents.send('builder:videoLane', parsed.data);
   },
 });
 /** Drone panorama stitches run one at a time on this computer; the others wait in line. */
@@ -2159,6 +2187,9 @@ function registerIpc(): void {
       const r = await inspectorQueue.start(req);
       return 'queued' in r ? { ok: false, error: INSPECTOR_QUEUED } : r;
     }
+    // a copy job of flight videos (new or resumed) goes through its lane: one at a time, and
+    // never a second one on a space whose copies are made or wait (review C1)
+    if (pipeline === VIDEOS) return videoStartAnswer(await videoQueue.start(req));
     // a drone panorama stitch waits for the one running (one at a time on this computer)
     const sphere = laneSphere(req, (id) => jobs.get(id));
     if (sphere) {
@@ -2369,6 +2400,24 @@ function registerIpc(): void {
   handle('builder:cancelInspectorQueue', async ({ projectId }) => {
     const root = registry.root(projectId);
     return { dropped: root === undefined ? 0 : await inspectorQueue.cancelProject(root) };
+  });
+  // Prepare the videos: through the video lane, a no-op for a space already in it (review C1)
+  handle('builder:prepareVideos', async ({ projectId, src, inspectionId }) => {
+    const root = registry.root(projectId);
+    if (root === undefined) return { ok: false, error: 'The project is not open.' };
+    const r = await videoQueue.start({
+      pipeline: VIDEOS,
+      project: root,
+      params: { src, inspections: [inspectionId] },
+    });
+    if (!r.ok) return r;
+    if ('job' in r) return { ok: true, state: 'started' };
+    if ('queued' in r) return { ok: true, state: 'queued' };
+    return { ok: true, state: r.already === 'running' ? 'running' : 'waiting' };
+  });
+  handle('builder:videoLane', ({ projectId }) => {
+    const root = registry.root(projectId);
+    return root === undefined ? { waiting: [], running: [] } : videoQueue.lane(root);
   });
   // what the app's closing stopped in the project's Inspector import line, once
   handle('builder:inspectorRestart', async ({ projectId }) => {
@@ -3394,11 +3443,13 @@ if (restore) {
     await jobStore.load();
     // chamber spaces made ahead whose import never ran (a quit mid-line) are tidied away
     // (a drop waits for it before it makes chamber spaces ahead)
-    void inspectorQueue.startUp(jobStore.all());
-    // the copies of flight videos the app's closing interrupted go on
-    void videoQueue.startUp(jobStore.all()).catch((e: unknown) => {
+    // the copies of flight videos the app's closing interrupted, or kept waiting, go on; the
+    // restart notice of their project names them (review C2)
+    const videosGoOn = videoQueue.startUp(jobStore.all()).catch((e: unknown) => {
       appLog.write('warn', [`The flight videos were not resumed: ${String(e)}`]);
+      return [];
     });
+    void inspectorQueue.startUp(jobStore.all(), { videos: videosGoOn });
     // a detector model server left by a crashed or killed app would hold the graphics memory and
     // refuse every run as too busy; only this first instance looks (starts wait for it)
     void vlmServer.sweep();
@@ -3464,6 +3515,8 @@ app.on('will-quit', () => {
   // the Inspector import line as it stands: the restart names what was running and waiting
   const line = inspectorQueue.memo();
   if (line) inspectorMemo.saveSync(line);
+  const copies = videoQueue.memo();
+  if (copies) videoMemo.saveSync(copies);
   // a 360 stitch must not go on in an ffmpeg nobody is waiting for
   importRuns.cancelAll();
   panoImports.cancelAll();

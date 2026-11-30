@@ -232,4 +232,37 @@ describe('inspectorLane after a restart', () => {
       waiting: [],
     });
   });
+
+  it('names the spaces whose flight videos go on after the restart, in the same notice', async () => {
+    const d = disk();
+    const before = await opened(d);
+    await before.lane.start(req('A'));
+    await before.lane.start(req('B'));
+    await settle();
+    const after = run(d, {
+      names: { 'i-A': 'Chamber A', v1: 'Tank 1', v3: 'Tank 3', v4: 'Tank 4' },
+      gone: ['E:/gone'],
+    });
+    await after.lane.startUp([rec('job-1', 'interrupted')] as JobRecord[], {
+      videos: Promise.resolve([
+        { project: 'E:/p', inspections: ['v1', 'v2'] },
+        { project: 'E:/q', inspections: ['v3'] },
+        // a project deleted since says nothing
+        { project: 'E:/gone', inspections: ['v4'] },
+      ]),
+    });
+    expect(await after.lane.takeNotice('E:/p')).toMatchObject({
+      interrupted: [{ jobId: 'job-1', name: 'Chamber A' }],
+      // a space with no name in the project (deleted meanwhile) is not named
+      videos: ['Tank 1'],
+    });
+    // a project with only videos going on has a notice too
+    expect(await after.lane.takeNotice('E:/q')).toEqual({
+      project: 'E:/q',
+      interrupted: [],
+      waiting: [],
+      videos: ['Tank 3'],
+    });
+    expect(await after.lane.takeNotice('E:/gone')).toBeNull();
+  });
 });

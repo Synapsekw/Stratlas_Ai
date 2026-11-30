@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { LaneMemo } from './inspectorLane';
-import { inspectorLaneMemo } from './inspectorLaneMemo';
+import { inspectorLaneMemo, videoLaneMemo } from './inspectorLaneMemo';
 
 const dirs: string[] = [];
 const fileIn = () => {
@@ -45,6 +45,22 @@ describe('inspectorLaneMemo', () => {
     expect(await inspectorLaneMemo(file).load()).toEqual({ line: [], notices: [] });
     writeFileSync(file, '{ not json', 'utf8');
     expect(await inspectorLaneMemo(file).load()).toEqual({ line: [], notices: [] });
+  });
+
+  it('keeps the flight video line the same way', async () => {
+    const file = fileIn();
+    const store = videoLaneMemo(file);
+    expect(await store.load()).toEqual({ line: [] });
+    const line = [
+      { project: 'E:/p', src: 'E:/x/A', inspections: ['a'], resume: 'v1' },
+      { project: 'E:/p', src: 'E:/x/B', inspections: ['b', 'c'] },
+    ];
+    await store.save({ line });
+    expect(await store.load()).toEqual({ line });
+    writeFileSync(file, JSON.stringify({ line: [line[1], { project: 'E:/p' }] }), 'utf8');
+    expect(await store.load()).toEqual({ line: [line[1]] });
+    store.saveSync({ line: [] });
+    expect(await store.load()).toEqual({ line: [] });
   });
 
   it('leaves out an entry that does not read as one, and keeps the rest', async () => {

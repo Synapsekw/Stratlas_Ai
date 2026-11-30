@@ -427,6 +427,10 @@ export function inspectorLane(deps: {
     startUp(
       records: readonly (Pick<JobRecord, 'pipeline' | 'project'> &
         Partial<Pick<JobRecord, 'id' | 'status'>>)[],
+      opts: {
+        /** The spaces whose flight video copies go on after the restart (the video lane's). */
+        videos?: Promise<readonly { project: string; inspections: readonly string[] }[]>;
+      } = {},
     ): Promise<void> {
       const seen = new Set<string>();
       const projects: string[] = [];
@@ -490,6 +494,21 @@ export function inspectorLane(deps: {
               missing: e.src === '' || !(await exists(e.src)),
             });
           }
+          fresh.set(key, n);
+        }
+        // the flight videos that go on by themselves are named in the same notice
+        const going = await (opts.videos ?? Promise.resolve([])).catch(() => []);
+        for (const v of going) {
+          if (!(await exists(v.project))) continue;
+          const spaces = await namesOf(v.project);
+          const named = v.inspections.flatMap((i) => {
+            const name = spaces.get(i);
+            return name === undefined ? [] : [name];
+          });
+          if (named.length === 0) continue;
+          const key = folderKey(v.project);
+          const n = fresh.get(key) ?? { project: v.project, interrupted: [], waiting: [] };
+          n.videos = [...new Set([...(n.videos ?? []), ...named])];
           fresh.set(key, n);
         }
         for (const [key, n] of fresh) notices.set(key, n);
