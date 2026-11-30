@@ -130,6 +130,9 @@ describe('ContextMenu', () => {
     expect(row?.getAttribute('data-label')).toBe('no');
     expect(q('ctx-item-go')?.querySelector('.dmenu-note')).toBeNull();
     expect(q('ctx-item-go')?.hasAttribute('aria-describedby')).toBe(false);
+    // the name is the label alone (the reason is the description, read once, not twice)
+    expect(row?.getAttribute('aria-label')).toBe('no');
+    expect(q('ctx-item-go')?.hasAttribute('aria-label')).toBe(false);
     act(() => q('ctx-item-go')?.click());
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(go.run).toHaveBeenCalledWith(undefined);
@@ -180,6 +183,8 @@ describe('ContextMenu', () => {
     expect(q('move-to-every')?.getAttribute('aria-describedby')).toBe(
       q('move-to-every')?.querySelector('.dmenu-note')?.id,
     );
+    expect(q('move-to-every')?.getAttribute('aria-label')).toBe('Every');
+    expect(q('move-to-sep')?.hasAttribute('aria-label')).toBe(false);
     expect(q('date-menu-colour-5')?.hasAttribute('title')).toBe(false);
     act(() => q('date-menu-colour-5')?.click());
     expect(colour.run).toHaveBeenCalledWith('5');

@@ -120,7 +120,8 @@ export function ContextMenu(props: ContextMenuProps) {
   const noteId = (id: string) => `${uid}-why-${id.replace(/[^\w-]/g, '_')}`;
   /**
    * A row's name, and under it why the row is greyed: a second, quieter line that is always on
-   * screen (a native tooltip is banned, and needs a pointer to be read at all).
+   * screen (a native tooltip is banned, and needs a pointer to be read at all). A greyed row is
+   * named by its label alone (`aria-label`) and described by that line, so the reason is read once.
    */
   const nameAndWhy = (id: string, label: string, disabled: string | false): ReactNode =>
     disabled ? (
@@ -263,6 +264,7 @@ export function ContextMenu(props: ContextMenuProps) {
         aria-disabled={s.disabled ? true : undefined}
         aria-checked={role === 'menuitemradio' ? s.checked === true : undefined}
         aria-describedby={s.disabled ? noteId(s.id) : undefined}
+        aria-label={s.disabled ? s.label : undefined}
         data-note={s.disabled ? '' : undefined}
         data-testid={s.testId}
         data-label={s.label}
@@ -414,6 +416,7 @@ export function ContextMenu(props: ContextMenuProps) {
             aria-disabled={it.disabled ? true : undefined}
             aria-haspopup={sub ? 'menu' : undefined}
             aria-describedby={it.disabled ? noteId(it.id) : undefined}
+            aria-label={it.disabled ? it.label : undefined}
             data-note={it.disabled ? '' : undefined}
             data-testid={it.testId}
             data-label={it.label}

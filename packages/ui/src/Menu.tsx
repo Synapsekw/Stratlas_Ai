@@ -296,6 +296,12 @@ function MenuLevel({
     const disabled = it.disabledReason !== undefined;
     const parent = it.children !== undefined;
     const expanded = sub?.id === it.id;
+    // a line under the label (or a greyed row's hint) is the row's description, not part of its
+    // name: named by the label alone, so a reason shown and described is read once
+    const relabel = it.note !== undefined || (disabled && it.hint !== undefined);
+    const described = relabel
+      ? [...new Set([it.disabledReason, it.note, it.hint].filter((x) => x !== undefined))].join(' ')
+      : it.disabledReason;
     return (
       <button
         key={it.id}
@@ -306,7 +312,8 @@ function MenuLevel({
         tabIndex={index === active ? 0 : -1}
         aria-checked={it.checked}
         aria-disabled={disabled ? true : undefined}
-        aria-description={it.disabledReason}
+        aria-label={relabel ? it.label : undefined}
+        aria-description={described}
         aria-haspopup={parent ? 'menu' : undefined}
         aria-expanded={parent ? expanded : undefined}
         aria-controls={parent && expanded ? subId : undefined}

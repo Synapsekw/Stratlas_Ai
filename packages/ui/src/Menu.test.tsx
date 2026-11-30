@@ -93,6 +93,32 @@ describe('Menu', () => {
     act(() => r?.click());
     expect(onSelect).not.toHaveBeenCalled();
   });
+  it('a greyed item with its reason as a line under the label reads the reason once', () => {
+    show([
+      { id: 'a', label: 'Align', disabledReason: 'Own frame', note: 'Own frame' },
+      { id: 'b', label: 'Bases', note: 'When the toe is clear' },
+      { id: 'c', label: 'Copy', disabledReason: 'Nothing', hint: 'Nothing' },
+    ]);
+    const [a, b, c] = rows();
+    // the name is the label alone; the line under it is the description, said once
+    expect(a?.getAttribute('aria-label')).toBe('Align');
+    expect(a?.getAttribute('aria-description')).toBe('Own frame');
+    expect(a?.querySelector('.menu-note')?.textContent).toBe('Own frame');
+    expect(b?.getAttribute('aria-label')).toBe('Bases');
+    expect(b?.getAttribute('aria-description')).toBe('When the toe is clear');
+    expect(c?.getAttribute('aria-label')).toBe('Copy');
+    expect(c?.getAttribute('aria-description')).toBe('Nothing');
+  });
+  it('a row without a note or a greyed hint keeps the name its text gives', () => {
+    show([
+      { id: 'a', label: 'Export', hint: 'PDF' },
+      { id: 'b', label: 'B', disabledReason: 'No' },
+    ]);
+    const [a, b] = rows();
+    expect(a?.hasAttribute('aria-label')).toBe(false);
+    expect(b?.hasAttribute('aria-label')).toBe(false);
+    expect(b?.getAttribute('aria-description')).toBe('No');
+  });
   it('Escape closes and focus returns to the opener', async () => {
     function H() {
       const opener = useRef<HTMLButtonElement>(null);
