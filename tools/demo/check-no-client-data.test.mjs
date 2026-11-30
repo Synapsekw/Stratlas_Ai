@@ -450,6 +450,55 @@ describe('check-no-client-data', () => {
     expect(textPartOf('.laz', las(noise, noise))).toHaveLength(375 + 3000);
   });
 
+  it('reads the extended records at the end of a LAS 1.4 or COPC file, where a WKT can sit', async () => {
+    const root = await cleanProject();
+    const machinePath = 'C:\\Users\\someone\\AppData\\x.las';
+    /** An extended record: a 60-byte header (user id, record id, length, description), then its payload. */
+    const evlr = (userId, recordId, payload, description = 'record') => {
+      const h = Buffer.alloc(60);
+      h.write(userId, 2, 16, 'latin1');
+      h.writeUInt16LE(recordId, 18);
+      h.writeBigUInt64LE(BigInt(payload.length), 20);
+      h.write(description, 28, 32, 'latin1');
+      return Buffer.concat([h, payload]);
+    };
+    /** A LAS 1.4 file: a 375-byte header, no records before the points, the points, then `evlrs`. */
+    const las14 = (points, evlrs) => {
+      const head = Buffer.alloc(375);
+      head.write('LASF', 0, 'latin1');
+      head[24] = 1;
+      head[25] = 4;
+      head.writeUInt16LE(375, 94);
+      head.writeUInt32LE(375, 96);
+      head.writeBigUInt64LE(BigInt(375 + points.length), 235);
+      head.writeUInt32LE(evlrs.length, 243);
+      return Buffer.concat([head, points, ...evlrs]);
+    };
+    const noise = Buffer.alloc(3000, 0x01);
+    const wkt = Buffer.from(`PROJCS["Masafi grid" ${machinePath}]`, 'latin1');
+    await writeFile(
+      join(root, 'c.copc.laz'),
+      las14(noise, [
+        evlr('copc', 1000, Buffer.alloc(64, 0x01)),
+        evlr('LASF_Projection', 2112, wkt),
+      ]),
+    );
+    const found = checkFolder(join(dir, 'demo')).findings.join('\n');
+    expect(found).toContain('c.copc.laz header: "Masafi"');
+    expect(found).toContain('c.copc.laz header: a path of the build machine');
+    // the COPC hierarchy is binary entries, like the points: its payload is not read, its header is
+    const part = textPartOf('.laz', las14(noise, [evlr('copc', 1000, Buffer.from(' PLANTED '))]));
+    expect(part.toString('latin1')).toContain('copc');
+    expect(part.toString('latin1')).not.toContain('PLANTED');
+    // an extended record past the end of the file, or a nonsense start, reads no further
+    const bad = las14(noise, [evlr('LASF_Projection', 2112, wkt)]);
+    bad.writeBigUInt64LE(BigInt(bad.length + 10), 235);
+    expect(textPartOf('.laz', bad)).toHaveLength(375);
+    const long = las14(noise, [evlr('LASF_Projection', 2112, wkt)]);
+    long.writeBigUInt64LE(BigInt(1e9), 375 + 3000 + 20);
+    expect(textPartOf('.laz', long).length).toBeLessThanOrEqual(375 + 60 + wkt.length);
+  });
+
   it('fails on paths of the build machine and on size', async () => {
     const root = await cleanProject();
     await writeFile(

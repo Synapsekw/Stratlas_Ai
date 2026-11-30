@@ -357,7 +357,9 @@ const strings = (b) => (b.toString('latin1').match(/[\x20-\x7e]{3,}/g) ?? []).jo
  * them in its header and the records before the points (the system, the software, the coordinate
  * system): all of that is read, to the offset the header gives, and none of the points. Compressed
  * points are noise, and a short name is found in enough noise by chance, which failed one build in
- * some. Any other file: its first 4096 bytes.
+ * some. A LAS 1.4 file (every COPC file is one) can also keep extended records after the points,
+ * where a coordinate system's WKT can sit: each one's header is read, and its payload but for the
+ * COPC hierarchy (binary entries, noise like the points). Any other file: its first 4096 bytes.
  */
 export function textPartOf(ext, buf) {
   if (
@@ -366,9 +368,45 @@ export function textPartOf(ext, buf) {
     buf.toString('latin1', 0, 4) === 'LASF'
   ) {
     const points = buf.readUInt32LE(96);
-    if (points >= 100 && points <= buf.length) return buf.subarray(0, Math.min(points, 1 << 20));
+    if (points >= 100 && points <= buf.length) {
+      const head = buf.subarray(0, Math.min(points, 1 << 20));
+      return Buffer.concat([head, ...lasEvlrs(buf, points)]);
+    }
   }
   return buf.subarray(0, 4096);
+}
+
+/** The COPC hierarchy record (LAS extended record user id "copc", record id 1000). */
+const COPC_HIERARCHY = { userId: 'copc', recordId: 1000 };
+
+/**
+ * The extended variable-length records of a LAS 1.4 file (header fields: start of the first at
+ * byte 235, uint64; their number at 243, uint32), each as its 60-byte header (reserved u16, user
+ * id 16 bytes, record id u16, payload length u64, description 32 bytes) and its payload, the
+ * payload capped at 1 MB and left out for the COPC hierarchy. Records that do not fit the file end
+ * the list; an older file, or a start before the points, has none.
+ */
+function lasEvlrs(buf, pointsAt) {
+  const out = [];
+  if (buf.length < 247 || buf[24] !== 1 || buf[25] < 4) return out;
+  const start = buf.readBigUInt64LE(235);
+  const count = buf.readUInt32LE(243);
+  if (start < BigInt(pointsAt) || start > BigInt(buf.length)) return out;
+  let p = Number(start);
+  for (let i = 0; i < count && p + 60 <= buf.length; i++) {
+    out.push(buf.subarray(p, p + 60));
+    const userId = buf.toString('latin1', p + 2, p + 18).replace(/\0.*$/s, '');
+    const recordId = buf.readUInt16LE(p + 18);
+    const length = buf.readBigUInt64LE(p + 20);
+    const end = BigInt(p + 60) + length;
+    const fits = end <= BigInt(buf.length);
+    const hierarchy = userId === COPC_HIERARCHY.userId && recordId === COPC_HIERARCHY.recordId;
+    if (!hierarchy)
+      out.push(buf.subarray(p + 60, Math.min(fits ? Number(end) : buf.length, p + 60 + (1 << 20))));
+    if (!fits) break;
+    p = Number(end);
+  }
+  return out;
 }
 
 /** Long base64 or hex runs (kit grids, data URLs) are payload, not words. */
