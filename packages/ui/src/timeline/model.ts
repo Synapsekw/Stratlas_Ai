@@ -42,7 +42,8 @@ function commonPrefix(names: readonly string[]): string {
 export function flightGroupName(names: readonly string[], fallback: string): string {
   if (names.length === 1) return names[0] ?? fallback;
   const p = commonPrefix(names)
-    .replace(/(clip|part|segment|video)?\s*\d*\s*$/i, '')
+    // a number right after "#" is the flight's own ("Flight #1 video", "Flight #1 thermal video")
+    .replace(/(clip|part|segment|video)?\s*(?<![#\d])\d*\s*$/i, '')
     .replace(/[\s·:,|/-]+$/, '');
   return p.length >= 3 ? p : fallback;
 }

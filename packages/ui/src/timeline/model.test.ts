@@ -145,6 +145,15 @@ describe('flight groups', () => {
     expect(flightGroupName(['DJI_0665 overview'], 'x')).toBe('DJI_0665 overview');
   });
 
+  it("keeps a flight's own number: an Inspector flight's two videos group as that flight", () => {
+    expect(flightGroupName(['Flight #1 video', 'Flight #1 thermal video'], 'f1')).toBe('Flight #1');
+    expect(flightGroupName(['Flight #12 video', 'Flight #12 thermal video'], 'f12')).toBe(
+      'Flight #12',
+    );
+    // a clip counter after a number sign is still a counter
+    expect(flightGroupName(['Pass #3 · clip 1', 'Pass #3 · clip 2'], 'p')).toBe('Pass #3');
+  });
+
   it('groups clips cut from one flight log and keeps the timeline grouped', () => {
     const layers = [clip(2), clip(0), clip(1), clip(0, 'flights/f102.json')];
     const groups = flightGroups(layers);
