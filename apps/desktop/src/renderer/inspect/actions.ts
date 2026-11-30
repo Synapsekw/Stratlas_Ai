@@ -274,14 +274,22 @@ export function dismissSuggestion(id: string, reason?: RejectReason, note?: stri
   });
 }
 
-/** The waiting drafts of `classId` (or all) at or above `threshold`, in review order. */
-export function waitingOf(classId: string | null, threshold: number): Detection[] {
+/**
+ * The waiting drafts of `classId` (or all) at or above `threshold`, in review order. With
+ * `layers`, only those on these layers (the space on screen's, in a project of spaces).
+ */
+export function waitingOf(
+  classId: string | null,
+  threshold: number,
+  layers?: ReadonlySet<string>,
+): Detection[] {
   const review = detections.getState().review;
   const shown = new Set(visibleDetections(review).map((d) => d.id));
   return ordered(review.detections).filter(
     (d) =>
       d.status === 'draft' &&
       shown.has(d.id) &&
+      (layers === undefined || layers.has(d.source.layer)) &&
       (classId === null || d.classId === classId) &&
       (d.unscored === true || d.confidence === undefined || d.confidence >= threshold),
   );
@@ -295,10 +303,11 @@ export function waitingOf(classId: string | null, threshold: number): Detection[
 export async function acceptAllAbove(
   classId: string,
   threshold: number,
+  layers?: ReadonlySet<string>,
 ): Promise<{ accepted: number; skipped: number } | { error: string }> {
   if (readOnly()) return { error: t('inspect.readOnly') };
   const projectId = detections.getState().projectId;
-  const list = waitingOf(classId, threshold).filter(
+  const list = waitingOf(classId, threshold, layers).filter(
     (d) => !d.unscored && d.confidence !== undefined && d.confidence >= threshold,
   );
   const ready = await Promise.all(list.map(async (d) => ((await sizeFor(d)).ok ? d : null)));
@@ -314,7 +323,7 @@ export async function acceptAllAbove(
   return 'error' in r ? r : { accepted: r.accepted, skipped: r.skipped + unread + lost };
 }
 
-export function rejectAllOfClass(classId: string): number {
+export function rejectAllOfClass(classId: string, layers?: ReadonlySet<string>): number {
   if (readOnly()) return 0;
-  return rejectAll(waitingOf(classId, 0));
+  return rejectAll(waitingOf(classId, 0, layers));
 }

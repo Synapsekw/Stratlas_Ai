@@ -28,6 +28,7 @@ vi.mock('../detections/prepare', () => ({
 
 import { detections } from '../detections/store';
 import { toasts } from '../exports/exports';
+import { activeSpace } from '../spaces/activeSpace';
 import { askAiPrefs, readPrefs, setAskAiPrefs } from './askAi/prefs';
 import { visibleDetections } from './findings';
 import { inspectUi, openQueue } from './inspectUi';
@@ -538,5 +539,102 @@ describe('ReviewQueue', () => {
 
   it('runs no command when no queue is open', () => {
     expect(queueCommand('accept')).toBe(false);
+  });
+});
+
+describe('ReviewQueue in a project of spaces', () => {
+  const room = (id: string) => ({
+    id,
+    name: `Room ${id}`,
+    crs: { local: 'flyability' },
+    origin: [0, 0, 0],
+    source: { kind: 'flyability', inspectionId: 'insp-1' },
+  });
+  const rooms = {
+    ...manifest,
+    spaces: [room('north'), room('south')],
+    layers: [
+      {
+        kind: 'photos',
+        id: 'n-photos',
+        name: 'North pictures',
+        visible: true,
+        space: 'north',
+        items: [photo('n1'), photo('n2')],
+      },
+      {
+        kind: 'photos',
+        id: 's-photos',
+        name: 'South pictures',
+        visible: true,
+        space: 'south',
+        items: [photo('s1'), photo('s2')],
+      },
+    ],
+  } as unknown as ProjectManifest;
+  const at = (layer: string, p: string): Detection['source'] => ({
+    kind: 'photo',
+    layer,
+    photo: p,
+  });
+  // north: a corrosion and a crack waiting; south: two corrosions waiting and one rejected
+  const ROOMS: Detection[] = [
+    det('n-a', { source: at('n-photos', 'n1') }),
+    det('n-b', { classId: 'crack', source: at('n-photos', 'n2') }),
+    det('s-a', { source: at('s-photos', 's1') }),
+    det('s-b', { source: at('s-photos', 's2') }),
+    det('s-c', { status: 'rejected', source: at('s-photos', 's1') }),
+  ];
+
+  async function mountRooms(space: string) {
+    workspace.getState().openProject({ id: 'p1', root: 'E:/p1', manifest: rooms }, []);
+    activeSpace().getState().set('p1', space);
+    load(ROOMS);
+    await act(async () => {
+      root.render(
+        <ReviewQueue
+          projectId="p1"
+          manifest={rooms}
+          readOnly={false}
+          onFix={onFix}
+          onNeedsPicker={onNeedsPicker}
+        />,
+      );
+      await Promise.resolve();
+    });
+  }
+
+  it('lists and counts only the suggestions of the room on screen', async () => {
+    await mountRooms('north');
+    expect(text('queue-class-all')).toBe('All classes 2');
+    expect(text('queue-class-corrosion')).toContain('1');
+    expect(text('queue-progress')).toBe('1 of 2');
+    expect(text('det-counts')).toBe('2 waiting · 0 accepted · 0 rejected');
+    expect(detections.getState().review.currentId).toBe('n-a');
+    await act(async () => {
+      activeSpace().getState().set('p1', 'south');
+      await Promise.resolve();
+    });
+    expect(text('queue-class-all')).toBe('All classes 2');
+    expect(byId('queue-class-crack')).toBeNull();
+    expect(text('det-counts')).toBe('2 waiting · 0 accepted · 1 rejected');
+    expect(['s-a', 's-b']).toContain(detections.getState().review.currentId);
+  });
+
+  it('accepts and rejects all of a class in the room on screen only', async () => {
+    await mountRooms('north');
+    await click('queue-class-corrosion');
+    expect(text('det-accept-all')).toContain('(1)');
+    await click('det-accept-all');
+    await click('det-batch-ok');
+    expect(find('n-a')?.status).toBe('accepted');
+    expect(find('s-a')?.status).toBe('draft');
+    expect(find('s-b')?.status).toBe('draft');
+    load(ROOMS);
+    await click('det-reject-all');
+    await click('det-batch-ok');
+    expect(find('n-a')?.status).toBe('rejected');
+    expect(find('s-a')?.status).toBe('draft');
+    expect(find('s-b')?.status).toBe('draft');
   });
 });

@@ -32,6 +32,8 @@ import {
   useDetections,
 } from '../detections/store';
 import { toasts } from '../exports/exports';
+import { useActiveSpace } from '../spaces/activeSpace';
+import { scopedManifest } from '../spaces/spaceModel';
 import {
   acceptAllAbove,
   acceptSuggestion,
@@ -136,7 +138,16 @@ export function ReviewQueue(p: {
 
   useQueueSeed(p.projectId);
 
-  const queueAll = useMemo(() => queueOf(review), [review]);
+  // one space on screen: the queue, its counts and the batch actions are that space's only
+  const { spaceId } = useActiveSpace();
+  const spaceLayers = useMemo(
+    () => new Set(scopedManifest(p.manifest, spaceId).layers.map((l) => l.id)),
+    [p.manifest, spaceId],
+  );
+  const queueAll = useMemo(
+    () => queueOf(review).filter((d) => spaceLayers.has(d.source.layer)),
+    [review, spaceLayers],
+  );
   // a draft relabelled in the queue stays on the chip while it is current, so relabel then
   // accept works (it leaves once decided, or once the reviewer steps away)
   const [kept, setKept] = useState<{ id: string; cls: string } | null>(null);
@@ -191,9 +202,10 @@ export function ReviewQueue(p: {
 
   const counts = useMemo(() => {
     const c = { draft: 0, accepted: 0, rejected: 0 };
-    for (const d of visibleDetections(review)) c[d.status] += 1;
+    for (const d of visibleDetections(review))
+      if (spaceLayers.has(d.source.layer)) c[d.status] += 1;
     return c;
-  }, [review]);
+  }, [review, spaceLayers]);
 
   const chips = useMemo(() => {
     const n = new Map<string, number>();
@@ -211,18 +223,18 @@ export function ReviewQueue(p: {
   const above = useMemo(
     () =>
       footerClass
-        ? waitingOf(footerClass, threshold).filter(
+        ? waitingOf(footerClass, threshold, spaceLayers).filter(
             (d) => isScored(d) && (d.confidence ?? 0) >= threshold,
           )
         : [],
     // `review` and `classes`: the lists follow every change and a class added while working
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [footerClass, threshold, review, classes],
+    [footerClass, threshold, review, classes, spaceLayers],
   );
   const ofClass = useMemo(
-    () => (footerClass ? waitingOf(footerClass, 0) : []),
+    () => (footerClass ? waitingOf(footerClass, 0, spaceLayers) : []),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [footerClass, review],
+    [footerClass, review, spaceLayers],
   );
   const acceptPlan = useMemo(() => planFor(above), [above]);
   const rejectPlan = useMemo(() => planFor(ofClass), [ofClass]);
@@ -317,13 +329,17 @@ export function ReviewQueue(p: {
     setBatch(null);
     if (!footerClass || !kind) return;
     if (kind === 'reject') {
-      rejectAllOfClass(footerClass);
+      rejectAllOfClass(footerClass, spaceLayers);
       return;
     }
     if (!begin()) return;
     try {
       // the slider as it is now: only drafts of this class at or above it are accepted
-      const r = await acceptAllAbove(footerClass, detections.getState().review.minConfidence);
+      const r = await acceptAllAbove(
+        footerClass,
+        detections.getState().review.minConfidence,
+        spaceLayers,
+      );
       if ('error' in r) setError(r.error);
       else setSkipped(r.skipped);
     } finally {
