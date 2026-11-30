@@ -22,6 +22,7 @@ import {
   ImportHeights,
   ImportItem,
   InspectorMission,
+  InspectorRestartNotice,
   InspectorSelection,
   LayerPatch,
   NewProjectRequest,
@@ -2128,6 +2129,16 @@ export const ipc = {
   'builder:cancelInspectorQueue': {
     request: z.object({ projectId: z.string().min(1) }).strict(),
     response: z.object({ dropped: z.number().int().min(0) }),
+  },
+  /**
+   * What the app's closing stopped in the project's Inspector import line (30 Nov 2026): the
+   * import that was running and the ones that waited, kept on disk by main and read when the
+   * project opens. Taken once: the next call, and the next restart, answer null. Null also when
+   * nothing was stopped.
+   */
+  'builder:inspectorRestart': {
+    request: z.object({ projectId: z.string().min(1) }).strict(),
+    response: z.object({ notice: InspectorRestartNotice.nullable() }),
   },
   /**
    * Import raw files into an open project (photos, video with DJI SRT, GLB/OBJ, GeoTIFF; point

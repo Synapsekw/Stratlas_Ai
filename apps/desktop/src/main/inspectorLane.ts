@@ -1,9 +1,17 @@
-import type { IpcRequest, IpcResponse, JobEvent, JobRecord } from '@aio/schema';
-import { resolve } from 'node:path';
+import type {
+  InspectorRestartNotice,
+  InspectorSelection,
+  IpcRequest,
+  IpcResponse,
+  JobEvent,
+  JobRecord,
+} from '@aio/schema';
+import { basename, resolve } from 'node:path';
 
 type StartRequest = IpcRequest<'jobs:start'>;
 
 const ENDED: ReadonlySet<string> = new Set(['done', 'failed', 'cancelled', 'interrupted']);
+const RESUMABLE: ReadonlySet<string> = new Set(['failed', 'cancelled', 'interrupted']);
 const PIPELINE = 'flyability.import';
 
 /**
@@ -23,6 +31,36 @@ export type LaneNotice =
   | { project: string; src: string; inspections: string[]; state: 'failed'; error: string }
   | { project: string; state: 'tidied'; removed: string[] };
 
+/** An inspection as an import chose it: its flights, its videos, the name of its space. */
+type InspectionPick = InspectorSelection['inspections'][number];
+
+/**
+ * One import of the line as kept on disk (30 Nov 2026): the one running (`jobId`), a resume
+ * (`resume`, the job it resumes) or a new import waiting its turn, with its choices.
+ */
+export interface LineEntry {
+  project: string;
+  src: string;
+  inspections: InspectionPick[];
+  jobId?: string;
+  resume?: string;
+}
+
+/**
+ * The lane's record on disk: the line as it stands, and the restart notices of projects not
+ * opened since the restart that made them.
+ */
+export interface LaneMemo {
+  line: LineEntry[];
+  notices: InspectorRestartNotice[];
+}
+
+/** Where the lane keeps its record (`inspectorLaneMemo.ts`: a JSON file in the app data). */
+export interface LaneMemoStore {
+  load(): Promise<LaneMemo>;
+  save(m: LaneMemo): Promise<void>;
+}
+
 /** What a tidy did to a project's manifest. */
 export interface TidyOutcome {
   removed: string[];
@@ -35,12 +73,36 @@ interface Waiting {
   src: string;
   /** The inspections it imports: their pre-made spaces are kept while it waits or runs. */
   inspections: string[];
+  /** The same with the choices made for each (kept on disk, to import them again). */
+  picks: InspectionPick[];
+  /** A resume: the job it resumes. */
+  resume?: string;
 }
 
 const folderKey = (p: string) => {
   const r = resolve(p).replace(/\\/g, '/');
   return process.platform === 'win32' ? r.toLowerCase() : r;
 };
+
+/** Each inspection's id with its flights and whether its videos were left out. */
+function picksOf(params: Record<string, unknown>): InspectionPick[] {
+  const list = params.inspections;
+  if (!Array.isArray(list)) return [];
+  return list.flatMap((i) => {
+    const o = (i ?? {}) as { id?: unknown; flights?: unknown; videos?: unknown };
+    if (typeof o.id !== 'string') return [];
+    const flights = Array.isArray(o.flights)
+      ? o.flights.filter((f): f is string => typeof f === 'string')
+      : undefined;
+    return [
+      {
+        id: o.id,
+        ...(flights ? { flights } : {}),
+        ...(o.videos === false ? { videos: false } : {}),
+      },
+    ];
+  });
+}
 
 function inspectionsOf(params: Record<string, unknown>): string[] {
   const list = params.inspections;
@@ -61,8 +123,13 @@ function inspectionsOf(params: Record<string, unknown>): string[] {
  * deleted, leaves the line (`dropped`); one that cannot start when its turn comes says why
  * (`failed`). After each of these, and whenever an Inspector import ends, the project's
  * pre-made chamber spaces that stayed empty are removed (`tidy`), except those of chambers still
- * waiting or running. The line lives in memory only: after a quit the app tidies the empty spaces
- * on start, and the chambers are imported again from Add data.
+ * waiting or running.
+ *
+ * The line is also kept on disk (`memo`, 30 Nov 2026), so a close of the app loses nothing in
+ * silence: on the next start (`startUp`) the import that was running (now interrupted, resumed in
+ * Processing) and the ones that waited become one restart notice per project, written before the
+ * empty spaces of the waiting ones are tidied, and handed to the window once, when the project
+ * opens (`takeNotice`). It carries the choices to import the waiting ones again.
  *
  * The window is told how long each project's line is (`line`: its imports waiting, being started
  * or running), whenever that number changes; 0 is sent once, when the last one has ended. So the
@@ -83,6 +150,12 @@ export function inspectorLane(deps: {
   resumable?(project: string): Iterable<string>;
   /** The job a resume names (its project and params). */
   record?(id: string): Pick<JobRecord, 'project' | 'params'> | undefined;
+  /** Where the line and the restart notices are kept between runs of the app. */
+  memo?: LaneMemoStore;
+  /** Whether a folder (a project, an export) is there. Default: yes. */
+  exists?(path: string): Promise<boolean>;
+  /** The names of the project's Inspector spaces, by inspection id (before a tidy removes them). */
+  spaceNames?(project: string): Promise<ReadonlyMap<string, string>>;
 }) {
   const waiting: Waiting[] = [];
   let running: (Waiting & { jobId: string }) | null = null;
@@ -101,6 +174,14 @@ export function inspectorLane(deps: {
   let holdSeq = 0;
   /** The start-up tidy: a drop waits for it before it makes spaces. */
   let startup: Promise<void> = Promise.resolve();
+  /** The record on disk has been read (or there is none to read): saves may replace it. */
+  let loaded: Promise<void> = Promise.resolve();
+  let memoRead = deps.memo === undefined;
+  /** The restart notices not taken yet, by project folder. */
+  const notices = new Map<string, InspectorRestartNotice>();
+  /** What was last written, so an unchanged line is not written again. */
+  let lastSaved = '';
+  let saving: Promise<void> = Promise.resolve();
 
   const entryOf = (req: StartRequest): Waiting => {
     const from =
@@ -113,8 +194,50 @@ export function inspectorLane(deps: {
       project: from.project,
       src: typeof src === 'string' ? src : '',
       inspections: inspectionsOf(from.params),
+      picks: picksOf(from.params),
+      ...('resume' in req ? { resume: req.resume } : {}),
     };
   };
+
+  /** The line and the notices as they are kept on disk; null before the old record was read. */
+  function memoNow(): LaneMemo | null {
+    if (!memoRead) return null;
+    const entry = (w: Waiting, jobId?: string): LineEntry => ({
+      project: w.project,
+      src: w.src,
+      inspections: w.picks,
+      ...(jobId !== undefined ? { jobId } : {}),
+      ...(w.resume !== undefined ? { resume: w.resume } : {}),
+    });
+    const line = [
+      ...(running ? [entry(running, running.jobId)] : []),
+      ...(launching ? [entry(launching)] : []),
+      ...waiting.map((w) => entry(w)),
+    ].filter((e) => e.project !== '');
+    return { line, notices: [...notices.values()] };
+  }
+
+  /** Write the line and the notices when they changed, one write after the other. */
+  function persist(): Promise<void> {
+    const memo = deps.memo;
+    if (!memo) return Promise.resolve();
+    saving = saving
+      .then(() => loaded)
+      .then(async () => {
+        const now = memoNow();
+        if (now === null) return;
+        const text = JSON.stringify(now);
+        if (text === lastSaved) return;
+        await memo.save(now);
+        lastSaved = text;
+      })
+      .catch((e: unknown) => {
+        deps.log?.(
+          `The Inspector import line was not saved: ${e instanceof Error ? e.message : String(e)}`,
+        );
+      });
+    return saving;
+  }
 
   async function launch(w: Waiting): Promise<IpcResponse<'jobs:start'>> {
     launching = w;
@@ -158,6 +281,8 @@ export function inspectorLane(deps: {
       told.delete(key);
       deps.notify?.({ project: entry.project, state: 'line', left: 0 });
     }
+    // the line on disk follows every change, so a close of the app loses none of it
+    void persist();
   }
 
   async function tidy(project: string): Promise<void> {
@@ -292,21 +417,115 @@ export function inspectorLane(deps: {
       };
     },
     /**
-     * On app start no job runs: the pending empty spaces of every project an Inspector import ran
-     * in go, except those whose job can be resumed. Each project once; drops wait for it.
+     * On app start no job runs. The line kept on disk becomes one restart notice per project
+     * (`takeNotice`): the import that was running and is now interrupted (or a resume that waited)
+     * is named to resume in Processing, the imports that waited are named with their choices, an
+     * export folder no longer there is marked, and a project deleted since has none. That record
+     * is written first; then the pending empty spaces of every project an Inspector import ran or
+     * waited in go, except those whose job can be resumed. Each project once; drops wait for it.
      */
-    startUp(records: readonly Pick<JobRecord, 'pipeline' | 'project'>[]): Promise<void> {
+    startUp(
+      records: readonly (Pick<JobRecord, 'pipeline' | 'project'> &
+        Partial<Pick<JobRecord, 'id' | 'status'>>)[],
+    ): Promise<void> {
       const seen = new Set<string>();
       const projects: string[] = [];
-      for (const r of records) {
-        if (r.pipeline !== PIPELINE || seen.has(folderKey(r.project))) continue;
-        seen.add(folderKey(r.project));
-        projects.push(r.project);
-      }
+      const add = (project: string) => {
+        if (project === '' || seen.has(folderKey(project))) return;
+        seen.add(folderKey(project));
+        projects.push(project);
+      };
+      for (const r of records) if (r.pipeline === PIPELINE) add(r.project);
+      const exists = (p: string) =>
+        deps.exists ? deps.exists(p).catch(() => false) : Promise.resolve(true);
+      const read = (async () => {
+        if (!deps.memo) return;
+        let saved: LaneMemo = { line: [], notices: [] };
+        try {
+          saved = await deps.memo.load();
+        } catch (e) {
+          deps.log?.(
+            `The Inspector import line was not read: ${e instanceof Error ? e.message : String(e)}`,
+          );
+        }
+        // notices of projects not opened since an earlier restart wait on, unless deleted since
+        for (const n of saved.notices)
+          if (await exists(n.project)) notices.set(folderKey(n.project), n);
+        const names = new Map<string, ReadonlyMap<string, string>>();
+        const namesOf = async (project: string) => {
+          const key = folderKey(project);
+          let m = names.get(key);
+          if (!m) {
+            m = (await deps.spaceNames?.(project).catch(() => undefined)) ?? new Map();
+            names.set(key, m);
+          }
+          return m;
+        };
+        const fresh = new Map<string, InspectorRestartNotice>();
+        for (const e of saved.line) {
+          if (e.project === '' || !(await exists(e.project))) continue;
+          // a project whose import only waited has no job record: its spaces are tidied too
+          add(e.project);
+          const spaces = await namesOf(e.project);
+          const last = e.inspections.at(-1)?.id;
+          const name =
+            (last !== undefined ? spaces.get(last) : undefined) ??
+            (e.src !== '' ? basename(e.src) : (e.jobId ?? e.resume ?? ''));
+          const key = folderKey(e.project);
+          const n = fresh.get(key) ?? { project: e.project, interrupted: [], waiting: [] };
+          const jobId = e.jobId ?? e.resume;
+          if (jobId !== undefined) {
+            // one that ended before the close, or was removed from Processing since, is not news
+            const status = records.find((r) => r.id === jobId)?.status;
+            if (status === undefined || !RESUMABLE.has(status)) continue;
+            n.interrupted.push({ jobId, name });
+          } else {
+            n.waiting.push({
+              src: e.src,
+              name,
+              inspections: e.inspections.map((i) => {
+                const space = spaces.get(i.id);
+                return space !== undefined ? { ...i, space } : i;
+              }),
+              missing: e.src === '' || !(await exists(e.src)),
+            });
+          }
+          fresh.set(key, n);
+        }
+        for (const [key, n] of fresh) notices.set(key, n);
+      })().finally(() => {
+        memoRead = true;
+      });
+      loaded = read.catch(() => undefined);
       startup = (async () => {
+        await loaded;
+        // the record that names the waiting imports is on disk before their spaces go
+        await persist();
         for (const p of projects) await tidy(p);
       })();
       return startup;
+    },
+    /**
+     * The restart notice of the project (what the app's closing stopped), once: it is gone from
+     * disk after this, and the next call answers null.
+     */
+    async takeNotice(project: string): Promise<InspectorRestartNotice | null> {
+      await loaded;
+      const key = folderKey(project);
+      const n = notices.get(key) ?? null;
+      if (n === null) return null;
+      notices.delete(key);
+      await persist();
+      return n;
+    },
+    /** The project was deleted: its restart notice goes too. */
+    async forgetProject(project: string): Promise<void> {
+      await loaded;
+      if (notices.delete(folderKey(project))) await persist();
+    },
+    /** The record as it would be written now (a last write as the app quits); null before it was read. */
+    memo(): LaneMemo | null {
+      return memoNow();
     },
     /**
      * Inspector imports were removed from Processing: they can no longer be resumed, so the

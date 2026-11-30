@@ -286,6 +286,28 @@ export const InspectorSelection = z.object({
 });
 export type InspectorSelection = z.infer<typeof InspectorSelection>;
 
+/**
+ * What the app's closing stopped in a project's Inspector import line (30 Nov 2026), read once
+ * when the project opens after the restart (`builder:inspectorRestart`). `interrupted`: the import
+ * that was running (or a resume that waited), listed in Processing to resume, with the name of
+ * its space. `waiting`: the imports that waited their turn and never started, with the choices to
+ * import them again (`src`, the export folder, and each inspection's flights, videos and space
+ * name, as `InspectorSelection` takes them); `missing` when that export folder is no longer there.
+ */
+export const InspectorRestartNotice = z.object({
+  project: z.string(),
+  interrupted: z.array(z.object({ jobId: z.string(), name: z.string() })),
+  waiting: z.array(
+    z.object({
+      src: z.string(),
+      name: z.string(),
+      inspections: InspectorSelection.shape.inspections.element.array(),
+      missing: z.boolean(),
+    }),
+  ),
+});
+export type InspectorRestartNotice = z.infer<typeof InspectorRestartNotice>;
+
 export const ImportItem = z.object({
   /** File name as given. */
   file: z.string(),

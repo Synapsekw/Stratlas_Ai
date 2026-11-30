@@ -64,6 +64,7 @@ import {
 } from './jobs';
 import { copyEnded } from './flyability/videoAt';
 import { connectFollowImport, followImport, importFinished } from './flyability/followImport';
+import { connectRestartNotice } from './flyability/restartNotice';
 import { compareStore, engineClient, isStale, seriesStale } from './survey/compareStore';
 import { convertAfterJob, knownTemplates, measureStore } from './survey/measureStore';
 import { bridge, jobs, shell, useShell } from './shell';
@@ -595,6 +596,8 @@ export function App() {
     });
     // an Inspector import that ends, or a project that changes, is watched for that follow
     const stopFollowImport = connectFollowImport(jobs);
+    // after a restart: what the closing stopped in the open project's Inspector imports, once
+    const stopRestartNotice = connectRestartNotice();
     // a change run wrote its change set: the Changes panel reads the project's sets again
     const stopChangeReload = jobs.subscribe((s, prev) => {
       const project = workspace.getState().project;
@@ -740,6 +743,7 @@ export function App() {
       stopPeople();
       stopJobReload();
       stopFollowImport();
+      stopRestartNotice();
       stopFarWatch();
       stopLineUp();
       stopSurfaces();

@@ -43,7 +43,7 @@ import {
   shell,
 } from 'electron';
 import { existsSync } from 'node:fs';
-import { rm } from 'node:fs/promises';
+import { rm, stat } from 'node:fs/promises';
 import { arch, release, totalmem, userInfo } from 'node:os';
 import { join } from 'node:path';
 import licenses from 'virtual:licenses';
@@ -98,6 +98,7 @@ import { convertMedia } from './convertMedia';
 import { rotateProjectPhoto } from './rotatePhoto';
 import { builderPipelineJobs } from './builderJobs';
 import { INSPECTOR_QUEUED, inspectorLane } from './inspectorLane';
+import { inspectorLaneMemo } from './inspectorLaneMemo';
 import { dropCopiesOfRemovedSpaces, inspectorVideoLane } from './inspectorVideos';
 import { jobSpaceFiler, noteJobSpace } from './jobSpaces';
 import {
@@ -1194,6 +1195,11 @@ const jobFiler = {
     if (spaceFiler.files(e)) await spaceFiler.file(e);
   },
 };
+/**
+ * The Inspector import line kept on disk: a close of the app with imports waiting is said after
+ * the restart, never lost in silence (30 Nov 2026).
+ */
+const inspectorMemo = inspectorLaneMemo(join(app.getPath('userData'), 'inspector-lane.json'));
 /** Flyability Inspector imports run one at a time: a mission folder's other chambers wait. */
 const inspectorQueue = inspectorLane({
   start: (req) => jobs.start(req),
@@ -1237,6 +1243,21 @@ const inspectorQueue = inspectorLane({
           : [],
       ),
   record: (id) => jobs.get(id),
+  memo: inspectorMemo,
+  exists: (path) =>
+    stat(path).then(
+      () => true,
+      () => false,
+    ),
+  // the names of the spaces, read before the start-up tidy removes the empty ones
+  spaceNames: async (project) => {
+    const m = await readManifest(project);
+    const out = new Map<string, string>();
+    if (!m.ok) return out;
+    for (const s of m.value.spaces ?? [])
+      if (s.source?.kind === 'flyability') out.set(s.source.inspectionId, s.name);
+    return out;
+  },
 });
 /** The smaller copies of an Inspector import's flight videos: after the import, one job at a time. */
 const videoQueue = inspectorVideoLane({
@@ -1555,6 +1576,8 @@ function registerIpc(): void {
     // a deleted project's waiting chambers leave the line first
     release: async (root) => {
       await inspectorQueue.cancelProject(root);
+      // what a restart had to say of its imports goes with it
+      await inspectorQueue.forgetProject(root);
       return journal.close(root);
     },
     forget: async (root) => {
@@ -2346,6 +2369,11 @@ function registerIpc(): void {
   handle('builder:cancelInspectorQueue', async ({ projectId }) => {
     const root = registry.root(projectId);
     return { dropped: root === undefined ? 0 : await inspectorQueue.cancelProject(root) };
+  });
+  // what the app's closing stopped in the project's Inspector import line, once
+  handle('builder:inspectorRestart', async ({ projectId }) => {
+    const root = registry.root(projectId);
+    return { notice: root === undefined ? null : await inspectorQueue.takeNotice(root) };
   });
   handle('builder:altitudePlan', (req) => builderAltitudePlan(req, registry));
   // the LAS header day of each .zpc cloud, before Add data asks for its survey day
@@ -3433,6 +3461,9 @@ app.on('before-quit', (e) => {
 app.on('will-quit', () => {
   websiteUpdater.stop();
   jobs.shutdownSync();
+  // the Inspector import line as it stands: the restart names what was running and waiting
+  const line = inspectorQueue.memo();
+  if (line) inspectorMemo.saveSync(line);
   // a 360 stitch must not go on in an ffmpeg nobody is waiting for
   importRuns.cancelAll();
   panoImports.cancelAll();

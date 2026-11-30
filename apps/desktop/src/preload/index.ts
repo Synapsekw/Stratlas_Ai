@@ -165,6 +165,7 @@ const CHANNELS = {
   'builder:cloudDates': true,
   'builder:inspectorScan': true,
   'builder:cancelInspectorQueue': true,
+  'builder:inspectorRestart': true,
   'builder:updateLayers': true,
   'builder:layerExtents': true,
   'layer:info': true,
