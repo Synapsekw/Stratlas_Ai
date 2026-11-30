@@ -1,4 +1,4 @@
-import type { IpcRequest } from '@aio/schema';
+import type { IpcRequest, JobRecord } from '@aio/schema';
 import { readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -10,6 +10,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { depthBandRefusal, GROUND_ADDON_MISSING, groundGate, liftRefusal } from './addons/gates';
 import { detectPackRefusal } from './analytics/detectPack';
 import { flyabilityPackRefusal } from './builder';
+import { type VideoStart, VIDEOS, VIDEOS_RUNNING, videoStartAnswer } from './inspectorVideos';
+
+const copyJob = { id: 'copy-1', pipeline: 'flyability.videos' } as unknown as JobRecord;
 import { evidenceJobPackRefusal, evidencePackRefusal } from './evidencePack';
 import { thermalPackRefusal } from './thermalPack';
 import { walkTrackPackRefusal } from './walkTrackPack';
@@ -54,6 +57,7 @@ function jobsStart(
   const laneStart = vi.fn((): Promise<{ ok: boolean; queued?: true }> =>
     Promise.resolve({ ok: true }),
   );
+  const videoStart = vi.fn((): Promise<VideoStart> => Promise.resolve({ ok: true, job: copyJob }));
   const photoStarting = vi.fn();
   const findPack = vi.fn(() => Promise.resolve({ pack: { version } }));
   const compiled = ts.transpileModule(`(${callback.getText(source)})`, {
@@ -96,6 +100,9 @@ function jobsStart(
     laneSphere: () => null,
     inspectorQueue: { start: laneStart },
     INSPECTOR_QUEUED: 'waits',
+    VIDEOS,
+    videoQueue: { start: videoStart },
+    videoStartAnswer,
     // the add-on gates, with no add-on installed
     depthBandRefusal,
     groundGate,
@@ -103,7 +110,7 @@ function jobsStart(
     readGroundAddon: () => Promise.resolve(null),
     installedAddon: () => Promise.resolve(null),
   }) as (req: IpcRequest<'jobs:start'>) => Promise<{ ok: boolean; error?: string }>;
-  return { handle, start, detectStart, findPack, photoStarting, laneStart };
+  return { handle, start, detectStart, findPack, photoStarting, laneStart, videoStart };
 }
 
 describe('jobs:start add-on gates', () => {
@@ -240,6 +247,22 @@ describe('jobs:start resume feature gate', () => {
     });
     await resumed.handle({ resume: 'saved-evidence' });
     expect(resumed.laneStart).toHaveBeenCalledWith({ resume: 'saved-evidence' });
+  });
+
+  it('sends a copy job of flight videos, new or resumed, through the video lane, which can answer that it runs', async () => {
+    const req = { pipeline: 'flyability.videos' as const, project: 'synthetic', params: {} };
+    const t = jobsStart('0.37.0', 'cancelled', {
+      params: {},
+      packVersion: '0.37.0',
+      pipeline: 'flyability.videos',
+    });
+    expect(await t.handle(req)).toEqual({ ok: true, job: copyJob });
+    expect(t.videoStart).toHaveBeenCalledWith(req);
+    await t.handle({ resume: 'saved-evidence' });
+    expect(t.videoStart).toHaveBeenCalledWith({ resume: 'saved-evidence' });
+    expect(t.start).not.toHaveBeenCalled();
+    t.videoStart.mockResolvedValueOnce({ ok: true, already: 'running' });
+    expect(await t.handle(req)).toEqual({ ok: false, error: VIDEOS_RUNNING });
   });
 
   it('refuses thermal.hotspots on a pack below 0.32.0 with the update text', async () => {
