@@ -24,23 +24,33 @@ import { checkRepo } from './check.mjs';
 import { PATHS, repoRoot } from './files.mjs';
 
 const DOCS = 'docs/testing';
+/**
+ * The check over the real files asks git whether the build holds each demo's commit: under a
+ * second on an idle computer, several seconds under the full suite's load. Long enough for a loaded
+ * machine, short enough that a git that hangs still fails the test.
+ */
+const GIT_TIMEOUT = 30_000;
 
 describe('the test sections of this repository', () => {
-  it('pass the check: no error in a section, a ledger or the occasional failures file', async () => {
-    const result = await checkRepo();
-    expect(result.errors.map((f) => `${f.file}: ${f.message} [${f.code}]`)).toEqual([]);
-    // ... and it really read them: a check that finds no file has no error either
-    const byId = new Map(result.sections.map((section) => [section.id, section]));
-    for (const id of ['volumetrics', 'telecom']) {
-      expect(byId.get(id), id).toMatchObject({ state: 'approved', strict: true });
-      expect(byId.get(id).steps).toBeGreaterThan(20);
-    }
-    expect(result.sections.length).toBeGreaterThanOrEqual(4);
-    expect(
-      result.sections.filter((section) => section.state === 'archived').length,
-    ).toBeGreaterThan(10);
-    expect(result.sections.every((section) => section.id !== null)).toBe(true);
-  });
+  it(
+    'pass the check: no error in a section, a ledger or the occasional failures file',
+    async () => {
+      const result = await checkRepo();
+      expect(result.errors.map((f) => `${f.file}: ${f.message} [${f.code}]`)).toEqual([]);
+      // ... and it really read them: a check that finds no file has no error either
+      const byId = new Map(result.sections.map((section) => [section.id, section]));
+      for (const id of ['volumetrics', 'telecom']) {
+        expect(byId.get(id), id).toMatchObject({ state: 'approved', strict: true });
+        expect(byId.get(id).steps).toBeGreaterThan(20);
+      }
+      expect(result.sections.length).toBeGreaterThanOrEqual(4);
+      expect(
+        result.sections.filter((section) => section.state === 'archived').length,
+      ).toBeGreaterThan(10);
+      expect(result.sections.every((section) => section.id !== null)).toBe(true);
+    },
+    GIT_TIMEOUT,
+  );
 
   it('fails on a broken copy of the same files, so the pass above means something', async () => {
     const copy = mkdtempSync(join(tmpdir(), 'test-hub-sections-'));

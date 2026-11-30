@@ -23,6 +23,12 @@ const base = { ...fixture('check-section'), demos: { 'Two rooms': 'a2a59e64a' } 
 /** Git as the checks see it unless a test brings its own: every commit is in the build. */
 const inBuild = () => 'known';
 const baseLedger = fixture('check-ledger');
+/**
+ * A test that starts git, or the command that asks git, through check.mjs: under a second on an
+ * idle computer, several seconds under the full suite's load. Long enough for a loaded machine,
+ * short enough that a git that hangs still fails the test.
+ */
+const GIT_TIMEOUT = 30_000;
 
 // A small repository: one e2e spec, one unit test file, a label catalogue. Each check gets its
 // own docs/testing in it.
@@ -725,20 +731,24 @@ describe('the commits in demos', () => {
     expect(askShallow(side)).toBe('unknown');
   }, 60_000);
 
-  it('holds the commits the real sections name, and every one of them names its demos', async () => {
-    const result = await checkRepo();
-    const codes = result.findings.map((f) => f.code);
-    expect(codes).not.toContain('demo-commit');
-    expect(codes).not.toContain('demo-unknown');
-    const shallow =
-      execFileSync('git', ['-C', repoRoot, 'rev-parse', '--is-shallow-repository'], {
-        encoding: 'utf8',
-      }).trim() === 'true';
-    // where the history is whole every commit was really asked; a shallow clone says it skipped
-    const named = result.sections.length > 0;
-    expect(named).toBe(true);
-    expect(codes.includes('demo-commit-unchecked')).toBe(shallow);
-  });
+  it(
+    'holds the commits the real sections name, and every one of them names its demos',
+    async () => {
+      const result = await checkRepo();
+      const codes = result.findings.map((f) => f.code);
+      expect(codes).not.toContain('demo-commit');
+      expect(codes).not.toContain('demo-unknown');
+      const shallow =
+        execFileSync('git', ['-C', repoRoot, 'rev-parse', '--is-shallow-repository'], {
+          encoding: 'utf8',
+        }).trim() === 'true';
+      // where the history is whole every commit was really asked; a shallow clone says it skipped
+      const named = result.sections.length > 0;
+      expect(named).toBe(true);
+      expect(codes.includes('demo-commit-unchecked')).toBe(shallow);
+    },
+    GIT_TIMEOUT,
+  );
 });
 
 describe('a ledger without a section', () => {
@@ -804,35 +814,43 @@ describe('the command', () => {
     }
   };
 
-  it('exits 0 with warnings, 1 with an error, and 1 at the gate for a draft that is not ready', () => {
-    // (the command asks the real git, and this folder is no checkout of the fixture's commits)
-    layout([
-      noDemos(
-        changed((s) => {
-          s.state = 'building';
-          step(s, 'ck-import-one').proof[0].test = 'a test that was renamed';
-        }),
-      ),
-    ]);
-    const plain = run();
-    expect(plain.status).toBe(0);
-    expect(plain.out).toContain('warning  groups[1].steps[0].proof[0] (ck-import-one)');
-    expect(plain.out).toContain('1 section(s): 0 error(s), 1 warning(s).');
+  it(
+    'exits 0 with warnings, 1 with an error, and 1 at the gate for a draft that is not ready',
+    () => {
+      // (the command asks the real git, and this folder is no checkout of the fixture's commits)
+      layout([
+        noDemos(
+          changed((s) => {
+            s.state = 'building';
+            step(s, 'ck-import-one').proof[0].test = 'a test that was renamed';
+          }),
+        ),
+      ]);
+      const plain = run();
+      expect(plain.status).toBe(0);
+      expect(plain.out).toContain('warning  groups[1].steps[0].proof[0] (ck-import-one)');
+      expect(plain.out).toContain('1 section(s): 0 error(s), 1 warning(s).');
 
-    const gated = run('--ready', 'check-rooms');
-    expect(gated.status).toBe(1);
-    expect(gated.out).toContain('checked as ready');
-    expect(gated.out).toContain('[proof-test]');
+      const gated = run('--ready', 'check-rooms');
+      expect(gated.status).toBe(1);
+      expect(gated.out).toContain('checked as ready');
+      expect(gated.out).toContain('[proof-test]');
 
-    expect(run('--ready').status).toBe(2);
-  });
+      expect(run('--ready').status).toBe(2);
+    },
+    GIT_TIMEOUT,
+  );
 
-  it('exits 0 at the gate for a draft that is ready', () => {
-    layout([noDemos(changed((s) => (s.state = 'building')))]);
-    const gated = run('--ready', 'check-rooms');
-    expect(gated.out).toContain('1 section(s): 0 error(s), 0 warning(s).');
-    expect(gated.status).toBe(0);
-  });
+  it(
+    'exits 0 at the gate for a draft that is ready',
+    () => {
+      layout([noDemos(changed((s) => (s.state = 'building')))]);
+      const gated = run('--ready', 'check-rooms');
+      expect(gated.out).toContain('1 section(s): 0 error(s), 0 warning(s).');
+      expect(gated.status).toBe(0);
+    },
+    GIT_TIMEOUT,
+  );
 });
 
 describe('an archived section', () => {
