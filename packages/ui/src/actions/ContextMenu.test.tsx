@@ -135,6 +135,31 @@ describe('ContextMenu', () => {
     expect(go.run).toHaveBeenCalledWith(undefined);
   });
 
+  it('keeps every name in one column: rows without an icon keep an empty icon slot when any row has one', () => {
+    open([
+      item('plain'),
+      item('eng', { section: 'edit', icon: 'box', disabled: 'Not in a room.' }),
+      item('more', { present: 'submenu', sub: [{ id: 's', label: 'S', testId: 'ctx-sub-s' }] }),
+    ]);
+    for (const id of ['ctx-item-plain', 'ctx-item-eng', 'ctx-item-more']) {
+      const lead = q(id)?.firstElementChild;
+      // the first thing of every row is its icon or the empty slot of the same width
+      expect(lead?.tagName === 'svg' || lead?.classList.contains('dmenu-ico')).toBe(true);
+    }
+    expect(q('ctx-item-eng')?.querySelector('.dmenu-ico')).toBeNull();
+    expect(q('ctx-item-plain')?.querySelector('.dmenu-ico')?.getAttribute('aria-hidden')).toBe(
+      'true',
+    );
+    // the submenu: its rows line up under Back, which has an icon
+    act(() => q('ctx-item-more')?.click());
+    expect(q('ctx-sub-s')?.firstElementChild?.classList.contains('dmenu-ico')).toBe(true);
+  });
+
+  it('adds no icon slot to a menu without icons', () => {
+    open([item('a'), item('b', { disabled: 'No.' })]);
+    expect(q('ctx-menu')?.querySelector('.dmenu-ico')).toBeNull();
+  });
+
   it('runs an inline item with its id, and a pick keeps the menu open', () => {
     const move = item('move', {
       present: 'inline',

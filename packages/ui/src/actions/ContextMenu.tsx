@@ -234,10 +234,26 @@ export function ContextMenu(props: ContextMenuProps) {
     }
   };
 
+  /**
+   * The icon a row starts with; with none, an empty slot of the same width when another row of
+   * the view has an icon, so every name (and every reason under one) starts in one column.
+   */
+  const lead = (icon: SubItem['icon'], swatch: string | undefined, gutter: boolean): ReactNode =>
+    swatch !== undefined ? (
+      <span className="sw" style={{ '--sw': swatch } as CSSProperties} />
+    ) : icon ? (
+      <Icon name={icon} size={14} />
+    ) : gutter ? (
+      <span className="dmenu-ico" aria-hidden="true" />
+    ) : null;
+  const subLeads = (subs: readonly SubItem[]) =>
+    subs.some((s) => s.swatch !== undefined || s.icon !== undefined);
+
   const subButton = (
     s: SubItem,
     onPick: () => void,
     role: 'menuitem' | 'menuitemradio' = 'menuitem',
+    gutter = false,
   ): ReactNode => (
     <Fragment key={s.id}>
       <button
@@ -254,11 +270,7 @@ export function ContextMenu(props: ContextMenuProps) {
           if (!s.disabled) onPick();
         }}
       >
-        {s.swatch !== undefined ? (
-          <span className="sw" style={{ '--sw': s.swatch } as CSSProperties} />
-        ) : s.icon ? (
-          <Icon name={s.icon} size={14} />
-        ) : null}
+        {lead(s.icon, s.swatch, gutter)}
         {nameAndWhy(s.id, s.label, s.disabled ?? false)}
       </button>
       {rowsAfter(s)}
@@ -276,6 +288,8 @@ export function ContextMenu(props: ContextMenuProps) {
       let group: string | undefined;
       // a list of choices with a current one (File under: the date it is filed under)
       const radio = open.sub.some((x) => x.checked !== undefined);
+      // Back has an icon: the choices line up under its name
+      const gutter = props.initialSub === undefined || subLeads(open.sub);
       return (
         <>
           {props.initialSub === undefined && (
@@ -311,6 +325,7 @@ export function ContextMenu(props: ContextMenuProps) {
                       run(open, s.id);
                     },
                     radio ? 'menuitemradio' : 'menuitem',
+                    gutter,
                   )}
                 </Fragment>
               );
@@ -321,6 +336,10 @@ export function ContextMenu(props: ContextMenuProps) {
     }
     const out: ReactNode[] = [];
     let section: string | null = null;
+    // one icon anywhere among the rows reserves the icon column for all of them
+    const gutter = items.some((it) =>
+      it.present === 'inline' ? subLeads(it.sub) : it.present !== 'picks' && it.icon !== undefined,
+    );
     // sections in their fixed order whoever built the list (the sort is stable)
     const sorted = [...items].sort(
       (a, b) => SECTION_ORDER.indexOf(a.section) - SECTION_ORDER.indexOf(b.section),
@@ -341,6 +360,7 @@ export function ContextMenu(props: ContextMenuProps) {
                     run(it, s.id);
                   },
                   'menuitemradio',
+                  gutter,
                 ),
               )}
             </div>
@@ -404,7 +424,7 @@ export function ContextMenu(props: ContextMenuProps) {
               else run(it);
             }}
           >
-            {it.icon && <Icon name={it.icon} size={14} />}
+            {lead(it.icon, undefined, gutter)}
             {nameAndWhy(it.id, it.label, it.disabled)}
             {it.shortcut && <span className="dmenu-kbd">{it.shortcut}</span>}
             {sub && <Icon name="chev-r" size={12} className="faint" />}

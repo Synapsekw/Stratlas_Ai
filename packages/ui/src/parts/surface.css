@@ -169,17 +169,20 @@
   text-align: start;
   cursor: pointer;
 }
+/* the icon column: an icon, a colour, or the empty slot (`.dmenu-ico`) a row without an icon keeps
+   when another row has one, so every name and reason line starts in one column */
 .dmenu-item > svg,
-.dmenu-item > .sw {
+.dmenu-item > .sw,
+.dmenu-item > .dmenu-ico {
   flex: none;
   width: 18px;
 }
-.dmenu-item > span:not(.sw) {
+.dmenu-item > span:not(.sw):not(.dmenu-ico) {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.dmenu-item > span:not(.sw):not(.dmenu-kbd):not(.faint) {
+.dmenu-item > span:not(.sw):not(.dmenu-ico):not(.dmenu-kbd):not(.faint) {
   flex: 1 1 auto;
 }
 .dmenu-item > .dmenu-kbd {
