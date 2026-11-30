@@ -21,7 +21,7 @@
     "N": "A copy of the room `north-room` of X with every point cloud file (`.laz`, `.las`) taken out of the folders under its `maps` folder.",
     "O": "A confined space project imported before 29 Nov 2026, on processing tools older than 0.37.0, so it holds no record of what arrived. Skip the step if you have none.",
     "R": "Your real export. Pick its top folder: the one that holds `assets`, `flights`, `inspections`, `maps`, `orgs`, `pois` and `snapshots`.",
-    "V": "Generated exports with flight videos that take a while to copy (needs ffmpeg). From `python/` of the checkout run `uv run python tests/flyability_synth.py <folder>/room-one --videos --video-size 1920x1080 --video-rate 30 --seed 5102 --name \"Room one\"`, the same with `room-two`, `--seed 5103` and `--name \"Room two\"`, and `uv run python tests/flyability_synth.py <folder>/no-moment --videos --seed 5106 --name \"No moment\" --video-offset-us 0`."
+    "V": "Generated exports with flight videos that take a while to copy (needs ffmpeg). In the checkout run `pnpm demo:chamber --room <folder>/room-one --videos --video-size 1920x1080 --video-rate 30 --seed 5102 --name \"Room one\"`, the same with `room-two`, `--seed 5103` and `--name \"Room two\"`, and `pnpm demo:chamber --room <folder>/no-moment --videos --seed 5106 --name \"No moment\" --video-offset-us 0`."
   },
   "groups": [
     {

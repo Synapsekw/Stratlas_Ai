@@ -6,6 +6,8 @@
 //
 //   node tools/demo/chamber-demo.mjs [--out apps/desktop/demo] [--quick] [--python <python>]
 //   node tools/demo/chamber-demo.mjs --export <folder>
+//   node tools/demo/chamber-demo.mjs --room <folder> [--seed n] [--name s] [--videos]
+//     [--video-size WxH] [--video-rate n] [--video-offset-us n] [--short-reading] ...
 //
 // The export is the one the importer tests generate (python/tests/flyability_synth.py): each room
 // a 10 x 6 x 4 m box with two flights, a merged cloud, four points of interest (one without a
@@ -18,6 +20,8 @@
 // finding has something to look at.
 //
 // --export writes that folder of two exports and stops: the folder the test list imports by hand.
+// --room writes one export with the generator's own options passed through (ROOM_OPTIONS), as
+// the test hub's data V asks for: a room with large videos, or one whose video start is unknown.
 // Without it the project is made as the New project wizard makes a Confined space inspection, and
 // `flyability.import` and `flyability.videos` run on it as the Processing panel runs them
 // (pipelines.py), so the spaces, clouds, flight lines, findings, pictures and video copies are the
@@ -297,6 +301,73 @@ export async function writeChamberExport(folder, { python, log = () => undefined
   return rooms;
 }
 
+/**
+ * The generator's options `--room` passes through to `flyability_synth.py`: the name of each, and
+ * whether it is a switch (no value). The test hub's data V and the test list's other generated
+ * exports are written with these.
+ */
+export const ROOM_OPTIONS = Object.freeze({
+  seed: 'value',
+  name: 'value',
+  description: 'value',
+  points: 'value',
+  generation: 'value',
+  videos: 'switch',
+  'video-size': 'value',
+  'video-rate': 'value',
+  'video-offset-us': 'value',
+  'short-reading': 'switch',
+});
+
+/**
+ * The generator's arguments out of the command line of `--room`: every option of ROOM_OPTIONS in
+ * the order given, with its value. Anything else is refused, so a typo never writes an export the
+ * person did not ask for.
+ * @param {string[]} argv the arguments after `--room <folder>`
+ * @returns {string[]}
+ */
+export function roomGeneratorArgs(argv) {
+  const out = [];
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    const name = arg.startsWith('--') ? arg.slice(2) : null;
+    const kind = name === null ? undefined : ROOM_OPTIONS[name];
+    if (kind === undefined)
+      throw new Error(
+        `${arg}: not an option of --room. It takes ${Object.keys(ROOM_OPTIONS)
+          .map((o) => `--${o}`)
+          .join(', ')}.`,
+      );
+    if (kind === 'switch') {
+      out.push(arg);
+      continue;
+    }
+    const value = argv[i + 1];
+    if (value === undefined || value.startsWith('--')) throw new Error(`${arg} needs a value.`);
+    out.push(arg, value);
+    i++;
+  }
+  return out;
+}
+
+/**
+ * Write one generated export into `root` (which must not exist yet) with the generator's own
+ * options, as `flyability_synth.py` takes them. Answers what the generator printed (the ids).
+ * @param {string} root
+ * @param {string[]} generatorArgs from roomGeneratorArgs
+ * @param {{ python?: string }} [o]
+ */
+export function writeRoomExport(root, generatorArgs, { python } = {}) {
+  if (existsSync(root)) throw new Error(`${root} is there already: pick a folder that is not.`);
+  const r = spawnSync(pipelinePython(python), ['-I', SYNTH, root, ...generatorArgs], {
+    encoding: 'utf8',
+    env: { ...process.env, PYTHONIOENCODING: 'utf-8' },
+  });
+  if (r.status !== 0)
+    throw new Error(`flyability_synth.py failed: ${r.stderr || r.error?.message || ''}`);
+  return JSON.parse(r.stdout.trim());
+}
+
 // ------------------------------------------------------------------ the project
 
 /** The times the import took from the computer's clock: those of `[from, to]`, as ISO text. */
@@ -486,6 +557,19 @@ async function cli() {
   };
   const t0 = Date.now();
   const log = (m) => console.log(`[${((Date.now() - t0) / 1000).toFixed(1).padStart(6)} s] ${m}`);
+  const roomAt = argv.indexOf('--room');
+  if (roomAt >= 0) {
+    const folder = argv[roomAt + 1];
+    if (!folder || folder.startsWith('--')) throw new Error('--room needs a folder.');
+    // --python is the demo's own option; everything else goes to the generator
+    const rest = [...argv.slice(0, roomAt), ...argv.slice(roomAt + 2)];
+    const pyAt = rest.indexOf('--python');
+    if (pyAt >= 0) rest.splice(pyAt, 2);
+    const root = resolve(folder);
+    writeRoomExport(root, roomGeneratorArgs(rest), { python: opt('python') });
+    log(`the export is ${root}`);
+    return;
+  }
   const exportTo = opt('export');
   if (exportTo) {
     const folder = resolve(exportTo);

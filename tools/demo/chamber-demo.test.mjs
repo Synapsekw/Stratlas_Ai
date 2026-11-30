@@ -22,6 +22,7 @@ import {
   chamberPicture,
   findPdal,
   pathsLeftIn,
+  roomGeneratorArgs,
   writeChamberExport,
 } from './chamber-demo.mjs';
 import { checkFolder } from './check-no-client-data.mjs';
@@ -64,6 +65,97 @@ describe('the pictures of the Demo chamber', () => {
     expect(Buffer.from(a).equals(Buffer.from(chamberPicture(7, 'thermal')))).toBe(false);
     expect(a).toHaveLength(480 * 360 * 3);
   });
+});
+
+describe('one generated export with the generator options (--room)', () => {
+  it('passes the options of the test hub data V through, in order, and refuses any other', () => {
+    expect(
+      roomGeneratorArgs([
+        '--videos',
+        '--video-size',
+        '1920x1080',
+        '--video-rate',
+        '30',
+        '--seed',
+        '5106',
+        '--name',
+        'No moment',
+        '--video-offset-us',
+        '0',
+      ]),
+    ).toEqual([
+      '--videos',
+      '--video-size',
+      '1920x1080',
+      '--video-rate',
+      '30',
+      '--seed',
+      '5106',
+      '--name',
+      'No moment',
+      '--video-offset-us',
+      '0',
+    ]);
+    expect(roomGeneratorArgs(['--short-reading', '--description', 'A room'])).toEqual([
+      '--short-reading',
+      '--description',
+      'A room',
+    ]);
+    expect(() => roomGeneratorArgs(['--video-offset'])).toThrow(/not an option of --room/);
+    expect(() => roomGeneratorArgs(['extra'])).toThrow(/not an option of --room/);
+    expect(() => roomGeneratorArgs(['--seed'])).toThrow(/needs a value/);
+    expect(() => roomGeneratorArgs(['--seed', '--videos'])).toThrow(/needs a value/);
+  });
+
+  it.skipIf(!existsSync(pipelinePython()))(
+    'pnpm demo:chamber --room writes the export with the video start it was given',
+    async () => {
+      const dir = await mkdtemp(join(tmpdir(), 'chamber-room-test-'));
+      try {
+        const root = join(dir, 'no-moment');
+        const r = spawnSync(
+          process.execPath,
+          [
+            join(import.meta.dirname, 'chamber-demo.mjs'),
+            '--room',
+            root,
+            '--seed',
+            '5106',
+            '--name',
+            'No moment',
+            '--video-offset-us',
+            '0',
+          ],
+          { encoding: 'utf8' },
+        );
+        expect(r.status, r.stderr).toBe(0);
+        const offsets = [];
+        for (const f of await readdir(join(root, 'flights'), { recursive: true }))
+          if (String(f).endsWith('.json')) {
+            const text = await readFile(join(root, 'flights', String(f)), 'utf8');
+            for (const m of text.matchAll(/"video_offset":\s*(-?\d+)/g)) offsets.push(Number(m[1]));
+          }
+        expect(offsets.length).toBeGreaterThan(0);
+        expect(offsets.every((o) => o === 0)).toBe(true);
+        const name = await readdir(join(root, 'inspections'), { recursive: true });
+        const inspection = name.find((f) => String(f).endsWith('inspection.json'));
+        expect(await readFile(join(root, 'inspections', String(inspection)), 'utf8')).toContain(
+          'No moment',
+        );
+        // a folder that is there already is never written over
+        const again = spawnSync(
+          process.execPath,
+          [join(import.meta.dirname, 'chamber-demo.mjs'), '--room', root],
+          { encoding: 'utf8' },
+        );
+        expect(again.status).not.toBe(0);
+        expect(again.stderr).toMatch(/there already/);
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    },
+    120_000,
+  );
 });
 
 describe('the trace check of the Demo chamber', () => {
