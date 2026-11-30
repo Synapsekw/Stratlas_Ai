@@ -36,11 +36,14 @@ finding the second of its flight's video (``video.finding_second``). ``register`
 in ``imports/flyability/<spaceId>/videos.json`` and the state of each copy on the space's
 summary. The copies themselves are made afterwards by ``flyability.videos`` (``video.py``), which
 the app starts when this job ends: an import never waits for them, and the originals stay in the
-export. An inspection whose ``videos`` is false brings none.
+export. An inspection whose ``videos`` is false brings none: the copies an earlier import made
+that still stand are kept with their layers, and its summary says so (``videos.leftOut``). A layer
+of a copy whose original changed goes, with or without the videos, until the copy is made again.
 """
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import json
 import math
@@ -358,6 +361,7 @@ def _summary(
             "invalidPoses": sum(1 for s in snaps if not s.pose_valid),
         },
         # the flight videos planned and the state of each copy; absent when they were left out
+        # and no earlier copy stands (with ``leftOut`` when they were left out but some do)
         **({"videos": videos} if videos is not None else {}),
     }
 
@@ -1005,10 +1009,23 @@ class FlyabilityImport:
                             },
                             merge_items=True,
                         )
+
+                def drop_video_layer(lid: str) -> None:
+                    """A video layer whose copy is not (or no longer) a copy of the original: it
+                    must not play as if it were ready."""
+                    at = index.get(lid)
+                    if at is None or not isinstance(layers[at], dict) or layers[at].get("kind") != "video":
+                        return
+                    del layers[at]
+                    index.clear()
+                    index.update({x.get("id"): n for n, x in enumerate(layers) if isinstance(x, dict)})
+
                 # the flight videos: the plan, with the copies an earlier import's plan records.
-                # A copy that is there keeps its layer; the others get theirs when they are made.
+                # A copy that is there keeps its layer; the others get theirs when they are made,
+                # and a layer of an earlier copy that no longer stands (its original changed) goes.
+                planned = video_out.get("spaces") or {}
                 video_summary: dict[str, dict[str, Any]] = {}
-                for sid, plan in (video_out.get("spaces") or {}).items():
+                for sid, plan in planned.items():
                     items = fv.carry_done(plan["items"], fv.read_plan(ctx.project, sid))
                     states: dict[str, str] = {}
                     for item in items:
@@ -1017,8 +1034,44 @@ class FlyabilityImport:
                             put(fv.video_layer(sid, item))
                         else:
                             item.pop("done", None)
+                            drop_video_layer(item["layer"])
                     fv.write_plan(ctx.project, sid, items)
                     video_summary[sid] = fv.summary_videos(items, states, plan["flights"], plan["withMain"])
+                # a space whose videos this import left out keeps the copies an earlier import made
+                # that still stand, with their layers; the summary says so (``videos.leftOut``).
+                # The rest of that plan goes: what was waiting is not made now, and a copy whose
+                # original changed is deleted with its layer.
+                kept_videos: set[str] = set()
+                for sp in spaces:
+                    sid = sp["id"]
+                    if sid in planned or sid in video_summary:
+                        continue
+                    earlier = fv.read_plan(ctx.project, sid)
+                    if not earlier:
+                        continue
+                    kept = [i for i in earlier if fv.copy_done(ctx.project, root, i)]
+                    for item in earlier:
+                        if item in kept:
+                            put(fv.video_layer(sid, item))
+                            kept_videos.add(item["layer"])
+                            continue
+                        drop_video_layer(item["layer"])
+                        if "done" in item:  # a copy of an original that changed
+                            with contextlib.suppress(OSError, JobError):
+                                safe_project_path(ctx.project, item["rel"]).unlink(missing_ok=True)
+                    fv.write_plan(ctx.project, sid, kept)
+                    if kept:
+                        insp = _inspection(export, sp["inspection"])
+                        wanted = [f for f in insp.flights if f.id in set(sp["flights"])]
+                        video_summary[sid] = {
+                            **fv.summary_videos(
+                                kept,
+                                dict.fromkeys((i["layer"] for i in kept), "ready"),
+                                len(wanted),
+                                sum(1 for f in wanted if f.main_videos),
+                            ),
+                            "leftOut": True,
+                        }
                 # severity model and class catalogue
                 models = manifest.setdefault("severityModels", [])
                 if not any(isinstance(m, dict) and m.get("id") == model_id for m in models):
@@ -1046,13 +1099,29 @@ class FlyabilityImport:
                 ipath, current, doc = _read_issues(ctx.project, with_doc=True)
                 staged = json.loads(ctx.stage("issues-imported.json").read_text("utf-8"))
                 imported = staged["issues"]
+                fresh_ids = {i["id"]: i.get("space") for i in imported}  # the space of each
                 _settle_codes(current, imported)
+                prior = {
+                    i["id"]: dict(i["external"]["video"])
+                    for i in current
+                    if isinstance(i.get("external"), dict) and isinstance(i["external"].get("video"), dict)
+                }
                 issues, counts = merge_issues(current, imported, set(staged.get("thermal") or []))
-                # a finding a person edited is kept as saved: it still learns its video moment
+                # a finding a person edited is kept as saved: it still learns its video moment, and
+                # loses one the export no longer gives (it no longer says when the video started).
+                # With the videos left out, a moment in a copy that stands is kept.
                 moments = {i["id"]: i["external"]["video"] for i in imported if "video" in i["external"]}
                 for i in issues:
-                    if i.get("id") in moments and isinstance(i.get("external"), dict):
-                        i["external"]["video"] = moments[i["id"]]
+                    ext = i.get("external")
+                    if i.get("id") not in fresh_ids or not isinstance(ext, dict):
+                        continue
+                    was = prior.get(i["id"]) or {}
+                    if i["id"] in moments:
+                        ext["video"] = moments[i["id"]]
+                    elif fresh_ids[i["id"]] not in planned and was.get("layer") in kept_videos:
+                        ext["video"] = was
+                    else:
+                        ext.pop("video", None)
                 # earlier findings of this inspection the export no longer has (never other issues)
                 mine = {
                     layer.get("id")
@@ -1145,6 +1214,11 @@ class FlyabilityImport:
                 v = summary.get("videos")
                 if v is None:
                     ctx.log(f"{name}: the flight videos were left out.")
+                elif v.get("leftOut"):
+                    ctx.log(
+                        f"{name}: the flight videos were left out; the {len(v['copies'])} copies an "
+                        "earlier import made are kept."
+                    )
                 else:
                     ready = sum(1 for c in v["copies"] if c["state"] == "ready")
                     ctx.log(

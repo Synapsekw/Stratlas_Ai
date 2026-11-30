@@ -18,10 +18,13 @@ holds a smaller copy of each, made in the background after the import.
 - ``FlyabilityVideos`` (``flyability.videos``): for each planned item an H.264 MP4 under
   ``video/flyability/<spaceId>/``, at most 1920 px wide and 30 frames a second, a keyframe every
   half second (a jump to a finding's moment lands at once), no sound, the index first. It is
-  written beside its place as ``.part`` and renamed when ffmpeg ended well, so half a file is
-  never taken for a copy; a copy is done only when the plan records it with the size and time
-  of the files it was made from. Each finished copy becomes a ``video`` layer of the space and
-  its state is written to the space's summary (``summary.videos.copies``): ``ready``,
+  written beside its place as ``<copy>.<jobId>.part`` and renamed when ffmpeg ended well, so half
+  a file is never taken for a copy; a copy is done only when the plan records it with the size
+  and time of the files it was made from. One job at a time makes a copy: it holds an operating
+  system lock on ``<copy>.lock`` while it does (``take_lock``), a second job leaves that copy to
+  it, and the half files a job sweeps are only those of copies no live job holds. Each finished
+  copy becomes a ``video`` layer of the space and its state is written to the space's summary
+  (``summary.videos.copies``): ``ready``,
   ``failed`` (ffmpeg could not make it), ``gone`` (the original is no longer where the export
   was) or ``space`` (not enough free room on the project's drive; the copy is refused).
   A space a person deleted since the job began gets nothing: the project is asked before each
@@ -38,6 +41,7 @@ import contextlib
 import json
 import os
 import subprocess
+import time
 from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import Any
@@ -48,6 +52,8 @@ from ..runtime import (
     JobError,
     Step,
     StepContext,
+    _try_lock,
+    _unlock,
     atomic_write_json,
     manifest_lock,
     safe_project_path,
@@ -67,6 +73,12 @@ QUALITY = 24
 MAX_KBPS = {"main": 8_000, "thermal": 1_000}
 ENCODERS = ("h264_nvenc", "h264_qsv", "libx264")
 SPACE_MARGIN = 200 * 1024**2  # kept free beside the copy
+
+# Tests only: a job started with this set to a file's path waits before its last copy while
+# that file is there (``hold_for_test``); unset, as in every real run, it does nothing.
+HOLD_ENV = "QUADRION_TEST_VIDEO_HOLD"
+HOLD_MAX_S = 900.0  # a gate a test forgot does not hold a job for ever
+LOCK_WAIT_S = 2.0  # how long a job tries for a copy another job may be about to let go
 
 MAIN_LENS = {"model": "ftheta", "hfovDeg": 114, "aspect": 1.7778}
 THERMAL_LENS = {"model": "pinhole", "hfovDeg": 57, "aspect": 1.3333}
@@ -89,10 +101,18 @@ def split_videos(names: Iterable[str]) -> tuple[list[str], str | None]:
     return [n for n in videos if "thermal" not in n.lower()], thermal[0] if thermal else None
 
 
+def video_start_known(offset_us: int | None) -> bool:
+    """Whether the export says when the flight's video started: it writes 0 for none, as for a
+    flight's start, so only a time above zero is one."""
+    return offset_us is not None and offset_us > 0
+
+
 def finding_second(time_us: int | None, offset_us: int | None) -> float | None:
     """The second of the flight's video a snapshot was taken at; None when the export does not
-    say when the video started, or the snapshot was taken before it did."""
-    if time_us is None or offset_us is None:
+    say when the video started (``video_start_known``), or the snapshot was taken before it did.
+    A finding with None has no moment in the video (no ``external.video``); its flight's video
+    still plays, from its start."""
+    if time_us is None or not video_start_known(offset_us):
         return None
     t = (time_us - offset_us) / 1e6
     return round(t, 3) if t >= 0 else None
@@ -135,9 +155,10 @@ def plan_items(
     """The copies to make of one flight (``export.Flight``): the main camera's files as one item
     and the thermal video as another. ``pose_rel`` is the flight's pose file, ``start_utc_ms``
     its first sample and ``boot_start_s`` that sample's time since boot, so the video is laid on
-    the flight's clock: its second 0 is ``offsetMs`` after the first sample."""
+    the flight's clock: its second 0 is ``offsetMs`` after the first sample. When the export does
+    not say when the video started, its second 0 is laid on the first sample."""
     offset_ms = 0.0
-    if flight.video_offset_us is not None:
+    if video_start_known(flight.video_offset_us):
         offset_ms = round(flight.video_offset_us / 1000 - boot_start_s * 1000, 3)
     f8 = flight.id[:8]
     out: list[dict[str, Any]] = []
@@ -291,8 +312,8 @@ def copy_args(
     hw_decode: bool = False,
 ) -> list[str]:
     """ffmpeg arguments (without the program) for one copy: the inputs joined without a gap, at
-    most ``WIDTH`` px wide (never enlarged), H.264 ``yuv420p``, a keyframe every ``KEYFRAME_S``,
-    no sound, the index first, and its progress on stdout. The same settings as the review copy
+    most ``WIDTH`` px wide (never enlarged; even sides), H.264 ``yuv420p``, a keyframe every
+    ``KEYFRAME_S``, no sound, the index first, and its progress on stdout. The same settings as the review copy
     of a drone clip (packages/project/src/import/proxy.ts), with keyframes twice as often."""
     if not inputs:
         raise ValueError("A copy needs at least one input.")
@@ -311,7 +332,9 @@ def copy_args(
     )
     steps = [
         *([f"fps={convert:.6f}".rstrip("0").rstrip(".")] if convert else []),
-        f"scale='min({WIDTH},iw)':-2:flags=lanczos:out_range=tv",
+        # H.264 in 4:2:0 needs an even width and height: an odd source width is rounded down to
+        # even, and -2 keeps the aspect with an even height
+        f"scale='trunc(min({WIDTH},iw)/2)*2':-2:flags=lanczos:out_range=tv",
         "format=yuv420p",
     ]
     args += ["-filter_complex", f"{join}{','.join(steps)}[v]", "-map", "[v]"]
@@ -420,9 +443,15 @@ def space_listed(project: Path, sid: str) -> bool:
 
 def discard(project: Path, sid: str, item: dict[str, Any]) -> None:
     """Take back what this job wrote for a space that was deleted meanwhile: the copy, half a
-    copy, the plan file, and the space's two folders when nothing else is in them. Nothing of a
-    deleted space comes back; what the removal moved to the project trash is not touched."""
-    for rel in (item["rel"], item["rel"] + ".part", plan_rel(sid)):
+    copy, its lock file, the plan file, and the space's two folders when nothing else is in them.
+    Nothing of a deleted space comes back; what the removal moved to the project trash is not
+    touched."""
+    with contextlib.suppress(OSError, JobError):
+        out = safe_project_path(project, item["rel"])
+        for half in out.parent.glob(f"{out.name}.*part"):
+            with contextlib.suppress(OSError):
+                half.unlink(missing_ok=True)
+    for rel in (item["rel"], item["rel"] + ".lock", plan_rel(sid)):
         with contextlib.suppress(OSError, JobError):
             safe_project_path(project, rel).unlink(missing_ok=True)
     for rel in (f"video/flyability/{sid}", f"imports/flyability/{sid}"):
@@ -467,6 +496,87 @@ def set_state(project: Path, sid: str, item: dict[str, Any], state: str, layer: 
     return True
 
 
+class ItemLock:
+    """One job's hold on one copy (``take_lock``)."""
+
+    def __init__(self, path: Path, fd: int):
+        self.path, self._fd = path, fd
+
+    def release(self) -> None:
+        if self._fd < 0:
+            return
+        with contextlib.suppress(OSError):
+            _unlock(self._fd)
+        os.close(self._fd)
+        self._fd = -1
+        # on Windows a lock file another job has open cannot be deleted, so this never takes a
+        # live lock away; elsewhere the file stays (a deleted one would split the lock in two)
+        if os.name == "nt":
+            with contextlib.suppress(OSError):
+                self.path.unlink(missing_ok=True)
+
+
+def take_lock(out: Path, job_id: str, wait_s: float = LOCK_WAIT_S) -> ItemLock | None:
+    """Hold the copy at ``out`` for the job ``job_id``: an operating system lock on
+    ``<copy>.lock``, as the manifest's (it goes with a process that dies). None when another live
+    job holds it."""
+    path = out.with_name(out.name + ".lock")
+    deadline = time.monotonic() + wait_s
+    while True:
+        fd = -1
+        with contextlib.suppress(OSError):
+            fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)
+        if fd >= 0:
+            if _try_lock(fd):
+                return ItemLock(path, fd)
+            os.close(fd)
+        if time.monotonic() >= deadline:
+            return None
+        time.sleep(0.05)
+
+
+def lock_held(out: Path) -> bool:
+    """Whether a live job holds the copy at ``out`` now."""
+    lock = take_lock(out, "check", wait_s=0)
+    if lock is None:
+        return True
+    lock.release()
+    return False
+
+
+def sweep_parts(folder: Path) -> None:
+    """Delete the half files earlier runs left in a space's video folder: those of copies no live
+    job holds. A file that cannot be deleted (one still open) is passed by."""
+    for half in folder.glob("*.part"):
+        copy = half.name.split(".mp4", 1)[0] + ".mp4"
+        if lock_held(folder / copy):
+            continue  # another job is making that copy: its half file is its own
+        with contextlib.suppress(OSError):
+            half.unlink(missing_ok=True)
+
+
+def hold_for_test(ctx: StepContext) -> None:
+    """Tests only (``QUADRION_TEST_VIDEO_HOLD``): while the file the variable names is there, wait
+    here, so a test can see the job at work with its last copy still waiting, as long as it likes;
+    deleting the file lets the job go on. A cancel still ends the job. Without the variable, or
+    with no such file, it returns at once."""
+    gate = os.environ.get(HOLD_ENV)
+    if not gate or not Path(gate).exists():
+        return
+    ctx.log("Held before the last copy until a test lets it go.")
+    deadline = time.monotonic() + HOLD_MAX_S
+    while Path(gate).exists() and time.monotonic() < deadline:
+        ctx.check()
+        time.sleep(0.1)
+    ctx.check()
+
+
+def _job_id(ctx: StepContext) -> str:
+    job = getattr(ctx, "job", None)
+    jid = getattr(job, "job_id", None)
+    return jid if isinstance(jid, str) and jid else f"p{os.getpid()}"
+
+
 def _last_line(lines: list[str]) -> str:
     return lines[-1].strip() if lines else "ffmpeg gave no reason"
 
@@ -484,8 +594,14 @@ def make_copy(ctx: StepContext, exe: str, root: Path, item: dict[str, Any], span
         return "gone", None
     out = safe_project_path(ctx.project, item["rel"])
     out.parent.mkdir(parents=True, exist_ok=True)
-    part = out.with_name(out.name + ".part")
-    part.unlink(missing_ok=True)
+    # this job's own half file: two jobs never write one (and the copy is this job's, take_lock)
+    part = out.with_name(f"{out.name}.{_job_id(ctx)}.part")
+
+    def drop_part() -> None:
+        with contextlib.suppress(OSError):
+            part.unlink(missing_ok=True)
+
+    drop_part()
     try:
         probes = [ff.probe(str(s)) for s in sources]
     except (RuntimeError, OSError, subprocess.SubprocessError, ValueError) as e:
@@ -536,25 +652,30 @@ def make_copy(ctx: StepContext, exe: str, root: Path, item: dict[str, Any], span
                 log_name=item["layer"][-60:],
             )
         except Cancelled:
-            part.unlink(missing_ok=True)
+            drop_part()
             raise
         except JobError as e:
-            part.unlink(missing_ok=True)
+            drop_part()
             reason = str(e)
             continue
         except BaseException:
-            part.unlink(missing_ok=True)
+            drop_part()
             raise
         if not part.is_file() or part.stat().st_size <= 0:
-            part.unlink(missing_ok=True)
+            drop_part()
             reason = "ffmpeg wrote nothing"
             continue
         # the originals as they were when the copy began: a change since then makes it stale
         if _signature(sources) != signature:
-            part.unlink(missing_ok=True)
+            drop_part()
             reason = "the original changed while it was read"
             continue
-        os.replace(part, out)
+        try:
+            os.replace(part, out)
+        except OSError as e:  # the copy is open elsewhere (a player): this one is not kept
+            drop_part()
+            reason = f"the copy could not be put in place ({e})"
+            break
         return "ready", {"source": signature, "bytes": out.stat().st_size, "encoder": enc}
     ctx.log(f"{name}: the copy could not be made ({reason}).", "warn")
     return "failed", None
@@ -582,8 +703,7 @@ class FlyabilityVideos:
             for sid in _spaces_of(manifest, params["inspections"]):
                 folder = safe_project_path(ctx.project, f"video/flyability/{sid}")
                 if folder.is_dir():
-                    for stale in folder.glob("*.part"):  # a copy an earlier run did not finish
-                        stale.unlink(missing_ok=True)
+                    sweep_parts(folder)  # copies earlier runs did not finish
                 todo += [(sid, item) for item in read_plan(ctx.project, sid)]
             counts = dict.fromkeys(STATES, 0)
             if not todo:
@@ -592,6 +712,7 @@ class FlyabilityVideos:
             exe = ff.find_ffmpeg()
             total = sum(max(1, int(i.get("bytes") or 0)) for _, i in todo)
             before = 0
+            busy = 0
             deleted: set[str] = set()
             for n, (sid, item) in enumerate(todo):
                 ctx.check()
@@ -605,27 +726,44 @@ class FlyabilityVideos:
                 if sid in deleted or not space_listed(ctx.project, sid):
                     deleted.add(sid)
                     continue
-                if copy_done(ctx.project, root, item):
-                    state, done = "ready", item["done"]
-                elif exe is None:
-                    ctx.log(f"{item['name']}: {ff.FFMPEG_MISSING}", "warn")
-                    state, done = "failed", None
-                else:
-                    state, done = make_copy(ctx, exe, root, item, span, live)
-                # deleted while the copy was made: the copy goes, the plan is not written again
-                if not space_listed(ctx.project, sid):
-                    deleted.add(sid)
-                    discard(ctx.project, sid, item)
+                if n == len(todo) - 1:
+                    hold_for_test(ctx)  # tests only; nothing without QUADRION_TEST_VIDEO_HOLD
+                out = safe_project_path(ctx.project, item["rel"])
+                out.parent.mkdir(parents=True, exist_ok=True)
+                lock = take_lock(out, _job_id(ctx))
+                if lock is None:
+                    # another run of this job is making it: that run writes its state
+                    busy += 1
+                    ctx.log(f"{item['name']}: another run is making this copy; it is left to that run.")
                     continue
-                # the plan first: a copy the plan records is done, also when the app closes now
-                items = read_plan(ctx.project, sid)
-                for other in items:
-                    if other["layer"] == item["layer"]:
-                        other.pop("done", None)
-                        if done is not None:
-                            other["done"] = done
-                write_plan(ctx.project, sid, items)
-                if not set_state(ctx.project, sid, item, state, layer=state == "ready"):
+                gone = False
+                try:
+                    # another run may have finished it while this one waited
+                    item = next((i for i in read_plan(ctx.project, sid) if i["layer"] == item["layer"]), item)
+                    if copy_done(ctx.project, root, item):
+                        state, done = "ready", item["done"]
+                    elif exe is None:
+                        ctx.log(f"{item['name']}: {ff.FFMPEG_MISSING}", "warn")
+                        state, done = "failed", None
+                    else:
+                        state, done = make_copy(ctx, exe, root, item, span, live)
+                    # deleted while the copy was made: the copy goes, the plan is not written again
+                    gone = not space_listed(ctx.project, sid)
+                    if not gone:
+                        # the plan first: a copy the plan records is done, also when the app closes
+                        # now; under the manifest lock, so two runs never write it over each other
+                        with manifest_lock(ctx.project):
+                            items = read_plan(ctx.project, sid)
+                            for other in items:
+                                if other["layer"] == item["layer"]:
+                                    other.pop("done", None)
+                                    if done is not None:
+                                        other["done"] = done
+                            write_plan(ctx.project, sid, items)
+                        gone = not set_state(ctx.project, sid, item, state, layer=state == "ready")
+                finally:
+                    lock.release()
+                if gone:
                     deleted.add(sid)
                     discard(ctx.project, sid, item)
                     continue
@@ -645,6 +783,7 @@ class FlyabilityVideos:
                 f"Flight videos: {counts['ready']} of {len(todo)} copies are ready, {counts['failed']} could "
                 f"not be made, {counts['gone']} have no original any more, {counts['space']} were refused "
                 "for lack of free room."
+                + (f" {busy} were left to another run that is making them." if busy else "")
             )
             return {"copies": counts}
 

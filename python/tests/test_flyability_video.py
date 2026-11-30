@@ -113,6 +113,9 @@ def test_a_finding_s_time_maps_to_a_second_of_its_flights_video():
     assert fv.finding_second(1_000_000, 1_000_000) == 0
     assert fv.finding_second(900_000, 1_000_000) is None  # taken before the video started
     assert fv.finding_second(5_000_000, None) is None  # the export does not say when it started
+    # the export writes 0 for none (as for a flight's start): not "the video started at boot"
+    assert fv.finding_second(5_000_000, 0) is None
+    assert fv.finding_second(5_000_000, -1) is None
 
 
 def test_the_export_reader_finds_each_flights_videos_in_order(filmed):
@@ -231,7 +234,7 @@ def test_the_copy_settings_seek_well():
     args = fv.copy_args(["a.mov", "b.mov"], "out.part", "main", 30000 / 1001)
     text = " ".join(args)
     assert "[0:v:0][1:v:0]concat=n=2:v=1:a=0," in text, "the two files play as one"
-    assert "scale='min(1920,iw)':-2" in text and "format=yuv420p" in text
+    assert "scale='trunc(min(1920,iw)/2)*2':-2" in text and "format=yuv420p" in text
     assert "-g 15 -keyint_min 15" in text and "expr:gte(t,n_forced*0.5)" in text
     assert "-an" in args and "+faststart" in args and "-progress" in args
     assert args[-3:] == ["-f", "mp4", "out.part"]
@@ -333,7 +336,7 @@ def test_a_cancelled_copy_leaves_no_half_file_and_is_not_taken_as_done(tmp_path,
     monkeypatch.setattr(native, "run_tool", slow)
     with pytest.raises(Cancelled):
         _copies(root, filmed, cancel=cancel)
-    assert seen and seen[0].name.endswith(".mp4.part")
+    assert seen and seen[0].name.endswith(".mp4.v1.part"), "the half file is named after its job"
     assert not [p for p in (root / "video").rglob("*") if p.is_file()]
     assert _states(root) == {"main": "waiting", "thermal": "waiting"}
     assert all("done" not in i for i in fv.read_plan(root, sid))
@@ -515,3 +518,239 @@ def test_a_renamed_space_keeps_its_videos(tmp_path, unfilmed, monkeypatch):
     assert _states(root) == {"main": "ready"} and len(_video_layers(root)) == 1
     assert _copies(root, unfilmed, "v2")[0]["status"] == "done"
     assert made == [item["layer"]], "a finished copy was made again after the rename"
+
+
+# ---------------------------------------------- a video whose start the export does not say (C9)
+
+
+def _no_video_start(src: Path) -> None:
+    """The export as it reads when it does not know when the video started: ``video_offset`` 0."""
+    for path in src.glob("flights/*/flight.json"):
+        doc = json.loads(path.read_text("utf-8"))
+        doc["time_sync"]["video_offset"] = 0
+        path.write_text(json.dumps(doc), "utf-8")
+
+
+def test_a_video_start_of_zero_gives_no_finding_a_moment_and_the_video_plays_from_its_start(
+    tmp_path, unfilmed, tmp_path_factory
+):
+    src = tmp_path_factory.mktemp("no-start") / "export"
+    shutil.copytree(unfilmed.root, src)
+    _no_video_start(src)
+    syn = fs.SynthExport(src, unfilmed.inspection_id, unfilmed.flight_ids, unfilmed.poi_ids, [])
+    root = _project(tmp_path)
+    sid = _import(root, syn)["register"]["spaces"][0]["id"]
+    # no finding has a moment in the video: the app says "no video moment"
+    assert [i["external"].get("video") for i in _issues(root)] == [None, None, None]
+    # the flight's video is still planned, its second 0 laid on the flight's first sample
+    (main,) = fv.read_plan(root, sid)
+    assert main["kind"] == "main" and main["offsetMs"] == 0
+
+
+def test_a_moment_a_finding_had_goes_when_the_export_no_longer_says_when_the_video_started(
+    tmp_path, unfilmed, tmp_path_factory
+):
+    src = tmp_path_factory.mktemp("lost-start") / "export"
+    shutil.copytree(unfilmed.root, src)
+    syn = fs.SynthExport(src, unfilmed.inspection_id, unfilmed.flight_ids, unfilmed.poi_ids, [])
+    root = _project(tmp_path)
+    _import(root, syn)
+    assert any("video" in i["external"] for i in _issues(root))
+    # a person edits them: they are kept as saved, but a moment is not kept as if still known
+    doc = json.loads((root / "issues.json").read_text("utf-8"))
+    for i in doc["issues"]:
+        i["note"], i["updatedAt"] = "checked on site", "2026-11-29T10:00:00Z"
+    (root / "issues.json").write_text(json.dumps(doc), "utf-8")
+    _no_video_start(src)
+    _import(root, syn, "j2")
+    assert all("video" not in i["external"] for i in _issues(root))
+    assert all(i["note"] == "checked on site" for i in _issues(root))
+
+
+# ------------------------------------------------------------------ an odd picture width (C8)
+
+
+@needs_ffmpeg
+def test_an_original_of_odd_width_and_height_is_copied(tmp_path):
+    # a plain picture in a lossless 4:4:4 codec keeps its odd size (a test pattern does not)
+    src = tmp_path / "odd.mov"
+    subprocess.run(
+        [FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=gray:s=161x91:r=5:d=2",
+         "-c:v", "ffv1", "-pix_fmt", "yuv444p", str(src)],
+        check=True,
+        capture_output=True,
+    )  # fmt: skip
+    assert (_probe(src)["streams"][0]["width"], _probe(src)["streams"][0]["height"]) == (161, 91)
+    out = tmp_path / "odd.mp4"
+    args = fv.copy_args([str(src)], str(out), "main", 5.0, "libx264")
+    done = subprocess.run([FFMPEG, *args], capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+    stream = _probe(out)["streams"][0]
+    assert (stream["width"] % 2, stream["height"] % 2) == (0, 0)
+    assert stream["width"] == 160
+
+
+# ---------------------------------------------------------- two copy jobs on one space (C1)
+
+
+def _copy_path(root: Path, sid: str) -> Path:
+    return root / fv.read_plan(root, sid)[0]["rel"]
+
+
+def test_a_copy_another_live_job_is_making_is_left_to_it(tmp_path, unfilmed, monkeypatch):
+    root = _project(tmp_path)
+    sid = _import(root, unfilmed)["register"]["spaces"][0]["id"]
+    out = _copy_path(root, sid)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    # another run of the job is making this copy: it holds the copy and writes its own half file
+    other = fv.take_lock(out, "other")
+    assert other is not None
+    theirs = out.with_name(out.name + ".other.part")
+    theirs.write_bytes(b"being written")
+    made = _fake_copies(monkeypatch, root)
+    try:
+        result, _ = _copies(root, unfilmed)
+        assert result["status"] == "done", result
+        assert made == [], "two jobs made one copy"
+        assert theirs.is_file(), "the half file of a live job was deleted"
+        assert _states(root) == {"main": "waiting"} and _video_layers(root) == []
+    finally:
+        other.release()
+    # that job is gone (its half file stays behind): the next run sweeps it and makes the copy
+    result, _ = _copies(root, unfilmed, "v2")
+    assert result["status"] == "done", result
+    assert made == [fv.read_plan(root, sid)[0]["layer"]]
+    assert not theirs.exists() and not list(out.parent.glob("*.part"))
+    assert _states(root) == {"main": "ready"}
+
+
+def test_a_half_file_that_cannot_be_deleted_does_not_fail_the_job(tmp_path, unfilmed, monkeypatch):
+    root = _project(tmp_path)
+    sid = _import(root, unfilmed)["register"]["spaces"][0]["id"]
+    out = _copy_path(root, sid)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    stale = out.with_name(out.name + ".old.part")
+    stale.write_bytes(b"x")
+    made = _fake_copies(monkeypatch, root)
+    # an open file cannot be deleted on Windows; the sweep passes it by
+    with stale.open("rb"):
+        result, _ = _copies(root, unfilmed)
+    assert result["status"] == "done", result
+    assert len(made) == 1 and _states(root) == {"main": "ready"}
+
+
+def test_one_item_is_held_by_one_job_at_a_time(tmp_path):
+    out = tmp_path / "a.mp4"
+    first = fv.take_lock(out, "j1")
+    assert first is not None
+    assert fv.take_lock(out, "j2", wait_s=0.2) is None
+    assert fv.lock_held(out)
+    first.release()
+    assert not fv.lock_held(out)
+    again = fv.take_lock(out, "j2")
+    assert again is not None
+    again.release()
+
+
+# ----------------------------------- a re-import after the original changed or was left out (C4)
+
+
+def _changeable(unfilmed: fs.SynthExport, tmp_path_factory) -> fs.SynthExport:
+    src = tmp_path_factory.mktemp("changeable") / "export"
+    shutil.copytree(unfilmed.root, src)
+    return fs.SynthExport(src, unfilmed.inspection_id, unfilmed.flight_ids, unfilmed.poi_ids, [])
+
+
+def _moments(root: Path) -> dict[str, dict | None]:
+    return {i["id"]: i["external"].get("video") for i in _issues(root)}
+
+
+def test_a_copy_whose_original_changed_loses_its_layer_on_the_import_again(
+    tmp_path, unfilmed, monkeypatch, tmp_path_factory
+):
+    syn = _changeable(unfilmed, tmp_path_factory)
+    root = _project(tmp_path)
+    sid = _import(root, syn)["register"]["spaces"][0]["id"]
+    _fake_copies(monkeypatch, root)
+    assert _copies(root, syn)[0]["status"] == "done"
+    assert _states(root) == {"main": "ready"} and len(_video_layers(root)) == 1
+    (syn.root / fv.read_plan(root, sid)[0]["files"][0]).write_bytes(b"another recording")
+    _import(root, syn, "j2")
+    # planned again, not done: no layer plays the old copy as if it were ready
+    assert _states(root) == {"main": "waiting"}
+    assert _video_layers(root) == []
+    assert "done" not in fv.read_plan(root, sid)[0]
+
+
+def test_videos_left_out_of_an_import_again_keep_the_copies_that_stand(
+    tmp_path, unfilmed, monkeypatch, tmp_path_factory
+):
+    syn = _changeable(unfilmed, tmp_path_factory)
+    root = _project(tmp_path)
+    sid = _import(root, syn)["register"]["spaces"][0]["id"]
+    _fake_copies(monkeypatch, root)
+    assert _copies(root, syn)[0]["status"] == "done"
+    layer = fv.read_plan(root, sid)[0]["layer"]
+    moments = _moments(root)
+    assert any(m and m["layer"] == layer for m in moments.values())
+    _import(root, syn, "j2", inspections=[{"id": syn.inspection_id, "videos": False}])
+    # the copy stands: its layer, its plan record and its findings' moments stay
+    assert [v["id"] for v in _video_layers(root)] == [layer]
+    assert "done" in fv.read_plan(root, sid)[0]
+    assert _moments(root) == moments
+    # and the summary says so: left out of this import, the earlier copy kept and ready
+    videos = _space(root)["source"]["summary"]["videos"]
+    assert videos["leftOut"] is True
+    assert [(c["layer"], c["state"]) for c in videos["copies"]] == [(layer, "ready")]
+
+
+def test_videos_left_out_of_an_import_again_drop_a_copy_whose_original_changed(
+    tmp_path, unfilmed, monkeypatch, tmp_path_factory
+):
+    syn = _changeable(unfilmed, tmp_path_factory)
+    root = _project(tmp_path)
+    sid = _import(root, syn)["register"]["spaces"][0]["id"]
+    _fake_copies(monkeypatch, root)
+    assert _copies(root, syn)[0]["status"] == "done"
+    copy = _copy_path(root, sid)
+    (syn.root / fv.read_plan(root, sid)[0]["files"][0]).write_bytes(b"another recording")
+    _import(root, syn, "j2", inspections=[{"id": syn.inspection_id, "videos": False}])
+    assert _video_layers(root) == [] and fv.read_plan(root, sid) == []
+    assert not copy.exists()
+    assert "videos" not in _space(root)["source"]["summary"]
+
+
+# ---------------------------------------------------------- the test hold (C7, tests only)
+
+
+def test_the_test_hold_keeps_the_last_copy_waiting_until_its_gate_goes(tmp_path, unfilmed, monkeypatch):
+    root = _project(tmp_path)
+    _import(root, unfilmed)
+    gate = tmp_path / "video-hold"
+    gate.write_text("held", "utf-8")
+    monkeypatch.setenv(fv.HOLD_ENV, str(gate))
+    made = _fake_copies(monkeypatch, root)
+    box: dict = {}
+    worker = threading.Thread(target=lambda: box.setdefault("r", _copies(root, unfilmed)))
+    worker.start()
+    worker.join(1.0)
+    assert worker.is_alive() and made == [], "the job did not wait at its gate"
+    assert _states(root) == {"main": "waiting"}
+    gate.unlink()
+    worker.join(30)
+    assert not worker.is_alive()
+    assert box["r"][0]["status"] == "done" and len(made) == 1
+
+
+def test_a_held_job_can_be_cancelled(tmp_path, unfilmed, monkeypatch):
+    root = _project(tmp_path)
+    _import(root, unfilmed)
+    gate = tmp_path / "video-hold"
+    gate.write_text("held", "utf-8")
+    monkeypatch.setenv(fv.HOLD_ENV, str(gate))
+    made = _fake_copies(monkeypatch, root)
+    cancel = threading.Event()
+    threading.Timer(0.5, cancel.set).start()
+    with pytest.raises(Cancelled):
+        _copies(root, unfilmed, cancel=cancel)
+    assert made == []
