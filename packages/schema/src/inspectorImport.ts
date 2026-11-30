@@ -73,6 +73,11 @@ export const InspectorImportSummary = z.object({
         )
         .max(2000)
         .optional(),
+      /**
+       * The import left the videos out, but copies an earlier import made still stand (30 Nov
+       * 2026): `copies` then lists only those kept, all `ready`, each with its layer.
+       */
+      leftOut: z.boolean().optional(),
     })
     .optional(),
   /** What the export holds for this inspection and the import did not bring, by count. */

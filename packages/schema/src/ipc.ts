@@ -2141,6 +2141,36 @@ export const ipc = {
     response: z.object({ notice: InspectorRestartNotice.nullable() }),
   },
   /**
+   * **Prepare the videos** of a space (review C1, 30 Nov 2026): main's video lane starts the copy
+   * job for the inspection from the export folder `src`, or lets it wait its turn. One job at a
+   * time on this computer, and never two on one space: `running` and `waiting` say the space's
+   * copies are already being made or already wait, and nothing more was started.
+   */
+  'builder:prepareVideos': {
+    request: z
+      .object({
+        projectId: z.string().min(1),
+        src: z.string().min(1),
+        inspectionId: z.string().min(1),
+      })
+      .strict(),
+    response: z.discriminatedUnion('ok', [
+      z.object({
+        ok: z.literal(true),
+        state: z.enum(['started', 'queued', 'running', 'waiting']),
+      }),
+      z.object({ ok: z.literal(false), error: z.string() }),
+    ]),
+  },
+  /**
+   * The inspections of the project whose flight video copies wait in main's lane, and those
+   * being copied now (review C1); changes arrive as `builder:videoLane` events.
+   */
+  'builder:videoLane': {
+    request: z.object({ projectId: z.string().min(1) }).strict(),
+    response: z.object({ waiting: z.array(z.string()), running: z.array(z.string()) }),
+  },
+  /**
    * Import raw files into an open project (photos, video with DJI SRT, GLB/OBJ, GeoTIFF; point
    * clouds and large rasters go to the pipeline pack). Progress arrives as `builder:progress`.
    */
@@ -5103,6 +5133,15 @@ export const ipcEvents = {
    * project main still has in its line, waiting or running (`left`), sent whenever that number
    * changes; 0 says the line has ended, and is sent once.
    */
+  /**
+   * The flight video lane of a project changed (review C1, 30 Nov 2026): the inspections whose
+   * copies wait their turn, and those being copied now. `project` is the project folder.
+   */
+  'builder:videoLane': z.object({
+    project: z.string(),
+    waiting: z.array(z.string()),
+    running: z.array(z.string()),
+  }),
   'builder:inspectorQueue': z.discriminatedUnion('state', [
     z.object({
       project: z.string(),

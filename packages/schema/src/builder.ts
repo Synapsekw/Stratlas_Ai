@@ -305,6 +305,11 @@ export const InspectorRestartNotice = z.object({
       missing: z.boolean(),
     }),
   ),
+  /**
+   * The spaces whose flight video copies the closing stopped or kept waiting, and which go on now
+   * by themselves (review C2, 30 Nov 2026), by name. Absent: none.
+   */
+  videos: z.array(z.string()).optional(),
 });
 export type InspectorRestartNotice = z.infer<typeof InspectorRestartNotice>;
 

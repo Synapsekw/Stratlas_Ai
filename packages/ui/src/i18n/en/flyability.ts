@@ -270,6 +270,25 @@ export const enFlyability = {
     'The video of this flight was not copied: the export folder is no longer where it was.',
   'fly.video.noRoom':
     'The video of this flight was not copied: the drive has too little free room.',
+  // one copy job at a time, and one line for the whole app (review C1, C5, C9; 30 Nov 2026)
+  'fly.video.queued':
+    'The video of this flight waits for the videos of another space, then is prepared.',
+  'fly.video.noMoment': 'When this finding was taken in the video is not known.',
+  'fly.video.openStart': 'Open the video at its start',
+  'fly.summary.videosQueued_one':
+    '{count} video waits for the videos of another space, then is prepared.',
+  'fly.summary.videosQueued_other':
+    '{count} videos wait for the videos of another space, then are prepared.',
+  'fly.summary.videosLeftOut_one':
+    'The flight videos were left out of this import; {count} copy from an earlier import is kept.',
+  'fly.summary.videosLeftOut_other':
+    'The flight videos were left out of this import; {count} copies from an earlier import are kept.',
+  'fly.summary.videosRunning': 'The videos of this space are being prepared now.',
+  'fly.summary.videosWaiting': 'The videos of this space already wait their turn.',
+  'fly.summary.videosQueuedNow':
+    'The videos of this space wait for the videos of another space, then are prepared.',
+  'fly.restart.videos':
+    'The flight videos of {names} were being prepared when the app closed; they go on now.',
   'fly.summary.pending':
     'This space is still being imported. What arrived is listed here when its import ends.',
   'fly.summary.unknown':
