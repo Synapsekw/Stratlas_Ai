@@ -10,7 +10,7 @@
     "Demo chamber": "f7127cefb"
   },
   "data": {
-    "X": "A generated export folder of two rooms, `north-room` (with flight videos) and `south-room` (without), each one export. Write it with `pnpm demo:chamber --export <folder>` into a folder that does not hold them yet. It holds no client data.",
+    "X": "A generated export folder of two rooms, `north-room` (with flight videos) and `south-room` (without), each one export. It stands in for any Inspector export: the steps prove the route on it, and the group \"On your real export\" repeats the key checks on R. Write it with `pnpm demo:chamber --export <folder>` into a folder that does not hold them yet. It holds no client data.",
     "N": "A copy of the room `north-room` of X with every point cloud file (`.laz`, `.las`) taken out of the folders under its `maps` folder.",
     "O": "A confined space project imported before 29 Nov 2026, on processing tools older than 0.37.0, so it holds no record of what arrived. Skip the step if you have none.",
     "R": "Your real export. Pick its top folder: the one that holds `assets`, `flights`, `inspections`, `maps`, `orgs`, `pois` and `snapshots`.",
@@ -1242,7 +1242,7 @@
           "id": "cs-work-move-point",
           "title": "Move point, Undo, and a re-import keeps it",
           "kind": "recheck",
-          "where": "The first project: {{nav.issues}}, the marked finding of **North room**, right-click",
+          "where": "The first project: {{nav.issues}}, a finding (the marked one in X) of **North room**, right-click",
           "do": "Choose {{fly.move.action}} and click the point cloud. Click {{fly.move.undo}} in the notice {{fly.move.done}} Move it again, then import `north-room` of X once more.",
           "expect": "The pin moves and the line reads {{fly.check.moved}} {{fly.move.undo}} puts it back. The picker marks the room {{fly.picker.imported}}. After the import nothing is doubled, and the finding is still where you put it.",
           "names": ["North room"],
@@ -2574,7 +2574,7 @@
           "title": "Import again without the videos, or after a video changed",
           "kind": "recheck",
           "where": "The first project: the left sidebar, then {{fly.summary.title}} of **North room**",
-          "do": "Import `north-room` of X again with the tick that starts with \"Flight videos\" cleared, open {{fly.summary.title}} and play a finding's video. Then give its main camera video a new time with `Get-ChildItem <X>\\north-room\\flights -Recurse -Filter 000_0001.MOV | % { $_.LastWriteTime = Get-Date }` in PowerShell, and import it again with the videos ticked.",
+          "do": "Import `north-room` of X again with the tick that starts with \"Flight videos\" cleared, open {{fly.summary.title}} and play a finding's video. Then give its main camera video a new time with `Get-ChildItem <X>\\north-room\\flights -Recurse -Filter 000_0001.MOV | % { $_.LastWriteTime = Get-Date }` in PowerShell, and import it again with the videos ticked. Do this on X only, never on R: changing a video's time changes the export.",
           "expect": "Without the videos {{fly.summary.title}} reads \"The flight videos were left out of this import; 2 copies from an earlier import are kept.\" and the finding still plays. After the video changed its copy is made again; until it is ready the finding offers no video, then it plays.",
           "names": ["North room"],
           "needs": [
@@ -2743,8 +2743,8 @@
           "title": "Your real export imports",
           "kind": "data",
           "where": "{{nav.projects}}",
-          "do": "Check that the processing tools read {{pack}}. Drop the top folder of R on the screen, tick both inspections and the flight videos, then click {{fly.picker.import}}.",
-          "expect": "The picker lists two inspections, each with its flights, findings, pictures and videos. They convert one after the other, a few minutes each; the videos are prepared in the background afterwards.",
+          "do": "Check that the processing tools read {{pack}}. Drop the top folder of R on {{nav.projects}}, or add it with {{fly.addData}} to a confined space project. Tick every inspection and the flight videos, then click {{fly.picker.import}}.",
+          "expect": "The picker shows one row per inspection, each with its flights, findings, pictures and videos. The inspections convert one after another; the videos are prepared in the background afterwards.",
           "needs": [
             {
               "data": "R"
@@ -2800,7 +2800,7 @@
           "kind": "data",
           "where": "{{fly.summary.title}} of each space",
           "do": "Open {{fly.summary.title}} from the crumb's menu of each space and compare each number with what Inspector shows for the same inspection.",
-          "expect": "Per space: 7 point clouds (6 flights and the merged one), 6 flight lines, its findings (95 and 97), its pictures with the thermal ones, its videos, and under {{fly.summary.leftOut}} the 26 points of interest without a snapshot, counted for the whole export.",
+          "expect": "Per space: one point cloud per flight plus the merged one, one flight line per flight, one finding per snapshot, three pictures per finding (original, annotated, thermal), and two videos per flight (main camera and thermal) when the videos were ticked. Each number equals what Inspector shows and what the picker promised. Under {{fly.summary.leftOut}} the points of interest without a snapshot are counted once, for the whole export.",
           "asks": "Which number differs from Inspector, if one does?",
           "needs": [
             {
@@ -2837,7 +2837,7 @@
           "title": "Findings are where they should be",
           "kind": "data",
           "where": "{{nav.issues}} and {{island.mode.3d}}",
-          "do": "Open ten findings in 3D: five whose line is marked with {{fly.check.disagrees}} (if that many are), the others with \"The two distances differ.\"",
+          "do": "Open ten findings in 3D: the ones whose line is marked with {{fly.check.disagrees}} first, if there are any, then some that read \"The two distances differ.\" If none is marked, note that.",
           "expect": "Each pin sits on the surface the picture shows.",
           "asks": "How many of the ten pins do not sit on the surface the picture shows, and are the marked ones the ones that are off?",
           "needs": [
@@ -2873,8 +2873,8 @@
           "title": "The real videos, and a finding's moment",
           "kind": "data",
           "where": "The footage strip, then {{nav.issues}}",
-          "do": "Once the copies are made, play the main camera and the thermal video of two flights, one of them a flight whose video came in two files. Click {{fly.video.open}} on five findings.",
-          "expect": "One item per flight and camera, also where the video came in two files. Each finding opens its video at the moment of its picture.",
+          "do": "Once the copies are made, play the main camera and the thermal video of two flights; if a flight's video came in two files, make it one of them. Click {{fly.video.open}} on five findings.",
+          "expect": "One item per flight and camera, also where a flight's video came in two files. Each finding opens its video at the moment of its picture.",
           "asks": "Does any finding open its video at the wrong moment?",
           "needs": [
             {
@@ -2915,7 +2915,7 @@
           "kind": "data",
           "where": "{{nav.reports}} > {{issues.register}}",
           "do": "Make the report for {{fly.space.all}} and look at the 3D views.",
-          "expect": "Two groups, one per space, each finding with its pictures, a 3D view of its room and its local position. It reads as a hand-over.",
+          "expect": "One group per space, each finding with its pictures, a 3D view of its room and its local position. It reads as a hand-over.",
           "needs": [
             {
               "data": "R"
@@ -2949,6 +2949,204 @@
             {
               "type": "eye",
               "why": "Whether the report of real findings can go to a customer."
+            }
+          ]
+        },
+        {
+          "id": "cs-real-wizard-project",
+          "title": "Your real export in a project made with the wizard",
+          "kind": "data",
+          "where": "{{nav.projects}}, then the new project",
+          "do": "Make a confined space project with the wizard, on a site with map coordinates. Add R with {{fly.addData}} and import every inspection. Then switch between the spaces, try {{island.mode.map}} in each and open {{globe.nav}}.",
+          "expect": "Each space stays in its own local frame and {{island.mode.map}} is greyed in it. The Globe shows one pin for the project and no pin of a finding. Nothing lands in **Outside the spaces**.",
+          "names": ["Outside the spaces"],
+          "needs": [
+            {
+              "data": "R"
+            },
+            {
+              "pack": "0.37.0"
+            }
+          ],
+          "after": ["cs-real-import"],
+          "covers": [
+            "apps/desktop/src/renderer/spaces/SpacesMount.tsx",
+            "apps/desktop/src/renderer/spaces/spaceModel.ts",
+            "apps/desktop/src/renderer/globe/GlobeScreen.tsx",
+            "python/src/aio_pipelines/spaces.py"
+          ],
+          "proof": [
+            {
+              "type": "unit",
+              "file": "apps/desktop/src/renderer/spaces/SpacesMount.test.tsx",
+              "test": "a local space never stays on the map view"
+            },
+            {
+              "type": "e2e",
+              "spec": "confined-space-finalize.spec.ts",
+              "test": "the Globe shows one pin for the project and no pin of a finding of a room"
+            },
+            {
+              "type": "e2e",
+              "spec": "confined-space-finalize.spec.ts",
+              "test": "photos without a GPS position imported while a room is on screen go into that room: the crumb keeps it, its Datasets list shows them and the other room does not"
+            },
+            {
+              "type": "eye",
+              "why": "A project made with the wizard on a real map site, with his export. The run on R is still due: the proofs above drive the same route on X."
+            }
+          ]
+        },
+        {
+          "id": "cs-real-picker",
+          "title": "The picker says how each flight is aligned",
+          "kind": "data",
+          "where": "The picker, with R",
+          "do": "Open the picker on R and read the flights of each inspection, the videos and the foot of the picker.",
+          "expect": "Each flight says how it is aligned: {{fly.picker.aligned.reference}}, {{fly.picker.aligned.transform}} or {{fly.picker.aligned.relocalised}}. An inspection without stored transforms and one aligned by transforms both read right. The videos show their sizes, and what is left out is counted.",
+          "needs": [
+            {
+              "data": "R"
+            }
+          ],
+          "after": ["cs-real-import"],
+          "covers": [
+            "apps/desktop/src/renderer/flyability/InspectorPicker.tsx",
+            "apps/desktop/src/renderer/flyability/pickerModel.ts",
+            "packages/project/src/builder/flyability/scan.ts"
+          ],
+          "proof": [
+            {
+              "type": "unit",
+              "file": "apps/desktop/src/renderer/flyability/pickerModel.test.ts",
+              "test": "lists the videos by kind with their size, or none when they are left out"
+            },
+            {
+              "type": "unit",
+              "file": "apps/desktop/src/renderer/flyability/InspectorPicker.test.tsx",
+              "test": "says what is never read, and counts what is left out"
+            },
+            {
+              "type": "eye",
+              "why": "Whether the alignment named for each real flight matches how Inspector aligned it. The run on R is still due: the proofs above drive the same route on X."
+            }
+          ]
+        },
+        {
+          "id": "cs-real-visibility",
+          "title": "Hide and show what a space holds",
+          "kind": "data",
+          "where": "Each space of R: **Datasets**",
+          "do": "In each space hide and show again the merged cloud, the flight lines, the finding pins (the eye on **Annotations**) and the finding photos layer. Hide some, close the project and open it again.",
+          "expect": "Each eye hides and shows its own thing in 3D. Hidden layers stay hidden after the project is opened again, and only in the space where you hid them. The finding pins eye is one switch for every space, kept on this computer.",
+          "names": ["Datasets", "Annotations"],
+          "needs": [
+            {
+              "data": "R"
+            }
+          ],
+          "after": ["cs-real-import"],
+          "covers": [
+            "packages/ui/src/tree/DatasetTree.tsx",
+            "apps/desktop/src/renderer/shell/annotationsEye.ts",
+            "apps/desktop/src/renderer/spaces/SpacesMount.tsx",
+            "apps/desktop/src/renderer/flyability/flightlineScene.ts"
+          ],
+          "proof": [
+            {
+              "type": "unit",
+              "file": "apps/desktop/src/renderer/spaces/SpacesMount.test.tsx",
+              "test": "going there and back restores what was hidden in each space"
+            },
+            {
+              "type": "unit",
+              "file": "apps/desktop/src/renderer/spaces/SpacesMount.test.tsx",
+              "test": "a layer saved hidden in the second space stays hidden when entering it"
+            },
+            {
+              "type": "unit",
+              "file": "packages/ui/src/tree/annotationsEye.test.tsx",
+              "test": "the group header has an eye that turns the issues off and on again"
+            },
+            {
+              "type": "eye",
+              "why": "Visibility on his real project, where it failed. The run on R is still due: the proofs above drive the same route on X."
+            }
+          ]
+        },
+        {
+          "id": "cs-real-review",
+          "title": "Review the imported findings",
+          "kind": "data",
+          "where": "{{nav.issues}} of each space",
+          "do": "Read the rating and status of the imported findings. Rate one finding, then approve every finding of one space. Switch to the other space, then make the register and the Issues CSV.",
+          "expect": "Every imported finding arrives **Not rated** and {{card.status.draft}}. The rating and the approvals stick; the other space is untouched. The register and the CSV show them.",
+          "names": ["Not rated"],
+          "needs": [
+            {
+              "data": "R"
+            }
+          ],
+          "after": ["cs-real-import"],
+          "covers": [
+            "python/src/aio_pipelines/flyability/findings.py",
+            "apps/desktop/src/renderer/issueCard/IssueCard.tsx",
+            "apps/desktop/src/renderer/screens/Issues.tsx"
+          ],
+          "proof": [
+            {
+              "type": "unit",
+              "file": "python/tests/test_flyability_findings.py",
+              "test": "test_null_criticality_is_uncertain"
+            },
+            {
+              "type": "unit",
+              "file": "python/tests/test_flyability_findings.py",
+              "test": "test_issue_json_shape"
+            },
+            {
+              "type": "eye",
+              "why": "Rating and approving real findings, and how the register reads after. The run on R is still due: the proofs above drive the same route on X."
+            }
+          ]
+        },
+        {
+          "id": "cs-real-reimport",
+          "title": "Import your real export again",
+          "kind": "data",
+          "where": "The project of R: the left sidebar",
+          "do": "After the steps above, import R again with the tick that starts with \"Flight videos\" cleared. Open {{fly.summary.title}} of each space.",
+          "expect": "Nothing is doubled. Ratings, approvals and moved points are kept, and the video copies of the earlier import are kept.",
+          "needs": [
+            {
+              "data": "R"
+            }
+          ],
+          "after": ["cs-real-review"],
+          "covers": [
+            "python/src/aio_pipelines/flyability/findings.py",
+            "python/src/aio_pipelines/flyability/pipeline.py",
+            "apps/desktop/src/main/inspectorVideos.ts"
+          ],
+          "proof": [
+            {
+              "type": "e2e",
+              "spec": "flyability-import.spec.ts",
+              "test": "moving a finding point survives a re-import"
+            },
+            {
+              "type": "e2e",
+              "spec": "flyability-videos.spec.ts",
+              "test": "an export imported again without its flight videos keeps the copies of the earlier import, says so, and its finding still plays"
+            },
+            {
+              "type": "unit",
+              "file": "python/tests/test_flyability_findings.py",
+              "test": "test_merge_keeps_edits_and_missing"
+            },
+            {
+              "type": "eye",
+              "why": "A second import of his real export over his own edits. The run on R is still due: the proofs above drive the same route on X."
             }
           ]
         },
