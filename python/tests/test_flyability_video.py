@@ -182,6 +182,50 @@ def test_a_finding_a_person_edited_still_learns_its_moment(tmp_path, filmed):
     assert again["external"]["video"]["t"] == 39.0
 
 
+def test_the_plan_records_the_export_folder_and_its_inspections_inside_the_project(tmp_path, filmed):
+    # a project moved, copied or restored from backup still knows where its export is
+    root = _project(tmp_path)
+    out = _import(root, filmed)
+    sid = out["register"]["spaces"][0]["id"]
+    assert fv.read_source(root, sid) == {"folder": str(filmed.root), "inspections": [filmed.inspection_id]}
+    doc = json.loads((root / fv.plan_rel(sid)).read_text("utf-8"))
+    assert doc["schema"] == fv.PLAN_SCHEMA and doc["export"]["folder"] == str(filmed.root)
+    # the originals stay relative to that folder: no path of the computer in the items
+    assert all(not Path(f).is_absolute() for i in doc["items"] for f in i["files"])
+
+
+def test_a_copy_job_keeps_the_record_and_notes_where_the_export_was_found(tmp_path, filmed, monkeypatch):
+    root = _project(tmp_path)
+    out = _import(root, filmed)
+    sid = out["register"]["spaces"][0]["id"]
+    monkeypatch.setattr(fv, "make_copy", lambda *a, **k: ("failed", None))
+    # the same export, found at another folder (the drive came back under another letter)
+    moved = tmp_path / "elsewhere"
+    shutil.copytree(filmed.root, moved)
+    params = {"src": str(moved), "inspections": [filmed.inspection_id]}
+    result, _ = run_job(fv.FlyabilityVideos(), root, params, job_id="v1")
+    assert result["status"] == "done", result
+    assert fv.read_source(root, sid) == {"folder": str(moved), "inspections": [filmed.inspection_id]}
+    # a plan written by the job keeps the record
+    assert len(fv.read_plan(root, sid)) == 2
+
+
+def test_a_plan_of_an_older_import_has_no_record_and_gains_one_from_its_copy_job(
+    tmp_path, filmed, monkeypatch
+):
+    root = _project(tmp_path)
+    out = _import(root, filmed)
+    sid = out["register"]["spaces"][0]["id"]
+    path = root / fv.plan_rel(sid)
+    doc = json.loads(path.read_text("utf-8"))
+    del doc["export"]
+    path.write_text(json.dumps(doc), "utf-8")
+    assert fv.read_source(root, sid) is None
+    monkeypatch.setattr(fv, "make_copy", lambda *a, **k: ("failed", None))
+    assert _copies(root, filmed)[0]["status"] == "done"
+    assert fv.read_source(root, sid) == {"folder": str(filmed.root), "inspections": [filmed.inspection_id]}
+
+
 def test_videos_left_out_bring_none_and_plan_none(tmp_path, filmed):
     root = _project(tmp_path)
     out = _import(root, filmed, inspections=[{"id": filmed.inspection_id, "videos": False}])

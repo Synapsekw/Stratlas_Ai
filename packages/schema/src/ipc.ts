@@ -2142,22 +2142,28 @@ export const ipc = {
   },
   /**
    * **Prepare the videos** of a space (review C1, 30 Nov 2026): main's video lane starts the copy
-   * job for the inspection from the export folder `src`, or lets it wait its turn. One job at a
-   * time on this computer, and never two on one space: `running` and `waiting` say the space's
-   * copies are already being made or already wait, and nothing more was started.
+   * job for the inspection, or lets it wait its turn. One job at a time on this computer, and never
+   * two on one space: `running` and `waiting` say the space's copies are already being made or
+   * already wait, and nothing more was started.
+   *
+   * Main finds the export folder in the project (2 Dec 2026): the record the import keeps in
+   * `imports/flyability/<spaceId>/videos.json`, so a moved or copied project still finds it. `src`
+   * (optional) is the folder the project's past jobs name, the fallback for an import made before
+   * that record. When no folder holds the export any more main asks the person to pick it and
+   * refuses another export in plain words; `cancelled` says the person closed the picker.
    */
   'builder:prepareVideos': {
     request: z
       .object({
         projectId: z.string().min(1),
-        src: z.string().min(1),
+        src: z.string().min(1).optional(),
         inspectionId: z.string().min(1),
       })
       .strict(),
     response: z.discriminatedUnion('ok', [
       z.object({
         ok: z.literal(true),
-        state: z.enum(['started', 'queued', 'running', 'waiting']),
+        state: z.enum(['started', 'queued', 'running', 'waiting', 'cancelled']),
       }),
       z.object({ ok: z.literal(false), error: z.string() }),
     ]),

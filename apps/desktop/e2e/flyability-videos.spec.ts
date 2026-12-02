@@ -1,10 +1,11 @@
 import { ProjectManifest } from '@aio/schema';
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ElectronApplication, Page } from '@playwright/test';
 import {
+  type DataRoot,
   expect,
   hasPdal,
   hasPipelinePython,
@@ -77,12 +78,17 @@ let two: Synth;
 let changing: Synth;
 let kept: Synth;
 let noMoment: Synth;
+// a project moved to another folder, and its export moved too (a drive unplugged)
+let roam: Synth;
+let unplugged: Synth;
 const SOLO = 'Solo room';
 const ONE = 'Room one';
 const TWO = 'Room two';
 const CHANGING = 'Changing room';
 const KEPT = 'Kept room';
 const NO_MOMENT = 'Room without a video start';
+const ROAM = 'Moved room';
+const UNPLUGGED = 'Unplugged room';
 
 /**
  * The gate of the video copies (QUADRION_TEST_VIDEO_HOLD, CONTRIBUTING.md): while this file is
@@ -121,6 +127,8 @@ test.describe('Flyability Inspector import, the flight videos', () => {
     two = synth(join('pair', TWO), '--videos', '--seed', '5103', '--name', TWO);
     changing = synth('changing', '--videos', '--seed', '5104', '--name', CHANGING);
     kept = synth('kept', '--videos', '--seed', '5105', '--name', KEPT);
+    roam = synth('roam', '--videos', '--seed', '5107', '--name', ROAM);
+    unplugged = synth('unplugged', '--videos', '--seed', '5108', '--name', UNPLUGGED);
     noMoment = synth(
       'no-moment',
       '--videos',
@@ -732,5 +740,110 @@ test.describe('Flyability Inspector import, the flight videos', () => {
       .poll(() => player.evaluate((v: HTMLVideoElement) => v.readyState), { timeout: 60_000 })
       .toBeGreaterThan(0);
     expect(await player.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeLessThan(0.5);
+  });
+
+  // ---------------------------------------------------------------------------------------------
+  // A project moved, copied or restored from backup (2 Dec 2026): the job records name its old
+  // folder, so Prepare the videos finds the export through the record the project keeps.
+
+  /** Import `syn` with its videos, held and cancelled after the first copy; the app closes. */
+  async function importThenCancel(dataRoot: DataRoot, syn: Synth): Promise<void> {
+    const dir = dataRoot.projectDir;
+    await withApp(dataRoot, ENV, async (app, win) => {
+      await openPicker(app, win, syn.root);
+      await hold();
+      await win.getByTestId('inspector-import').click();
+      await expect(win.getByTestId('inspector-list')).toBeHidden();
+      await expect
+        .poll(() => statesOf(dir, syn.inspection_id), { timeout: 420_000 })
+        .toEqual(['ready', 'waiting']);
+      await cancelRunningJob(win, 'Flight videos');
+      await expect.poll(() => videoJobsAtWork(win)).toBe(0);
+    });
+    await release();
+  }
+
+  /** The moved project opened in a new run of the app, on the space of `name`, What arrived open. */
+  async function whatArrivedOf(win: Page, dir: string, name: string) {
+    await win.getByTestId('project-card').filter({ hasText: 'E2E tiny project' }).first().click();
+    await expect(win.getByTestId('crumb-project')).toBeVisible({ timeout: 30_000 });
+    await showSpace(win, spaceNamed(await liteManifest(dir), name));
+    await crumbAction(win, 'summary');
+    const summary = win.getByTestId('import-summary');
+    await expect(summary.getByTestId('import-summary-videos-retry')).toBeVisible();
+    return summary;
+  }
+
+  test('a project moved to another folder prepares its videos from the export it recorded', async ({
+    dataRoot,
+  }) => {
+    test.setTimeout(900_000);
+    await importThenCancel(dataRoot, roam);
+    // the project folder moves while the app is closed: no job record names its new folder
+    const moved = join(dataRoot.root, 'projects', 'moved-tiny-project');
+    await rename(dataRoot.projectDir, moved);
+    await withApp(dataRoot, ENV, async (app, win) => {
+      // a picker would mean the record was not read: the case fails if one opens
+      await app.evaluate(({ dialog }) => {
+        dialog.showOpenDialog = () => Promise.reject(new Error('no folder picker was expected'));
+      });
+      const summary = await whatArrivedOf(win, moved, ROAM);
+      await summary.getByTestId('import-summary-videos-retry').click();
+      await expect
+        .poll(() => statesOf(moved, roam.inspection_id), { timeout: 420_000 })
+        .toEqual(['ready', 'ready']);
+      await expect.poll(() => videoJobsAtWork(win), { timeout: 60_000 }).toBe(0);
+      // the copy went into the moved project, not back into its old folder
+      const sid = spaceNamed(await liteManifest(moved), ROAM).id;
+      const plan = JSON.parse(
+        await readFile(join(moved, 'imports', 'flyability', sid, 'videos.json'), 'utf8'),
+      ) as { items: { rel: string }[] };
+      for (const item of plan.items)
+        expect((await stat(join(moved, item.rel))).size).toBeGreaterThan(0);
+      await expect(stat(dataRoot.projectDir)).rejects.toThrow();
+    });
+  });
+
+  test('an export no longer where it was is asked for: another export is refused in plain words, the same one makes the copies', async ({
+    dataRoot,
+  }) => {
+    test.setTimeout(900_000);
+    await importThenCancel(dataRoot, unplugged);
+    const moved = join(dataRoot.root, 'projects', 'moved-tiny-project');
+    await rename(dataRoot.projectDir, moved);
+    // the export is no longer where it was (a drive unplugged): found again under another folder
+    const found = `${unplugged.root}-found-again`;
+    await rename(unplugged.root, found);
+    try {
+      await withApp(dataRoot, ENV, async (app, win) => {
+        const summary = await whatArrivedOf(win, moved, UNPLUGGED);
+        // another export picked first: refused in plain words, nothing starts
+        await app.evaluate(({ dialog }, path) => {
+          dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [path] });
+        }, kept.root);
+        await summary.getByTestId('import-summary-videos-retry').click();
+        await expect(win.getByTestId('fly-videos-retry')).toContainText(
+          'The videos could not be prepared: This folder holds another export, not the one this space was imported from. Pick the export folder the space came from.',
+        );
+        expect(await videoJobsAtWork(win)).toBe(0);
+        expect(await statesOf(moved, unplugged.inspection_id)).toEqual(['ready', 'waiting']);
+        // the same export picked: the copies are made from it, and the project records where
+        await app.evaluate(({ dialog }, path) => {
+          dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [path] });
+        }, found);
+        await summary.getByTestId('import-summary-videos-retry').click();
+        await expect
+          .poll(() => statesOf(moved, unplugged.inspection_id), { timeout: 420_000 })
+          .toEqual(['ready', 'ready']);
+        await expect.poll(() => videoJobsAtWork(win), { timeout: 60_000 }).toBe(0);
+        const sid = spaceNamed(await liteManifest(moved), UNPLUGGED).id;
+        const plan = JSON.parse(
+          await readFile(join(moved, 'imports', 'flyability', sid, 'videos.json'), 'utf8'),
+        ) as { export?: { folder: string } };
+        expect(plan.export?.folder).toBe(found);
+      });
+    } finally {
+      await rename(found, unplugged.root);
+    }
   });
 });

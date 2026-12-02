@@ -54,8 +54,10 @@ export function useVideoCopying(): (inspection: string | undefined) => {
 }
 
 /**
- * The export folder an inspection was imported from: the newest import or copy job of the
- * project that names it, or null (the job was removed from Processing).
+ * The export folder an inspection was imported from as the project's jobs name it: the newest
+ * import or copy job of the project that names it, or null (the job was removed from Processing,
+ * or the project was moved or copied: the jobs name its old folder). Only the fallback for an
+ * import made before the project kept its own record of the export (2 Dec 2026); main reads that.
  */
 export function sourceOf(
   list: readonly JobRecord[],
@@ -89,8 +91,8 @@ const already = (
  * **Prepare the videos**: start the copy job for a space's inspection again. It goes through
  * main's video lane (review C1): one copy job at a time, and never a second one on a space whose
  * copies are being made or already wait; then it says so where the person clicked. The job makes
- * only the copies that are not there. Without a job that names the export folder it says to
- * import the export again (which also starts the copies).
+ * only the copies that are not there. Main finds the export folder in the project (a moved or
+ * copied project still finds it), or asks the person to pick it when it is no longer there.
  */
 export async function retryVideos(space: Pick<Space, 'source'>): Promise<boolean> {
   const project = workspace.getState().project;
@@ -102,13 +104,9 @@ export async function retryVideos(space: Pick<Space, 'source'>): Promise<boolean
     return true;
   }
   const src = sourceOf(jobs.getState().jobs, project.root, inspection);
-  if (src === null) {
-    toast(t('fly.summary.videosNoSource'), { id: 'fly-videos-retry', testId: 'fly-videos-retry' });
-    return false;
-  }
   const r = await bridge.call('builder:prepareVideos', {
     projectId: project.id,
-    src,
+    ...(src !== null ? { src } : {}),
     inspectionId: inspection,
   });
   const error = !r.ok ? r.error : r.value.ok ? null : r.value.error;
@@ -121,6 +119,8 @@ export async function retryVideos(space: Pick<Space, 'source'>): Promise<boolean
     return false;
   }
   const state = r.value.state;
+  // the person closed the folder picker: nothing was started, and nothing more is said
+  if (state === 'cancelled') return false;
   if (state === 'queued') already('fly.summary.videosQueuedNow');
   else if (state === 'running') already('fly.summary.videosRunning');
   else if (state === 'waiting') already('fly.summary.videosWaiting');

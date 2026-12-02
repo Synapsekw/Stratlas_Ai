@@ -8,7 +8,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 type Answer =
-  { ok: true; state: 'started' | 'queued' | 'running' | 'waiting' } | { ok: false; error: string };
+  | { ok: true; state: 'started' | 'queued' | 'running' | 'waiting' | 'cancelled' }
+  | { ok: false; error: string };
 const h = vi.hoisted(() => {
   const state = {
     jobs: [] as unknown[],
@@ -346,11 +347,35 @@ describe('the copies of the flight videos', () => {
     noteVideoLane(ROOT, { waiting: ['insp-a'], running: [] });
     expect(await retryVideos(space)).toBe(true);
     expect(h.call).not.toHaveBeenCalled();
-    // no job names the export any more: nothing is asked
-    noteVideoLane(ROOT, { waiting: [], running: [] });
-    h.jobs = [];
+  });
+
+  it('Prepare the videos asks main also when no job names the export: a moved project (2 Dec 2026)', async () => {
+    workspace
+      .getState()
+      .openProject({ id: 'p1', root: ROOT, manifest: manifest('waiting', false) });
+    const space = workspace.getState().project?.manifest.spaces?.[0];
+    if (!space) throw new Error('fixture');
+    // the jobs name the project's old folder, or are gone: main reads the project's own record
+    h.jobs = [job({ status: 'cancelled', project: 'D:/old place/tank' })];
+    expect(await retryVideos(space)).toBe(true);
+    expect(h.call).toHaveBeenCalledWith('builder:prepareVideos', {
+      projectId: 'p1',
+      inspectionId: 'insp-a',
+    });
+    // the person closed the folder picker: nothing started, nothing said
+    clearToasts();
+    h.answer = { ok: true, state: 'cancelled' };
     expect(await retryVideos(space)).toBe(false);
-    expect(h.call).not.toHaveBeenCalled();
+    expect(toastQueue()).toEqual([]);
+    // another export picked: main's plain words are said where it was clicked
+    h.answer = {
+      ok: false,
+      error: 'This folder holds another export, not the one this space was imported from.',
+    };
+    expect(await retryVideos(space)).toBe(false);
+    expect(toastQueue()[0]?.message).toBe(
+      'The videos could not be prepared: This folder holds another export, not the one this space was imported from.',
+    );
   });
 
   it('Prepare the videos works the same after the space was renamed', async () => {

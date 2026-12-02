@@ -128,6 +128,12 @@ def _id(folder: Path, data: dict[str, Any]) -> str:
     return v if isinstance(v, str) and v else folder.name
 
 
+def inspection_ids(root: Path) -> list[str]:
+    """The ids of the inspections an export folder holds, as ``read_export`` names them; only the
+    inspection records are read."""
+    return [_id(d, data) for d, data in _records(root, "inspections", "inspection.json")]
+
+
 def _text(v: Any) -> str:
     return v if isinstance(v, str) else ""
 

@@ -243,7 +243,7 @@ Until the video can play, the card shows one of these lines in place of the butt
 
 **What arrived** says how far the copies are: "3 of 12 videos are ready, and the copies are 40 % made. Each video plays once its copy is made." When copies are missing and nothing is making them (the job was cancelled, the export was away, the drive was full), it says so and offers **Prepare the videos**. That starts the job again; it makes only the copies that are not there yet.
 
-If the import job is no longer in **Processing**, {product} does not know where the export is: "To prepare the videos, import the export again: the copies that are made are kept."
+The project keeps where the export is, so **Prepare the videos** still works after you move or copy the project folder, or restore it from a backup. If the export is no longer where it was (the drive is unplugged, or the folder was moved), {product} asks you to pick the export folder. It checks that the folder is the same export the space was imported from; another export is refused: "This folder holds another export, not the one this space was imported from. Pick the export folder the space came from."
 
 ### Video tools that need a map
 

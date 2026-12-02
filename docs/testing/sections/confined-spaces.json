@@ -2599,6 +2599,51 @@
           ]
         },
         {
+          "id": "cs-edge-videos-moved-project",
+          "title": "Prepare the videos in a moved project, and with the export moved",
+          "kind": "recheck",
+          "where": "An empty confined space project: {{nav.processing}}, then {{fly.summary.title}} of **Room one**",
+          "do": "Import `room-one` of V with its videos and cancel the copy job in {{nav.processing}} once the first copy is ready. Close the app, move the project folder to another folder under your projects folder, open it there and click {{fly.summary.videosRetry}} in {{fly.summary.title}} of **Room one**. Then cancel the copies again, close the app, rename the `room-one` folder, open the project and click {{fly.summary.videosRetry}}: pick `room-two` of V first, then the renamed `room-one`.",
+          "expect": "In the moved project the copies are made with no question. With the export renamed a folder picker opens: `room-two` is refused with \"The videos could not be prepared: This folder holds another export, not the one this space was imported from. Pick the export folder the space came from.\" and nothing starts. The renamed `room-one` is taken and the copies are made.",
+          "names": ["Room one"],
+          "needs": [
+            {
+              "data": "V"
+            },
+            {
+              "pack": "0.37.0"
+            }
+          ],
+          "after": ["cs-edge-videos-second-start"],
+          "covers": [
+            "apps/desktop/src/main/inspectorVideoSource.ts",
+            "apps/desktop/src/renderer/flyability/videoRetry.ts",
+            "python/src/aio_pipelines/flyability/video.py"
+          ],
+          "proof": [
+            {
+              "type": "e2e",
+              "spec": "flyability-videos.spec.ts",
+              "test": "a project moved to another folder prepares its videos from the export it recorded"
+            },
+            {
+              "type": "e2e",
+              "spec": "flyability-videos.spec.ts",
+              "test": "an export no longer where it was is asked for: another export is refused in plain words, the same one makes the copies"
+            },
+            {
+              "type": "unit",
+              "file": "apps/desktop/src/main/inspectorVideoSource.test.ts",
+              "test": "the export is no longer there: the person picks it, and the same export goes on"
+            },
+            {
+              "type": "unit",
+              "file": "python/tests/test_flyability_video.py",
+              "test": "test_the_plan_records_the_export_folder_and_its_inspections_inside_the_project"
+            }
+          ]
+        },
+        {
           "id": "cs-edge-video-no-moment",
           "title": "A finding whose moment in the video is not known",
           "kind": "recheck",

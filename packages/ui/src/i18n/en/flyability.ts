@@ -264,8 +264,6 @@ export const enFlyability = {
     '{count} videos were not copied: the drive of this project has too little free room. Free some room, then prepare the videos.',
   'fly.summary.videosRetry': 'Prepare the videos',
   'fly.summary.videosRetryFailed': 'The videos could not be prepared: {error}',
-  'fly.summary.videosNoSource':
-    'To prepare the videos, import the export again: the copies that are made are kept.',
   'fly.video.stopped': 'The video of this flight is not prepared yet. See What arrived.',
   'fly.video.failed': 'The copy of the video of this flight could not be made.',
   'fly.video.gone':

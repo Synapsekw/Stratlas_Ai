@@ -1025,6 +1025,9 @@ class FlyabilityImport:
                 # and a layer of an earlier copy that no longer stands (its original changed) goes.
                 planned = video_out.get("spaces") or {}
                 video_summary: dict[str, dict[str, Any]] = {}
+                # where the export is, kept inside the project: a project moved, copied or restored
+                # from backup still finds it for Prepare the videos (2 Dec 2026)
+                exported = fv.source_record(root, (i.id for i in export.inspections))
                 for sid, plan in planned.items():
                     items = fv.carry_done(plan["items"], fv.read_plan(ctx.project, sid))
                     states: dict[str, str] = {}
@@ -1035,7 +1038,7 @@ class FlyabilityImport:
                         else:
                             item.pop("done", None)
                             drop_video_layer(item["layer"])
-                    fv.write_plan(ctx.project, sid, items)
+                    fv.write_plan(ctx.project, sid, items, exported)
                     video_summary[sid] = fv.summary_videos(items, states, plan["flights"], plan["withMain"])
                 # a space whose videos this import left out keeps the copies an earlier import made
                 # that still stand, with their layers; the summary says so (``videos.leftOut``).
@@ -1059,7 +1062,7 @@ class FlyabilityImport:
                         if "done" in item:  # a copy of an original that changed
                             with contextlib.suppress(OSError, JobError):
                                 safe_project_path(ctx.project, item["rel"]).unlink(missing_ok=True)
-                    fv.write_plan(ctx.project, sid, kept)
+                    fv.write_plan(ctx.project, sid, kept, exported)
                     if kept:
                         insp = _inspection(export, sp["inspection"])
                         wanted = [f for f in insp.flights if f.id in set(sp["flights"])]

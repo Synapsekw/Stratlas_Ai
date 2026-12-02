@@ -105,6 +105,7 @@ import {
   VIDEOS,
   videoStartAnswer,
 } from './inspectorVideos';
+import { PICK_TITLE, prepareSource } from './inspectorVideoSource';
 import { jobSpaceFiler, noteJobSpace } from './jobSpaces';
 import {
   listProjectWalks,
@@ -2402,9 +2403,27 @@ function registerIpc(): void {
     return { dropped: root === undefined ? 0 : await inspectorQueue.cancelProject(root) };
   });
   // Prepare the videos: through the video lane, a no-op for a space already in it (review C1)
-  handle('builder:prepareVideos', async ({ projectId, src, inspectionId }) => {
+  // The export folder comes from the project's own record, so a moved project finds it; an
+  // older import falls back to the folder its jobs name (`src`); else the person picks it.
+  handle('builder:prepareVideos', async ({ projectId, src: fallback, inspectionId }) => {
     const root = registry.root(projectId);
     if (root === undefined) return { ok: false, error: 'The project is not open.' };
+    const found = await prepareSource({
+      root,
+      inspectionId,
+      fallback,
+      pick: async () => {
+        const win = targetWindow();
+        const options = { title: PICK_TITLE, properties: ['openDirectory' as const] };
+        const r = win
+          ? await dialog.showOpenDialog(win, options)
+          : await dialog.showOpenDialog(options);
+        return r.canceled ? null : (r.filePaths[0] ?? null);
+      },
+    });
+    if ('cancelled' in found) return { ok: true, state: 'cancelled' };
+    if ('error' in found) return { ok: false, error: found.error };
+    const src = found.src;
     const r = await videoQueue.start({
       pipeline: VIDEOS,
       project: root,

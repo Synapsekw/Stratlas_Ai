@@ -13,8 +13,9 @@ holds a smaller copy of each, made in the background after the import.
   starts with the main camera's.
 - ``plan_items``: what ``flyability.import`` plans per flight: one item for the main camera (its
   one or two files joined) and one for the thermal camera, kept in
-  ``imports/flyability/<spaceId>/videos.json`` (``aio.flyability-videos/1``). The import does not
-  wait for a copy.
+  ``imports/flyability/<spaceId>/videos.json`` (``aio.flyability-videos/1``) with the record of
+  where the export is (``export``: its folder and inspections), inside the project, so a project
+  moved or copied still finds it (``read_source``). The import does not wait for a copy.
 - ``FlyabilityVideos`` (``flyability.videos``): for each planned item an H.264 MP4 under
   ``video/flyability/<spaceId>/``, at most 1920 px wide and 30 frames a second, a keyframe every
   half second (a jump to a finding's moment lands at once), no sound, the index first. It is
@@ -190,20 +191,73 @@ def plan_items(
     return out
 
 
-def read_plan(project: Path, sid: str) -> list[dict[str, Any]]:
+def _read_doc(project: Path, sid: str) -> dict[str, Any] | None:
     path = safe_project_path(project, plan_rel(sid))
     try:
         doc = json.loads(path.read_text("utf-8"))
     except (OSError, ValueError):
-        return []
-    items = doc.get("items") if isinstance(doc, dict) and doc.get("schema") == PLAN_SCHEMA else None
+        return None
+    return doc if isinstance(doc, dict) and doc.get("schema") == PLAN_SCHEMA else None
+
+
+def read_plan(project: Path, sid: str) -> list[dict[str, Any]]:
+    doc = _read_doc(project, sid)
+    items = doc.get("items") if doc is not None else None
     return [i for i in items or [] if isinstance(i, dict) and isinstance(i.get("layer"), str)]
 
 
-def write_plan(project: Path, sid: str, items: list[dict[str, Any]]) -> None:
+def read_source(project: Path, sid: str) -> dict[str, Any] | None:
+    """Where the export of the plan was last found (``export``: its absolute ``folder`` and the
+    ``inspections`` it holds), or None for a plan an older import wrote. Kept inside the project, so
+    a project moved, copied or restored from backup still knows it (2 Dec 2026)."""
+    doc = _read_doc(project, sid)
+    rec = doc.get("export") if doc is not None else None
+    if not isinstance(rec, dict) or not isinstance(rec.get("folder"), str) or not rec["folder"]:
+        return None
+    ids = rec.get("inspections")
+    return {
+        "folder": rec["folder"],
+        "inspections": [i for i in ids if isinstance(i, str)] if isinstance(ids, list) else [],
+    }
+
+
+def source_record(root: Path, inspections: Iterable[str]) -> dict[str, Any]:
+    """The plan's ``export`` record: the export's folder as given and the inspections it holds."""
+    return {"folder": str(root), "inspections": list(dict.fromkeys(inspections))}
+
+
+def write_plan(
+    project: Path, sid: str, items: list[dict[str, Any]], source: dict[str, Any] | None = None
+) -> None:
+    """Write the plan; without ``source`` the record of the export the plan holds stays as it is."""
     path = safe_project_path(project, plan_rel(sid))
     path.parent.mkdir(parents=True, exist_ok=True)
-    atomic_write_json(path, {"schema": PLAN_SCHEMA, "items": items}, indent=2)
+    if source is None:
+        source = read_source(project, sid)
+    doc: dict[str, Any] = {"schema": PLAN_SCHEMA}
+    if source is not None:
+        doc["export"] = source
+    doc["items"] = items
+    atomic_write_json(path, doc, indent=2)
+
+
+def note_source(project: Path, sid: str, root: Path) -> None:
+    """A copy job found the export at ``root``: the plan records that folder, so the next
+    **Prepare the videos** looks there first. The inspections recorded stay; a plan of an older
+    import gains them from the export. Under the manifest lock, as every write of the plan."""
+    with manifest_lock(project):
+        if not read_plan(project, sid):
+            return
+        was = read_source(project, sid)
+        if was is not None and was["folder"] == str(root):
+            return
+        if was is not None and was["inspections"]:
+            ids = was["inspections"]
+        else:
+            from .export import inspection_ids
+
+            ids = inspection_ids(root)
+        write_plan(project, sid, read_plan(project, sid), source_record(root, ids))
 
 
 def copy_done(project: Path, root: Path, item: dict[str, Any]) -> bool:
@@ -705,6 +759,8 @@ class FlyabilityVideos:
                 if folder.is_dir():
                     sweep_parts(folder)  # copies earlier runs did not finish
                 todo += [(sid, item) for item in read_plan(ctx.project, sid)]
+                if root.is_dir():
+                    note_source(ctx.project, sid, root)  # where the export was found this time
             counts = dict.fromkeys(STATES, 0)
             if not todo:
                 ctx.log("No flight video is planned for these inspections.")
