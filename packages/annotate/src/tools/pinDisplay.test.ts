@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createPinDisplay, togglePinFilter } from './pinDisplay';
+import { createPinDisplay, statusPasses, togglePinFilter } from './pinDisplay';
 
 function memory() {
   const m = new Map<string, string>();
@@ -48,6 +48,36 @@ describe('pin display settings', () => {
     expect(again.getState()).toMatchObject({ filter: 'off', lastOn: 3 });
     again.getState().togglePins();
     expect(again.getState().filter).toBe(3);
+  });
+
+  it('hides drafts and the other issues apart, remembered on this computer', () => {
+    const store = memory();
+    const d = createPinDisplay(store);
+    expect(d.getState().hiddenStatus).toEqual({});
+    d.getState().setStatusShown(['drafts'], false);
+    expect(d.getState().hiddenStatus).toEqual({ drafts: true });
+    expect(statusPasses('draft', d.getState().hiddenStatus)).toBe(false);
+    expect(statusPasses('reviewed', d.getState().hiddenStatus)).toBe(true);
+    expect(createPinDisplay(store).getState().hiddenStatus).toEqual({ drafts: true });
+    d.getState().setStatusShown(['issues', 'drafts'], false);
+    expect(d.getState().hiddenStatus).toEqual({ issues: true, drafts: true });
+    expect(statusPasses('approved', d.getState().hiddenStatus)).toBe(false);
+    d.getState().setStatusShown(['issues', 'drafts'], true);
+    expect(d.getState().hiddenStatus).toEqual({});
+  });
+
+  it('showing one kind while the pins are off turns them on for that kind alone', () => {
+    const d = createPinDisplay(null);
+    d.getState().setFilter(2);
+    d.getState().togglePins();
+    d.getState().setStatusShown(['drafts'], true);
+    expect(d.getState().filter).toBe(2);
+    expect(d.getState().hiddenStatus).toEqual({ issues: true });
+    // with the pins off, showing both brings both back
+    d.getState().setFilter('off');
+    d.getState().setStatusShown(['issues', 'drafts'], true);
+    expect(d.getState().filter).toBe(2);
+    expect(d.getState().hiddenStatus).toEqual({});
   });
 
   it('survives storage that throws', () => {

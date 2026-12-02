@@ -1,23 +1,26 @@
 import { createPinDisplay } from '@aio/annotate';
 import { describe, expect, it } from 'vitest';
-import { setIssuePinsShown } from './annotationsEye';
+import { annotationsHidden, setAnnotationsShown } from './annotationsEye';
 
-describe('the Annotations eye switches the issue pins', () => {
-  it('off hides the pins, on brings back the filter that last showed them', () => {
+describe('the Annotations eyes switch drafts and the other issues apart', () => {
+  it('each row hides its own kind; the heading both; the rows read hidden with the pins off', () => {
     const display = createPinDisplay(null);
-    display.getState().setFilter(2);
-    setIssuePinsShown(false, display);
-    expect(display.getState().filter).toBe('off');
-    setIssuePinsShown(true, display);
-    expect(display.getState().filter).toBe(2);
+    setAnnotationsShown(['drafts'], false, display);
+    expect(annotationsHidden(display.getState())).toEqual({ drafts: true });
+    setAnnotationsShown(['issues'], false, display);
+    expect(annotationsHidden(display.getState())).toEqual({ issues: true, drafts: true });
+    setAnnotationsShown(['issues', 'drafts'], true, display);
+    expect(annotationsHidden(display.getState())).toEqual({});
+    display.getState().togglePins();
+    expect(annotationsHidden(display.getState())).toEqual({ issues: true, drafts: true });
   });
 
-  it('asking for the state already there changes nothing', () => {
+  it('showing the drafts while the pins are off brings back the drafts alone', () => {
     const display = createPinDisplay(null);
-    setIssuePinsShown(true, display);
-    expect(display.getState().filter).toBe('all');
-    setIssuePinsShown(false, display);
-    setIssuePinsShown(false, display);
-    expect(display.getState().filter).toBe('off');
+    display.getState().setFilter(2);
+    display.getState().togglePins();
+    setAnnotationsShown(['drafts'], true, display);
+    expect(display.getState().filter).toBe(2);
+    expect(annotationsHidden(display.getState())).toEqual({ issues: true });
   });
 });

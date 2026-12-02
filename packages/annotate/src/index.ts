@@ -115,9 +115,13 @@ export {
 export {
   createPinDisplay,
   pinDisplay,
+  statusKind,
+  statusPasses,
   togglePinFilter,
   usePinDisplay,
+  type HiddenStatus,
   type PinDisplayState,
+  type StatusKind,
   type ShownFilter,
 } from './tools/pinDisplay';
 export {

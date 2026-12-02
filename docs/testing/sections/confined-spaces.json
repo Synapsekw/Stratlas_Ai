@@ -1019,11 +1019,11 @@
         },
         {
           "id": "cs-view-annotations-eye",
-          "title": "Turn the imported issues and annotations off and on again",
+          "title": "Turn the imported issues and drafts off and on again",
           "kind": "recheck",
           "where": "The Demo chamber: {{island.mode.3d}} and **Datasets**, group **Annotations**",
-          "do": "With **North room** on screen and no finding selected, click the eye on the **Annotations** heading. Click it again. Then do the same with the eye on the **Issues** row and on the **Drafts** row.",
-          "expect": "Each heading and row of **Annotations** has an eye. Off: every finding pin, its code and its outline leave the 3D view, and the eyes show crossed. On: they all come back. The eye of each row and of the heading always agree.",
+          "do": "With **North room** on screen and no finding selected, click the eye on the **Drafts** row, then again. Do the same with the eye on the **Issues** row. Then click the eye on the **Annotations** heading twice.",
+          "expect": "The **Drafts** eye hides and shows only the draft findings (an import brings its findings as drafts); the **Issues** eye only the findings that are no drafts. While one row is off the heading eye shows mixed. The heading eye hides every finding pin, its code and its outline, then shows them all again. Each choice is kept on this computer.",
           "names": ["Datasets", "Annotations", "North room"],
           "needs": [
             {
@@ -1042,17 +1042,22 @@
             {
               "type": "unit",
               "file": "packages/ui/src/tree/annotationsEye.test.tsx",
-              "test": "the group header has an eye that turns the issues off and on again"
+              "test": "the Issues eye hides the other issues and the Drafts eye only the drafts"
             },
             {
               "type": "unit",
               "file": "packages/ui/src/tree/annotationsEye.test.tsx",
-              "test": "the Issues and Drafts rows have the same eye, and dim while the issues are off"
+              "test": "the heading eye hides both, is mixed while one is off, and shows both again"
+            },
+            {
+              "type": "unit",
+              "file": "packages/annotate/src/tools/scene.test.ts",
+              "test": "hides drafts and the other issues apart; a selected one still shows"
             },
             {
               "type": "unit",
               "file": "apps/desktop/src/renderer/shell/annotationsEye.test.ts",
-              "test": "off hides the pins, on brings back the filter that last showed them"
+              "test": "each row hides its own kind; the heading both; the rows read hidden with the pins off"
             }
           ]
         }
@@ -3037,8 +3042,8 @@
           "title": "Hide and show what a space holds",
           "kind": "data",
           "where": "Each space of R: **Datasets**",
-          "do": "In each space hide and show again the merged cloud, the flight lines, the finding pins (the eye on **Annotations**) and the finding photos layer. Hide some, close the project and open it again.",
-          "expect": "Each eye hides and shows its own thing in 3D. Hidden layers stay hidden after the project is opened again, and only in the space where you hid them. The finding pins eye is one switch for every space, kept on this computer.",
+          "do": "In each space hide and show again the merged cloud, the flight lines, the finding pins (the eyes on **Issues**, **Drafts** and the **Annotations** heading) and the finding photos layer. Hide some, close the project and open it again.",
+          "expect": "Each eye hides and shows its own thing in 3D. Hidden layers stay hidden after the project is opened again, and only in the space where you hid them. The finding pin eyes act on every space at once and are kept on this computer.",
           "names": ["Datasets", "Annotations"],
           "needs": [
             {
@@ -3066,7 +3071,7 @@
             {
               "type": "unit",
               "file": "packages/ui/src/tree/annotationsEye.test.tsx",
-              "test": "the group header has an eye that turns the issues off and on again"
+              "test": "the heading eye hides both, is mixed while one is off, and shows both again"
             },
             {
               "type": "eye",

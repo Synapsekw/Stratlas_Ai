@@ -1,23 +1,38 @@
-import { pinDisplay, usePinDisplay } from '@aio/annotate';
+import { pinDisplay, usePinDisplay, type PinDisplayState } from '@aio/annotate';
+import type { AnnotationRow, AnnotationsEye } from '@aio/ui';
+
+const BOTH: Readonly<Record<AnnotationRow, true>> = { issues: true, drafts: true };
 
 /**
- * The eye of the sidebar's Annotations group and of its Issues and Drafts rows. They are no
- * layers, so the layer eyes cannot hide them; this is the issue pins' switch (the same one as the
- * pins tool, its key and the group's Hide pins): off hides every issue pin, area and code label in
- * 3D, on brings back the filter that last showed them.
+ * The eyes of the sidebar's Annotations rows and heading. They are no layers, so the layer eyes
+ * cannot hide them: the Issues row switches the issue pins that are no drafts, the Drafts row the
+ * drafts, the heading both (`pinDisplay.hiddenStatus`, remembered on this computer). With the pins
+ * off (the pins tool, its key, Hide pins) both rows read hidden.
  */
-export function setIssuePinsShown(shown: boolean, display: typeof pinDisplay = pinDisplay): void {
-  const s = display.getState();
-  if ((s.filter !== 'off') !== shown) s.togglePins();
+export function annotationsHidden(
+  d: Pick<PinDisplayState, 'filter' | 'hiddenStatus'>,
+): Partial<Record<AnnotationRow, true>> {
+  return d.filter === 'off' ? BOTH : d.hiddenStatus;
 }
 
-/** What the dataset tree needs for that eye: whether the pins show, and the switch. */
-export function useAnnotationsEye(): { shown: boolean; onToggle: (visible: boolean) => void } {
-  const shown = usePinDisplay((s) => s.filter !== 'off');
+/** Show or hide these rows' issues in 3D. */
+export function setAnnotationsShown(
+  rows: readonly AnnotationRow[],
+  visible: boolean,
+  display: typeof pinDisplay = pinDisplay,
+): void {
+  display.getState().setStatusShown(rows, visible);
+}
+
+/** What the dataset tree needs for the Annotations eyes. */
+export function useAnnotationsEye(): AnnotationsEye {
+  const filter = usePinDisplay((s) => s.filter);
+  const hiddenStatus = usePinDisplay((s) => s.hiddenStatus);
+  const hidden = annotationsHidden({ filter, hiddenStatus });
   return {
-    shown,
-    onToggle: (visible) => {
-      setIssuePinsShown(visible);
+    hidden,
+    onSet: (rows, visible) => {
+      setAnnotationsShown(rows, visible);
     },
   };
 }

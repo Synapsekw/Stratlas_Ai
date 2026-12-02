@@ -123,11 +123,20 @@ export interface DatasetTreeProps {
    */
   measures?: MeasureTreeProps | undefined;
   /**
-   * The eye of the Annotations group and of its rows (Issues, Drafts): they are no layers, so the
-   * layer eyes cannot reach them; this shows and hides the issue pins in 3D (one shared switch).
-   * Without it the group has no eye.
+   * The eyes of the Annotations rows and heading: they are no layers, so the layer eyes cannot
+   * reach them. The Issues row hides and shows the issues that are no drafts in 3D, the Drafts row
+   * the drafts, the heading both. Without it the group has no eye.
    */
-  annotationsEye?: { shown: boolean; onToggle: (visible: boolean) => void } | undefined;
+  annotationsEye?: AnnotationsEye | undefined;
+}
+
+/** A row of the Annotations group: Issues (the issues that are no drafts) or Drafts. */
+export type AnnotationRow = 'issues' | 'drafts';
+
+/** The Annotations eyes: which rows are hidden, and the switch for some of them. */
+export interface AnnotationsEye {
+  hidden: Readonly<Partial<Record<AnnotationRow, true>>>;
+  onSet: (rows: AnnotationRow[], visible: boolean) => void;
 }
 
 /** What the tree needs to draw the Measurements group (measurement rows and their folders). */
@@ -276,8 +285,8 @@ function capRows(
 const EYE_ICON = { all: 'eye', none: 'eye-off', mixed: 'eye-mixed' } as const;
 
 /** The rows `buildDatasetTree` puts under Annotations: Issues and Drafts, which are no layers. */
-function isAnnotationRow(it: TreeItem): boolean {
-  return !it.children && (it.id === 'issues' || it.id === 'drafts');
+function isAnnotationRow(it: TreeItem): it is TreeItem & { id: AnnotationRow } {
+  return !it.layerId && !it.children && (it.id === 'issues' || it.id === 'drafts');
 }
 
 /**
@@ -290,6 +299,7 @@ export function VisibilityEye({
   onSet,
   labels,
   className,
+  testId,
 }: {
   layerIds: readonly string[];
   hidden: Readonly<Record<string, true>>;
@@ -297,6 +307,7 @@ export function VisibilityEye({
   /** Accessible names for the click in each state (hide all; show all; show all from mixed). */
   labels: Record<Visibility, string>;
   className?: string;
+  testId?: string;
 }) {
   if (layerIds.length === 0) return null;
   const v = visibilityOf(layerIds, hidden);
@@ -308,6 +319,7 @@ export function VisibilityEye({
       aria-pressed={v === 'all' ? true : v === 'none' ? false : 'mixed'}
       title={labels[v]}
       data-visibility={v}
+      data-testid={testId}
       onClick={(e) => {
         e.stopPropagation();
         onSet([...layerIds], eyeTarget(v));
@@ -623,8 +635,12 @@ export function DatasetTree(props: DatasetTreeProps) {
 
   const row = (it: TreeItem, sub: boolean) => {
     // the Issues and Drafts rows of Annotations: no layer, the issue pins' switch instead
-    const annoEye = !it.layerId && isAnnotationRow(it) ? props.annotationsEye : undefined;
-    const off = it.layerId ? hidden[it.layerId] === true : annoEye ? !annoEye.shown : false;
+    const annoEye = isAnnotationRow(it) ? props.annotationsEye : undefined;
+    const off = it.layerId
+      ? hidden[it.layerId] === true
+      : annoEye && isAnnotationRow(it)
+        ? annoEye.hidden[it.id] === true
+        : false;
     const sel = it.id === selectedId;
     const marked = it.layerId !== undefined && props.marked?.has(it.layerId) === true;
     const extra = unplaceConfirm(it) ?? props.rowExtra?.(it) ?? null;
@@ -764,7 +780,7 @@ export function DatasetTree(props: DatasetTreeProps) {
             title={t(off ? 'tree.row.showTip' : 'tree.row.hideTip')}
             onClick={(e) => {
               e.stopPropagation();
-              annoEye.onToggle(off);
+              if (isAnnotationRow(it)) annoEye.onSet([it.id], off);
             }}
           >
             <Icon name={off ? 'eye-off' : 'eye'} size={14} />
@@ -1357,26 +1373,22 @@ export function DatasetTree(props: DatasetTreeProps) {
                 />
               )}
               {g.kind === 'annotations' && props.annotationsEye && !collapsed && (
-                <button
-                  type="button"
-                  className={`eye${props.annotationsEye.shown ? '' : ' off'}`}
-                  aria-label={t(
-                    props.annotationsEye.shown ? 'tree.eye.hideGroup' : 'tree.eye.showGroup',
-                    { group: g.label },
-                  )}
-                  aria-pressed={props.annotationsEye.shown}
-                  title={t(
-                    props.annotationsEye.shown ? 'tree.eye.hideGroup' : 'tree.eye.showGroup',
-                    { group: g.label },
-                  )}
-                  data-testid="tree-group-eye-annotations"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    props.annotationsEye?.onToggle(!props.annotationsEye.shown);
+                <VisibilityEye
+                  layerIds={g.items.filter(isAnnotationRow).map((it) => it.id)}
+                  hidden={props.annotationsEye.hidden}
+                  onSet={(rows, visible) => {
+                    props.annotationsEye?.onSet(
+                      rows.filter((r): r is AnnotationRow => r === 'issues' || r === 'drafts'),
+                      visible,
+                    );
                   }}
-                >
-                  <Icon name={props.annotationsEye.shown ? 'eye' : 'eye-off'} size={14} />
-                </button>
+                  testId="tree-group-eye-annotations"
+                  labels={{
+                    all: t('tree.eye.hideGroup', { group: g.label }),
+                    none: t('tree.eye.showGroup', { group: g.label }),
+                    mixed: t('tree.eye.showGroupMixed', { group: g.label }),
+                  }}
+                />
               )}
               {!mg && props.onSetVisible && !collapsed && (
                 <VisibilityEye

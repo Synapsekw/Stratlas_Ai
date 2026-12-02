@@ -91,6 +91,8 @@ export {
   isMenuKey,
   keyMenuPoint,
   menuPoint,
+  type AnnotationRow,
+  type AnnotationsEye,
   type DatasetTreeProps,
   type GroupFold,
   type MeasureTreeProps,

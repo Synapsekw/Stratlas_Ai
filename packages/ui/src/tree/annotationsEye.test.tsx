@@ -28,9 +28,11 @@ const groups: TreeGroup[] = [
   },
 ];
 
-/** The sidebar's wiring: the annotations eye shows and hides the issue pins (one shared flag). */
-function Harness({ log, withEye }: { log: boolean[]; withEye: boolean }) {
-  const [shown, setShown] = useState(true);
+type Row = 'issues' | 'drafts';
+
+/** The sidebar's wiring: each row's eye hides its own kind of issue; the heading both. */
+function Harness({ log, withEye }: { log: [string, ...Row[]][]; withEye: boolean }) {
+  const [hidden, setHidden] = useState<Partial<Record<Row, true>>>({});
   return (
     <DatasetTree
       groups={groups}
@@ -44,10 +46,17 @@ function Harness({ log, withEye }: { log: boolean[]; withEye: boolean }) {
       annotationsEye={
         withEye
           ? {
-              shown,
-              onToggle: (visible) => {
-                log.push(visible);
-                setShown(visible);
+              hidden,
+              onSet: (rows, visible) => {
+                log.push([visible ? 'show' : 'hide', ...rows]);
+                setHidden((h) => {
+                  const next = { ...h };
+                  for (const r of rows) {
+                    if (visible) Reflect.deleteProperty(next, r);
+                    else next[r] = true;
+                  }
+                  return next;
+                });
               },
             }
           : undefined
@@ -63,7 +72,7 @@ afterEach(() => {
   document.body.innerHTML = '';
 });
 
-function mount(log: boolean[], withEye = true): HTMLElement {
+function mount(log: [string, ...Row[]][], withEye = true): HTMLElement {
   const host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
@@ -78,44 +87,51 @@ const click = (el: Element | null | undefined) => {
   });
 };
 
-describe('the Annotations eye (issue pins in 3D)', () => {
-  it('the group header has an eye that turns the issues off and on again', () => {
-    const log: boolean[] = [];
+describe('the Annotations eyes (issue pins in 3D)', () => {
+  const issuesEye = (host: HTMLElement) =>
+    host.querySelector('[aria-label="Hide Issues"], [aria-label="Show Issues"]');
+  const draftsEye = (host: HTMLElement) =>
+    host.querySelector('[aria-label="Hide Drafts"], [aria-label="Show Drafts"]');
+  const head = (host: HTMLElement) =>
+    host.querySelector('[data-testid="tree-group-eye-annotations"]');
+
+  it('the Issues eye hides the other issues and the Drafts eye only the drafts', () => {
+    const log: [string, ...Row[]][] = [];
     const host = mount(log);
-    const eye = () => host.querySelector('[data-testid="tree-group-eye-annotations"]');
-    expect(eye()?.getAttribute('aria-label')).toBe('Annotations: hide all');
-    expect(eye()?.getAttribute('aria-pressed')).toBe('true');
-    click(eye());
-    expect(log).toEqual([false]);
-    expect(eye()?.getAttribute('aria-label')).toBe('Annotations: show all');
-    expect(eye()?.getAttribute('aria-pressed')).toBe('false');
-    expect(eye()?.classList.contains('off')).toBe(true);
-    click(eye());
-    expect(log).toEqual([false, true]);
-    expect(eye()?.getAttribute('aria-pressed')).toBe('true');
+    expect(issuesEye(host)?.getAttribute('aria-label')).toBe('Hide Issues');
+    expect(draftsEye(host)?.getAttribute('aria-label')).toBe('Hide Drafts');
+    click(draftsEye(host));
+    expect(log).toEqual([['hide', 'drafts']]);
+    expect(draftsEye(host)?.getAttribute('aria-label')).toBe('Show Drafts');
+    expect(issuesEye(host)?.getAttribute('aria-label')).toBe('Hide Issues');
+    expect(host.querySelectorAll('[data-testid="tree-annotations-row"].hidden')).toHaveLength(1);
+    click(issuesEye(host));
+    expect(log.at(-1)).toEqual(['hide', 'issues']);
+    click(draftsEye(host));
+    expect(log.at(-1)).toEqual(['show', 'drafts']);
+    expect(issuesEye(host)?.getAttribute('aria-label')).toBe('Show Issues');
   });
 
-  it('the Issues and Drafts rows have the same eye, and dim while the issues are off', () => {
-    const log: boolean[] = [];
+  it('the heading eye hides both, is mixed while one is off, and shows both again', () => {
+    const log: [string, ...Row[]][] = [];
     const host = mount(log);
-    const issuesEye = () =>
-      host.querySelector('[aria-label="Hide Issues"], [aria-label="Show Issues"]');
-    const draftsEye = () =>
-      host.querySelector('[aria-label="Hide Drafts"], [aria-label="Show Drafts"]');
-    expect(issuesEye()?.getAttribute('aria-label')).toBe('Hide Issues');
-    expect(draftsEye()?.getAttribute('aria-label')).toBe('Hide Drafts');
-    click(draftsEye());
-    expect(log).toEqual([false]);
-    expect(issuesEye()?.getAttribute('aria-label')).toBe('Show Issues');
+    expect(head(host)?.getAttribute('aria-label')).toBe('Annotations: hide all');
+    click(head(host));
+    expect(log).toEqual([['hide', 'issues', 'drafts']]);
+    expect(head(host)?.getAttribute('data-visibility')).toBe('none');
+    expect(head(host)?.getAttribute('aria-label')).toBe('Annotations: show all');
     expect(host.querySelectorAll('[data-testid="tree-annotations-row"].hidden')).toHaveLength(2);
-    click(issuesEye());
-    expect(log).toEqual([false, true]);
-    expect(host.querySelectorAll('[data-testid="tree-annotations-row"].hidden')).toHaveLength(0);
+    click(issuesEye(host));
+    expect(head(host)?.getAttribute('data-visibility')).toBe('mixed');
+    expect(head(host)?.getAttribute('aria-pressed')).toBe('mixed');
+    click(head(host));
+    expect(log.at(-1)).toEqual(['show', 'issues', 'drafts']);
+    expect(head(host)?.getAttribute('data-visibility')).toBe('all');
   });
 
   it('without the wiring the group keeps no eye (a tree that cannot hide issues offers none)', () => {
     const host = mount([], false);
-    expect(host.querySelector('[data-testid="tree-group-eye-annotations"]')).toBeNull();
+    expect(head(host)).toBeNull();
     expect(host.querySelector('[aria-label="Hide Issues"]')).toBeNull();
   });
 });

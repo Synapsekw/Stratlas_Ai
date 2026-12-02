@@ -34,7 +34,12 @@ import { mapToLocal, type MapToLocal } from './drape';
 import { createDrapeLayer } from './drapeLayer';
 import { issuePins, type IssuePin } from './mesh';
 import { createOcclusion, type OcclusionFactory } from './occlusion';
-import { pinDisplay as defaultDisplay, type PinDisplayState } from './pinDisplay';
+import {
+  pinDisplay as defaultDisplay,
+  statusPasses,
+  type HiddenStatus,
+  type PinDisplayState,
+} from './pinDisplay';
 
 /** Screen radius (CSS px) within which pins merge into a count badge. */
 const CLUSTER_RADIUS = 26;
@@ -344,6 +349,19 @@ export function issuesOfSpace(
   return out.length === issues.length ? issues : out;
 }
 
+/**
+ * The issues whose kind (draft or not) is not hidden on its own; the selected one always stays.
+ * The same array when none is left out.
+ */
+export function issuesOfStatus(
+  issues: readonly Issue[],
+  hidden: HiddenStatus,
+  selectedId: string | null,
+): readonly Issue[] {
+  if (hidden.issues !== true && hidden.drafts !== true) return issues;
+  return issues.filter((i) => i.id === selectedId || statusPasses(i.status, hidden));
+}
+
 export interface IssueOverlayOptions {
   /** How pins behind surfaces are found (tests pass a stand-in). */
   occlusion?: OcclusionFactory;
@@ -500,10 +518,12 @@ export function installIssueOverlay(
     const drapeAll = () => {
       const s = store.getState();
       const m = s.project?.manifest;
-      const f = display.getState().filter;
+      const { filter: f, hiddenStatus } = display.getState();
+      const sel = s.selection?.kind === 'issue' ? s.selection.id : null;
+      const kept = issuesOfStatus(shown, hiddenStatus, sel);
       toLocal = m ? mapToLocal(m.crs, m.origin, shiftOfManifest(m)) : null;
       drape.shapes(
-        f === 'all' ? shown : shown.filter((i) => pinPasses(i.severity, f)),
+        f === 'all' ? kept : kept.filter((i) => pinPasses(i.severity, f)),
         m?.severityModels ?? [],
         toLocal,
       );
@@ -525,13 +545,15 @@ export function installIssueOverlay(
       const models = s.project?.manifest.severityModels ?? [];
       // a lined-up date's pins and areas sit where its layers are drawn
       const shiftOf = shiftOfManifest(s.project?.manifest);
-      areas = issueAreas(shown, models, sel, d.filter, s.hidden, shiftOf);
+      // drafts or the other issues switched off on their own (the Annotations rows)
+      const kept = issuesOfStatus(shown, d.hiddenStatus, sel);
+      areas = issueAreas(kept, models, sel, d.filter, s.hidden, shiftOf);
       const drawn = new Set(areas.map((a) => a.issueId));
-      pins = issuePins(shown, models, sel, d.filter, drawn, shiftOf);
+      pins = issuePins(kept, models, sel, d.filter, drawn, shiftOf);
       writeAreas();
       // the heat map follows a severity threshold, and still shows with the pins off
       const heatPins = d.heat
-        ? issuePins(shown, models, null, d.filter === 'off' ? 'all' : d.filter, undefined, shiftOf)
+        ? issuePins(kept, models, null, d.filter === 'off' ? 'all' : d.filter, undefined, shiftOf)
         : [];
       heatBuf.ensure(heatPins.length);
       const hp = heatBuf.array('position');
@@ -715,7 +737,10 @@ export function installIssueOverlay(
         s.project !== prev.project
       )
         rebuild();
-      if (issues || s.project !== prev.project) drapeAll();
+      // a selected issue of a hidden kind still drapes
+      const someHidden = Object.keys(display.getState().hiddenStatus).length > 0;
+      if (issues || s.project !== prev.project || (someHidden && s.selection !== prev.selection))
+        drapeAll();
       if (issues || s.selection !== prev.selection || s.project !== prev.project) drapeSelection();
     });
     // another space came on screen: its pins, areas and heat replace the ones drawn
@@ -730,7 +755,7 @@ export function installIssueOverlay(
     spaceListeners.add(onSpace);
     const unsubDisplay = display.subscribe((d, prev) => {
       rebuild();
-      if (d.filter !== prev.filter) drapeAll();
+      if (d.filter !== prev.filter || d.hiddenStatus !== prev.hiddenStatus) drapeAll();
     });
 
     const local = (e: { clientX: number; clientY: number }) => {

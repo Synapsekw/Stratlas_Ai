@@ -148,6 +148,41 @@ describe('installIssueOverlay', () => {
     uninstall();
   });
 
+  it('hides drafts and the other issues apart; a selected one still shows', () => {
+    const store = createWorkspace();
+    store
+      .getState()
+      .openProject({ id: 'p', root: 'r', manifest }, [
+        makeIssue({ status: 'reviewed' }),
+        makeIssue({ id: 'd', code: 'F02', status: 'draft', sightings: [farSighting] }),
+      ]);
+    const display = createPinDisplay(null);
+    const uninstall = installIssueOverlay(store, display);
+    const { handle, frames } = fakeHandle();
+    setActiveScene(handle);
+    const ids = () => {
+      frame(frames);
+      return (
+        (
+          pinGroup(handle)?.userData.layout as
+            { items: { members: { issueId: string }[] }[] } | undefined
+        )?.items.flatMap((i) => i.members.map((m) => m.issueId)) ?? []
+      ).sort();
+    };
+    expect(ids()).toHaveLength(2);
+    display.getState().setStatusShown(['drafts'], false);
+    expect(ids()).not.toContain('d');
+    expect(ids()).toHaveLength(1);
+    display.getState().setStatusShown(['drafts'], true);
+    display.getState().setStatusShown(['issues'], false);
+    expect(ids()).toEqual(['d']);
+    display.getState().setStatusShown(['drafts'], false);
+    expect(ids()).toEqual([]);
+    store.getState().select({ kind: 'issue', id: 'd' });
+    expect(ids()).toEqual(['d']);
+    uninstall();
+  });
+
   it('drapes polygon map sightings on the ground and outlines the selected one', () => {
     const store = createWorkspace();
     const sq = (lon: number, lat: number) => [

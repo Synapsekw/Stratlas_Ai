@@ -69,6 +69,7 @@ export interface FindingLite {
   id: string;
   code: string;
   title: string;
+  status: string;
   space?: string;
   sightings: { on: string; layer: string; photo?: string; geom: { type: string; p?: number[] } }[];
   external?: {
