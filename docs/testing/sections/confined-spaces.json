@@ -2860,13 +2860,13 @@
           "proof": [
             {
               "type": "run",
-              "on": "2026-11-30",
-              "what": "Proof run on the real export with the copies of 2 flights (main camera and thermal; one main video joined from two files): the 4 copies were made in the background in 150 s; Open in video on 3 findings rested on the finding's second, and the frame taken from the copy at that second shows the finding's picture; the joined copy lasts as long as its two files together; the originals kept their size and time. The full set of 24 videos waits for a time the founder picks.",
-              "build": "09935003a"
+              "on": "2026-12-02",
+              "build": "3ec38e9bd",
+              "what": "Proof run on the real export, full video set: all 24 of 24 copies (12 main camera, 12 thermal) made in the background by the GPU encoder, one job at a time, about 9 min 40 s for the 20 not yet made, 4.69 GB of copies; What arrived counted 12 videos per space; Open in video on 12 findings, one per flight, rested on the finding's second and the frame of the copy at that second shows the finding's picture; no finding falls in the second file of a joined recording, and at the seam of two of them the copy matches the second file; all 12 thermal copies play; the export's files kept their size and time."
             },
             {
               "type": "eye",
-              "why": "Whether the frame matches the picture, on real video, for the full set."
+              "why": "Whether the frame matches the picture, on real video, as he plays it."
             }
           ]
         },
