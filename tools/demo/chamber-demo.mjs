@@ -486,6 +486,15 @@ export async function buildChamberDemo({ out, python, log = () => undefined }) {
     await rm(join(root, 'jobs'), { recursive: true, force: true });
     for (const f of await filesBy(root, (n) => n.endsWith('.bak') || n.endsWith('.part')))
       await rm(f);
+    // the plan's record of where the export is names a folder of this computer; the demo ships
+    // without its export, so the record goes (Prepare the videos asks for the folder then)
+    for (const f of await filesBy(root, (n) => n === 'videos.json')) {
+      const plan = JSON.parse(await readFile(f, 'utf8'));
+      if (plan && typeof plan === 'object' && 'export' in plan) {
+        delete plan.export;
+        await writeFile(f, `${JSON.stringify(plan, null, 2)}\n`);
+      }
+    }
     for (const f of await jsonFiles(root)) {
       const text = await readFile(f, 'utf8');
       const next = restamp(text, started, ended);
