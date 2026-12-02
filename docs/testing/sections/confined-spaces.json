@@ -1016,6 +1016,45 @@
               "why": "Whether the frame the video opens on is the one of the picture."
             }
           ]
+        },
+        {
+          "id": "cs-view-annotations-eye",
+          "title": "Turn the imported issues and annotations off and on again",
+          "kind": "recheck",
+          "where": "The Demo chamber: {{island.mode.3d}} and **Datasets**, group **Annotations**",
+          "do": "With **North room** on screen and no finding selected, click the eye on the **Annotations** heading. Click it again. Then do the same with the eye on the **Issues** row and on the **Drafts** row.",
+          "expect": "Each heading and row of **Annotations** has an eye. Off: every finding pin, its code and its outline leave the 3D view, and the eyes show crossed. On: they all come back. The eye of each row and of the heading always agree.",
+          "names": ["Datasets", "Annotations", "North room"],
+          "needs": [
+            {
+              "demo": "Demo chamber"
+            }
+          ],
+          "after": ["cs-view-demo"],
+          "covers": [
+            "packages/ui/src/tree/DatasetTree.tsx",
+            "apps/desktop/src/renderer/shell/annotationsEye.ts",
+            "apps/desktop/src/renderer/shell/Sidebar.tsx",
+            "packages/annotate/src/tools/overlay.ts",
+            "packages/annotate/src/tools/pinDisplay.ts"
+          ],
+          "proof": [
+            {
+              "type": "unit",
+              "file": "packages/ui/src/tree/annotationsEye.test.tsx",
+              "test": "the group header has an eye that turns the issues off and on again"
+            },
+            {
+              "type": "unit",
+              "file": "packages/ui/src/tree/annotationsEye.test.tsx",
+              "test": "the Issues and Drafts rows have the same eye, and dim while the issues are off"
+            },
+            {
+              "type": "unit",
+              "file": "apps/desktop/src/renderer/shell/annotationsEye.test.ts",
+              "test": "off hides the pins, on brings back the filter that last showed them"
+            }
+          ]
         }
       ]
     },

@@ -98,6 +98,7 @@ import { moveNote, useDateMoveAnnouncement } from './dateMoveNote';
 import { moveLayersToDate, undoDateMove, updateCapture } from './dateFolders';
 import { AddSurveyDateButton } from './AddSurveyDate';
 import { registerSidebarActions } from './actions';
+import { useAnnotationsEye } from './annotationsEye';
 import { commitLayerRename } from './actions/layerActions';
 import { TreeMenu, type TreeMenuRequest } from './DateMenus';
 import { DateNotes, type DateNote } from './DateNotes';
@@ -599,6 +600,8 @@ export function Datasets() {
     () => new Map((project?.manifest.layers ?? []).map((l) => [l.id, l.kind])),
     [project],
   );
+  // Annotations (Issues, Drafts) are no layers: their eye is the issue pins' switch
+  const annotationsEye = useAnnotationsEye();
   if (!project) return null;
 
   /** The rows that can be deleted: layers, not retired viewers or basemaps. */
@@ -1196,6 +1199,7 @@ export function Datasets() {
           onSetVisible={setVisible}
           onSelect={onSelect}
           flightPath={flightPath}
+          annotationsEye={annotationsEye}
           onLayerSettings={onLayerSettings}
           {...drawingProps}
           {...walkProps}
@@ -1231,6 +1235,7 @@ export function Datasets() {
           onToggleVisible={onToggleVisible}
           onSetVisible={setVisible}
           flightPath={flightPath}
+          annotationsEye={annotationsEye}
           onLayerSettings={onLayerSettings}
           {...drawingProps}
           {...walkProps}

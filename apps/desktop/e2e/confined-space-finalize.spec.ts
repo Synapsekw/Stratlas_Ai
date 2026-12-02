@@ -276,6 +276,46 @@ test.describe('Confined spaces, finalized', () => {
       await expect.poll(() => pinnedFindings(win), { timeout: 60_000 }).toEqual(placed(south.id));
     });
 
+    test('the eyes of Annotations and of its Issues and Drafts rows turn the imported findings off in 3D and on again', async ({
+      win,
+    }) => {
+      test.setTimeout(120_000);
+      const root = await openChamber(win);
+      const m = await manifestOf(root);
+      const north = spaceNamed(m, NORTH);
+      const placed = (await issuesOf(root))
+        .filter((i) => i.space === north.id && i.sightings.some((s) => s.on === 'pointcloud'))
+        .map((i) => i.id)
+        .sort();
+      expect(placed.length).toBeGreaterThan(0);
+      await expect(win.getByTestId('crumb-space')).toHaveText(NORTH);
+      await expect.poll(() => pinnedFindings(win), { timeout: 60_000 }).toEqual(placed);
+
+      // the imported findings are drafts: the group lists Issues and Drafts, each with an eye
+      const head = win.getByTestId('tree-group-eye-annotations');
+      const rows = win.getByTestId('tree-annotations-row');
+      await expect(head).toHaveAttribute('aria-pressed', 'true');
+      await expect(rows).toHaveCount(2);
+
+      // the heading's eye: every pin leaves the 3D view, every eye of the group shows crossed
+      await head.click();
+      await expect(head).toHaveAttribute('aria-pressed', 'false');
+      await expect(win.locator('[data-testid="tree-annotations-row"].hidden')).toHaveCount(2);
+      await expect.poll(() => pinnedFindings(win), { timeout: 30_000 }).toEqual([]);
+      await head.click();
+      await expect.poll(() => pinnedFindings(win), { timeout: 30_000 }).toEqual(placed);
+
+      // a row's eye is the same switch
+      for (const name of ['Issues', 'Drafts']) {
+        await win.getByRole('button', { name: `Hide ${name}` }).click();
+        await expect(head).toHaveAttribute('aria-pressed', 'false');
+        await expect.poll(() => pinnedFindings(win), { timeout: 30_000 }).toEqual([]);
+        await win.getByRole('button', { name: `Show ${name}` }).click();
+        await expect(head).toHaveAttribute('aria-pressed', 'true');
+        await expect.poll(() => pinnedFindings(win), { timeout: 30_000 }).toEqual(placed);
+      }
+    });
+
     test('a picture of a space prints its place in the local frame of the space, never on the site grid', async ({
       win,
     }) => {

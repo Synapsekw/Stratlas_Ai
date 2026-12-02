@@ -122,6 +122,12 @@ export interface DatasetTreeProps {
    * through `onMark` as `measureMark(id)`, so a Shift range runs over layers and measurements.
    */
   measures?: MeasureTreeProps | undefined;
+  /**
+   * The eye of the Annotations group and of its rows (Issues, Drafts): they are no layers, so the
+   * layer eyes cannot reach them; this shows and hides the issue pins in 3D (one shared switch).
+   * Without it the group has no eye.
+   */
+  annotationsEye?: { shown: boolean; onToggle: (visible: boolean) => void } | undefined;
 }
 
 /** What the tree needs to draw the Measurements group (measurement rows and their folders). */
@@ -268,6 +274,11 @@ function capRows(
 }
 
 const EYE_ICON = { all: 'eye', none: 'eye-off', mixed: 'eye-mixed' } as const;
+
+/** The rows `buildDatasetTree` puts under Annotations: Issues and Drafts, which are no layers. */
+function isAnnotationRow(it: TreeItem): boolean {
+  return !it.children && (it.id === 'issues' || it.id === 'drafts');
+}
 
 /**
  * An eye over many layers: open when all show, crossed when none do, half-filled when some do.
@@ -611,7 +622,9 @@ export function DatasetTree(props: DatasetTreeProps) {
   };
 
   const row = (it: TreeItem, sub: boolean) => {
-    const off = it.layerId ? hidden[it.layerId] === true : false;
+    // the Issues and Drafts rows of Annotations: no layer, the issue pins' switch instead
+    const annoEye = !it.layerId && isAnnotationRow(it) ? props.annotationsEye : undefined;
+    const off = it.layerId ? hidden[it.layerId] === true : annoEye ? !annoEye.shown : false;
     const sel = it.id === selectedId;
     const marked = it.layerId !== undefined && props.marked?.has(it.layerId) === true;
     const extra = unplaceConfirm(it) ?? props.rowExtra?.(it) ?? null;
@@ -633,7 +646,9 @@ export function DatasetTree(props: DatasetTreeProps) {
         tabIndex={0}
         className={`titem${sub ? ' sub' : ''}${sel ? ' sel' : ''}${marked ? ' marked' : ''}${off ? ' hidden' : ''}${walkActs ? ' has-acts' : ''}`}
         title={it.name}
-        data-testid={it.layerId ? `tree-row-${it.layerId}` : undefined}
+        data-testid={
+          it.layerId ? `tree-row-${it.layerId}` : annoEye ? 'tree-annotations-row' : undefined
+        }
         data-mark={props.onMark ? it.layerId : undefined}
         {...moving(it)}
         onClick={(e) => {
@@ -736,6 +751,20 @@ export function DatasetTree(props: DatasetTreeProps) {
             onClick={(e) => {
               e.stopPropagation();
               if (it.layerId) props.onToggleVisible(it.layerId, off);
+            }}
+          >
+            <Icon name={off ? 'eye-off' : 'eye'} size={14} />
+          </button>
+        ) : annoEye ? (
+          <button
+            type="button"
+            className={`eye${off ? ' off' : ''}`}
+            aria-label={t(off ? 'tree.row.show' : 'tree.row.hide', { name: it.name })}
+            aria-pressed={!off}
+            title={t(off ? 'tree.row.showTip' : 'tree.row.hideTip')}
+            onClick={(e) => {
+              e.stopPropagation();
+              annoEye.onToggle(off);
             }}
           >
             <Icon name={off ? 'eye-off' : 'eye'} size={14} />
@@ -1326,6 +1355,28 @@ export function DatasetTree(props: DatasetTreeProps) {
                     mixed: t('tree.eye.showGroupMixed', { group: g.label }),
                   }}
                 />
+              )}
+              {g.kind === 'annotations' && props.annotationsEye && !collapsed && (
+                <button
+                  type="button"
+                  className={`eye${props.annotationsEye.shown ? '' : ' off'}`}
+                  aria-label={t(
+                    props.annotationsEye.shown ? 'tree.eye.hideGroup' : 'tree.eye.showGroup',
+                    { group: g.label },
+                  )}
+                  aria-pressed={props.annotationsEye.shown}
+                  title={t(
+                    props.annotationsEye.shown ? 'tree.eye.hideGroup' : 'tree.eye.showGroup',
+                    { group: g.label },
+                  )}
+                  data-testid="tree-group-eye-annotations"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    props.annotationsEye?.onToggle(!props.annotationsEye.shown);
+                  }}
+                >
+                  <Icon name={props.annotationsEye.shown ? 'eye' : 'eye-off'} size={14} />
+                </button>
               )}
               {!mg && props.onSetVisible && !collapsed && (
                 <VisibilityEye
