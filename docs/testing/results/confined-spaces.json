@@ -1,0 +1,33 @@
+{
+  "format": "quadrion-test-ledger/1",
+  "section": "confined-spaces",
+  "runs": [
+    {
+      "id": "confined-spaces-20261202T073157",
+      "granularity": "step",
+      "scope": "mine",
+      "build": "42a6fbd98",
+      "app": "0.32.0",
+      "pack": "0.37.0",
+      "startedAt": "2026-12-02T07:31:57Z",
+      "recordedAt": "2026-12-03T15:16:29Z",
+      "steps": {
+        "cs-setup-build": { "s": "pass", "t": "2026-12-02T07:31:57Z", "rev": "0bddf20e80ce" },
+        "cs-setup-pack": { "s": "pass", "t": "2026-12-02T07:32:22Z", "rev": "4c88c62d1e49" },
+        "cs-import-will-arrive": {
+          "s": "skip",
+          "t": "2026-12-02T07:34:55Z",
+          "rev": "7409d963568e"
+        },
+        "cs-view-demo": { "s": "pass", "t": "2026-12-02T08:33:26Z", "rev": "9e98e7ea601e" },
+        "cs-setup-project": { "s": "pass", "t": "2026-12-03T14:27:55Z", "rev": "a1ccd31886da" },
+        "cs-confirm-dialog": { "s": "pass", "t": "2026-12-03T14:32:08Z", "rev": "2ecc1f958de5" },
+        "cs-confirm-counts": { "s": "pass", "t": "2026-12-03T14:32:45Z", "rev": "4af72e82656b" },
+        "cs-confirm-show": { "s": "pass", "t": "2026-12-03T14:33:13Z", "rev": "2730b157cdf7" },
+        "cs-confirm-left-out": { "s": "pass", "t": "2026-12-03T14:33:41Z", "rev": "c4779cacdaf3" }
+      }
+    }
+  ],
+  "verdicts": [],
+  "fixes": []
+}
