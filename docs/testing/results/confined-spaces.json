@@ -26,8 +26,37 @@
         "cs-confirm-show": { "s": "pass", "t": "2026-12-03T14:33:13Z", "rev": "2730b157cdf7" },
         "cs-confirm-left-out": { "s": "pass", "t": "2026-12-03T14:33:41Z", "rev": "c4779cacdaf3" }
       }
+    },
+    {
+      "id": "confined-spaces-20261203T151937",
+      "granularity": "step",
+      "scope": "mine",
+      "build": "cda66856a",
+      "app": "0.32.0",
+      "pack": "0.37.0",
+      "startedAt": "2026-12-03T15:19:37Z",
+      "recordedAt": "2026-12-03T16:01:31Z",
+      "steps": {
+        "cs-view-videos": { "s": "pass", "t": "2026-12-03T15:19:37Z", "rev": "94ed16cd1864" },
+        "cs-view-video-at": { "s": "fail", "t": "2026-12-03T15:23:16Z", "rev": "5f76c43157d2" },
+        "cs-view-annotations-eye": {
+          "s": "pass",
+          "t": "2026-12-03T15:27:41Z",
+          "rev": "78b8ab5e6287"
+        }
+      }
     }
   ],
   "verdicts": [],
-  "fixes": []
+  "fixes": [
+    {
+      "step": "cs-view-video-at",
+      "openedOn": "2026-12-03",
+      "build": "cda66856a",
+      "run": "confined-spaces-20261203T151937",
+      "fixedIn": null,
+      "closedOn": null,
+      "closedBy": null
+    }
+  ]
 }
