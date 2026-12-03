@@ -1040,6 +1040,11 @@
           ],
           "proof": [
             {
+              "type": "e2e",
+              "spec": "confined-space-finalize.spec.ts",
+              "test": "the Issues eye hides the issues that are no drafts, the Drafts eye the drafts, and the Annotations eye both, in 3D and back"
+            },
+            {
               "type": "unit",
               "file": "packages/ui/src/tree/annotationsEye.test.tsx",
               "test": "the Issues eye hides the other issues and the Drafts eye only the drafts"
