@@ -6,9 +6,6 @@
   "order": 3,
   "state": "ready",
   "plan": "docs/plans/2026-11-28-confined-space-finalize.md",
-  "demos": {
-    "Demo chamber": "f7127cefb"
-  },
   "data": {
     "X": "A generated export folder of two rooms, `north-room` (with flight videos) and `south-room` (without), each one export. It stands in for any Inspector export: the steps prove the route on it, and the group \"On your real export\" repeats the key checks on R. Write it with `pnpm demo:chamber --export <folder>` into a folder that does not hold them yet. It holds no client data.",
     "N": "A copy of the room `north-room` of X with every point cloud file (`.laz`, `.las`) taken out of the folders under its `maps` folder.",
@@ -81,37 +78,6 @@
             {
               "type": "eye",
               "why": "Only the founder sees which tools his own two apps have."
-            }
-          ]
-        },
-        {
-          "id": "cs-view-demo",
-          "title": "The Demo chamber opens with its two rooms",
-          "kind": "recheck",
-          "where": "{{nav.projects}}",
-          "do": "Open the card **Demo chamber**. If it is missing, build it with `pnpm demo:build` (it needs PDAL) and start the app with `QUADRION_DEMO` set to the built demo folder.",
-          "expect": "The project opens on **North room**, and the space crumb in the title bar lists **North room** and **South room**. Each room has a merged point cloud, two flight lines and three findings. Many steps below use it.",
-          "names": ["Demo chamber", "North room", "South room"],
-          "needs": [
-            {
-              "demo": "Demo chamber"
-            }
-          ],
-          "after": ["cs-setup-build"],
-          "covers": [
-            "tools/demo/chamber-demo.mjs",
-            "apps/desktop/src/renderer/spaces/SpaceSegment.tsx"
-          ],
-          "proof": [
-            {
-              "type": "e2e",
-              "spec": "first-start.spec.ts",
-              "test": "a clean first start explains what is missing and opens the demo project"
-            },
-            {
-              "type": "e2e",
-              "spec": "confined-space-finalize.spec.ts",
-              "test": "each space lists and pins only its own findings, and a finding card names its flight, its thermal picture and both distances"
             }
           ]
         },
@@ -628,6 +594,62 @@
               "test": "an export and a folder inside it are listed once, and the folder is named as merged"
             }
           ]
+        },
+        {
+          "id": "cs-real-import",
+          "title": "Your real export imports",
+          "kind": "data",
+          "where": "{{nav.projects}}",
+          "do": "Check that the processing tools read {{pack}}. Drop the top folder of R on {{nav.projects}}, or add it with {{fly.addData}} to a confined space project. Tick every inspection and the flight videos, then click {{fly.picker.import}}.",
+          "expect": "The picker shows one row per inspection, each with its flights, findings, pictures and videos. The inspections convert one after another; the videos are prepared in the background afterwards.",
+          "needs": [
+            {
+              "data": "R"
+            },
+            {
+              "pack": "0.37.0"
+            }
+          ],
+          "after": ["cs-setup-pack"],
+          "covers": [
+            "apps/desktop/src/renderer/flyability/InspectorPicker.tsx",
+            "apps/desktop/src/renderer/flyability/pickerModel.ts",
+            "apps/desktop/src/renderer/flyability/pickerStore.ts",
+            "apps/desktop/src/renderer/flyability/flyability.css",
+            "packages/project/src/builder/flyability/mission.ts",
+            "packages/project/src/builder/flyability/scan.ts",
+            "apps/desktop/src/main/builder.ts",
+            "packages/schema/src/inspectorImport.ts",
+            "python/src/aio_pipelines/flyability/**",
+            "python/src/aio_pipelines/spaces.py",
+            "apps/desktop/src/renderer/spaces/SpaceSegment.tsx",
+            "apps/desktop/src/renderer/spaces/activeSpace.ts",
+            "apps/desktop/src/renderer/spaces/spaceModel.ts",
+            "apps/desktop/src/renderer/spaces/switchGuard.ts",
+            "apps/desktop/src/renderer/spaces/spaceWork.ts",
+            "packages/project/src/builder/raw.ts",
+            "apps/desktop/src/main/inspectorLane.ts",
+            "apps/desktop/src/main/jobSpaces.ts",
+            "apps/desktop/src/renderer/builder/ImportPanel.tsx",
+            "apps/desktop/src/renderer/builder/state.ts",
+            "apps/desktop/src/renderer/flyability/queueWatch.ts",
+            "apps/desktop/src/renderer/flyability/followImport.ts",
+            "packages/schema/src/spaces.ts",
+            "apps/desktop/src/main/library.ts",
+            "apps/desktop/src/main/inspectorVideos.ts"
+          ],
+          "proof": [
+            {
+              "type": "run",
+              "on": "2026-11-30",
+              "what": "Proof run on the real export: dropped on Projects, the picker listed 2 inspections with 12 flights, 14 point clouds, 192 findings, 576 pictures and 24 videos; both converted one after the other and arrived as 2 spaces in 7 min 56 s, then the flight videos were copied in the background. The two real-data end to end cases (flyability-import.spec.ts and confined-space-finalize.spec.ts) passed on it at 1100 x 720, scale 1, WARP, 7.8 min each.",
+              "build": "4cf5bdbe2"
+            },
+            {
+              "type": "eye",
+              "why": "The comparison with what Inspector shows for his export, on his computer."
+            }
+          ]
         }
       ]
     },
@@ -805,15 +827,45 @@
       ],
       "steps": [
         {
+          "id": "cs-view-demo",
+          "title": "The project of your real export opens with its spaces",
+          "kind": "recheck",
+          "where": "{{nav.projects}}",
+          "do": "Open the card of the project you made with your real export in the step \"Your real export imports\".",
+          "expect": "The project opens on one of its spaces, and the space crumb in the title bar lists one space per inspection of the export. Each space has a merged point cloud, one flight line per flight and its findings. Many steps below use it.",
+          "needs": [
+            {
+              "data": "R"
+            }
+          ],
+          "after": ["cs-real-import"],
+          "covers": [
+            "tools/demo/chamber-demo.mjs",
+            "apps/desktop/src/renderer/spaces/SpaceSegment.tsx"
+          ],
+          "proof": [
+            {
+              "type": "e2e",
+              "spec": "first-start.spec.ts",
+              "test": "a clean first start explains what is missing and opens the demo project"
+            },
+            {
+              "type": "e2e",
+              "spec": "confined-space-finalize.spec.ts",
+              "test": "each space lists and pins only its own findings, and a finding card names its flight, its thermal picture and both distances"
+            }
+          ]
+        },
+        {
           "id": "cs-view-crumb",
           "title": "Switch spaces in the crumb",
           "kind": "recheck",
-          "where": "The Demo chamber: the space crumb in the title bar",
-          "do": "Hover the crumb, then pick each room in turn. Try {{island.mode.map}}.",
-          "expect": "The tip of the crumb names the space and its description. Each room shows only its own layers in **Datasets**. {{island.mode.map}} is greyed with {{fly.map.local}}.",
+          "where": "The project of your real export: the space crumb in the title bar",
+          "do": "Hover the crumb, then pick each space in turn. Try {{island.mode.map}}.",
+          "expect": "The tip of the crumb names the space and its description. Each space shows only its own layers in **Datasets**. {{island.mode.map}} is greyed with {{fly.map.local}}.",
           "needs": [
             {
-              "demo": "Demo chamber"
+              "data": "R"
             }
           ],
           "after": ["cs-view-demo"],
@@ -848,15 +900,14 @@
         },
         {
           "id": "cs-view-cloud",
-          "title": "The point clouds of a room",
+          "title": "The point clouds of a space",
           "kind": "eye",
-          "where": "The Demo chamber: {{island.mode.3d}} and **Datasets**",
-          "do": "Look at the first view of **North room**, move the cursor over the cloud, then show the point cloud of one flight with its eye in **Datasets**.",
-          "expect": "The first view frames the room. The readout shows X, Y and Z in metres of the room. Only the merged cloud is shown at first; the cloud of each flight can be shown beside it.",
-          "names": ["North room"],
+          "where": "The project of your real export: {{island.mode.3d}} and **Datasets**",
+          "do": "Look at the first view of a space, move the cursor over the cloud, then show the point cloud of one flight with its eye in **Datasets**.",
+          "expect": "The first view frames the space. The readout shows X, Y and Z in metres of the space. Only the merged cloud is shown at first; the cloud of each flight can be shown beside it.",
           "needs": [
             {
-              "demo": "Demo chamber"
+              "data": "R"
             }
           ],
           "after": ["cs-view-demo"],
@@ -885,12 +936,12 @@
           "id": "cs-view-flight-lines",
           "title": "The flight lines",
           "kind": "eye",
-          "where": "The Demo chamber: **Datasets**, group {{wb.section.flightlines}}",
+          "where": "The project of your real export: **Datasets**, group {{wb.section.flightlines}}",
           "do": "Show the flight lines. Change {{fly.display.width}}, and switch {{fly.display.colour}} between {{fly.display.byFlight}} and {{fly.display.oneColour}}. Tick {{fly.display.activeOnly}} with no flight selected, then select one flight in the list.",
           "expect": "One line per flight, drawn inside the cloud. The display follows each setting. With the tick and no flight selected the line {{fly.display.selectHint}} shows; with a flight selected only that flight is drawn.",
           "needs": [
             {
-              "demo": "Demo chamber"
+              "data": "R"
             }
           ],
           "after": ["cs-view-demo"],
@@ -978,16 +1029,16 @@
           "id": "cs-view-video-at",
           "title": "A finding opens its video at its moment",
           "kind": "eye",
-          "where": "The Demo chamber: {{nav.issues}}, a finding of **North room**",
+          "where": "The first project: {{nav.issues}}, a finding of **North room**",
           "do": "Open a finding of the flight with a video and click {{fly.video.open}}.",
           "expect": "The main camera video of the finding's flight opens at the moment the picture was taken: the frame shows what the picture shows. On a fresh import, while the copy is still being made, the card reads {{fly.video.preparing}} in place of the button.",
           "names": ["North room"],
           "needs": [
             {
-              "demo": "Demo chamber"
+              "data": "X"
             }
           ],
-          "after": ["cs-view-demo"],
+          "after": ["cs-view-videos"],
           "covers": [
             "apps/desktop/src/renderer/flyability/videoAt.ts",
             "apps/desktop/src/renderer/flyability/videoLane.ts",
@@ -1021,16 +1072,16 @@
           "id": "cs-view-annotations-eye",
           "title": "Turn the imported issues and drafts off and on again",
           "kind": "recheck",
-          "where": "The Demo chamber: {{island.mode.3d}} and **Datasets**, group **Annotations**",
+          "where": "The first project: {{island.mode.3d}} and **Datasets**, group **Annotations**",
           "do": "With **North room** on screen and no finding selected, click the eye on the **Drafts** row, then again. Do the same with the eye on the **Issues** row. Then click the eye on the **Annotations** heading twice.",
           "expect": "The **Drafts** eye hides and shows only the draft findings (an import brings its findings as drafts); the **Issues** eye only the findings that are no drafts. While one row is off the heading eye shows mixed. The heading eye hides every finding pin, its code and its outline, then shows them all again. Each choice is kept on this computer.",
           "names": ["Datasets", "Annotations", "North room"],
           "needs": [
             {
-              "demo": "Demo chamber"
+              "data": "X"
             }
           ],
-          "after": ["cs-view-demo"],
+          "after": ["cs-work-tool-open"],
           "covers": [
             "packages/ui/src/tree/DatasetTree.tsx",
             "apps/desktop/src/renderer/shell/annotationsEye.ts",
@@ -1091,13 +1142,13 @@
           "id": "cs-work-card",
           "title": "The card of a finding",
           "kind": "recheck",
-          "where": "The Demo chamber: {{nav.issues}}, a finding of **North room**",
-          "do": "Open the finding whose location line is not marked and read its card.",
-          "expect": "The card shows the severity, the note, **Space** with **North room**, \"Local frame of North room\" with X, Y and Z, a line \"Flight [n], [time]\" and {{fly.video.open}}. The title is the name of the point of interest. No latitude, longitude or grid position anywhere.",
-          "names": ["North room", "Space"],
+          "where": "The project of your real export: {{nav.issues}}, a finding of a space",
+          "do": "Open a finding whose location line is not marked and read its card.",
+          "expect": "The card shows the severity, the note, **Space** with the name of its space, \"Local frame of [space]\" with X, Y and Z, a line \"Flight [n], [time]\" and {{fly.video.open}}. The title is the name of the point of interest. No latitude, longitude or grid position anywhere.",
+          "names": ["Space"],
           "needs": [
             {
-              "demo": "Demo chamber"
+              "data": "R"
             }
           ],
           "after": ["cs-view-demo"],
@@ -1128,7 +1179,7 @@
           "expect": "The original, the annotated one and the thermal one, the thermal one with the caption {{fly.card.thermal}} and no other picture with it.",
           "needs": [
             {
-              "demo": "Demo chamber"
+              "data": "R"
             }
           ],
           "after": ["cs-work-card"],
@@ -1157,15 +1208,18 @@
           "title": "The location line states the two distances",
           "kind": "recheck",
           "where": "The card of a finding",
-          "do": "Read the location line of the finding of the step before. Then open the finding of **North room** whose line is marked. Change the length unit of the site to feet and back.",
+          "do": "Read the location line of the finding of the step before. Then, in the first project, open the finding of **North room** whose line is marked (your real export may have none). Change the length unit of the site to feet and back.",
           "expect": "The first reads \"Wall distance ..., point cloud ... away\" and nothing more. The marked one states the same two distances, marked, with {{fly.check.disagrees}} The distances follow the unit.",
           "names": ["North room"],
           "needs": [
             {
-              "demo": "Demo chamber"
+              "data": "R"
+            },
+            {
+              "data": "X"
             }
           ],
-          "after": ["cs-work-card"],
+          "after": ["cs-work-card", "cs-work-tool-open"],
           "covers": [
             "apps/desktop/src/renderer/flyability/locationCheck.ts",
             "apps/desktop/src/renderer/flyability/LocationCheckRow.tsx",
@@ -1199,7 +1253,7 @@
           "expect": "The line states the two distances, unmarked, and reads {{fly.check.differs}} It does not call the location wrong.",
           "needs": [
             {
-              "demo": "Demo chamber"
+              "data": "R"
             }
           ],
           "after": ["cs-work-location-line"],
@@ -1224,15 +1278,14 @@
         },
         {
           "id": "cs-work-picture-place",
-          "title": "A picture of a room prints its place in the room's frame",
+          "title": "A picture of a space prints its place in the space's frame",
           "kind": "recheck",
-          "where": "The Demo chamber: **Datasets**, a picture of **North room**, then {{nav.scene}} > {{wb.tab.selection}}",
-          "do": "Pick a picture of the room and read its card.",
-          "expect": "The card prints \"Local frame of North room\" with X, Y and Z, the same axes the finding's card uses. No site frame, no grid and no height above the ellipsoid.",
-          "names": ["North room"],
+          "where": "The project of your real export: **Datasets**, a picture of a space, then {{nav.scene}} > {{wb.tab.selection}}",
+          "do": "Pick a picture of the space and read its card.",
+          "expect": "The card prints \"Local frame of [space]\" with X, Y and Z, the same axes the finding's card uses. No site frame, no grid and no height above the ellipsoid.",
           "needs": [
             {
-              "demo": "Demo chamber"
+              "data": "R"
             }
           ],
           "after": ["cs-work-card"],
@@ -1363,13 +1416,12 @@
           "id": "cs-work-inspect",
           "title": "Inspect counts the space on screen",
           "kind": "recheck",
-          "where": "The Demo chamber: {{nav.inspect}}",
-          "do": "Open {{nav.inspect}} with **North room** on screen, read the pictures and the counts, then pick **South room** in the crumb.",
-          "expect": "{{nav.inspect}} lists and counts only the pictures of the room on screen, and its review queue only that room's suggestions. After the pick it shows **South room** and none of the pictures of **North room**.",
-          "names": ["North room", "South room"],
+          "where": "The project of your real export: {{nav.inspect}}",
+          "do": "Open {{nav.inspect}} with one space on screen, read the pictures and the counts, then pick the other space in the crumb.",
+          "expect": "{{nav.inspect}} lists and counts only the pictures of the space on screen, and its review queue only that space's suggestions. After the pick it shows the other space and none of the pictures of the first.",
           "needs": [
             {
-              "demo": "Demo chamber"
+              "data": "R"
             }
           ],
           "after": ["cs-view-demo"],
@@ -1642,14 +1694,14 @@
       "steps": [
         {
           "id": "cs-tools-greyed",
-          "title": "Survey tools say a room needs map coordinates",
+          "title": "Survey tools say a space needs map coordinates",
           "kind": "recheck",
-          "where": "The Demo chamber: {{island.tools}}, {{wb.sec.terrain}}, {{wb.sec.checks}} and {{wb.sec.changes}}",
+          "where": "The project of your real export: {{island.tools}}, {{wb.sec.terrain}}, {{wb.sec.checks}} and {{wb.sec.changes}}",
           "do": "Add the survey tools under {{settings.page.project}} > {{settings.toolSets.title}} if the project does not offer them. Open {{wb.sec.terrain}}, {{wb.sec.checks}} and the point cloud change in {{wb.sec.changes}}.",
-          "expect": "The panels read {{fly.local.noMapTools}} The room's clouds are listed greyed, each with {{fly.local.reason}} as a line of text, and the point cloud change entry shows \"Not available for these dates: Needs map coordinates. This space has its own frame.\" as text. Nothing starts a job that fails later.",
+          "expect": "The panels read {{fly.local.noMapTools}} The clouds of the space are listed greyed, each with {{fly.local.reason}} as a line of text, and the point cloud change entry shows \"Not available for these dates: Needs map coordinates. This space has its own frame.\" as text. Nothing starts a job that fails later.",
           "needs": [
             {
-              "demo": "Demo chamber"
+              "data": "R"
             }
           ],
           "after": ["cs-view-demo"],
@@ -1679,15 +1731,14 @@
         },
         {
           "id": "cs-tools-drop",
-          "title": "The right-click menu of a room's cloud",
+          "title": "The right-click menu of a space's cloud",
           "kind": "recheck",
-          "where": "The Demo chamber: **Datasets**, the merged cloud of **North room**, right-click",
+          "where": "The project of your real export: **Datasets**, the merged cloud of a space, right-click",
           "do": "Read the menu, and click the greyed row.",
           "expect": "{{eng.entry.menu}} is greyed with {{fly.local.reason}} as a line of text under its name, and the click starts nothing. {{actions.layer.dropToGround}} is not offered. {{cleanup.menu.open}} is offered and not greyed. The names of rows with and without an icon line up.",
-          "names": ["North room"],
           "needs": [
             {
-              "demo": "Demo chamber"
+              "data": "R"
             }
           ],
           "after": ["cs-view-demo"],
@@ -1709,13 +1760,12 @@
           "id": "cs-tools-video",
           "title": "Video tools that need a map are greyed",
           "kind": "recheck",
-          "where": "The Demo chamber: **Datasets**, \"Flight #1 video\" of **North room**, right-click",
+          "where": "The project of your real export: **Datasets**, one of the flight videos of a space, right-click",
           "do": "Read the menu, and click a greyed row.",
           "expect": "{{actions.video.calibrate}} and {{actions.video.alignCamera}} are greyed, each with {{fly.local.reason}} as a line of text under its name; the click opens nothing. The rows that work carry no such line.",
-          "names": ["North room"],
           "needs": [
             {
-              "demo": "Demo chamber"
+              "data": "R"
             }
           ],
           "after": ["cs-view-demo"],
@@ -1735,15 +1785,14 @@
         },
         {
           "id": "cs-tools-clean-up",
-          "title": "Clean up in a room",
+          "title": "Clean up in a space",
           "kind": "recheck",
-          "where": "The Demo chamber: the merged cloud of **North room**, right-click > {{cleanup.menu.open}}",
+          "where": "The project of your real export: the merged cloud of a space, right-click > {{cleanup.menu.open}}",
           "do": "Read the list of clouds in the panel. Select some points and click {{cleanup.save.title}}.",
-          "expect": "The panel lists the clouds of **North room** only. The cleaned copy appears in **Datasets** of the same room, and the original is hidden at once, and is still hidden after the project is opened again.",
-          "names": ["North room"],
+          "expect": "The panel lists the clouds of that space only. The cleaned copy appears in **Datasets** of the same space, and the original is hidden at once, and is still hidden after the project is opened again.",
           "needs": [
             {
-              "demo": "Demo chamber"
+              "data": "R"
             },
             {
               "pack": "0.37.0"
@@ -1776,14 +1825,14 @@
           "title": "The Globe pins the project, never a finding",
           "kind": "recheck",
           "where": "{{globe.nav}}",
-          "do": "Open the Globe and look for the Demo chamber.",
+          "do": "Open the Globe and look for the first project.",
           "expect": "One pin for the project (none for a project made by a drop), and no pin for any finding of a room.",
           "needs": [
             {
-              "demo": "Demo chamber"
+              "data": "X"
             }
           ],
-          "after": ["cs-view-demo"],
+          "after": ["cs-work-tool-open"],
           "covers": [
             "apps/desktop/src/renderer/globe/GlobeScreen.tsx",
             "packages/schema/src/spaces.ts"
@@ -1824,12 +1873,12 @@
           "id": "cs-report-scope",
           "title": "The issue register for this space or for all spaces",
           "kind": "recheck",
-          "where": "The Demo chamber: {{nav.reports}} > {{issues.register}}",
-          "do": "Read the choice {{fly.report.scope}}. Make the report for the room on screen.",
-          "expect": "{{fly.report.scope}} offers \"This space: North room, 3 issues\" and \"All spaces, 6 issues\" and starts on {{fly.space.all}}. The report of one room holds only its findings, under its name.",
+          "where": "The project of your real export: {{nav.reports}} > {{issues.register}}",
+          "do": "Read the choice {{fly.report.scope}}. Make the report for the space on screen.",
+          "expect": "{{fly.report.scope}} offers \"This space: [space], [n] issues\" and \"All spaces, [total] issues\" and starts on {{fly.space.all}}. The report of one space holds only its findings, under its name.",
           "needs": [
             {
-              "demo": "Demo chamber"
+              "data": "R"
             }
           ],
           "after": ["cs-view-demo"],
@@ -1858,16 +1907,16 @@
           "id": "cs-report-register",
           "title": "The register grouped by space, with local positions",
           "kind": "eye",
-          "where": "The Demo chamber: {{nav.reports}} > {{issues.register}}",
+          "where": "The first project: {{nav.reports}} > {{issues.register}}",
           "do": "Make the report for {{fly.space.all}} and read it.",
           "expect": "One group per room, headed \"Space: North room\" and \"Space: South room\". Each finding with its pictures (the thermal one captioned {{fly.card.thermal}}), its flight and time, and \"X ..., Y ..., Z ... in the local frame of [room]\". The finding without a point reads {{fly.report.noPoint}}. No latitude or longitude anywhere.",
           "asks": "Would you hand this report to a customer as it is?",
           "needs": [
             {
-              "demo": "Demo chamber"
+              "data": "X"
             }
           ],
-          "after": ["cs-report-scope"],
+          "after": ["cs-work-tool-open"],
           "covers": [
             "packages/project/src/export/report.ts",
             "packages/project/src/export/facts.ts",
@@ -1908,7 +1957,7 @@
           "expect": "Each has a view of its room, captioned {{fly.report.viewCloud}}, with the finding's point marked and the surface it lies on in view.",
           "needs": [
             {
-              "demo": "Demo chamber"
+              "data": "X"
             }
           ],
           "after": ["cs-report-register"],
@@ -1934,12 +1983,12 @@
           "id": "cs-report-house",
           "title": "The project report lists and plans the findings per space",
           "kind": "recheck",
-          "where": "The Demo chamber: {{nav.reports}}",
+          "where": "The project of your real export: {{nav.reports}}",
           "do": "Click {{reports.house.export}} and open the file.",
-          "expect": "The findings are listed under the heading of each room, and the plan of findings is drawn once per room, never with the points of two rooms in one plan.",
+          "expect": "The findings are listed under the heading of each space, and the plan of findings is drawn once per space, never with the points of two spaces in one plan.",
           "needs": [
             {
-              "demo": "Demo chamber"
+              "data": "R"
             }
           ],
           "after": ["cs-view-demo"],
@@ -2057,15 +2106,15 @@
         },
         {
           "id": "cs-report-issue-files",
-          "title": "Issues export: GeoJSON greyed, the Issues CSV in the room's frame",
+          "title": "Issues export: GeoJSON greyed, the Issues CSV in the space's frame",
           "kind": "recheck",
-          "where": "The Demo chamber: {{nav.issues}} > **Export**",
+          "where": "The project of your real export: {{nav.issues}} > **Export**",
           "do": "Open the menu and read **GeoJSON**. Then save the **Issues CSV** and open it.",
-          "expect": "**GeoJSON** is greyed with {{fly.local.noMapTools}} as a line of text in the row. Each row of a finding ends with `local_x`, `local_y`, `local_z`, the X, Y and Z its card shows, and names \"Local frame of [room]\" as its coordinate system; easting, northing, latitude and longitude stay empty.",
+          "expect": "**GeoJSON** is greyed with {{fly.local.noMapTools}} as a line of text in the row. Each row of a finding ends with `local_x`, `local_y`, `local_z`, the X, Y and Z its card shows, and names \"Local frame of [space]\" as its coordinate system; easting, northing, latitude and longitude stay empty.",
           "names": ["Export", "GeoJSON", "Issues CSV"],
           "needs": [
             {
-              "demo": "Demo chamber"
+              "data": "R"
             }
           ],
           "after": ["cs-work-card"],
@@ -2623,15 +2672,14 @@
         },
         {
           "id": "cs-edge-clean-up-old",
-          "title": "Clean up in a room on older tools is refused",
+          "title": "Clean up in a space on older tools is refused",
           "kind": "recheck",
-          "where": "{{nav.settings}} > {{settings.page.tools}}, then the Demo chamber",
-          "do": "With {{tools.choose}} install the pack 0.36.0. Run {{cleanup.save.title}} on a cloud of **North room**. Afterwards install {{pack}} again.",
+          "where": "{{nav.settings}} > {{settings.page.tools}}, then the project of your real export",
+          "do": "With {{tools.choose}} install the pack 0.36.0. Run {{cleanup.save.title}} on a cloud of a space. Afterwards install {{pack}} again.",
           "expect": "The run is refused before it starts, and the message names the version needed (0.37.0) and the version found. Nothing is made. At the end {{tools.version}} reads {{pack}} again.",
-          "names": ["North room"],
           "needs": [
             {
-              "demo": "Demo chamber"
+              "data": "R"
             },
             {
               "pack": "0.36.0"
@@ -2748,62 +2796,6 @@
       "phase": "own-data",
       "title": "On your real export (once)",
       "steps": [
-        {
-          "id": "cs-real-import",
-          "title": "Your real export imports",
-          "kind": "data",
-          "where": "{{nav.projects}}",
-          "do": "Check that the processing tools read {{pack}}. Drop the top folder of R on {{nav.projects}}, or add it with {{fly.addData}} to a confined space project. Tick every inspection and the flight videos, then click {{fly.picker.import}}.",
-          "expect": "The picker shows one row per inspection, each with its flights, findings, pictures and videos. The inspections convert one after another; the videos are prepared in the background afterwards.",
-          "needs": [
-            {
-              "data": "R"
-            },
-            {
-              "pack": "0.37.0"
-            }
-          ],
-          "after": ["cs-setup-pack"],
-          "covers": [
-            "apps/desktop/src/renderer/flyability/InspectorPicker.tsx",
-            "apps/desktop/src/renderer/flyability/pickerModel.ts",
-            "apps/desktop/src/renderer/flyability/pickerStore.ts",
-            "apps/desktop/src/renderer/flyability/flyability.css",
-            "packages/project/src/builder/flyability/mission.ts",
-            "packages/project/src/builder/flyability/scan.ts",
-            "apps/desktop/src/main/builder.ts",
-            "packages/schema/src/inspectorImport.ts",
-            "python/src/aio_pipelines/flyability/**",
-            "python/src/aio_pipelines/spaces.py",
-            "apps/desktop/src/renderer/spaces/SpaceSegment.tsx",
-            "apps/desktop/src/renderer/spaces/activeSpace.ts",
-            "apps/desktop/src/renderer/spaces/spaceModel.ts",
-            "apps/desktop/src/renderer/spaces/switchGuard.ts",
-            "apps/desktop/src/renderer/spaces/spaceWork.ts",
-            "packages/project/src/builder/raw.ts",
-            "apps/desktop/src/main/inspectorLane.ts",
-            "apps/desktop/src/main/jobSpaces.ts",
-            "apps/desktop/src/renderer/builder/ImportPanel.tsx",
-            "apps/desktop/src/renderer/builder/state.ts",
-            "apps/desktop/src/renderer/flyability/queueWatch.ts",
-            "apps/desktop/src/renderer/flyability/followImport.ts",
-            "packages/schema/src/spaces.ts",
-            "apps/desktop/src/main/library.ts",
-            "apps/desktop/src/main/inspectorVideos.ts"
-          ],
-          "proof": [
-            {
-              "type": "run",
-              "on": "2026-11-30",
-              "what": "Proof run on the real export: dropped on Projects, the picker listed 2 inspections with 12 flights, 14 point clouds, 192 findings, 576 pictures and 24 videos; both converted one after the other and arrived as 2 spaces in 7 min 56 s, then the flight videos were copied in the background. The two real-data end to end cases (flyability-import.spec.ts and confined-space-finalize.spec.ts) passed on it at 1100 x 720, scale 1, WARP, 7.8 min each.",
-              "build": "4cf5bdbe2"
-            },
-            {
-              "type": "eye",
-              "why": "The comparison with what Inspector shows for his export, on his computer."
-            }
-          ]
-        },
         {
           "id": "cs-real-counts",
           "title": "Everything is there: the counts match Inspector",
