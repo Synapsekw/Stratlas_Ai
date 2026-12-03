@@ -757,7 +757,7 @@ export function DatasetTree(props: DatasetTreeProps) {
             <Icon name="settings" size={14} />
           </button>
         )}
-        {it.layerId ? (
+        {it.layerId || annoEye ? (
           <button
             type="button"
             className={`eye${off ? ' off' : ''}`}
@@ -767,20 +767,7 @@ export function DatasetTree(props: DatasetTreeProps) {
             onClick={(e) => {
               e.stopPropagation();
               if (it.layerId) props.onToggleVisible(it.layerId, off);
-            }}
-          >
-            <Icon name={off ? 'eye-off' : 'eye'} size={14} />
-          </button>
-        ) : annoEye ? (
-          <button
-            type="button"
-            className={`eye${off ? ' off' : ''}`}
-            aria-label={t(off ? 'tree.row.show' : 'tree.row.hide', { name: it.name })}
-            aria-pressed={!off}
-            title={t(off ? 'tree.row.showTip' : 'tree.row.hideTip')}
-            onClick={(e) => {
-              e.stopPropagation();
-              if (isAnnotationRow(it)) annoEye.onSet([it.id], off);
+              else if (annoEye && isAnnotationRow(it)) annoEye.onSet([it.id], off);
             }}
           >
             <Icon name={off ? 'eye-off' : 'eye'} size={14} />
