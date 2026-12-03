@@ -12,7 +12,7 @@ vi.mock('@aio/ui', async (orig) => ({
 
 const { activeSpace, activeSpaceNow, setActiveSpace } = await import('../spaces/activeSpace');
 const { setSpaceBusyProbe } = await import('../spaces/switchGuard');
-const { openVideoAt } = await import('./videoOpen');
+const { followFindingVideo, openVideoAt } = await import('./videoOpen');
 
 const video = (id: string, startUtcMs: number, space?: string) => ({
   kind: 'video' as const,
@@ -85,5 +85,54 @@ describe('Open in video', () => {
     expect(activeSpaceNow()).toBe('s-a');
     expect(workspace.getState().activeClip).toBe('a1');
     expect(h.toast).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a finding picked', () => {
+  type Issues = Parameters<ReturnType<typeof workspace.getState>['openProject']>[1];
+  const finding = (id: string, ext: Record<string, unknown>) => ({
+    id,
+    code: id,
+    sightings: [],
+    external: { source: 'flyability', poi: id, ...ext },
+  });
+  const open = (issues: unknown[]) => {
+    workspace.getState().openProject({ id: 'p', root: 'x', manifest }, issues as Issues);
+  };
+
+  it('brings its video to its moment, not playing, and leaves the screen and the space as they are', () => {
+    open([finding('f1', { flight: 'a', video: { layer: 'a1', t: 39 } })]);
+    workspace.getState().setActiveClip(null);
+    workspace.getState().play();
+    expect(followFindingVideo('f1')).toBe(true);
+    const ws = workspace.getState();
+    expect(ws.activeClip).toBe('a1');
+    expect(ws.nowMs).toBe(2000 + 39_000);
+    expect(ws.playing).toBe(false);
+    expect(activeSpaceNow()).toBe('s-a');
+    expect(h.go).not.toHaveBeenCalled();
+  });
+
+  it('a second finding moves the video again', () => {
+    open([
+      finding('f1', { flight: 'a', video: { layer: 'a1', t: 39 } }),
+      finding('f2', { flight: 'a', video: { layer: 'a1', t: 49 } }),
+    ]);
+    followFindingVideo('f1');
+    expect(followFindingVideo('f2')).toBe(true);
+    expect(workspace.getState().nowMs).toBe(2000 + 49_000);
+  });
+
+  it('moves nothing for a finding without a moment, of a video of another space, or for any other issue', () => {
+    open([
+      finding('none', { flight: 'a' }),
+      finding('other', { flight: 'b', video: { layer: 'b1', t: 5 } }),
+      { id: 'plain', code: 'plain', sightings: [] },
+    ]);
+    const before = workspace.getState().nowMs;
+    for (const id of ['none', 'other', 'plain', 'missing'])
+      expect(followFindingVideo(id)).toBe(false);
+    expect(workspace.getState().nowMs).toBe(before);
+    expect(activeSpaceNow()).toBe('s-a');
   });
 });

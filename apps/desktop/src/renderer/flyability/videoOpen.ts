@@ -6,7 +6,7 @@ import { activeSpace } from '../spaces/activeSpace';
 import { activeSpaceOf } from '../spaces/spaceModel';
 import { switchSpace } from '../spaces/switchGuard';
 import { videoDock } from '../workspace/video/videoDockStore';
-import { clockAt, type VideoLayer } from './videoAt';
+import { clockAt, videoMoment, type VideoLayer } from './videoAt';
 
 /** How long the scene gets to draw before the docked tile is looked for. */
 const SEEN_AFTER_MS = 200;
@@ -49,5 +49,29 @@ export function openVideoAt(layer: VideoLayer, t: number): boolean {
     const tile = document.querySelector<HTMLElement>('[data-testid="video-tile"]');
     if ((tile?.offsetParent ?? null) === null) videoDock.getState().popOut(project.id);
   }, SEEN_AFTER_MS);
+  return true;
+}
+
+/**
+ * A finding picked (its row in a list, its pin in 3D, the card's previous and next) brings its
+ * flight's video to the moment its picture was taken, the way Open in video does, but in place:
+ * the screen, the space, the stage and a player the person closed all stay as they are (test
+ * step cs-view-video-at, 3 Dec 2026: a click on a finding left the video where it was). Only a
+ * finding whose video copy is made and whose moment is known moves the video, and only when
+ * that video belongs to the space on screen. Says whether the video moved.
+ */
+export function followFindingVideo(issueId: string): boolean {
+  const ws = workspace.getState();
+  const project = ws.project;
+  const issue = ws.issues.find((i) => i.id === issueId);
+  if (!project || !issue) return false;
+  const at = videoMoment(project.manifest, issue, null);
+  if (at?.state !== 'ready') return false;
+  const shown = activeSpaceOf(project.manifest, activeSpace().getState().byProject[project.id]);
+  if (spaceOfLayer(at.layer, project.manifest) !== shown) return false;
+  if (ws.playing) ws.pause();
+  if (ws.hidden[at.layer.id]) ws.setLayerVisible(at.layer.id, true);
+  ws.setActiveClip(at.layer.id);
+  ws.setTime(clockAt(at.layer, at.t));
   return true;
 }

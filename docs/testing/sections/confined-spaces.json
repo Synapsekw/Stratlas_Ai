@@ -1029,9 +1029,9 @@
           "id": "cs-view-video-at",
           "title": "A finding opens its video at its moment",
           "kind": "eye",
-          "where": "The first project: {{nav.issues}}, a finding of **North room**",
-          "do": "Open a finding of the flight with a video and click {{fly.video.open}}.",
-          "expect": "The main camera video of the finding's flight opens at the moment the picture was taken: the frame shows what the picture shows. On a fresh import, while the copy is still being made, the card reads {{fly.video.preparing}} in place of the button.",
+          "where": "The first project: {{nav.issues}} and {{nav.scene}}, the findings of **North room**",
+          "do": "In {{nav.issues}} click a finding of the flight with a video, then a second one, and look at the video in {{nav.scene}} after each. Then click a finding's pin in 3D. Last, with the video playing, open a finding and click {{fly.video.open}}.",
+          "expect": "Each click on a finding, in the list or on its pin, brings the main camera video of its flight to the moment the picture was taken, paused: the frame shows what the picture shows, and the second finding moves it again. {{fly.video.open}} opens the video there too, and stops the playback. On a fresh import, while the copy is still being made, the card reads {{fly.video.preparing}} in place of the button.",
           "names": ["North room"],
           "needs": [
             {
@@ -1056,6 +1056,16 @@
               "type": "e2e",
               "spec": "flyability-videos.spec.ts",
               "test": "the videos are prepared after the import, then a finding opens its video at its moment"
+            },
+            {
+              "type": "e2e",
+              "spec": "confined-space-finalize.spec.ts",
+              "test": "a finding picked brings its video to its moment, a second one moves it again, and Open in video opens it there, also while it plays"
+            },
+            {
+              "type": "unit",
+              "file": "apps/desktop/src/renderer/flyability/videoOpen.test.ts",
+              "test": "brings its video to its moment, not playing, and leaves the screen and the space as they are"
             },
             {
               "type": "unit",

@@ -66,6 +66,7 @@ import { copyEnded } from './flyability/videoAt';
 import { connectFollowImport, followImport, importFinished } from './flyability/followImport';
 import { connectRestartNotice } from './flyability/restartNotice';
 import { connectVideoLane } from './flyability/videoLane';
+import { followFindingVideo } from './flyability/videoOpen';
 import { compareStore, engineClient, isStale, seriesStale } from './survey/compareStore';
 import { convertAfterJob, knownTemplates, measureStore } from './survey/measureStore';
 import { bridge, jobs, shell, useShell } from './shell';
@@ -683,6 +684,8 @@ export function App() {
     const stopCard = startCardFocus(workspace, ({ id, fromScene }) => {
       const sh = shell.getState();
       sh.setRight(false);
+      // a finding of an Inspector import brings its flight's video to its moment, in place
+      followFindingVideo(id);
       // picked in 3D: its photo (or video frame) opens beside the 3D view; an open evidence
       // pane follows the card to the next issue
       const ev = evidence.getState();

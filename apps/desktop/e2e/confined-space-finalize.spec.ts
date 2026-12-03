@@ -124,6 +124,20 @@ const releaseVideos = () => rm(VIDEO_HOLD, { force: true });
 /** A manifest-only pack older than Clean up in a space needs (0.37.0). */
 const OLD_PACK = join(tmpdir(), `cs-old-pack-${String(process.pid)}`);
 
+/** The workspace as the docked video case drives it. */
+interface StratlasProbeLite {
+  __stratlas: {
+    workspace: {
+      getState(): {
+        activeClip: string | null;
+        playing: boolean;
+        play(): void;
+        select(s: unknown): void;
+      };
+    };
+  };
+}
+
 interface GlobeProbe {
   __aioGlobe?: { inspect(): { sites: string[]; issuePins: string[] } };
 }
@@ -787,6 +801,87 @@ test.describe('Confined spaces, finalized', () => {
           expect(local).toEqual(['', '', '']);
         }
       }
+    });
+  });
+
+  test.describe('in the Demo chamber, in a window wide enough for the docked video', () => {
+    test.use({ appEnv: { QUADRION_DEMO: DEMO_FOLDER, QUADRION_WINDOW_SIZE: '1440x900' } });
+
+    test('a finding picked brings its video to its moment, a second one moves it again, and Open in video opens it there, also while it plays', async ({
+      win,
+    }) => {
+      test.setTimeout(180_000);
+      const root = await openChamber(win);
+      const m = await manifestOf(root);
+      const north = spaceNamed(m, NORTH);
+      const south = spaceNamed(m, SOUTH);
+      const main = layersIn(m, north.id, 'video').find((v) => v.name === 'Flight #1 video');
+      if (!main) throw new Error('the north room has no main camera video');
+      // the findings of flight #1, each with its moment in the video (0:39 and 0:49)
+      const filmed = (await issuesOf(root))
+        .flatMap((i) => {
+          const at = (i.external as { video?: { layer: string; t: number } } | undefined)?.video;
+          return i.space === north.id && at ? [{ id: i.id, code: i.code, t: at.t }] : [];
+        })
+        .sort((a, b) => a.t - b.t);
+      expect(filmed.map((f) => f.t)).toEqual([39, 49]);
+      const workspaceNow = () =>
+        win.evaluate(() => {
+          const s = (window as unknown as StratlasProbeLite).__stratlas.workspace.getState();
+          return { clip: s.activeClip, playing: s.playing };
+        });
+      // the docked tile: at 1440 x 900 the footage strip has room for it
+      const tile = win.getByTestId('video-tile');
+      const player = tile.locator(`[data-video-window="${main.id}"] video`);
+      const restsAt = async (second: number) => {
+        await expect(player).toBeVisible({ timeout: 30_000 });
+        await expect
+          .poll(() => player.evaluate((v: HTMLVideoElement) => v.currentTime), { timeout: 30_000 })
+          .toBeCloseTo(second, 0);
+        expect(await player.evaluate((v: HTMLVideoElement) => v.paused)).toBe(true);
+        expect(await workspaceNow()).toEqual({ clip: main.id, playing: false });
+      };
+      // as after the second import: the south room on screen, then back to the north room
+      await showSpace(win, south);
+      await showSpace(win, north);
+
+      // a row of the Issues list: the video goes to the finding's moment, and Issues stays
+      for (const f of filmed) {
+        const register = await issueRegister(win);
+        await issueRowIn(register, f.code).click();
+        await expect(win.getByTestId('issue-card')).toHaveAttribute('data-issue', f.id);
+        await expect(register).toBeVisible();
+        await nav(win, 'Scene').click();
+        await restsAt(f.t);
+      }
+
+      // a pin picked in 3D (the evidence opens beside it): the video follows the finding
+      for (const f of [...filmed].reverse()) {
+        await selectInWorkspace(win, null);
+        await win.evaluate((id) => {
+          document
+            .querySelector('.pane-3d')
+            ?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+          (window as unknown as StratlasProbeLite).__stratlas.workspace
+            .getState()
+            .select({ kind: 'issue', id });
+        }, f.id);
+        await restsAt(f.t);
+      }
+
+      // Open in video on the card, while the video plays from elsewhere: it opens at the moment
+      const [first] = filmed;
+      if (!first) throw new Error('no finding with a moment');
+      await win.evaluate(() => {
+        (window as unknown as StratlasProbeLite).__stratlas.workspace.getState().play();
+      });
+      await expect.poll(async () => (await workspaceNow()).playing).toBe(true);
+      const register = await issueRegister(win);
+      await issueRowIn(register, first.code).click();
+      const open = win.getByTestId('fly-video-open').first();
+      await expect(open).toHaveText(`Open in video0:${String(first.t)}`);
+      await open.click();
+      await restsAt(first.t);
     });
   });
 
