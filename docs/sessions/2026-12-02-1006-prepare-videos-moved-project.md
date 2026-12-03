@@ -31,7 +31,7 @@ Test hub section `confined-spaces`, new step `cs-edge-videos-moved-project` (pha
 ## Open threads
 
 - Copies that waited or ran when the app closed resume after a restart only while the project stays in its folder; after a move the person clicks Prepare the videos (recorded in KNOWN-LIMITS).
-- The Python change rides in pipeline pack 0.37.0, not built yet.
+- The Python change bumps the pipeline pack to 0.38.0 (not built); it must be rebuilt and installed after landing.
 
 ## Next session entry point
 

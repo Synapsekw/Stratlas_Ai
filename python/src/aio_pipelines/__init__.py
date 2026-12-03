@@ -48,7 +48,9 @@ PROTOCOL = "aio.pipelines/1"
 # third picture of a finding, names a new space apart from the spaces the project holds, and writes
 # what arrived and what was left out on the space, fields an older app ignores; a job that needs map
 # coordinates refuses a cloud of a local frame also in a project whose own frame is local;
-# survey.export writes measurements of a local frame as CSV or DXF in local metres).
+# survey.export writes measurements of a local frame as CSV or DXF in local metres) and pack 0.38.0
+# (the plan of a space's flight videos records the export folder and its inspections, a field an
+# older app ignores; flyability.videos notes the folder it was given there).
 # Each keeps the floor.
 # The app refuses a pack outside the range; the syntax is read by `appRangeAllows` in packages/schema/src/versions.ts
 # (space-separated >=, >, <=, <, =).
