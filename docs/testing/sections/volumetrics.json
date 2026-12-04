@@ -26,11 +26,14 @@
       "steps": [
         {
           "id": "vol-setup-build",
-          "title": "The page and the app are the same build",
+          "title": "The page and the app match",
           "kind": "eye",
           "where": "{{nav.settings}} > {{settings.page.about}}",
-          "do": "Compare the commit in the top bar of this page with the commit in the Build line of the app.",
-          "expect": "Both read the same commit, and the app version is {{app}}.",
+          "do": [
+            "Find the commit in the top bar of this page.",
+            "Find the commit in the Build line of the app."
+          ],
+          "expect": ["Both commits are the same.", "The app version is {{app}}."],
           "needs": [],
           "after": [],
           "covers": [
@@ -47,15 +50,21 @@
               "type": "eye",
               "why": "Only the tester sees the app in front of him."
             }
-          ]
+          ],
+          "was": ["dfe8a0e7aa19"]
         },
         {
           "id": "vol-setup-pack",
-          "title": "The processing tools are the current ones",
+          "title": "The processing tools are up to date",
           "kind": "eye",
           "where": "{{nav.settings}} > {{settings.page.tools}}",
-          "do": "Read {{tools.version}}. If it is lower than {{pack}}, click {{tools.choose}} and pick the processing tools archive of this build. The development app runs the tools of the checkout; if it shows an older number, run `uv sync --frozen` in `python/` and start it again.",
-          "expect": "{{tools.version}} reads {{pack}}. Building a stockpile project and preparing the survey surfaces use these tools.",
+          "do": [
+            "Read {{tools.version}}.",
+            "If it is lower than {{pack}}, click {{tools.choose}}.",
+            "Pick the processing tools file of this build.",
+            "Running from source and still older? Run `uv sync --frozen` in `python/`, then restart."
+          ],
+          "expect": ["{{tools.version}} reads {{pack}}."],
           "needs": [
             {
               "pack": "current"
@@ -79,15 +88,24 @@
               "type": "eye",
               "why": "Only the tester sees which tools his own app has."
             }
-          ]
+          ],
+          "was": ["2672388a4b69"]
         },
         {
           "id": "vol-setup-projects",
-          "title": "Every project of this list can be opened",
+          "title": "Every test project opens",
           "kind": "eye",
           "where": "{{nav.projects}}",
-          "do": "Look for the cards **Demo tank farm** and **Demo change site**; they show when the app is started with `QUADRION_DEMO` set to the built demo folder (`pnpm demo:build`, `pnpm demo:change`). Write Q and E with `pnpm demo:survey --out <folder>` and open them from that folder. Have S and K at hand.",
-          "expect": "Each of these projects opens. Wait until every survey date reads \"ready\" before measuring in one.",
+          "do": [
+            "Look for the cards **Demo tank farm** and **Demo change site**.",
+            "If they are missing, run `pnpm demo:build` and `pnpm demo:change`.",
+            "Then start the app with `QUADRION_DEMO` set to the demo folder.",
+            "Write the Quarry and Earthworks demos with `pnpm demo:survey --out <folder>`.",
+            "Open both from that folder.",
+            "Keep the stockpile sample and an older stockpile kit project at hand.",
+            "Before measuring, wait until every survey date reads \"ready\"."
+          ],
+          "expect": ["Each of these projects opens."],
           "names": ["Demo tank farm", "Demo change site"],
           "needs": [
             {
@@ -121,7 +139,8 @@
               "type": "eye",
               "why": "The first test round named generated demos that were not on his Projects screen. Which projects his app lists depends on how it was started, and only he sees that."
             }
-          ]
+          ],
+          "was": ["ac5122bd2106"]
         }
       ]
     },
@@ -132,11 +151,21 @@
       "steps": [
         {
           "id": "vol-build-project",
-          "title": "Build a stockpile project",
+          "title": "A stockpile project builds from survey data",
           "kind": "recheck",
           "where": "{{nav.projects}}, the new project wizard",
-          "do": "Click **New project**, give a name, choose **Survey** and **Next**. Choose **Typed coordinate**, type the origin, then **Next** twice. For each date of S set {{builder.surveys.date}}, {{builder.surveys.pickDsm}} and {{builder.surveys.pickOrtho}}, with {{builder.surveys.add}} for the second one. Click **Create project**.",
-          "expect": "The {{processing.title}} drawer shows **Volumetric survey** running to the end, and two piles appear under {{stockpiles.group}} in the left sidebar. A second date without a DSM or a point cloud shows {{builder.surveys.needSurface}} and **Create project** stays greyed.",
+          "do": [
+            "Click **New project**, type a name, choose **Survey**, click **Next**.",
+            "Choose **Typed coordinate**, type the origin, click **Next** twice.",
+            "For each date of the stockpile sample, set {{builder.surveys.date}}, {{builder.surveys.pickDsm}} and {{builder.surveys.pickOrtho}}.",
+            "Use {{builder.surveys.add}} for the second date.",
+            "Click **Create project**."
+          ],
+          "expect": [
+            "While a date has no DSM or point cloud, it shows {{builder.surveys.needSurface}} and **Create project** is greyed.",
+            "The {{processing.title}} drawer shows **Volumetric survey** running to the end.",
+            "Two piles appear under {{stockpiles.group}} in the left sidebar."
+          ],
           "names": [
             "New project",
             "Survey",
@@ -174,15 +203,25 @@
               "spec": "volumetric-build.spec.ts",
               "test": "a volumetric project from two raw survey dates: wizard, Processing drawer, volumetric workspace"
             }
-          ]
+          ],
+          "was": ["d51b59761179"]
         },
         {
           "id": "vol-surfaces-auto",
-          "title": "The survey surfaces prepare by themselves",
+          "title": "Survey surfaces prepare by themselves",
           "kind": "recheck",
-          "where": "A freshly written E, the {{wb.jobs}} chip",
-          "do": "Open the project and click the {{wb.jobs}} chip to open the {{processing.title}} drawer. Cancel the job, then close and reopen the project.",
-          "expect": "One job, {{surface.preparing.title}}. The card of a distance line lists both dates, preparing and then ready. A cancelled job stops and does not start again until the project is reopened.",
+          "where": "A new copy of the Earthworks demo, the {{wb.jobs}} chip",
+          "do": [
+            "Open the project.",
+            "Click the {{wb.jobs}} chip to open the {{processing.title}} drawer.",
+            "Cancel the job.",
+            "Close the project and open it again."
+          ],
+          "expect": [
+            "One job: {{surface.preparing.title}}.",
+            "The card of a distance line lists both dates, preparing, then ready.",
+            "The cancelled job stops, and starts again only after the reopen."
+          ],
           "needs": [
             {
               "data": "E"
@@ -215,15 +254,25 @@
               "spec": "surfaces-auto.spec.ts",
               "test": "a cancelled prepare is not restarted until the project reopens"
             }
-          ]
+          ],
+          "was": ["2b7b9d3c71a1"]
         },
         {
           "id": "vol-surfaces-switch",
-          "title": "The switch that turns that off",
+          "title": "Preparing surfaces can be switched off",
           "kind": "recheck",
           "where": "{{nav.settings}} > {{settings.page.tools}}",
-          "do": "Switch off {{settings.autoPrepare.label}}. Open a freshly written E. Click {{surface.state.prepare}} on a date chip. Switch the setting on again afterwards.",
-          "expect": "Nothing starts on opening. The date chips offer {{surface.state.prepare}}, which starts the job.",
+          "do": [
+            "Switch off {{settings.autoPrepare.label}}.",
+            "Open a new copy of the Earthworks demo.",
+            "Click {{surface.state.prepare}} on a date chip.",
+            "Switch the setting back on afterwards."
+          ],
+          "expect": [
+            "Nothing starts when the project opens.",
+            "The date chips offer {{surface.state.prepare}}.",
+            "{{surface.state.prepare}} starts the job."
+          ],
           "needs": [
             {
               "data": "E"
@@ -246,7 +295,8 @@
               "spec": "surfaces-auto.spec.ts",
               "test": "with the setting off nothing starts and the chip offers Prepare, which starts it"
             }
-          ]
+          ],
+          "was": ["487cb426ebef"]
         }
       ]
     },
@@ -257,11 +307,11 @@
       "steps": [
         {
           "id": "vol-old-piles-on-ground",
-          "title": "Piles sit on the ground in an older project",
+          "title": "Older project: piles sit on the ground",
           "kind": "eye",
-          "where": "K, the 3D view",
-          "do": "Open K, switch to 3D and tilt the view.",
-          "expect": "The pile outlines lie on the piles, not under the ground.",
+          "where": "An older stockpile kit project, the 3D view",
+          "do": ["Open the older stockpile kit project.", "Switch to 3D and tilt the view."],
+          "expect": ["The pile outlines lie on the piles, not under the ground."],
           "needs": [
             {
               "data": "K"
@@ -288,7 +338,8 @@
               "type": "eye",
               "why": "The test reads the stored heights; the tilted view is for a person to see."
             }
-          ]
+          ],
+          "was": ["6f38f1279abb"]
         }
       ]
     },
@@ -299,11 +350,22 @@
       "steps": [
         {
           "id": "vol-same-panel",
-          "title": "The same panel from every route",
+          "title": "Every route opens the same pile panel",
           "kind": "recheck",
-          "where": "Q: the 3D view, the Map, the left sidebar and {{wb.panel.project}} > {{wb.tab.volumes}}",
-          "do": "Click a pile in 3D, then its outline on the Map, its row in the left sidebar and its row in the list. Fold the right panel and click a pile again; press `Esc` twice.",
-          "expect": "The pile panel opens in {{wb.panel.selection}} each time, with {{pile.volume}}, {{pile.tonnes}}, the change since the previous survey and {{pile.back}}, which goes to the list. With the right panel folded the panel shows in a drawer: one `Esc` closes the drawer, a second lets the pile go.",
+          "where": "Quarry demo: 3D, Map, left sidebar, {{wb.panel.project}} > {{wb.tab.volumes}}",
+          "do": [
+            "Click a pile in 3D.",
+            "Click its outline on the Map.",
+            "Click its row in the left sidebar, then in the list.",
+            "Fold the right panel and click a pile again.",
+            "Press `Esc` twice."
+          ],
+          "expect": [
+            "The pile panel opens in {{wb.panel.selection}} each time.",
+            "It shows {{pile.volume}}, {{pile.tonnes}}, the change since the last survey, and {{pile.back}} back to the list.",
+            "With the right panel folded, it opens in a drawer.",
+            "The first `Esc` closes the drawer; the second lets the pile go."
+          ],
           "needs": [
             {
               "data": "Q"
@@ -361,15 +423,19 @@
               "spec": "pile-panel.spec.ts",
               "test": "a pile picked in Project, In this project, Measurements opens in Selection and scrolls with the wheel over its middle"
             }
-          ]
+          ],
+          "was": ["d2b06029a2be"]
         },
         {
           "id": "vol-pile-look",
-          "title": "The pile look",
+          "title": "A pile looks right in 3D",
           "kind": "eye",
-          "where": "Q, the 3D view with a pile open",
-          "do": "Open a pile in 3D. Click {{pile.next}} at the top of the panel.",
-          "expect": "A red pile over a blue base in a glass box. The next pile opens and the camera moves to it.",
+          "where": "Quarry demo, the 3D view",
+          "do": ["Open a pile in 3D.", "Click {{pile.next}} at the top of the panel."],
+          "expect": [
+            "A red pile over a blue base, in a glass box.",
+            "The next pile opens and the camera moves to it."
+          ],
           "needs": [
             {
               "data": "Q"
@@ -395,15 +461,22 @@
               "type": "eye",
               "why": "The look of the box and the move of the camera are for a person to judge."
             }
-          ]
+          ],
+          "was": ["1ff4dc53cfb6"]
         },
         {
           "id": "vol-height-colours",
-          "title": "Height colours",
+          "title": "Height colours switch on and off",
           "kind": "recheck",
           "where": "The pile panel in {{wb.panel.selection}}",
-          "do": "Under {{pile.surface}} click {{pile.surface.height}}, then {{pile.surface.solid}}.",
-          "expect": "The pile shades from blue to red with a {{pile.look.legend}} legend, then is solid red again.",
+          "do": [
+            "Under {{pile.surface}}, click {{pile.surface.height}}.",
+            "Then click {{pile.surface.solid}}."
+          ],
+          "expect": [
+            "The pile shades from blue to red, with a {{pile.look.legend}} legend.",
+            "Then it is solid red again."
+          ],
           "needs": [
             {
               "data": "Q"
@@ -417,15 +490,22 @@
               "spec": "pile-panel.spec.ts",
               "test": "an opened pile shows as its glass box, framed, Solid or Height, and Edit boundary from its menu"
             }
-          ]
+          ],
+          "was": ["5f96fcaf78fe"]
         },
         {
           "id": "vol-pile-looks-close",
-          "title": "A tight toe and labels close together",
+          "title": "Tight toes and close labels read well",
           "kind": "eye",
-          "where": "Q, the 3D view",
-          "do": "Open a pile whose toe is drawn tight against it. Look at the 3D labels where piles sit close together.",
-          "expect": "The glass box and the base still read well, and the labels can be told apart.",
+          "where": "Quarry demo, the 3D view",
+          "do": [
+            "Open a pile whose toe is drawn tight against it.",
+            "Look at the labels where piles stand close together."
+          ],
+          "expect": [
+            "The glass box and the base still read well.",
+            "You can tell the labels apart."
+          ],
           "asks": "Should all labels show without hovering?",
           "needs": [
             {
@@ -448,7 +528,8 @@
               "type": "eye",
               "why": "Only a person can judge how these look."
             }
-          ]
+          ],
+          "was": ["29b3a8545fc4"]
         }
       ]
     },
@@ -459,11 +540,20 @@
       "steps": [
         {
           "id": "vol-inventory",
-          "title": "The inventory",
+          "title": "The inventory adds up",
           "kind": "recheck",
           "where": "{{wb.panel.project}} > {{wb.tab.volumes}} > {{volumes.segment.inventory}}",
-          "do": "Open the list on Q. Make the window as small as it goes.",
-          "expect": "Piles by material with subtotals and a site total that is their sum. Nothing scrolls sideways. A {{vol.view.notCounted}} list shows only when a pile is left out of the total; Q has none, so look for it on a project with a stale pile.",
+          "do": [
+            "Open the list on the Quarry demo.",
+            "Make the window as small as it goes.",
+            "If a project has a stale pile, open its list too."
+          ],
+          "expect": [
+            "Piles grouped by material, with subtotals.",
+            "The site total is their sum.",
+            "Nothing scrolls sideways.",
+            "A {{vol.view.notCounted}} list shows only when a pile is left out of the total."
+          ],
           "needs": [
             {
               "data": "Q"
@@ -505,15 +595,24 @@
               "spec": "volumes-tab.spec.ts",
               "test": "the Inventory fits the panel at its default width: nothing scrolls sideways and every figure is whole"
             }
-          ]
+          ],
+          "was": ["0aa7b7c63b93"]
         },
         {
           "id": "vol-cut-fill",
-          "title": "Cut and fill between two surveys",
+          "title": "Cut and fill follows every change",
           "kind": "recheck",
           "where": "{{wb.panel.project}} > {{wb.tab.volumes}} > {{volumes.segment.cutFill}}",
-          "do": "Pick another {{cutfill.from}} and {{cutfill.to}}. Switch {{cutfill.insidePiles}} and {{cutfill.wholeSite}}. Change {{cutfill.ignoreUnder}}. Click the bar of a pile.",
-          "expect": "The totals and the bars follow each change, and the pile opens.",
+          "do": [
+            "Pick another {{cutfill.from}} and {{cutfill.to}}.",
+            "Switch between {{cutfill.insidePiles}} and {{cutfill.wholeSite}}.",
+            "Change {{cutfill.ignoreUnder}}.",
+            "Click the bar of a pile."
+          ],
+          "expect": [
+            "The totals and the bars update after each change.",
+            "Clicking a bar opens the pile."
+          ],
           "needs": [
             {
               "data": "Q"
@@ -542,15 +641,24 @@
               "spec": "volumes-tab.spec.ts",
               "test": "Cut & fill: totals and a bar per pile for the pair; another From and another To picked; Inside piles and Whole site; the threshold changes the totals; a bar opens its pile"
             }
-          ]
+          ],
+          "was": ["6028052796f6"]
         },
         {
           "id": "vol-show-control",
-          "title": "What the view shows",
+          "title": "The view colour buttons work",
           "kind": "eye",
           "where": "{{wb.panel.layers}} > {{wb.sec.show}}",
-          "do": "On Q switch {{show.photo}}, {{show.elevation}} and {{show.cutFill}}, then {{show.outlines}} and {{show.labels}}.",
-          "expect": "The terrain recolours. With no pile open, {{show.cutFill}} colours the whole site with a legend in the view. The colouring does not hide a 3D model.",
+          "do": [
+            "Open the Quarry demo.",
+            "Click {{show.photo}}, {{show.elevation}}, then {{show.cutFill}}.",
+            "Switch {{show.outlines}} and {{show.labels}}."
+          ],
+          "expect": [
+            "The terrain recolours each time.",
+            "With no pile open, {{show.cutFill}} colours the whole site, with a legend.",
+            "A 3D model stays visible under the colours."
+          ],
           "needs": [
             {
               "data": "Q"
@@ -588,15 +696,19 @@
               "type": "eye",
               "why": "The colours themselves are for a person to judge, and no test checks that the whole-site colouring leaves a 3D model visible."
             }
-          ]
+          ],
+          "was": ["7720852818fa"]
         },
         {
           "id": "vol-elevation-kit",
-          "title": "Elevation picked in Map view on an older project",
+          "title": "Elevation on the Map switches to 3D",
           "kind": "recheck",
-          "where": "K, {{wb.panel.layers}} > {{wb.sec.show}}",
-          "do": "Switch the view to the Map, then click {{show.elevation}}.",
-          "expect": "The view switches to 3D with the elevation colours and their legend, and a notice reads {{show.elevation.in3d}}.",
+          "where": "An older stockpile kit project, {{wb.panel.layers}} > {{wb.sec.show}}",
+          "do": ["Switch the view to the Map.", "Click {{show.elevation}}."],
+          "expect": [
+            "The view switches to 3D with the elevation colours and legend.",
+            "A notice reads {{show.elevation.in3d}}."
+          ],
           "needs": [
             {
               "data": "K"
@@ -621,15 +733,26 @@
               "spec": "kit-migration.spec.ts",
               "test": "Elevation picked in Map view on a kit project brings the 3D view and says why"
             }
-          ]
+          ],
+          "was": ["3c6c4eddd9bb"]
         },
         {
           "id": "vol-dates-strip",
-          "title": "The dates strip",
+          "title": "The dates strip drives the view",
           "kind": "recheck",
-          "where": "Q, the strip at the bottom",
-          "do": "Click a survey marker. Switch {{strip.mode.volume}}, {{strip.mode.tonnes}} and {{strip.mode.cutFill}}. Drag the playhead. Open a pile, then click the chip with the tip {{strip.clearPile}}.",
-          "expect": "The date, the pile labels, the pile rows of the left sidebar and the header of the list follow. With a pile open the strip shows the line of that pile, and the chip brings the site back.",
+          "where": "Quarry demo, the strip at the bottom",
+          "do": [
+            "Click a survey marker.",
+            "Switch {{strip.mode.volume}}, {{strip.mode.tonnes}} and {{strip.mode.cutFill}}.",
+            "Drag the playhead.",
+            "Open a pile.",
+            "Click the chip with the tip {{strip.clearPile}}."
+          ],
+          "expect": [
+            "The date, pile labels, sidebar pile rows and list header all follow.",
+            "With a pile open, the strip shows the line of that pile.",
+            "The chip brings the whole site back."
+          ],
           "needs": [
             {
               "data": "Q"
@@ -669,15 +792,25 @@
               "spec": "kit-migration.spec.ts",
               "test": "the Stockpiles group and its pile rows follow the date in focus"
             }
-          ]
+          ],
+          "was": ["f125a72bdb1d"]
         },
         {
           "id": "vol-compare-play",
-          "title": "Compare and play",
+          "title": "Compare and play through the dates",
           "kind": "eye",
-          "where": "Q, the strip at the bottom",
-          "do": "Click {{strip.compare}} and drag the brackets. Click the play button ({{strip.play}}), then press `Esc`.",
-          "expect": "The band shows the change between the brackets. Play steps through every date and the top of the view reads \"Playing\" with the date. `Esc` stops. While playing, the Map fades from one photo to the next and 3D swaps halfway.",
+          "where": "Quarry demo, the strip at the bottom",
+          "do": [
+            "Click {{strip.compare}} and drag the brackets.",
+            "Click the play button ({{strip.play}}).",
+            "Press `Esc`."
+          ],
+          "expect": [
+            "The band shows the change between the brackets.",
+            "Play steps through every date; the top of the view reads \"Playing\" and the date.",
+            "The Map fades from photo to photo; 3D swaps halfway.",
+            "`Esc` stops playing."
+          ],
           "needs": [
             {
               "data": "Q"
@@ -704,15 +837,22 @@
               "type": "eye",
               "why": "The fade of the photos on the Map and the swap in 3D are not checked by a test."
             }
-          ]
+          ],
+          "was": ["75ab9726f1ae"]
         },
         {
           "id": "vol-dates-footage",
-          "title": "Dates or footage",
+          "title": "The bottom bar remembers dates or footage",
           "kind": "recheck",
           "where": "**Demo tank farm**, the left end of the bottom bar",
-          "do": "Switch between {{strip.switch.dates}} and {{strip.switch.footage}}. Close the project and open it again.",
-          "expect": "The bar switches between the dates strip and the footage timeline, and remembers the choice.",
+          "do": [
+            "Switch between {{strip.switch.dates}} and {{strip.switch.footage}}.",
+            "Close the project and open it again."
+          ],
+          "expect": [
+            "The bar switches between the dates strip and the footage timeline.",
+            "After the reopen, your choice is kept."
+          ],
           "names": ["Demo tank farm"],
           "needs": [
             {
@@ -731,7 +871,8 @@
               "spec": "dates-strip.spec.ts",
               "test": "the bottom bar offers Dates and Footage, opens on the dates with piles, and remembers the choice"
             }
-          ]
+          ],
+          "was": ["0657041a39f8"]
         }
       ]
     },
@@ -742,11 +883,21 @@
       "steps": [
         {
           "id": "vol-draw-pile",
-          "title": "Draw a pile",
+          "title": "A drawn pile gets a volume",
           "kind": "recheck",
-          "where": "Q, {{wb.panel.tools}} > {{wb.sec.measure}} > {{measureCat.tool.volume}}",
-          "do": "Click four points round the toe of a pile. Click {{measureBench.save}} (`Enter`) in the live card, then {{measureBench.stop}} (`Esc`), because the tool stays up for the next volume. In the card click {{vol.card.recompute}}.",
-          "expect": "The new measurement first reads {{vol.status.notComputed}} with {{pile.base}}: {{base.smart}}. After {{vol.card.recompute}} it has a volume. The list has one row more, under the measurements of that date, and the number beside {{wb.tab.volumes}} equals the number of rows.",
+          "where": "Quarry demo, {{wb.panel.tools}} > {{wb.sec.measure}} > {{measureCat.tool.volume}}",
+          "do": [
+            "Click four points round the toe of a pile.",
+            "Click {{measureBench.save}} (`Enter`) in the live card.",
+            "Click {{measureBench.stop}} (`Esc`) to close the tool.",
+            "In the card, click {{vol.card.recompute}}."
+          ],
+          "expect": [
+            "At first it reads {{vol.status.notComputed}}, with {{pile.base}}: {{base.smart}}.",
+            "After {{vol.card.recompute}} it has a volume.",
+            "The list has one more row, under the measurements of that date.",
+            "The number beside {{wb.tab.volumes}} equals the number of rows."
+          ],
           "needs": [
             {
               "data": "Q"
@@ -784,15 +935,20 @@
               "spec": "volumes-finalize.spec.ts",
               "test": "a volume drawn in the view is a new pile with a volume, and the number beside Volumes counts the list"
             }
-          ]
+          ],
+          "was": ["894d2de90a0b"]
         },
         {
           "id": "vol-edit-boundary",
-          "title": "Edit the boundary",
+          "title": "Editing a boundary changes the volume",
           "kind": "recheck",
-          "where": "Q, the 3D view",
-          "do": "Right-click a pile and choose {{actions.measure.editBoundary}}. Drag a corner, then click {{pile.edit.done}}.",
-          "expect": "The volume changes and the glass box returns.",
+          "where": "Quarry demo, the 3D view",
+          "do": [
+            "Right-click a pile and choose {{actions.measure.editBoundary}}.",
+            "Drag a corner.",
+            "Click {{pile.edit.done}}."
+          ],
+          "expect": ["The volume changes.", "The glass box comes back."],
           "needs": [
             {
               "data": "Q"
@@ -822,15 +978,26 @@
               "spec": "pile-panel.spec.ts",
               "test": "Edit boundary from the menu in 3D: a corner dragged with the mouse changes the volume, and Done brings the glass box back"
             }
-          ]
+          ],
+          "was": ["8d0693bf53e2"]
         },
         {
           "id": "vol-change-base",
-          "title": "Change the base, and it is kept",
+          "title": "A changed base is kept everywhere",
           "kind": "recheck",
           "where": "The pile panel in {{wb.panel.selection}}",
-          "do": "Click the {{pile.base}} chip and choose {{base.lowest}}; wait for the figure. Save the measurements ({{wb.panel.tools}} > {{wb.sec.measure}} > {{measureBench.save}}) and export {{reports.action.stockpileCsv}} from the export menu. Switch back to {{base.smart}} and save. Choose {{actions.project.close}} in the project switcher and open the project again.",
-          "expect": "The figure follows each change and is larger on {{base.lowest}}. The panel, the caption of the inventory and the base column of the CSV say the same base name. After the reopen the base and the figure are the same, with nothing stale. {{reports.action.stockpileCsv}} prints the project as saved, so save first.",
+          "do": [
+            "Click the {{pile.base}} chip, choose {{base.lowest}}, wait for the figure.",
+            "Save: {{wb.panel.tools}} > {{wb.sec.measure}} > {{measureBench.save}}.",
+            "Export {{reports.action.stockpileCsv}} from the export menu.",
+            "Switch back to {{base.smart}} and save.",
+            "Choose {{actions.project.close}} in the project switcher, then open the project again."
+          ],
+          "expect": [
+            "The figure follows each change, and is larger on {{base.lowest}}.",
+            "The panel, the inventory caption and the CSV base column name the same base.",
+            "After the reopen: the same base and figure, nothing stale."
+          ],
           "needs": [
             {
               "data": "Q"
@@ -865,15 +1032,24 @@
               "spec": "volumes-finalize.spec.ts",
               "test": "a pile on Lowest point and back on Toe surface: one base name in the panel, the inventory and the CSV; a switched base is kept across a reopen and the weighed tonnage is not; the export names"
             }
-          ]
+          ],
+          "was": ["c339590d1043"]
         },
         {
           "id": "vol-custom-base",
-          "title": "A custom base",
+          "title": "A custom base can be shaped",
           "kind": "recheck",
-          "where": "E, the card of the borrow pit measurement under {{wb.panel.tools}} > {{wb.sec.measure}}",
-          "do": "Under {{pile.base}} choose {{base.custom}}. Select two corner rows and click **Interpolate between**. Select a corner and click **Use ground here**.",
-          "expect": "The corners move onto the line, the row reads an offset of 0 and the volume updates.",
+          "where": "Earthworks demo, the borrow pit card under {{wb.panel.tools}} > {{wb.sec.measure}}",
+          "do": [
+            "Under {{pile.base}}, choose {{base.custom}}.",
+            "Select two corner rows and click **Interpolate between**.",
+            "Select a corner and click **Use ground here**."
+          ],
+          "expect": [
+            "The corners move onto the line.",
+            "The corner row reads an offset of 0.",
+            "The volume updates."
+          ],
           "names": ["Interpolate between", "Use ground here"],
           "needs": [
             {
@@ -903,15 +1079,27 @@
               "spec": "volumes-general.spec.ts",
               "test": "a polygon with three comparisons, the deadband, Lowest point, a custom base and bulk totals"
             }
-          ]
+          ],
+          "was": ["89554680a814"]
         },
         {
           "id": "vol-profile-marker",
-          "title": "The profile and the linked marker",
+          "title": "The profile chart and marker are linked",
           "kind": "recheck",
           "where": "The pile panel in {{wb.panel.selection}}, {{pile.tab.profile}}",
-          "do": "Hover the chart. Drag the A, B and turn handles in the view. Click the chart to pin a point, press `Esc`, then double-click the chart.",
-          "expect": "A marker follows on the pile in 3D and on the Map. The chart follows the handles. `Esc` clears the pin, and a double-click flies to the point.",
+          "do": [
+            "Hover the chart.",
+            "Drag the A, B and turn handles in the view.",
+            "Click the chart to pin a point.",
+            "Press `Esc`.",
+            "Double-click the chart."
+          ],
+          "expect": [
+            "A marker follows on the pile in 3D and on the Map.",
+            "The chart follows the handles.",
+            "`Esc` clears the pin.",
+            "The double-click flies to the point."
+          ],
           "needs": [
             {
               "data": "Q"
@@ -957,15 +1145,16 @@
               "spec": "volumes-finalize.spec.ts",
               "test": "with the larger chart window open, a fly on the Map lands the point above the window"
             }
-          ]
+          ],
+          "was": ["6fd7ea05a86c"]
         },
         {
           "id": "vol-click-near-line",
-          "title": "A click near the profile line of another pile opens the pile",
+          "title": "A pile beside a profile line still opens",
           "kind": "recheck",
-          "where": "Q, the Map with one pile open",
-          "do": "Zoom out and click a neighbouring pile close to the line of the open pile.",
-          "expect": "The neighbouring pile opens; the line does not take the click.",
+          "where": "Quarry demo, the Map with one pile open",
+          "do": ["Zoom out.", "Click a neighbouring pile close to the line of the open pile."],
+          "expect": ["The neighbouring pile opens.", "The line does not take the click."],
           "needs": [
             {
               "data": "Q"
@@ -986,15 +1175,22 @@
               "spec": "volumes-finalize.spec.ts",
               "test": "a click on another pile within reach of the open pile's line opens that pile"
             }
-          ]
+          ],
+          "was": ["f9783442de73"]
         },
         {
           "id": "vol-larger-chart",
-          "title": "The larger chart window",
+          "title": "The larger chart window works",
           "kind": "recheck",
           "where": "The pile panel in {{wb.panel.selection}}, {{pile.tab.profile}}",
-          "do": "Click {{pile.openLarger}}. With the Map showing, double-click the chart in the window.",
-          "expect": "One window opens and leaves the view usable. The point lands in the visible part of the view, above the window.",
+          "do": [
+            "Click {{pile.openLarger}}.",
+            "With the Map showing, double-click the chart in the window."
+          ],
+          "expect": [
+            "One window opens; the view stays usable.",
+            "The point lands in the visible view, above the window."
+          ],
           "needs": [
             {
               "data": "Q"
@@ -1022,15 +1218,20 @@
               "spec": "pile-panel.spec.ts",
               "test": "Open larger opens one section window, and closing it leaves none"
             }
-          ]
+          ],
+          "was": ["1aff4d104355"]
         },
         {
           "id": "vol-tab-actions",
-          "title": "Profile and History show their actions without scrolling",
+          "title": "Profile and History buttons need no scrolling",
           "kind": "recheck",
-          "where": "The pile panel in {{wb.panel.selection}} at 1100 x 720",
-          "do": "Click {{pile.tab.profile}}, then {{pile.tab.history}}.",
-          "expect": "On {{pile.tab.profile}}, {{pile.openLarger}}, **Export PNG** and {{chart.addToReport}} are the first row under the tabs. On {{pile.tab.history}}, the switch between m³, t and {{pile.history.both}} and the CSV export are on the first line. Neither needs scrolling up, down or sideways.",
+          "where": "The pile panel in {{wb.panel.selection}}, window at 1100 x 720",
+          "do": ["Click {{pile.tab.profile}}.", "Click {{pile.tab.history}}."],
+          "expect": [
+            "{{pile.tab.profile}}: {{pile.openLarger}}, **Export PNG** and {{chart.addToReport}} are the first row.",
+            "{{pile.tab.history}}: the m³ / t / {{pile.history.both}} switch and the CSV export are on the first line.",
+            "Neither needs scrolling in any direction."
+          ],
           "names": ["Export PNG"],
           "needs": [
             {
@@ -1045,15 +1246,24 @@
               "spec": "pile-panel.spec.ts",
               "test": "Profile and History show their actions without scrolling"
             }
-          ]
+          ],
+          "was": ["6154761090fb"]
         },
         {
           "id": "vol-history-file",
-          "title": "History and its file",
+          "title": "The history file has one row per date",
           "kind": "recheck",
           "where": "The pile panel in {{wb.panel.selection}}, {{pile.tab.history}}",
-          "do": "Click {{chart.export}} {{chart.csv}} on the first line and save the file.",
-          "expect": "One row per survey date. The file is named after the pile and ends in `-Volume-over-time.csv`, with the volume, the change and the tonnage per date, each tonnage at the density of its date. There is no density column.",
+          "do": [
+            "Click {{chart.export}} {{chart.csv}} on the first line.",
+            "Save the file and open it."
+          ],
+          "expect": [
+            "One row per survey date.",
+            "The file is named after the pile and ends in `-Volume-over-time.csv`.",
+            "Volume, change and tonnage per date; each tonnage at the density of its date.",
+            "No density column."
+          ],
           "needs": [
             {
               "data": "Q"
@@ -1089,15 +1299,24 @@
               "spec": "pile-panel.spec.ts",
               "test": "Profile shows a chip per survey and the chart, its point on the line in 3D; History has one row per survey"
             }
-          ]
+          ],
+          "was": ["647c4d1aeb93"]
         },
         {
           "id": "vol-no-volume-history",
           "title": "A pile with no volume says so",
           "kind": "recheck",
           "where": "The pile panel in {{wb.panel.selection}}, {{pile.tab.history}}",
-          "do": "Open the outline drawn earlier before it has a result, or draw a new one and leave it without {{vol.card.recompute}}. Click {{pile.tab.history}}, then {{vol.card.recompute}} beside the line.",
-          "expect": "The tab reads {{pile.history.none}} with the CSV export greyed. After {{vol.card.recompute}} the table fills with a row per survey date.",
+          "do": [
+            "Open a pile outline that has no result yet.",
+            "If there is none, draw one and leave out {{vol.card.recompute}}.",
+            "Click {{pile.tab.history}}.",
+            "Click {{vol.card.recompute}} beside the line."
+          ],
+          "expect": [
+            "The tab reads {{pile.history.none}}, and the CSV export is greyed.",
+            "After {{vol.card.recompute}}, the table has a row per survey date."
+          ],
           "needs": [
             {
               "data": "Q"
@@ -1124,15 +1343,24 @@
               "spec": "pile-panel.spec.ts",
               "test": "a volume outline with no volume yet says so in History, and Recompute works it out"
             }
-          ]
+          ],
+          "was": ["e2566dc759db"]
         },
         {
           "id": "vol-weighed-tonnage",
-          "title": "The weighed tonnage note",
+          "title": "Weighed tonnage is a note, not saved",
           "kind": "recheck",
           "where": "The pile panel in {{wb.panel.selection}}, {{pile.tab.overview}} > {{pile.more}}",
-          "do": "Open **Material and calculators** and type a figure in **Weighed tonnage (t)**. Close the project and open it again.",
-          "expect": "The note {{vol.weighedNotSaved}} and an **Achieved density** show. After the reopen the figure is gone.",
+          "do": [
+            "Open **Material and calculators**.",
+            "Type a figure in **Weighed tonnage (t)**.",
+            "Close the project and open it again."
+          ],
+          "expect": [
+            "The note {{vol.weighedNotSaved}} shows.",
+            "An **Achieved density** shows.",
+            "After the reopen, the figure is gone."
+          ],
           "names": ["Material and calculators", "Weighed tonnage (t)", "Achieved density"],
           "needs": [
             {
@@ -1152,15 +1380,23 @@
               "spec": "volumes-finalize.spec.ts",
               "test": "a pile on Lowest point and back on Toe surface: one base name in the panel, the inventory and the CSV; a switched base is kept across a reopen and the weighed tonnage is not; the export names"
             }
-          ]
+          ],
+          "was": ["0b5703215f92"]
         },
         {
           "id": "vol-density-from-date",
-          "title": "A density that changes from a date",
+          "title": "A density change keeps earlier tonnes",
           "kind": "recheck",
           "where": "{{wb.panel.project}} > {{wb.tab.volumes}} > {{volumes.segment.materials}}",
-          "do": "Click a material, set its density from the latest survey date and click {{materials.save}}.",
-          "expect": "Earlier dates keep their tonnes. {{materials.history}} of the material lists both densities.",
+          "do": [
+            "Click a material.",
+            "Set its density from the latest survey date.",
+            "Click {{materials.save}}."
+          ],
+          "expect": [
+            "Earlier dates keep their tonnes.",
+            "{{materials.history}} of the material lists both densities."
+          ],
           "needs": [
             {
               "data": "Q"
@@ -1183,15 +1419,28 @@
               "spec": "volumes-tab.spec.ts",
               "test": "Materials: a density from the latest survey changes only its tonnes; History keeps both densities; piles are assigned from the editor"
             }
-          ]
+          ],
+          "was": ["9f8c28c28d81"]
         },
         {
           "id": "vol-deleted-pile-stays",
-          "title": "A deleted pile stays gone when piles are detected again",
+          "title": "Deleted piles stay deleted after re-detecting",
           "kind": "recheck",
-          "where": "The project built from S",
-          "do": "With one pile left: select a pile under {{stockpiles.group}}, choose {{actions.measure.delete}} and save the measurements. Under {{nav.settings}} > {{settings.page.tools}} > {{processing.advanced.title}} pick the pipeline **Volumetric survey**, leave the folder and the job file as they are, click **Start job** and wait for the end. With no pile left: delete the last pile and save; the list reads {{empty.volumes.title}}; click {{mcard.detectPiles}}, then {{processing.dialog.start}}.",
-          "expect": "The deleted piles stay gone and a note says how many were not added again; it stays until dismissed. A kept pile is there once. {{mcard.detectPiles}} shows only while the list is empty, and works only in a project made with the survey data page of the wizard.",
+          "where": "The project built from the stockpile sample",
+          "do": [
+            "Select a pile under {{stockpiles.group}}, choose {{actions.measure.delete}}, and save.",
+            "Open {{nav.settings}} > {{settings.page.tools}} > {{processing.advanced.title}}.",
+            "Pick **Volumetric survey**, keep the folder and job file, click **Start job**.",
+            "Wait for the end, then go back to the project.",
+            "Delete the last pile and save.",
+            "Click {{mcard.detectPiles}}, then {{processing.dialog.start}}."
+          ],
+          "expect": [
+            "Deleted piles stay gone; a note says how many were not added again.",
+            "The note stays until you dismiss it.",
+            "A kept pile shows once.",
+            "{{mcard.detectPiles}} shows only while the list reads {{empty.volumes.title}}."
+          ],
           "names": ["Volumetric survey", "Start job"],
           "needs": [
             {
@@ -1217,7 +1466,8 @@
               "spec": "volumetric-build.spec.ts",
               "test": "a volumetric project from two raw survey dates: wizard, Processing drawer, volumetric workspace"
             }
-          ]
+          ],
+          "was": ["740efdba2775"]
         }
       ]
     },
@@ -1228,11 +1478,14 @@
       "steps": [
         {
           "id": "vol-tools-volumes",
-          "title": "The Volumes tools",
+          "title": "The Volumes tools hold two buttons",
           "kind": "recheck",
           "where": "{{wb.panel.tools}} > {{wb.sec.volumes}}",
-          "do": "Open the section on Q.",
-          "expect": "Exactly {{mcard.drawVolume}} and {{vol.swipe}}. No table, and no second pair of dates.",
+          "do": ["Open the section on the Quarry demo."],
+          "expect": [
+            "Exactly {{mcard.drawVolume}} and {{vol.swipe}}.",
+            "No table, and no second pair of dates."
+          ],
           "needs": [
             {
               "data": "Q"
@@ -1259,15 +1512,25 @@
               "spec": "palette-tools.spec.ts",
               "test": "the volumes list opens from the palette; Tools > Volumes lists Draw volume and Swipe"
             }
-          ]
+          ],
+          "was": ["f4b8bd7905d9"]
         },
         {
           "id": "vol-compare-area",
-          "title": "Compare one area",
+          "title": "Comparing one area adds one layer",
           "kind": "recheck",
           "where": "**Demo change site**, a polygon in the view",
-          "do": "Right-click a polygon and choose {{actions.area.compare}}. Tick {{change.area.volumes}} and click {{change.area.run}}. While the comparison runs, try to delete its layer row. When it has ended, delete the row.",
-          "expect": "Exactly one new layer row for that area; the originals stay in their date folders. While a job runs the delete is refused with a message to cancel it first. Afterwards the delete puts the layer list back as it was.",
+          "do": [
+            "Right-click a polygon and choose {{actions.area.compare}}.",
+            "Tick {{change.area.volumes}} and click {{change.area.run}}.",
+            "While it runs, try to delete its layer row.",
+            "When it has ended, delete the row."
+          ],
+          "expect": [
+            "Exactly one new layer row for that area; the originals stay in their date folders.",
+            "While it runs, the delete is refused with a message to cancel first.",
+            "Afterwards, the delete puts the layer list back as it was."
+          ],
           "names": ["Demo change site"],
           "needs": [
             {
@@ -1302,7 +1565,8 @@
               "spec": "change-area.spec.ts",
               "test": "with Include volumes the area gets one row; deleting it while its comparison runs is refused, and after the jobs it puts the list back"
             }
-          ]
+          ],
+          "was": ["44bab621a71c"]
         }
       ]
     },
@@ -1313,11 +1577,14 @@
       "steps": [
         {
           "id": "vol-header-export",
-          "title": "The export of the list",
+          "title": "The list exports to a file",
           "kind": "recheck",
           "where": "{{wb.panel.project}} > {{wb.tab.volumes}}, the header",
-          "do": "Click {{volumes.export}} and save the file.",
-          "expect": "A file `Volume-over-time.csv` with one row per pile and survey date, as on screen. This is not {{reports.action.stockpileCsv}}, which prints the project as saved.",
+          "do": ["Click {{volumes.export}}.", "Save the file and open it."],
+          "expect": [
+            "The file is `Volume-over-time.csv`.",
+            "One row per pile and survey date, as on screen."
+          ],
           "needs": [
             {
               "data": "Q"
@@ -1339,15 +1606,19 @@
               "spec": "volumes-finalize.spec.ts",
               "test": "a pile on Lowest point and back on Toe surface: one base name in the panel, the inventory and the CSV; a switched base is kept across a reopen and the weighed tonnage is not; the export names"
             }
-          ]
+          ],
+          "was": ["8a4685e3f2be"]
         },
         {
           "id": "vol-report-which",
-          "title": "Which report is for what",
+          "title": "Each report says what it is for",
           "kind": "recheck",
           "where": "{{nav.reports}}",
-          "do": "Open the screen on Q and read the two descriptions.",
-          "expect": "Under {{reports.house.title}}: the full survey record, with the stockpile inventory and the volume over time inside. Under {{vreport.block}} > {{vreport.title}}: the hand-over for a customer, as PDF or as one offline HTML file.",
+          "do": ["Open the screen on the Quarry demo.", "Read the two descriptions."],
+          "expect": [
+            "{{reports.house.title}}: the full survey record, with the inventory and volume over time.",
+            "{{vreport.block}} > {{vreport.title}}: the customer hand-over, as PDF or one offline HTML file."
+          ],
           "needs": [
             {
               "data": "Q"
@@ -1361,15 +1632,21 @@
               "spec": "volumes-finalize.spec.ts",
               "test": "Tools > Volumes holds Draw volume and Swipe only, and the Reports screen says what each report is for"
             }
-          ]
+          ],
+          "was": ["d9650788c6a6"]
         },
         {
           "id": "vol-report-pictures",
-          "title": "Pictures for the report",
+          "title": "The report takes its own pictures",
           "kind": "eye",
           "where": "{{nav.reports}} > {{vreport.block}} > {{vreport.title}}",
-          "do": "Click {{vreport.open}}. The line above the preview reads {{vreport.pictures.none}}; click {{vreport.pictures.takeNow}} (the export takes them too).",
-          "expect": "A card, {{vreport.pictures.progressTitle}}, counts the pictures and offers {{vreport.pictures.stop}}. Then the preview shows the site photo with numbered markers and the own pictures of each pile. The number of each marker matches its row in the table.",
+          "do": ["Click {{vreport.open}}.", "Click {{vreport.pictures.takeNow}}."],
+          "expect": [
+            "Before: the line above the preview reads {{vreport.pictures.none}}.",
+            "A card, {{vreport.pictures.progressTitle}}, counts the pictures and offers {{vreport.pictures.stop}}.",
+            "The preview shows the site photo with numbered markers, and each pile with its own pictures.",
+            "Each marker number matches its row in the table."
+          ],
           "needs": [
             {
               "data": "Q"
@@ -1401,15 +1678,25 @@
               "type": "eye",
               "why": "That each marker carries the number of its table row is for a person to read."
             }
-          ]
+          ],
+          "was": ["94942de29076"]
         },
         {
           "id": "vol-report-edit",
-          "title": "Edit the report",
+          "title": "Report edits show in the preview",
           "kind": "recheck",
           "where": "{{nav.reports}} > {{vreport.block}} > {{vreport.title}}, the editor",
-          "do": "Edit {{vreport.field.title}} and {{vreport.field.summary}}. Click {{vreport.reset}}. Switch {{vreport.pages.piles}} off and on.",
-          "expect": "The preview follows as you type, the reset brings the generated text back, and a page switched off leaves the preview. One page always stays on.",
+          "do": [
+            "Edit {{vreport.field.title}} and {{vreport.field.summary}}.",
+            "Click {{vreport.reset}}.",
+            "Switch {{vreport.pages.piles}} off, then on."
+          ],
+          "expect": [
+            "The preview follows as you type.",
+            "The reset brings the generated text back.",
+            "A page switched off leaves the preview.",
+            "One page always stays on."
+          ],
           "needs": [
             {
               "data": "Q"
@@ -1436,15 +1723,24 @@
               "spec": "volumetric-report-edit.spec.ts",
               "test": "pages turned off leave the preview, the PDF and the HTML; one page stays on"
             }
-          ]
+          ],
+          "was": ["532ad22a6860"]
         },
         {
           "id": "vol-report-pdf",
-          "title": "Export the PDF",
+          "title": "The PDF exports with the right figures",
           "kind": "eye",
           "where": "{{nav.reports}} > {{vreport.block}} > {{vreport.title}}, the editor",
-          "do": "Click {{vreport.export.pdf}} and save. Then click it again without changing anything.",
-          "expect": "Pictures are taken first when there are none or the data changed, under the same card, which then reads {{vreport.pictures.progressWritingPdf}}. The PDF has the summary, the site overview, the pile pages with two piles per page and the change page, with the figures and base names of the list. The second export takes no pictures and finishes in seconds. The branding is yours.",
+          "do": [
+            "Click {{vreport.export.pdf}} and save.",
+            "Click it again without changing anything."
+          ],
+          "expect": [
+            "Pictures are taken first if none exist or the data changed; the card then reads {{vreport.pictures.progressWritingPdf}}.",
+            "The PDF has the summary, site overview, pile pages (two piles a page) and change page.",
+            "Its figures and base names match the list; the branding is yours.",
+            "The second export takes no pictures and ends in seconds."
+          ],
           "needs": [
             {
               "data": "Q"
@@ -1480,15 +1776,21 @@
               "type": "eye",
               "why": "Whether the branding is right is for a person to judge."
             }
-          ]
+          ],
+          "was": ["4980c1129a58"]
         },
         {
           "id": "vol-report-layout",
-          "title": "The pages of the PDF",
+          "title": "Every PDF page reads well",
           "kind": "eye",
           "where": "The exported PDF",
-          "do": "Read the PDF page by page.",
-          "expect": "Page 1 counts the piles and the measured ones under the title and lists every pile; a pile without a volume reads {{vreport.notComputed}}, and overlapping piles are named in a warning. The site overview has the photo, the elevation map and the 3D view with the pile numbers and no black area. Each pile card has the photo with the outline and the profile line, a 3D picture dated the latest survey, the earlier photo and the profile, with every caption on one line. The last page shows the change between the surveys.",
+          "do": ["Read the PDF page by page."],
+          "expect": [
+            "Page 1: the pile and measured counts and every pile; unmeasured ones read {{vreport.notComputed}}; overlapping piles get a warning.",
+            "Site overview: photo, elevation map and 3D view with pile numbers, no black area.",
+            "Each pile card: photo with outline and profile line, 3D picture of the latest survey, earlier photo, profile; captions on one line.",
+            "Last page: the change between the surveys."
+          ],
           "asks": "Which page reads badly, if one does?",
           "needs": [
             {
@@ -1533,15 +1835,27 @@
               "type": "eye",
               "why": "How the pages read is for a person to judge."
             }
-          ]
+          ],
+          "was": ["12db64a3f120"]
         },
         {
           "id": "vol-report-stale-stop",
-          "title": "The data changed, and stopping the pictures",
+          "title": "Changed data retakes pictures; stopping saves nothing",
           "kind": "recheck",
           "where": "{{nav.reports}} > {{vreport.block}} > {{vreport.title}}, the editor",
-          "do": "Change the base of one pile and save, then open the report. Click {{vreport.export.pdf}} and let it finish. Then move one corner of a pile boundary and save, open the report, click {{vreport.export.pdf}} and click {{vreport.pictures.stop}} while the card counts.",
-          "expect": "After the change the line above the preview reads {{vreport.pictures.stale}}, and the export takes the pictures again; the 3D picture of that pile stands on the new base. After the stop a message says {{vreport.pictures.stopped}}, no save dialog appears, nothing is saved and the editor is back as it was.",
+          "do": [
+            "Change the base of one pile and save.",
+            "Open the report, click {{vreport.export.pdf}} and let it finish.",
+            "Move one corner of a pile boundary and save.",
+            "Open the report and click {{vreport.export.pdf}}.",
+            "While the card counts, click {{vreport.pictures.stop}}."
+          ],
+          "expect": [
+            "After a change, the line above the preview reads {{vreport.pictures.stale}}.",
+            "The export takes the pictures again; that pile stands on the new base in 3D.",
+            "After the stop: the message {{vreport.pictures.stopped}}, no save dialog, nothing saved.",
+            "The editor is back as it was."
+          ],
           "needs": [
             {
               "data": "Q"
@@ -1578,15 +1892,27 @@
               "on": "2026-11-22",
               "what": "On a temporary copy of a real two-date stockpile project a base change made the line appear and the next export took the pictures again; an outline moved by a corner drag and then Stop was driven on the quarry demo."
             }
-          ]
+          ],
+          "was": ["dc1b5b5b10e3"]
         },
         {
           "id": "vol-report-html",
-          "title": "Export the HTML file and open it offline",
+          "title": "The HTML report works offline",
           "kind": "eye",
           "where": "{{nav.reports}} > {{vreport.block}} > {{vreport.title}}, the editor, then a browser",
-          "do": "Click {{vreport.export.html}} and save. Open the file with Wi-Fi off. Use the date, view and unit switches, click a pile, make the window narrow, then click {{vreport.viewer.csv}} and {{vreport.viewer.savePdf}}.",
-          "expect": "Everything works without a network. A pile without a volume is listed as {{vreport.notComputed}}. Numbers of piles whose outlines lie on each other stand side by side, also in a narrow window. In the CSV a pile at or under zero has empty tonnes cells while its volume is there.",
+          "do": [
+            "Click {{vreport.export.html}} and save.",
+            "Turn Wi-Fi off and open the file.",
+            "Use the date, view and unit switches, and click a pile.",
+            "Make the window narrow.",
+            "Click {{vreport.viewer.csv}} and {{vreport.viewer.savePdf}}."
+          ],
+          "expect": [
+            "Everything works with no network.",
+            "A pile without a volume is listed as {{vreport.notComputed}}.",
+            "Numbers of overlapping piles stand side by side, also when narrow.",
+            "In the CSV, a pile at or under zero has empty tonnes but its volume."
+          ],
           "needs": [
             {
               "data": "Q"
@@ -1623,15 +1949,24 @@
               "type": "eye",
               "why": "The test blocks every network request but cannot switch his Wi-Fi off, and it prints the PDF itself, so the Save as PDF button is not clicked."
             }
-          ]
+          ],
+          "was": ["401ad1af8c9c"]
         },
         {
           "id": "vol-report-flat-box",
-          "title": "The 3D picture of a flat pile",
+          "title": "A flat pile gets a low 3D box",
           "kind": "eye",
           "where": "The exported PDF, a pile page",
-          "do": "Find a pile that is flat or under its base. If there is none, draw an outline on level ground with {{wb.panel.tools}} > {{wb.sec.measure}} > {{measureCat.tool.volume}}, save, click {{vol.card.recompute}} and export again.",
-          "expect": "Its 3D picture shows a low box, about a sixteenth of the width of the pile, not a tall empty one. The picture of a normal pile looks as before.",
+          "do": [
+            "Find a pile that is flat or under its base.",
+            "If there is none, draw an outline on level ground with {{wb.panel.tools}} > {{wb.sec.measure}} > {{measureCat.tool.volume}}.",
+            "Save, click {{vol.card.recompute}}, and export again."
+          ],
+          "expect": [
+            "Its 3D picture shows a low box, about a sixteenth of the pile width.",
+            "It is not a tall empty box.",
+            "A normal pile looks as before."
+          ],
           "asks": "Does the height of the low box look right?",
           "needs": [
             {
@@ -1663,15 +1998,19 @@
               "type": "eye",
               "why": "The height of the box is a look, and only he has a real flat pile."
             }
-          ]
+          ],
+          "was": ["391f6434de3a"]
         },
         {
           "id": "vol-report-kept",
-          "title": "The edits are kept",
+          "title": "Report edits survive a reopen",
           "kind": "recheck",
           "where": "{{nav.reports}} > {{vreport.block}} > {{vreport.title}}",
-          "do": "Choose {{actions.project.close}} in the project switcher, open the project again and open the report.",
-          "expect": "The edits are still in the editor.",
+          "do": [
+            "Choose {{actions.project.close}} in the project switcher.",
+            "Open the project and the report again."
+          ],
+          "expect": ["Your edits are still in the editor."],
           "needs": [
             {
               "data": "Q"
@@ -1688,7 +2027,8 @@
               "spec": "volumetric-report-edit.spec.ts",
               "test": "edits show in the preview and the HTML, persist across a reopen, and reset"
             }
-          ]
+          ],
+          "was": ["53bb87a5c6e4"]
         }
       ]
     },
@@ -1699,12 +2039,22 @@
       "steps": [
         {
           "id": "vol-report-package",
-          "title": "A package says what it does with its pictures",
+          "title": "A package explains its report pictures",
           "kind": "recheck",
-          "where": "A package made from Q, its volumetric report",
-          "do": "Change the base of a pile, save and do not export the report. Make a package with {{library.menu.export}}, open it, open its volumetric report and click {{vreport.export.pdf}}. Then do the same with a package of a project whose report was never exported.",
-          "expect": "In the first package the line above the preview reads {{vreport.pictures.stalePackage}} with no button; the file saves at once and a second message says the same. In the second a message says at once {{vreport.pictures.nonePackage}} and no pictures are taken.",
-          "asks": "The message that the file was saved waits behind the one about the pictures. Should that order be turned?",
+          "where": "A package made from the Quarry demo, its volumetric report",
+          "do": [
+            "Change the base of a pile, save, and do not export the report.",
+            "Make a package with {{library.menu.export}}.",
+            "Open the package, then its volumetric report, and click {{vreport.export.pdf}}.",
+            "Repeat with a package of a project whose report was never exported."
+          ],
+          "expect": [
+            "First package: the line above the preview reads {{vreport.pictures.stalePackage}}, with no button.",
+            "First package: the file saves at once, and a second message says the same.",
+            "Second package: a message reads {{vreport.pictures.nonePackage}} at once.",
+            "Second package: no pictures are taken."
+          ],
+          "asks": "The \"file saved\" message waits behind the pictures message. Swap them?",
           "needs": [
             {
               "data": "Q"
@@ -1738,15 +2088,19 @@
               "on": "2026-11-22",
               "what": "On the quarry demo: a package made after a base change showed the notice, exported and said it again; a package made before any export was refused at once with no picture taken."
             }
-          ]
+          ],
+          "was": ["206bf5ededf5"]
         },
         {
           "id": "vol-elevation-none",
-          "title": "Elevation in a project without a height map",
+          "title": "No height map: Elevation is greyed",
           "kind": "recheck",
           "where": "{{wb.panel.layers}} > {{wb.sec.show}}",
-          "do": "Open a survey project that has no height map and rest the pointer on {{show.elevation}}.",
-          "expect": "The button is greyed and its tip reads {{show.elevation.none}}.",
+          "do": [
+            "Open a survey project with no height map.",
+            "Rest the pointer on {{show.elevation}}."
+          ],
+          "expect": ["The button is greyed.", "Its tip reads {{show.elevation.none}}."],
           "needs": [],
           "after": ["vol-setup-build"],
           "covers": [
@@ -1760,7 +2114,8 @@
               "file": "apps/desktop/src/renderer/workspace/StageShow.test.tsx",
               "test": "shows the reason as the tip of the greyed Elevation on keyboard focus"
             }
-          ]
+          ],
+          "was": ["ace90004ac5a"]
         }
       ]
     },
@@ -1771,11 +2126,21 @@
       "steps": [
         {
           "id": "vol-real-figures",
-          "title": "The figures are right on your own project",
+          "title": "Your own project matches your figures",
           "kind": "data",
-          "where": "PowerShell in `apps/desktop`, with F and X",
-          "do": "Set `QUADRION_WINDOW_SIZE` to `1100x720`, `QUADRION_E2E_SCALE` to `1`, `QUADRION_E2E_SWGL` to `warp` and `QUADRION_E2E_VOLUME_REFERENCE` to the path of X. Run the spec of `apps/desktop/e2e` whose tests are titled \"@realdata the stockpile project\" with `npx playwright test e2e/<that spec> --workers=1`. It takes about 15 minutes, works on a temporary copy and never writes the real project.",
-          "expect": "The run passes: the site totals are within 1 % and each pile within 5 % of X. If not, it prints a table of pile, date, our figure, the reference and the difference in per cent. Piles found on one side only are listed, not failed.",
+          "where": "PowerShell in `apps/desktop`",
+          "do": [
+            "Have your own stockpile project and your reference figures file ready.",
+            "Set `QUADRION_WINDOW_SIZE` to `1100x720`, `QUADRION_E2E_SCALE` to `1`, `QUADRION_E2E_SWGL` to `warp`.",
+            "Set `QUADRION_E2E_VOLUME_REFERENCE` to the path of your reference figures file.",
+            "Run `npx playwright test --grep \"@realdata the stockpile project\" --workers=1`.",
+            "Wait about 15 minutes. It works on a copy; your project is not changed."
+          ],
+          "expect": [
+            "The run passes: site totals within 1 %, each pile within 5 %.",
+            "If not, it prints a table of the differences per pile and date.",
+            "Piles found on one side only are listed, not failed."
+          ],
           "asks": "Which piles or totals are outside the margin?",
           "needs": [
             {
@@ -1824,15 +2189,16 @@
               "type": "eye",
               "why": "The comparison needs his reference figures, which are not on the build PC."
             }
-          ]
+          ],
+          "was": ["6d595a42acf6"]
         },
         {
           "id": "vol-adr-0013",
-          "title": "Read ADR 0013",
+          "title": "The one volume engine decision is right",
           "kind": "eye",
           "where": "`docs/architecture/adr/0013-one-volume-engine.md`",
-          "do": "Read the decision record with its notes of 18 Nov 2026.",
-          "expect": "It describes one volume engine as you want it.",
+          "do": ["Open the decision record.", "Read it, with its notes of 18 Nov 2026."],
+          "expect": ["It describes one volume engine as you want it."],
           "asks": "Do you approve it, or what should change?",
           "needs": [],
           "after": ["vol-setup-build"],
@@ -1842,7 +2208,8 @@
               "type": "eye",
               "why": "A decision record is approved by the person who decides, not by a test."
             }
-          ]
+          ],
+          "was": ["ade0cd846951"]
         }
       ]
     }

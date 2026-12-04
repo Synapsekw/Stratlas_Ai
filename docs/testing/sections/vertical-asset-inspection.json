@@ -13,11 +13,14 @@
       "steps": [
         {
           "id": "vai-setup-build",
-          "title": "The page and the app are the same build",
+          "title": "The page and the app match",
           "kind": "eye",
           "where": "{{nav.settings}} > {{settings.page.about}}",
-          "do": "Compare the commit in the top bar of this page with the commit in the Build line of the app.",
-          "expect": "Both read the same commit, and the app version is {{app}}.",
+          "do": [
+            "Find the commit in the top bar of this page.",
+            "Find the commit in the Build line of the app."
+          ],
+          "expect": ["Both commits are the same.", "The app version is {{app}}."],
           "needs": [],
           "after": [],
           "proof": [
@@ -26,17 +29,29 @@
               "spec": "platform.spec.ts",
               "test": "about lists the version, folders and licences, and refuses an unsigned installer"
             },
-            { "type": "eye", "why": "Only the tester sees the app in front of him." }
-          ]
+            {
+              "type": "eye",
+              "why": "Only the tester sees the app in front of him."
+            }
+          ],
+          "was": ["dfe8a0e7aa19"]
         },
         {
           "id": "vai-setup-pack",
-          "title": "The processing tools are the current ones",
+          "title": "The processing tools are up to date",
           "kind": "eye",
           "where": "{{nav.settings}} > {{settings.page.tools}}",
-          "do": "Read {{tools.version}}. If it is lower than {{pack}}, click {{tools.choose}} and pick the processing tools archive of this build.",
-          "expect": "{{tools.version}} reads {{pack}}.",
-          "needs": [{ "pack": "current" }],
+          "do": [
+            "Read {{tools.version}}.",
+            "If it is lower than {{pack}}, click {{tools.choose}}.",
+            "Pick the processing tools file of this build."
+          ],
+          "expect": ["{{tools.version}} reads {{pack}}."],
+          "needs": [
+            {
+              "pack": "current"
+            }
+          ],
           "after": ["vai-setup-build"],
           "proof": [
             {
@@ -44,8 +59,12 @@
               "spec": "processing-tools.spec.ts",
               "test": "the start notice leads to Settings, where a pack file installs and processing follows"
             },
-            { "type": "eye", "why": "Only the tester sees which tools his own app has." }
-          ]
+            {
+              "type": "eye",
+              "why": "Only the tester sees which tools his own app has."
+            }
+          ],
+          "was": ["b954d5df09f5"]
         }
       ]
     }

@@ -22,11 +22,14 @@
       "steps": [
         {
           "id": "tel-setup-build",
-          "title": "The page and the app are the same build",
+          "title": "The page and the app match",
           "kind": "eye",
           "where": "{{nav.settings}} > {{settings.page.about}}",
-          "do": "Compare the commit in the top bar of this page with the commit in the Build line of the app.",
-          "expect": "Both read the same commit, and the app version is {{app}}.",
+          "do": [
+            "Find the commit in the top bar of this page.",
+            "Find the commit in the Build line of the app."
+          ],
+          "expect": ["Both commits are the same.", "The app version is {{app}}."],
           "needs": [],
           "after": [],
           "covers": [
@@ -44,15 +47,21 @@
               "type": "eye",
               "why": "Only the tester sees the app in front of him."
             }
-          ]
+          ],
+          "was": ["dfe8a0e7aa19"]
         },
         {
           "id": "tel-setup-pack",
-          "title": "The processing tools are the current ones",
+          "title": "The processing tools are up to date",
           "kind": "eye",
           "where": "{{nav.settings}} > {{settings.page.tools}}",
-          "do": "Read {{tools.version}}. If it is lower than {{pack}}, click {{tools.choose}} and pick the processing tools archive of this build. The development app runs the tools of the checkout; if it shows an older number, run `uv sync --frozen` in `python/` and start it again.",
-          "expect": "{{tools.version}} reads {{pack}}. Antenna detection, Flag antenna and Coverage of this list need it.",
+          "do": [
+            "Read {{tools.version}}.",
+            "If it is lower than {{pack}}, click {{tools.choose}}.",
+            "Pick the processing tools file of this build.",
+            "Running from source and still older? Run `uv sync --frozen` in `python/`, then restart."
+          ],
+          "expect": ["{{tools.version}} reads {{pack}}."],
           "needs": [
             {
               "pack": "current"
@@ -76,15 +85,24 @@
               "type": "eye",
               "why": "Only the tester sees which tools his own app has."
             }
-          ]
+          ],
+          "was": ["61145f6daf66"]
         },
         {
           "id": "tel-setup-demo",
-          "title": "The Demo tower is on the Projects screen",
+          "title": "The Demo tower is on Projects",
           "kind": "eye",
           "where": "{{nav.projects}}",
-          "do": "Look for the card **Demo tower**. If it is missing, build it with `pnpm demo:build` (or alone with `pnpm demo:tower`) and start the app with `QUADRION_DEMO` set to the built demo folder.",
-          "expect": "The card is there and the project opens: a 40 m lattice tower as a point cloud with 10 photos and one survey date, and no antennas yet.",
+          "do": [
+            "Look for the card **Demo tower** and open it.",
+            "If it is missing, run `pnpm demo:tower`.",
+            "Then start the app with `QUADRION_DEMO` set to the demo folder."
+          ],
+          "expect": [
+            "The card is there and the project opens.",
+            "A 40 m lattice tower point cloud, with 10 photos and one survey date.",
+            "No antennas yet."
+          ],
           "names": ["Demo tower"],
           "needs": [
             {
@@ -116,7 +134,8 @@
               "type": "eye",
               "why": "Which projects his Projects screen lists depends on how his app was started."
             }
-          ]
+          ],
+          "was": ["308a7015d2c2"]
         }
       ]
     },
@@ -127,11 +146,19 @@
       "steps": [
         {
           "id": "tel-new-project",
-          "title": "Make a tower project",
+          "title": "A new tower project has the telecom tools",
           "kind": "recheck",
           "where": "{{nav.projects}}",
-          "do": "Click **New project** and choose **Telecom towers**. Create the project and open it.",
-          "expect": "The card shows the tower icon. {{wb.panel.tools}} > {{wb.sec.measure}} has the {{measureCat.family.telecom}} family. {{wb.panel.project}} > {{project.caption}} lists {{project.group.antennas}}, {{project.group.sectors}} and {{project.group.coverage}}, then {{project.group.measurements}} and {{project.group.issues}}.",
+          "do": [
+            "Click **New project**.",
+            "Choose **Telecom towers**.",
+            "Create the project and open it."
+          ],
+          "expect": [
+            "The card shows the tower icon.",
+            "{{wb.panel.tools}} > {{wb.sec.measure}} has the {{measureCat.family.telecom}} family.",
+            "{{wb.panel.project}} > {{project.caption}} lists {{project.group.antennas}}, {{project.group.sectors}} and {{project.group.coverage}}, then {{project.group.measurements}} and {{project.group.issues}}."
+          ],
           "names": ["New project", "Telecom towers"],
           "needs": [],
           "after": ["tel-setup-build"],
@@ -162,15 +189,21 @@
               "spec": "project-list-groups.spec.ts",
               "test": "a telecom project lists Antennas, Sectors, Coverage plan, Measurements, Issues in that order"
             }
-          ]
+          ],
+          "was": ["fda781c11dd0"]
         },
         {
           "id": "tel-detect-empty",
-          "title": "Detect from the empty list",
+          "title": "Detect finds 8 units on the demo",
           "kind": "recheck",
           "where": "**Demo tower**, {{wb.panel.project}} > {{project.caption}} > {{project.group.antennas}}",
-          "do": "The list reads {{telecom.antennas.empty.none.title}} with a {{telecom.antennas.detect}} button. Click it.",
-          "expect": "The job runs as {{jobs.telecom.antennas}} with a spinner in the top bar of the view, and the list fills with 8 units. The same button is still under {{wb.panel.tools}} > {{wb.sec.measure}} > {{measureCat.family.telecom}}. The job takes about 3 seconds here, so the figure stays at 0 % until the list fills.",
+          "do": ["Click {{telecom.antennas.detect}} in the empty list."],
+          "expect": [
+            "Before: the list reads {{telecom.antennas.empty.none.title}}, with a {{telecom.antennas.detect}} button.",
+            "The job runs as {{jobs.telecom.antennas}}, with a spinner in the top bar of the view.",
+            "In about 3 seconds the list fills with 8 units.",
+            "The button is still under {{wb.panel.tools}} > {{wb.sec.measure}} > {{measureCat.family.telecom}}."
+          ],
           "names": ["Demo tower"],
           "needs": [
             {
@@ -209,7 +242,8 @@
               "on": "2026-11-22",
               "what": "The real job in the app on the Demo tower: the list filled with 8 units."
             }
-          ]
+          ],
+          "was": ["448a7cfb9d39"]
         }
       ]
     },
@@ -220,12 +254,20 @@
       "steps": [
         {
           "id": "tel-read-unit",
-          "title": "Read a unit",
+          "title": "A unit shows its details",
           "kind": "recheck",
           "where": "The 3D view and {{wb.panel.project}} > {{project.caption}} > {{project.group.antennas}}",
-          "do": "Click a box in 3D.",
-          "expect": "Its row opens with its details: {{telecom.antennas.value.azimuth}} (true north), {{telecom.antennas.value.downtilt}}, {{telecom.antennas.value.plumb}}, {{telecom.antennas.card.altitude}}, {{telecom.antennas.card.points}} and {{telecom.antennas.card.size}}. {{telecom.antennas.card.altitude}} and the name label in 3D (for example \"A3 · alt 423.5 m\") show the same altitude with one decimal. The row itself shows {{project.antennas.col.az}}, {{project.antennas.col.tilt}} and {{project.antennas.col.status}}, no altitude. With photos shown, a photo frame that stands nearer than the box takes the click and opens the photo.",
-          "asks": "Should a box win over a photo frame whatever the depth?",
+          "do": [
+            "Click a box in 3D.",
+            "With photos shown, click a box behind a nearer photo frame."
+          ],
+          "expect": [
+            "Its row opens: {{telecom.antennas.value.azimuth}} (true north), {{telecom.antennas.value.downtilt}}, {{telecom.antennas.value.plumb}}, {{telecom.antennas.card.altitude}}, {{telecom.antennas.card.points}}, {{telecom.antennas.card.size}}.",
+            "{{telecom.antennas.card.altitude}} and the 3D name label (like \"A3 · alt 423.5 m\") match, to one decimal.",
+            "The row shows {{project.antennas.col.az}}, {{project.antennas.col.tilt}} and {{project.antennas.col.status}}, no altitude.",
+            "The nearer photo frame takes the click and opens the photo."
+          ],
+          "asks": "Should a box win over a photo frame, whatever the depth?",
           "needs": [
             {
               "demo": "Demo tower"
@@ -264,7 +306,8 @@
               "spec": "telecom-finalize.spec.ts",
               "test": "with Photos shown, one click on a box is acted on once: the nearest hit along the ray takes it, never a second unit"
             }
-          ]
+          ],
+          "was": ["5163b78998ac"]
         }
       ]
     },
@@ -275,12 +318,22 @@
       "steps": [
         {
           "id": "tel-labels-hide",
-          "title": "Labels, and hiding a unit",
+          "title": "Labels switch, and units hide",
           "kind": "eye",
-          "where": "The 3D view, with the {{telecom.antennas.labels.title}} control",
-          "do": "Switch {{telecom.antennas.labels.title}} to {{telecom.antennas.labels.off}}, {{telecom.antennas.labels.selected}} and {{telecom.antennas.labels.all}}, and select the dish. Right-click a unit and choose {{actions.antenna.hide}}, then {{actions.antenna.show}}, then {{actions.antenna.soloKind}}.",
-          "expect": "The dish shows one label, {{telecom.antennas.value.diameter}} 0.59 m (as measured; its true diameter is 0.60 m), and no width, height or depth. The menu is the same on a row and in 3D.",
-          "asks": "Should neighbouring label pins avoid each other, and should hiding one unit on right-click stay?",
+          "where": "The 3D view, the {{telecom.antennas.labels.title}} control",
+          "do": [
+            "Switch {{telecom.antennas.labels.title}} to {{telecom.antennas.labels.off}}, {{telecom.antennas.labels.selected}}, {{telecom.antennas.labels.all}}.",
+            "Select the dish.",
+            "Right-click a unit and choose {{actions.antenna.hide}}.",
+            "Then choose {{actions.antenna.show}}, then {{actions.antenna.soloKind}}.",
+            "Right-click a row in the list too."
+          ],
+          "expect": [
+            "The dish shows one label: {{telecom.antennas.value.diameter}} 0.59 m.",
+            "No width, height or depth on the dish.",
+            "The right-click menu is the same on a row and in 3D."
+          ],
+          "asks": "Should nearby label pins avoid each other? Should hiding on right-click stay?",
           "needs": [
             {
               "demo": "Demo tower"
@@ -326,7 +379,8 @@
               "type": "eye",
               "why": "Whether pins should avoid each other and whether hiding a single unit on right-click should stay are his calls (ruling of 24 Oct 2026)."
             }
-          ]
+          ],
+          "was": ["f1adc1d44422"]
         }
       ]
     },
@@ -337,11 +391,21 @@
       "steps": [
         {
           "id": "tel-review-rule",
-          "title": "Accept and Reject, one rule on every route",
+          "title": "Accept and Reject work the same everywhere",
           "kind": "eye",
           "where": "{{wb.panel.project}} > {{project.caption}} > {{project.group.antennas}}",
-          "do": "Select a unit that reads {{telecom.antennas.status.draft}} and press `A`, then `A` again. Do the same with {{telecom.antennas.accept}} in the details, with the bulk bar (tick two rows) and with the right-click menu. Then the same with `R` and {{telecom.antennas.reject}}. Open {{nav.settings}} > {{settings.page.keyboard}}.",
-          "expect": "The first press accepts (or rejects), the second returns the unit to {{telecom.antennas.status.draft}}, from every route. {{telecom.antennas.accept}} and {{telecom.antennas.reject}} stay live while a job runs. The keys are listed under {{keys.scope.antenna}}.",
+          "do": [
+            "Select a {{telecom.antennas.status.draft}} unit; press `A`, then `A` again.",
+            "Repeat with {{telecom.antennas.accept}} in the details.",
+            "Repeat with the bulk bar (tick two rows) and the right-click menu.",
+            "Do it all again with `R` and {{telecom.antennas.reject}}.",
+            "Open {{nav.settings}} > {{settings.page.keyboard}}."
+          ],
+          "expect": [
+            "The first press accepts (or rejects); the second returns it to {{telecom.antennas.status.draft}}, on every route.",
+            "{{telecom.antennas.accept}} and {{telecom.antennas.reject}} stay live while a job runs.",
+            "The keys are listed under {{keys.scope.antenna}}."
+          ],
           "asks": "Should the A and R keys stay?",
           "needs": [
             {
@@ -390,15 +454,24 @@
               "type": "eye",
               "why": "Whether the keys feel right in use is his call. The Keyboard page itself was not opened in the drive."
             }
-          ]
+          ],
+          "was": ["145d30ca9494"]
         },
         {
           "id": "tel-correct-value",
-          "title": "Correct a value",
+          "title": "A typed value can be reset",
           "kind": "recheck",
           "where": "{{wb.panel.project}} > {{project.caption}} > {{project.group.antennas}}",
-          "do": "Type an azimuth in a row. Open the details and click {{telecom.antennas.typed.reset}} under {{telecom.antennas.typed.title}}.",
-          "expect": "{{telecom.antennas.value.azimuth}} in the details shows the typed value and its tip says {{telecom.antennas.basis.user}}. The row shows the typed value with no mark of its own. {{telecom.antennas.typed.reset}} brings the measured value back.",
+          "do": [
+            "Type an azimuth in a row.",
+            "Open the details.",
+            "Under {{telecom.antennas.typed.title}}, click {{telecom.antennas.typed.reset}}."
+          ],
+          "expect": [
+            "The details show your {{telecom.antennas.value.azimuth}}; its tip says {{telecom.antennas.basis.user}}.",
+            "The row shows your value, with no mark of its own.",
+            "{{telecom.antennas.typed.reset}} brings the measured value back."
+          ],
           "needs": [
             {
               "demo": "Demo tower"
@@ -435,16 +508,26 @@
               "on": "2026-11-22",
               "what": "Reset to measured in the app on the Demo tower: 245 typed on one unit, the tip read Entered by you, the reset brought back the measured 239.2."
             }
-          ]
+          ],
+          "was": ["266b7843e9da"]
         },
         {
           "id": "tel-drag-face",
-          "title": "Drag a face of a box",
+          "title": "Dragging a box face resizes it",
           "kind": "eye",
           "where": "The 3D view",
-          "do": "Select a panel, drag its top arrow and release. Drag again and press `Esc` while dragging.",
-          "expect": "The chip by the cursor shows the size. `Esc` puts the box back. On release the unit is measured again and counts as a flagged one. A size dragged more than 2 cm past what the points measure is kept as {{telecom.antennas.basis.user}}. A resize has no Undo: use {{telecom.antennas.typed.reset}} or drag back.",
-          "asks": "Should the 2 cm rule or the missing Undo for a resize change?",
+          "do": [
+            "Select a panel.",
+            "Drag its top arrow and release.",
+            "Drag again and press `Esc` while dragging."
+          ],
+          "expect": [
+            "A chip by the cursor shows the size.",
+            "`Esc` puts the box back.",
+            "On release the unit is measured again and counts as flagged.",
+            "A size dragged over 2 cm past the points is kept as {{telecom.antennas.basis.user}}."
+          ],
+          "asks": "Should the 2 cm rule change, or a resize get Undo?",
           "needs": [
             {
               "demo": "Demo tower"
@@ -479,15 +562,24 @@
               "type": "eye",
               "why": "The 2 cm rule and no Undo for a resize are his rulings of 27 Oct 2026 to confirm."
             }
-          ]
+          ],
+          "was": ["a4fe6e1af247"]
         },
         {
           "id": "tel-flag-missed",
-          "title": "Flag a unit the detection missed",
+          "title": "A missed unit can be flagged",
           "kind": "recheck",
           "where": "{{wb.panel.project}} > {{project.caption}} > {{project.group.antennas}}, the header",
-          "do": "Detection misses the small radio near the inner ring on the south side. Click {{telecom.antennas.flag.button}}, outline the whole radio from in front, then {{telecom.antennas.flag.measure}}.",
-          "expect": "A measured unit of about 0.30 x 0.40 x 0.15 m, not {{telecom.antennas.notMeasured}}. An outline round only a thin strip of a unit can still read {{telecom.antennas.notMeasured}} (a known limit).",
+          "do": [
+            "Find the small radio near the inner ring, south side.",
+            "Click {{telecom.antennas.flag.button}}.",
+            "Outline the whole radio, from in front.",
+            "Click {{telecom.antennas.flag.measure}}."
+          ],
+          "expect": [
+            "A measured unit of about 0.30 x 0.40 x 0.15 m.",
+            "It does not read {{telecom.antennas.notMeasured}}."
+          ],
           "needs": [
             {
               "demo": "Demo tower"
@@ -532,15 +624,27 @@
               "spec": "telecom-antenna-flag.spec.ts",
               "test": "flags an antenna on the cloud, types its values and keeps them through a re-run"
             }
-          ]
+          ],
+          "was": ["5f803bab7b7a"]
         },
         {
           "id": "tel-redraw-kind",
-          "title": "Redraw an outline and change the kind",
+          "title": "Redraw works; a changed kind is kept",
           "kind": "eye",
           "where": "The 3D view and the details of a unit",
-          "do": "Fold the {{project.group.antennas}} group, right-click a box in 3D and choose {{actions.antenna.redraw}}, then {{telecom.antennas.flag.cancel}}. Pick another {{telecom.antennas.card.kind}} in the details, close the project and open it again.",
-          "expect": "The group opens and shows the tool, {{telecom.antennas.flag.cancel}} ends it, and the {{wb.panel.project}} tab stays in front after the tool stops. The new kind is marked {{telecom.antennas.kindBasis.user}} and is still there after the reopen.",
+          "do": [
+            "Fold the {{project.group.antennas}} group.",
+            "Right-click a box in 3D and choose {{actions.antenna.redraw}}.",
+            "Click {{telecom.antennas.flag.cancel}}.",
+            "Pick another {{telecom.antennas.card.kind}} in the details.",
+            "Close the project and open it again."
+          ],
+          "expect": [
+            "The group opens and shows the tool; {{telecom.antennas.flag.cancel}} ends it.",
+            "The {{wb.panel.project}} tab stays in front after the tool stops.",
+            "The new kind is marked {{telecom.antennas.kindBasis.user}}.",
+            "After the reopen the new kind is still there."
+          ],
           "asks": "Should the Project tab stay in front after a tool stops?",
           "needs": [
             {
@@ -579,7 +683,8 @@
               "type": "eye",
               "why": "The Project tab staying in front is his ruling of 24 Oct 2026 to confirm."
             }
-          ]
+          ],
+          "was": ["4125ba441228"]
         }
       ]
     },
@@ -590,11 +695,18 @@
       "steps": [
         {
           "id": "tel-coverage-open",
-          "title": "Open Coverage from an antenna",
+          "title": "Coverage opens from an antenna",
           "kind": "recheck",
           "where": "{{wb.panel.project}} > {{project.caption}} > {{project.group.antennas}}",
-          "do": "Accept the panels. Right-click an accepted antenna and choose {{actions.antenna.openCoverage}}. Later, while a run is going, choose {{actions.rf.coverage}} in the project menu.",
-          "expect": "The {{wb.tab.rf}} tab opens on that unit. {{actions.rf.coverage}} opens the tab during a run too.",
+          "do": [
+            "Accept the panels.",
+            "Right-click an accepted antenna and choose {{actions.antenna.openCoverage}}.",
+            "Later, during a run, choose {{actions.rf.coverage}} in the project menu."
+          ],
+          "expect": [
+            "The {{wb.tab.rf}} tab opens on that unit.",
+            "{{actions.rf.coverage}} opens the tab during a run too."
+          ],
           "needs": [
             {
               "demo": "Demo tower"
@@ -635,15 +747,25 @@
               "file": "apps/desktop/src/renderer/shell/actions/rfActions.test.ts",
               "test": "is not greyed during a coverage run: it only opens the tab"
             }
-          ]
+          ],
+          "was": ["f29b743205ee"]
         },
         {
           "id": "tel-coverage-plan",
-          "title": "Plan the sectors",
+          "title": "Sectors are planned and saved",
           "kind": "recheck",
           "where": "{{wb.tab.rf}}",
-          "do": "Click {{rf.steps.ai.autoplan}} with {{rf.autoplan.source.rules}}, review the plan and click {{rf.autoplan.apply}}. Look at {{wb.panel.project}} > {{project.caption}} > {{project.group.sectors}}, then click {{rf.save}}.",
-          "expect": "Sectors with an {{rf.sector.azimuth}} each. {{project.group.sectors}} says {{project.sectors.unsaved}} until {{rf.save}}, then lists the sectors with their azimuth.",
+          "do": [
+            "Click {{rf.steps.ai.autoplan}} with {{rf.autoplan.source.rules}}.",
+            "Review the plan and click {{rf.autoplan.apply}}.",
+            "Look at {{wb.panel.project}} > {{project.caption}} > {{project.group.sectors}}.",
+            "Click {{rf.save}}."
+          ],
+          "expect": [
+            "Each sector has an {{rf.sector.azimuth}}.",
+            "{{project.group.sectors}} says {{project.sectors.unsaved}} until you save.",
+            "After {{rf.save}} it lists the sectors with their azimuth."
+          ],
           "needs": [
             {
               "demo": "Demo tower"
@@ -695,15 +817,25 @@
               "on": "2026-11-22",
               "what": "Rules only, review, Apply only in the app on the Demo tower: the unsaved line until Save, then each sector with its azimuth."
             }
-          ]
+          ],
+          "was": ["21c93d54d684"]
         },
         {
           "id": "tel-sector-rename",
-          "title": "Rename a sector from both places",
+          "title": "A sector rename shows in both places",
           "kind": "recheck",
           "where": "{{wb.panel.project}} > {{project.caption}} > {{project.group.sectors}}, and step 2 of {{wb.tab.rf}}",
-          "do": "Change a power in Coverage and do not save. Rename a sector with {{project.sectors.rename}} in the list, and another in the name field of an open sector row in Coverage. Then click {{rf.revert}}.",
-          "expect": "One name in both places. A rename is saved at once, and the other unsaved changes stay unsaved: {{rf.revert}} drops them and keeps the new names.",
+          "do": [
+            "Change a power in Coverage; do not save.",
+            "Rename a sector with {{project.sectors.rename}} in the list.",
+            "Rename another in the name field of an open sector row in Coverage.",
+            "Click {{rf.revert}}."
+          ],
+          "expect": [
+            "Each name is the same in both places.",
+            "A rename saves at once.",
+            "{{rf.revert}} drops the power change and keeps the new names."
+          ],
           "needs": [
             {
               "demo": "Demo tower"
@@ -734,15 +866,20 @@
               "on": "2026-11-22",
               "what": "Both renames in the app on the Demo tower with a power change unsaved; Undo changes kept the names."
             }
-          ]
+          ],
+          "was": ["99687fcab4de"]
         },
         {
           "id": "tel-coverage-run",
-          "title": "Run coverage",
+          "title": "A coverage run shows on the Map",
           "kind": "recheck",
           "where": "Step 3 of {{wb.tab.rf}}",
-          "do": "Click {{rf.results.run}}, the one button of the step.",
-          "expect": "The layer shows on the Map with its legend in the bottom right corner. The results say {{rf.results.unverified}}. {{wb.panel.project}} > {{project.caption}} > {{project.group.coverage}} counts 1.",
+          "do": ["Click {{rf.results.run}}."],
+          "expect": [
+            "The layer shows on the Map, with its legend bottom right.",
+            "The results say {{rf.results.unverified}}.",
+            "{{wb.panel.project}} > {{project.caption}} > {{project.group.coverage}} counts 1."
+          ],
           "needs": [
             {
               "demo": "Demo tower"
@@ -812,15 +949,19 @@
               "file": "apps/desktop/src/renderer/workspace/overlaySlots.test.ts",
               "test": "gives each overlay the first free corner it wants, in the order given"
             }
-          ]
+          ],
+          "was": ["86f4e7351637"]
         },
         {
           "id": "tel-plan-changed",
-          "title": "The plan changed since the run",
+          "title": "A changed plan is flagged after a run",
           "kind": "recheck",
           "where": "{{wb.tab.rf}}",
-          "do": "Change a power, click {{rf.save}}, close the project and open it again.",
-          "expect": "Step 3 says {{rf.results.planChanged}} and the chip in the view says {{rf.chip.planChanged}}.",
+          "do": ["Change a power and click {{rf.save}}.", "Close the project and open it again."],
+          "expect": [
+            "Step 3 says {{rf.results.planChanged}}.",
+            "The chip in the view says {{rf.chip.planChanged}}."
+          ],
           "needs": [
             {
               "demo": "Demo tower"
@@ -845,7 +986,8 @@
               "spec": "telecom-finalize.spec.ts",
               "test": "coverage: one run button, the plan group counts the run, the plan changed after a save and a reopen"
             }
-          ]
+          ],
+          "was": ["7c3397ae8b14"]
         }
       ]
     },
@@ -856,11 +998,22 @@
       "steps": [
         {
           "id": "tel-delete-undo",
-          "title": "Delete a unit and undo it",
+          "title": "A deleted unit comes back with undo",
           "kind": "recheck",
           "where": "{{wb.panel.project}} > {{project.caption}} > {{project.group.antennas}}",
-          "do": "Delete a unit that is in a saved sector with {{actions.antenna.delete}}. Then click {{telecom.antennas.undo.undo}} in the notice at the bottom left of the 3D view. Run {{telecom.antennas.detect}} again. Then delete a unit without undoing and detect once more.",
-          "expect": "The dialog asks first and names the sector. After the undo the unit is back in the list with its photo crop, its place in its sector and its RF settings in Coverage, and a new detection adds no second copy. A delete that is not undone stays gone after a new detection. Deleting the last antenna of a sector takes the sector out of {{project.group.sectors}} at once, and the undo brings it back.",
+          "do": [
+            "Delete a unit of a saved sector with {{actions.antenna.delete}}.",
+            "Click {{telecom.antennas.undo.undo}} in the notice, bottom left of the 3D view.",
+            "Run {{telecom.antennas.detect}} again.",
+            "Delete a unit without undoing, and detect again.",
+            "Delete the last antenna of a sector, then undo."
+          ],
+          "expect": [
+            "A dialog asks first and names the sector.",
+            "After the undo: the unit, its photo crop, sector place and RF settings are back; detection adds no copy.",
+            "A delete without undo stays gone after detection.",
+            "The last antenna gone: its sector leaves {{project.group.sectors}} at once; undo brings it back."
+          ],
           "needs": [
             {
               "demo": "Demo tower"
@@ -906,7 +1059,8 @@
               "on": "2026-11-22",
               "what": "Delete, Undo, a new detection and a reload in the app on the Demo tower: the dialog named the sector, the unit came back whole, no second copy."
             }
-          ]
+          ],
+          "was": ["4cc8a088d70c"]
         }
       ]
     },
@@ -917,11 +1071,20 @@
       "steps": [
         {
           "id": "tel-hand-tools",
-          "title": "Azimuth, tilt and clearance by hand",
+          "title": "Hand tools measure azimuth, tilt and clearance",
           "kind": "recheck",
           "where": "{{wb.panel.tools}} > {{wb.sec.measure}} > {{measureCat.family.telecom}}",
-          "do": "Use {{telecom.tools.name.azimuth}} (three points on a face edge, {{telecom.tools.flip}} if needed), {{telecom.tools.name.tilt}} (bottom and top of one edge) and {{telecom.tools.name.clearance}} (two endpoints). Then {{telecom.tools.save}}.",
-          "expect": "Each saved row carries the name of its tool under {{wb.panel.project}} > {{project.caption}} > {{project.group.measurements}}. {{telecom.tools.name.tilt}} is an unsigned lean from vertical, unlike the signed {{telecom.antennas.value.downtilt}} of the list.",
+          "do": [
+            "{{telecom.tools.name.azimuth}}: click three points on a face edge ({{telecom.tools.flip}} if needed).",
+            "{{telecom.tools.name.tilt}}: click the bottom and top of one edge.",
+            "{{telecom.tools.name.clearance}}: click two endpoints.",
+            "Click {{telecom.tools.save}}."
+          ],
+          "expect": [
+            "Each saved row names its tool under {{wb.panel.project}} > {{project.caption}} > {{project.group.measurements}}.",
+            "{{telecom.tools.name.tilt}} is an unsigned lean from vertical.",
+            "The {{telecom.antennas.value.downtilt}} of the list is signed."
+          ],
           "needs": [
             {
               "demo": "Demo tower"
@@ -952,7 +1115,8 @@
               "spec": "telecom-measurements.spec.ts",
               "test": "supports undo and cancel and prevents map-only drawing"
             }
-          ]
+          ],
+          "was": ["832695b9df53"]
         }
       ]
     },
@@ -963,11 +1127,18 @@
       "steps": [
         {
           "id": "tel-export-csv",
-          "title": "Export the antennas",
+          "title": "The antenna CSV holds the right units",
           "kind": "recheck",
           "where": "{{wb.panel.tools}} > {{wb.sec.measure}} > {{measureCat.family.siteData}}",
-          "do": "Click {{telecom.antennas.csv.tool}}, then {{telecom.antennas.csv}}. Do it again with {{telecom.antennas.csv.drafts}} ticked.",
-          "expect": "One row per accepted unit with the values of its details. Drafts too with {{telecom.antennas.csv.drafts}}. A rejected unit is never in the file.",
+          "do": [
+            "Click {{telecom.antennas.csv.tool}}, then {{telecom.antennas.csv}}.",
+            "Do it again with {{telecom.antennas.csv.drafts}} ticked."
+          ],
+          "expect": [
+            "One row per accepted unit, with the values of its details.",
+            "With {{telecom.antennas.csv.drafts}}, drafts too.",
+            "A rejected unit is never in the file."
+          ],
           "needs": [
             {
               "demo": "Demo tower"
@@ -999,15 +1170,20 @@
               "on": "2026-11-22",
               "what": "The file from the app on the Demo tower: 7 rows for 7 accepted units, 8 with Include drafts, the rejected unit in neither."
             }
-          ]
+          ],
+          "was": ["47355cba75af"]
         },
         {
           "id": "tel-figures-demo",
-          "title": "The figures are right on the Demo tower",
+          "title": "The Demo tower figures are right",
           "kind": "recheck",
           "where": "The exported CSV",
-          "do": "Compare the rows of the CSV with the true values in `tools/demo/tower-truth.json`.",
-          "expect": "Every found unit is within 3 degrees in azimuth, 1 degree in downtilt and 0.2 m in centre altitude. The tower is generated, with little noise, so this proves the job and its conventions, not accuracy on a real tower.",
+          "do": ["Compare the CSV rows with the true values in `tools/demo/tower-truth.json`."],
+          "expect": [
+            "Every found unit: azimuth within 3 degrees.",
+            "Downtilt within 1 degree.",
+            "Centre altitude within 0.2 m."
+          ],
           "needs": [
             {
               "demo": "Demo tower"
@@ -1031,15 +1207,23 @@
               "on": "2026-11-22",
               "what": "A pipeline run and the CSV exported in the app after Detect antennas, both compared with tower-truth.json: 8 of 9 units found, no false find, the worst 0.3 degrees in azimuth and 3 mm in altitude; the missed radio measured within 6 mm when outlined."
             }
-          ]
+          ],
+          "was": ["e3da56f53b51"]
         },
         {
           "id": "tel-coverage-export",
-          "title": "Export the coverage grid",
+          "title": "The coverage grid exports as GeoTIFF",
           "kind": "recheck",
           "where": "Step 3 of {{wb.tab.rf}}",
-          "do": "Before any run, look at {{rf.results.export}}. With a finished run chosen, click {{rf.results.export}} > {{rf.results.exportTiff}} and save the file.",
-          "expect": "{{rf.results.export}} is greyed with {{rf.results.exportNeedsRun}} until a finished run is chosen. Then a GeoTIFF file is written.",
+          "do": [
+            "Before any run, look at {{rf.results.export}}.",
+            "Choose a finished run.",
+            "Click {{rf.results.export}} > {{rf.results.exportTiff}} and save the file."
+          ],
+          "expect": [
+            "Until a finished run is chosen, {{rf.results.export}} is greyed with {{rf.results.exportNeedsRun}}.",
+            "Then a GeoTIFF file is written."
+          ],
           "needs": [
             {
               "demo": "Demo tower"
@@ -1073,7 +1257,8 @@
               "on": "2026-11-22",
               "what": "A finished run exported in the app on the Demo tower: a 41 kB file with a TIFF header."
             }
-          ]
+          ],
+          "was": ["79ab58f3ffb7"]
         }
       ]
     },
@@ -1084,11 +1269,19 @@
       "steps": [
         {
           "id": "tel-delete-refused",
-          "title": "A failed delete says why, where you asked",
+          "title": "A failed delete says why",
           "kind": "recheck",
           "where": "Windows Explorer, then {{wb.panel.project}} > {{project.caption}} > {{project.group.antennas}}",
-          "do": "In Explorer open **Properties** of `telecom/antennas.json` in the project folder and tick **Read-only**. Delete a unit in the app. Clear **Read-only** afterwards.",
-          "expect": "The reason shows in the {{project.group.antennas}} group and the unit stays.",
+          "do": [
+            "In Explorer, open **Properties** of `telecom/antennas.json` in the project folder.",
+            "Tick **Read-only**.",
+            "Delete a unit in the app.",
+            "Clear **Read-only** afterwards."
+          ],
+          "expect": [
+            "The reason shows in the {{project.group.antennas}} group.",
+            "The unit stays."
+          ],
           "names": ["Properties", "Read-only"],
           "needs": [
             {
@@ -1110,15 +1303,26 @@
               "spec": "telecom-finalize.spec.ts",
               "test": "a failed delete says why in the Antennas group, where it was asked"
             }
-          ]
+          ],
+          "was": ["c1046e46b1d3"]
         },
         {
           "id": "tel-cell-export",
-          "title": "A cell export with a column and a row the app cannot use",
+          "title": "A cell export names what it cannot use",
           "kind": "recheck",
           "where": "{{wb.tab.rf}}",
-          "do": "Make a CSV with the header row `antenna,sector,band,notes`, one row per antenna name and one row for a name that does not exist. Pick it with {{rf.steps.ai.useExport}}. Then pick the same file under {{rf.steps.advanced.title}} > {{rf.csv.open}}.",
-          "expect": "A line under each button says what it does. The review names `notes` as a cell export column that is not used and shows the unknown row as a line that matches no antenna, with its text. The CSV import lists `notes` as a column that is not used.",
+          "do": [
+            "Make a CSV with the header `antenna,sector,band,notes`.",
+            "Add one row per antenna name, and one with a name that does not exist.",
+            "Pick it with {{rf.steps.ai.useExport}}.",
+            "Pick it again under {{rf.steps.advanced.title}} > {{rf.csv.open}}."
+          ],
+          "expect": [
+            "A line under each button says what it does.",
+            "The review names `notes` as a column that is not used.",
+            "It shows the unknown row as matching no antenna, with its text.",
+            "The CSV import lists `notes` as not used too."
+          ],
           "needs": [
             {
               "demo": "Demo tower"
@@ -1159,15 +1363,19 @@
               "on": "2026-11-22",
               "what": "Both routes in the app on the Demo tower with such a file: the review named the unused column and the line that matched no antenna; the CSV import named the unused column."
             }
-          ]
+          ],
+          "was": ["844554372e1a"]
         },
         {
           "id": "tel-survey-project-antennas",
-          "title": "Antennas in a survey project that holds them",
+          "title": "A survey project lists its antennas",
           "kind": "recheck",
           "where": "{{wb.panel.project}} > {{project.caption}}",
-          "do": "Open a survey or construction project that holds detected antennas.",
-          "expect": "The list shows {{project.group.measurements}}, {{project.group.issues}}, then {{project.group.antennas}}, and the {{measureCat.family.telecom}} tools are folded below {{measureCat.family.polygon}}.",
+          "do": ["Open a survey or construction project with detected antennas."],
+          "expect": [
+            "The list shows {{project.group.measurements}}, {{project.group.issues}}, then {{project.group.antennas}}.",
+            "The {{measureCat.family.telecom}} tools are folded below {{measureCat.family.polygon}}."
+          ],
           "needs": [],
           "after": ["tel-setup-build"],
           "covers": [
@@ -1186,15 +1394,23 @@
               "spec": "project-list-groups.spec.ts",
               "test": "a survey project that holds antennas lists Measurements, Issues, then Antennas, with the Telecom tools folded below Polygon"
             }
-          ]
+          ],
+          "was": ["5f098b660006"]
         },
         {
           "id": "tel-looks",
-          "title": "How it looks",
+          "title": "Nothing is cut off or overlapping",
           "kind": "eye",
           "where": "The app at 1100 x 720",
-          "do": "Look at the tower icon on the **Telecom towers** card, the antenna list, the width label and the drag chip of the box handles on a narrow panel, and the Coverage legend against the dates in the corners of the view.",
-          "expect": "Nothing is cut off or lies on another control. The legend sits in the bottom right corner, clear of the dates chip. In Split view it stands in the bottom right corner whatever pane is there, so it can lie over a photo pane (a known limit). The angle label can cover the height label.",
+          "do": [
+            "Look at the tower icon on the **Telecom towers** card.",
+            "On a narrow panel, look at the antenna list, the width label and the box drag chip.",
+            "Look at the Coverage legend beside the dates in the view corners."
+          ],
+          "expect": [
+            "Nothing is cut off or lies on another control.",
+            "The legend sits bottom right, clear of the dates chip."
+          ],
           "asks": "What looks wrong, if anything?",
           "names": ["Telecom towers"],
           "needs": [
@@ -1229,7 +1445,8 @@
               "type": "eye",
               "why": "Only a person can judge how these look."
             }
-          ]
+          ],
+          "was": ["41d152c41a8d"]
         }
       ]
     },
@@ -1240,11 +1457,19 @@
       "steps": [
         {
           "id": "tel-label-ai",
-          "title": "Label with AI on antenna crops",
+          "title": "AI labels antenna kinds only after you agree",
           "kind": "data",
           "where": "{{wb.panel.project}} > {{project.caption}} > {{project.group.antennas}}, {{telecom.antennas.options}}",
-          "do": "With P set up, tick {{telecom.antennas.aiLabel}} and click {{telecom.antennas.detect}}.",
-          "expect": "{{telecom.antennas.ai.title}} shows the number of crops and the provider, and nothing is sent before {{telecom.antennas.ai.send}}. Only the kind changes, marked {{telecom.antennas.kindBasis.ai}}.",
+          "do": [
+            "Set up your AI provider with a vision model first.",
+            "Tick {{telecom.antennas.aiLabel}}.",
+            "Click {{telecom.antennas.detect}}."
+          ],
+          "expect": [
+            "{{telecom.antennas.ai.title}} shows the number of crops and the provider.",
+            "Nothing is sent before {{telecom.antennas.ai.send}}.",
+            "Only the kind changes, marked {{telecom.antennas.kindBasis.ai}}."
+          ],
           "needs": [
             {
               "data": "P"
@@ -1276,15 +1501,16 @@
               "type": "eye",
               "why": "Not driven before the hand-over: the build PC has no AI provider with a vision model. It needs his own provider and the photo consent of the project."
             }
-          ]
+          ],
+          "was": ["c756a3777a47"]
         },
         {
           "id": "tel-coverage-gis",
           "title": "The coverage GeoTIFF opens in a GIS",
           "kind": "data",
-          "where": "G, outside the app",
-          "do": "Open the GeoTIFF of the coverage export in G.",
-          "expect": "The grid opens at the place of the tower, with the signal values of the run.",
+          "where": "Your GIS program, outside the app",
+          "do": ["Open the coverage GeoTIFF in your GIS program."],
+          "expect": ["The grid opens at the tower.", "It holds the signal values of the run."],
           "asks": "Does the grid lie where the tower is?",
           "needs": [
             {
@@ -1303,16 +1529,25 @@
               "type": "eye",
               "why": "Not driven before the hand-over: the file was written and its header read, but it was never opened in a GIS program."
             }
-          ]
+          ],
+          "was": ["2298e384ee98"]
         },
         {
           "id": "tel-real-tower",
-          "title": "The figures are right on a real tower",
+          "title": "Figures are right on your own tower",
           "kind": "data",
-          "where": "F, and its exported CSV",
-          "do": "Run {{telecom.antennas.detect}} on F, accept the units and export the CSV. Compare at least five antennas by hand with the values known from the as-built record or the climb.",
-          "expect": "Azimuth within 3 degrees, downtilt within 1 degree, centre altitude within 0.2 m.",
-          "asks": "Which antennas are outside the tolerance, and by how much?",
+          "where": "Your own tower project, and its exported CSV",
+          "do": [
+            "Open your own tower project.",
+            "Run {{telecom.antennas.detect}}, accept the units and export the CSV.",
+            "Compare at least five antennas with your as-built or climb values."
+          ],
+          "expect": [
+            "Azimuth within 3 degrees.",
+            "Downtilt within 1 degree.",
+            "Centre altitude within 0.2 m."
+          ],
+          "asks": "Which antennas are off, and by how much?",
           "needs": [
             {
               "data": "F"
@@ -1333,7 +1568,8 @@
               "type": "eye",
               "why": "Never run: no real tower with reference values is on the build PC. The Demo tower passes against its generated truth, which proves the job, not accuracy on a real tower."
             }
-          ]
+          ],
+          "was": ["b682ac9e7ad5"]
         }
       ]
     }
