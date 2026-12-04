@@ -46,7 +46,7 @@ export const REASON_LABELS = Object.freeze({
 export const KIND_LABELS = Object.freeze({
   eye: 'Needs your eye',
   data: 'Needs your data',
-  recheck: 'Recheck: agents proved it',
+  recheck: 'Checked by tests; you confirm it',
 });
 export const PHASE_LABELS = Object.freeze({
   setup: 'Setup',
@@ -75,6 +75,21 @@ export const STEP_STATUSES = Object.freeze([
   'proven',
   'todo',
 ]);
+
+/**
+ * The mark of a step's row on the page and what it says: works, fails, skipped, open. A step
+ * that waits shows a pause, one checked by tests outside his steps a quiet tick.
+ */
+export const STATUS_MARKS = Object.freeze({
+  pass: { glyph: '✓', label: 'Works' },
+  fail: { glyph: '✗', label: 'Fails' },
+  skip: { glyph: '–', label: 'Skipped' },
+  blocked: { glyph: '‖', label: 'Waits' },
+  due: { glyph: '○', label: 'Look at it again' },
+  owed: { glyph: '○', label: 'Not run yet' },
+  proven: { glyph: '✓', label: 'Checked by tests' },
+  todo: { glyph: '○', label: 'Open' },
+});
 
 const STEP_KEY = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)+$/;
 const millis = (stamp) => Date.parse(stamp);
@@ -381,6 +396,41 @@ export function hubView(model, runs, scopes = {}) {
     return { section, scope, steps, counts, state, approval, approve, next };
   });
   return { model, sections, index };
+}
+
+/**
+ * The phase groups of a section view, in order, each with its steps and its own count: `done`
+ * of `required` answered (a fail counts as answered), `fail`, `open` (required and still
+ * wanting an answer) and `complete` when every required step works or was skipped.
+ * @param {{ steps: { group: { id: string, title: string, phase: string }, status: string,
+ *   required: boolean }[] }} view
+ */
+export function groupsOf(view) {
+  const out = [];
+  for (const item of view.steps) {
+    let entry = out.at(-1);
+    if (!entry || entry.group.id !== item.group.id) {
+      entry = {
+        group: item.group,
+        n: out.length + 1,
+        items: [],
+        required: 0,
+        done: 0,
+        fail: 0,
+        open: 0,
+      };
+      out.push(entry);
+    }
+    entry.items.push(item);
+    if (!item.required) continue;
+    entry.required++;
+    if (['pass', 'skip', 'fail'].includes(item.status)) entry.done++;
+    if (item.status === 'fail') entry.fail++;
+    if (OPEN_STATUSES.includes(item.status)) entry.open++;
+  }
+  for (const entry of out)
+    entry.complete = entry.required > 0 && entry.done === entry.required && entry.fail === 0;
+  return out;
 }
 
 /** The view of one section of a hub view, or null. */

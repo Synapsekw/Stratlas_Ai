@@ -219,19 +219,32 @@ This is what ends "steps that were never driven": a step cannot reach the founde
 
 ## 5. The page
 
-One self-contained HTML file. The mock-up shows the three main views with working answers.
+One self-contained HTML file: one page, one column, no tabs (founder, 4 Dec 2026, D42). The four views of the first version (Overview, Run, Retest, History) moved the step he had just answered off the screen, and he found that weird.
 
-**Overview (the dashboard).**
+```
+▾ Confined spaces           34 / 81 done
+  ▾ 1. Before anything else    3 / 3 ✓
+  ▾ 2. Import an export        2 / 6
+     ✓ Pick a whole mission folder
+     ▾ Your real export imports
+       Go to  Projects
+       Do     1. Drop your export folder on Projects
+              2. Tick every inspection and the videos
+              3. Click Import
+       Check  • one row per inspection
+              • videos prepare afterwards
+       [✓ Works] [✗ Fails] [Skip]     Next step ↓
+     ○ The counts match the export
+  ▸ 3. Look around            0 / 9
+▸ Volumetrics               approved
+```
 
-- A strip with the build under test: the commit and its branch, the app version, the processing tools version, where the build stands against the pushed `main`, and the last pushed commit. It says what the build really is (D29): "On local main, not pushed" with the number of commits only for `main` ahead of the pushed `main`, "On origin main" when the two are the same commit, and a feature branch by its name.
-- One row per section, in section order: name, state (not ready, ready to test, in test, fixes needed, approved with date and build), a run track with one cell per step in working order, progress, fails, steps not run yet, and how many steps need his eye or his data.
-- "Waiting for you": failed steps without a note, open `asks`, and steps of approved sections that were never run.
-- "What changed since you last tested": per section, the steps due for a retest and why.
-- Known occasional test failures, from `known-flaky.json`.
-
-**Run (one section).** The step list on the left, grouped by phase, with the result of each. One step at a time on the right: where, what to do, what should happen, what drove it before the hand-over, what it needs. Three answers (keys 1, 2, 3), a note (required for a fail, a reason required for a skip), a pasted or dropped screenshot. J and K move, U jumps to the next unanswered step, N opens the note. The run reopens where he stopped. By default the run shows the `eye` and `data` steps first-class and the `recheck` steps marked as proven; a switch shows all or only his (founder decision F3). When every step has an answer and none failed, **Approve section** appears.
-
-**Retest.** Only steps that are due again, each with its reason: failed last time; a fix for it landed; its text changed (the build hashes the rendered step); code under its `covers` changed since the commit he passed it on (`git diff --name-only <that commit>..HEAD`); or never run. This is a coarse but honest signal: it can ask for a retest that was not needed, never hide one.
+- **The bar** names the build under test and the processing tools version (the setup step compares them with the app), whether the answers are stored, **Save results file** and the theme. "About this build" folds open below it: the commit and its branch, the app version, where the build stands against the pushed `main` (D29: "On local main, not pushed" with the number of commits only for `main` ahead of the pushed `main`, "On origin main" when they are the same commit, and a feature branch by its name), the last pushed commit, when the page was made. "Waiting for you" folds there too: failed steps with the note, open `asks`, steps of approved sections never run; each opens its step or its section.
+- **A section** is a header that folds: its name, its state (not ready, ready to test, in test, fixes needed, approved), its progress (`done / required`, or "approved"), how many steps wait for a later build, and the run track (one cell per step in working order). Opened, it shows the approval banner (**Approve section** once every step of his has an answer and none fails), "What changed: N steps to look at again" as a fold (each due step with its reason: failed last time, a fix arrived, its wording changed, the code under its `covers` changed since his pass, never run), its phase groups, and at the foot the quiet choice "Your steps / All steps" (founder decision F3: by default the `recheck` steps are marked as checked by tests).
+- **A phase group** folds too, numbered, with its own count (`done / required`, a tick when every step works or was skipped). By default the groups up to the one with the next open step are open.
+- **A step** is a row with its mark: ✓ works, ✗ fails, – skipped, ○ open (a dashed ring waits for a failed step or a later build). Clicking the row opens the step in place; one step is open at a time. Its body, in this order: **Go to** (`where`), **Do** (`do`, numbered when it is a list), **Check** (`expect`, bullets when it is a list), the question (`asks`), **You need** (data, demo project, processing tools in plain words), then **Works / Fails / Skip** (keys 1, 2, 3). A fail needs a note and a skip a reason; "Add a note" opens the note otherwise; a pasted or dropped screenshot attaches in the Artifact. The step id, why he is asked and what drove it before he got it sit in a closed "Details" fold.
+- **Answering never moves him.** The answer is stored as before, the step stays open with "Your answer: Works" and the pressed button, its row mark and the counts change, and the page keeps the open step where it was on the screen. Pressing another answer changes it, the same one takes it back. **Next step ↓** (key N) opens the next step of his that wants an answer and scrolls it smoothly into view; J and K open the next and the previous step. What is folded and which step is open are kept in the browser, so a reload reopens where he was.
+- **The foot** folds History and the known occasional test failures (from `known-flaky.json`) and lists the keys.
 
 **History.** One line per run: date, section, build, tools version, counts, outcome. Below it, "Earlier testing": one closed row per archived section with its day, its outcome and the note that records it; opened, it shows the steps the note listed and what was recorded for each. Nothing there takes an answer.
 
@@ -405,6 +418,7 @@ Decided on 29 Nov 2026 by the lead session under the founder's delegation, each 
 | D39 | Documents that do not hold the contract are counted in a notice, for the store and for the browser's own storage, and the copy this browser holds of a run or an answer is kept when the stored one is unsound                                                                                                                                                                                                                                                                                                                | They were dropped without a word, and a local run went with its unsound stored copy                                                                                                                      |
 | D40 | A step added to an approved section sets the section back to `ready` in the same commit; the next approval on the page accounts for it. `verdict-steps` says so                                                                                                                                                                                                                                                                                                                                                               | The check refused the section and did not say how to go on                                                                                                                                               |
 | D41 | `--private` without a folder reads `QUADRION_TEST_HUB_PRIVATE`, and no document of the repository spells the private folder of a PC                                                                                                                                                                                                                                                                                                                                                                                           | The path of the private folder had been written into the repository                                                                                                                                      |
+| D42 | One column without tabs: sections and phase groups fold, a step opens in place, an answer keeps the step open and the page still, and **Next step** moves on only when he asks. `do` and `expect` may be lists; `was` keeps answers across a rewording of the same meaning                                                                                                                                                                                                                                                    | The founder found that a step he answered vanished (4 Dec 2026). The step-per-screen variant was not chosen                                                                                              |
 
 ## 12. Open points
 

@@ -8,10 +8,10 @@
 <style>
   /* The build writes the app's fonts here as data, so the page loads nothing from elsewhere. */
   /*__TEST_HUB_FONTS__*/
-  /* Layout: the app's Mission direction, dark first. A chrome bar (views, build under test, save
-     state) over one working area. Overview: one row and one run track per section beside what
-     waits for the tester. Run: the step list beside one step card. The run track (one cell per
-     step in working order) is the page's one signature element.
+  /* Layout: the app's Mission direction, dark first. A chrome bar (build under test, save state)
+     over one column: per section a header that folds, with its progress and its run track; in it
+     the phase groups, each folding with its own count; in them one row per step with its mark.
+     A row opens its step in place, and answering never moves him: he asks for the next step.
      Tokens are those of packages/ui/src/tokens.css: neutrals at hue 250, the mint accent. */
   :root {
     color-scheme: dark;
@@ -214,37 +214,6 @@
     border-right-color: var(--acc);
     border-top-color: var(--acc);
   }
-  .tabs {
-    display: flex;
-    gap: 2px;
-    align-self: stretch;
-  }
-  .tabs button {
-    padding: 0 12px;
-    min-height: 40px;
-    color: var(--fg-2);
-    border-bottom: 2px solid transparent;
-    margin-bottom: -1px;
-  }
-  .tabs button:hover {
-    color: var(--fg-0);
-  }
-  .tabs button[aria-selected='true'] {
-    color: var(--fg-0);
-    border-bottom-color: var(--acc);
-  }
-  .tabs .n {
-    font: 11px var(--f-mono);
-    margin-left: 6px;
-    padding: 0 5px;
-    border-radius: 999px;
-    background: var(--bg-3);
-    color: var(--fg-1);
-  }
-  .tabs .n.hot {
-    background: var(--warn-a);
-    color: var(--warn-ink);
-  }
   .grow {
     flex: 1;
   }
@@ -311,22 +280,6 @@
     justify-content: space-between;
   }
 
-  main {
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-    min-height: 0;
-  }
-  .view {
-    flex: 1 1 auto;
-    min-height: 0;
-    overflow: auto;
-    display: flex;
-    flex-direction: column;
-  }
-  .view > * {
-    flex: none;
-  }
   h1 {
     font-size: 15px;
     font-weight: 600;
@@ -359,65 +312,6 @@
   }
 
   /* ---- overview ---- */
-  .dash {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 316px;
-    gap: 12px;
-    padding: 12px var(--gr) 24px var(--gl);
-    align-items: start;
-  }
-  .dash > div {
-    min-width: 0;
-  }
-  .under {
-    display: flex;
-    flex-wrap: wrap;
-    margin: 0 0 12px;
-  }
-  .under > div {
-    padding: 10px 16px 10px 12px;
-    border-right: 1px solid var(--line-soft);
-  }
-  .under > div:last-child {
-    border-right: 0;
-  }
-  .under dt {
-    font-size: 11px;
-    color: var(--fg-3);
-  }
-  .under dd {
-    margin: 2px 0 0;
-    color: var(--fg-0);
-    font: 500 13px var(--f-mono);
-    font-variant-numeric: tabular-nums;
-  }
-  .under dd small {
-    font: 12px var(--f-ui);
-    color: var(--fg-2);
-  }
-  .sec {
-    display: grid;
-    grid-template-columns: 190px minmax(0, 1fr) 150px;
-    gap: 14px;
-    align-items: center;
-    padding: 12px;
-    border-bottom: 1px solid var(--line-soft);
-    width: 100%;
-    text-align: left;
-  }
-  button.sec:hover {
-    background: var(--bg-2);
-  }
-  .sec .name {
-    color: var(--fg-0);
-    font-weight: 600;
-    font-size: 14px;
-  }
-  .sec .meta {
-    font-size: 12px;
-    color: var(--fg-3);
-    margin-top: 2px;
-  }
   .state {
     display: inline-flex;
     align-items: center;
@@ -504,37 +398,6 @@
     outline: 2px solid var(--fg-0);
     outline-offset: 1px;
   }
-  .trk-cap {
-    display: flex;
-    justify-content: space-between;
-    gap: 12px;
-    font-size: 12px;
-    color: var(--fg-3);
-    margin-top: 6px;
-  }
-  .trk-cap b {
-    font-weight: 500;
-  }
-  .nums {
-    text-align: right;
-    font-size: 12px;
-    color: var(--fg-2);
-  }
-  .nums .big {
-    font: 600 16px var(--f-mono);
-    color: var(--fg-0);
-    font-variant-numeric: tabular-nums;
-  }
-  .nums .bad {
-    color: var(--danger-ink);
-  }
-  .nums .owe {
-    color: var(--warn-ink);
-  }
-  .side .panel {
-    padding: 12px;
-    margin-bottom: 12px;
-  }
   .todo {
     list-style: none;
     margin: 0;
@@ -583,23 +446,6 @@
     color: var(--fg-3);
     overflow-wrap: anywhere;
   }
-  .legend {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px 14px;
-    font-size: 12px;
-    color: var(--fg-3);
-    padding: 10px 12px;
-  }
-  .legend span {
-    display: inline-flex;
-    gap: 6px;
-    align-items: center;
-  }
-  .legend .track {
-    height: 10px;
-    width: 12px;
-  }
   .flaky {
     width: 100%;
     border-collapse: collapse;
@@ -622,207 +468,6 @@
   }
 
   /* ---- run ---- */
-  .run {
-    display: grid;
-    grid-template-columns: 300px minmax(0, 1fr);
-    flex: 1 1 auto;
-    min-height: 0;
-  }
-  .steps {
-    border-right: 1px solid var(--line);
-    background: var(--bg-1);
-    overflow: auto;
-    min-height: 0;
-  }
-  .steps header {
-    padding: 12px 12px 12px var(--gl);
-    border-bottom: 1px solid var(--line-soft);
-    position: sticky;
-    top: 0;
-    background: var(--bg-1);
-    z-index: 1;
-  }
-  .steps select {
-    width: 100%;
-    height: 28px;
-    padding: 0 6px;
-    background: var(--bg-2);
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    color: var(--fg-0);
-    font-weight: 600;
-    margin-bottom: 6px;
-  }
-  .seg {
-    display: inline-flex;
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    overflow: hidden;
-    margin: 8px 6px 0 0;
-  }
-  .seg button {
-    padding: 2px 9px;
-    font-size: 12px;
-    color: var(--fg-2);
-  }
-  .seg button + button {
-    border-left: 1px solid var(--line);
-  }
-  .seg button[aria-pressed='true'] {
-    background: var(--bg-3);
-    color: var(--fg-0);
-  }
-  .grp {
-    font: 600 12px var(--f-cond);
-    color: var(--fg-3);
-    padding: 10px 12px 4px var(--gl);
-  }
-  .st {
-    display: grid;
-    grid-template-columns: 22px minmax(0, 1fr) auto;
-    gap: 6px;
-    align-items: baseline;
-    width: 100%;
-    text-align: left;
-    padding: 5px 12px 5px var(--gl);
-    color: var(--fg-1);
-  }
-  .st:hover {
-    background: var(--bg-2);
-  }
-  .st[aria-current='true'] {
-    background: var(--bg-3);
-    color: var(--fg-0);
-    box-shadow: inset 2px 0 0 var(--acc);
-  }
-  .st .no {
-    font: 11px var(--f-mono);
-    color: var(--fg-3);
-  }
-  .st.blocked,
-  .st.proven {
-    color: var(--fg-3);
-  }
-  .dot {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    box-shadow: inset 0 0 0 1.5px var(--fg-4);
-    align-self: center;
-  }
-  .dot.pass {
-    background: var(--ok);
-    box-shadow: none;
-  }
-  .dot.fail {
-    background: var(--danger);
-    box-shadow: none;
-  }
-  .dot.skip {
-    background: var(--fg-4);
-    box-shadow: none;
-  }
-  .dot.owed,
-  .dot.due {
-    box-shadow: inset 0 0 0 1.5px var(--warn);
-  }
-  .dot.proven {
-    background: var(--ok-a);
-    box-shadow: inset 0 0 0 1px var(--ok-line);
-  }
-  .dot.blocked {
-    box-shadow: none;
-    background: repeating-linear-gradient(
-      135deg,
-      var(--bg-3) 0 2px,
-      var(--line-strong) 2px 3px
-    );
-  }
-  .stage {
-    overflow: auto;
-    min-height: 0;
-    padding: 16px var(--gr) 24px 20px;
-  }
-  .card {
-    max-width: 760px;
-  }
-  .crumb {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 2px 10px;
-    align-items: center;
-    color: var(--fg-3);
-    font-size: 12px;
-    margin-bottom: 6px;
-  }
-  .card h1 {
-    font-size: 20px;
-    line-height: 1.25;
-    margin-bottom: 10px;
-  }
-  .chips {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    margin-bottom: 14px;
-  }
-  .chip {
-    font-size: 12px;
-    padding: 2px 8px;
-    border-radius: 4px;
-    background: var(--bg-2);
-    border: 1px solid var(--line);
-    color: var(--fg-1);
-  }
-  .chip.eye {
-    border-color: var(--acc-a40);
-    color: var(--acc);
-    background: var(--acc-a12);
-  }
-  .chip.data {
-    border-color: var(--warn-line);
-    color: var(--warn-ink);
-    background: var(--warn-a);
-  }
-  .rows {
-    display: grid;
-    grid-template-columns: 96px minmax(0, 1fr);
-    gap: 10px 14px;
-    margin: 0 0 16px;
-  }
-  .rows dt {
-    color: var(--fg-3);
-    font-size: 12px;
-    padding-top: 1px;
-  }
-  .rows dd {
-    margin: 0;
-    color: var(--fg-0);
-    font-size: 14px;
-    line-height: 1.5;
-    max-width: 68ch;
-    overflow-wrap: anywhere;
-  }
-  .rows dd.small {
-    font-size: 12px;
-    color: var(--fg-2);
-  }
-  .rows dd.small code {
-    color: var(--fg-1);
-  }
-  .rows dd.small div + div {
-    margin-top: 3px;
-  }
-  .block,
-  .due-note {
-    border: 1px solid var(--warn-line);
-    background: var(--warn-a);
-    color: var(--warn-ink);
-    border-radius: 6px;
-    padding: 8px 10px;
-    margin-bottom: 14px;
-    overflow-wrap: anywhere;
-  }
   .acts {
     display: flex;
     flex-wrap: wrap;
@@ -935,24 +580,6 @@
     color: var(--fg-2);
     text-decoration: underline;
   }
-  .under-note {
-    display: flex;
-    gap: 6px 12px;
-    align-items: center;
-    margin-top: 8px;
-    font-size: 12px;
-    color: var(--fg-3);
-    flex-wrap: wrap;
-  }
-  .nav {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    margin-top: 18px;
-    padding-top: 12px;
-    border-top: 1px solid var(--line-soft);
-    align-items: center;
-  }
   .done {
     border: 1px solid var(--acc-a40);
     background: var(--acc-a12);
@@ -982,39 +609,6 @@
     font-weight: 600;
     white-space: nowrap;
   }
-  .lst {
-    display: grid;
-    grid-template-columns: 26px minmax(0, 1fr) auto;
-    gap: 4px 12px;
-    padding: 10px 0;
-    border-top: 1px solid var(--line-soft);
-    align-items: start;
-  }
-  .lst:first-of-type {
-    border-top: 0;
-  }
-  .lst .no {
-    font: 11px var(--f-mono);
-    color: var(--fg-3);
-    padding-top: 2px;
-  }
-  .lst .t {
-    color: var(--fg-0);
-    font-weight: 600;
-  }
-  .lst .d {
-    font-size: 12px;
-    color: var(--fg-2);
-    margin-top: 2px;
-    overflow-wrap: anywhere;
-  }
-  .lst .side {
-    display: flex;
-    gap: 6px;
-    align-items: center;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-  }
   .pill {
     font-size: 12px;
     padding: 1px 7px;
@@ -1039,10 +633,6 @@
   }
 
   /* ---- retest and history ---- */
-  .wide {
-    padding: 12px var(--gr) 24px var(--gl);
-    max-width: 1012px;
-  }
   .scroll {
     overflow-x: auto;
   }
@@ -1175,20 +765,482 @@
   .old li div div {
     overflow-wrap: anywhere;
   }
-  @media (max-width: 980px) {
-    .dash {
-      grid-template-columns: minmax(0, 1fr);
-    }
-    .sec {
-      grid-template-columns: 160px minmax(0, 1fr) 110px;
-    }
-    .run {
-      grid-template-columns: 240px minmax(0, 1fr);
-    }
-    .build .opt {
-      display: none;
-    }
+
+  /* ---- one column: sections, phase groups, steps ---- */
+  html {
+    scroll-padding-top: 64px;
   }
+  .app {
+    display: block;
+    height: auto;
+    min-height: 100%;
+  }
+  .bar {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+  }
+  .build {
+    flex-wrap: wrap;
+    gap: 2px 10px;
+  }
+  .page {
+    max-width: 820px;
+    margin: 0 auto;
+    padding: 18px var(--gr) 64px var(--gl);
+  }
+  .about {
+    font-size: 12px;
+    color: var(--fg-3);
+    margin-bottom: 14px;
+  }
+  .about > summary,
+  .fold > summary {
+    cursor: pointer;
+    list-style: none;
+    display: inline-flex;
+    gap: 6px;
+    align-items: center;
+    color: var(--fg-2);
+  }
+  .about > summary::-webkit-details-marker,
+  .fold > summary::-webkit-details-marker {
+    display: none;
+  }
+  .about > summary::before,
+  .fold > summary::before {
+    content: '';
+    width: 0;
+    height: 0;
+    border-left: 4px solid currentColor;
+    border-top: 4px solid transparent;
+    border-bottom: 4px solid transparent;
+    transition: transform 160ms var(--ease);
+  }
+  .about[open] > summary::before,
+  .fold[open] > summary::before {
+    transform: rotate(90deg);
+  }
+  .facts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 22px;
+    margin: 10px 0 0;
+  }
+  .facts dt {
+    font-size: 11px;
+    color: var(--fg-3);
+  }
+  .facts dd {
+    margin: 0;
+    color: var(--fg-0);
+    font: 12px var(--f-mono);
+  }
+  .facts dd small {
+    font: 12px var(--f-ui);
+    color: var(--fg-2);
+  }
+  .waiting {
+    margin: 0 0 18px;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--bg-1);
+  }
+  .waiting > summary {
+    font-weight: 600;
+    color: var(--fg-1);
+  }
+  .waiting .todo {
+    margin-top: 6px;
+  }
+
+  /* a section: a header that folds, its run track, its groups */
+  .sec {
+    border-top: 1px solid var(--line);
+    padding: 4px 0 6px;
+  }
+  .sec:last-of-type {
+    border-bottom: 1px solid var(--line);
+  }
+  .sec > h2 {
+    margin: 0;
+    font-size: inherit;
+  }
+  .sec-head,
+  .grp-head,
+  .st-row {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    text-align: left;
+    border-radius: 6px;
+  }
+  .sec-head {
+    min-height: 48px;
+    padding: 8px 6px;
+  }
+  .sec-head:hover,
+  .grp-head:hover,
+  .st-row:hover {
+    background: var(--bg-1);
+  }
+  .chev {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    display: grid;
+    place-items: center;
+    color: var(--fg-3);
+  }
+  .chev::before {
+    content: '';
+    border-left: 5px solid currentColor;
+    border-top: 4px solid transparent;
+    border-bottom: 4px solid transparent;
+    transition: transform 160ms var(--ease);
+  }
+  [aria-expanded='true'] > .chev::before {
+    transform: rotate(90deg);
+  }
+  .sec-head .name {
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--fg-0);
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .sec-head .state {
+    margin-top: 0;
+    flex: none;
+  }
+  .prog {
+    margin-left: auto;
+    flex: none;
+    font: 12px var(--f-mono);
+    color: var(--fg-2);
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+  }
+  .prog .wait {
+    display: block;
+    font: 11px var(--f-ui);
+    color: var(--warn-ink);
+  }
+  .sec > .track {
+    height: 6px;
+    margin: 0 6px 6px 30px;
+    gap: 1px;
+    overflow: hidden;
+  }
+  .sec > .track i {
+    min-width: 1px;
+  }
+  .sec-body {
+    padding: 4px 0 10px 24px;
+  }
+  .sec-body > .done {
+    margin: 6px 0 12px;
+  }
+  .again {
+    margin: 2px 0 10px 6px;
+    font-size: 12px;
+  }
+  .again ul {
+    list-style: none;
+    margin: 6px 0 0;
+    padding: 0;
+  }
+  .again li {
+    display: flex;
+    gap: 10px;
+    align-items: baseline;
+    padding: 6px 0;
+    border-top: 1px solid var(--line-soft);
+  }
+  .again li > div {
+    flex: 1;
+    min-width: 0;
+  }
+  .again .t {
+    color: var(--fg-0);
+  }
+  .sec-foot {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    align-items: center;
+    margin: 10px 0 0 6px;
+    font-size: 12px;
+    color: var(--fg-3);
+  }
+  .seg {
+    display: inline-flex;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    overflow: hidden;
+  }
+  .seg button {
+    padding: 2px 10px;
+    color: var(--fg-2);
+  }
+  .seg button + button {
+    border-left: 1px solid var(--line);
+  }
+  .seg button[aria-pressed='true'] {
+    background: var(--bg-3);
+    color: var(--fg-0);
+  }
+
+  /* a phase group */
+  .grp {
+    margin-top: 2px;
+  }
+  .grp-head {
+    min-height: 36px;
+    padding: 6px;
+    color: var(--fg-1);
+    font-weight: 600;
+  }
+  .grp-head .count {
+    margin-left: auto;
+    font: 12px var(--f-mono);
+    color: var(--fg-3);
+    font-weight: 400;
+    flex: none;
+  }
+  .grp-head .count.quiet {
+    font: 12px var(--f-ui);
+  }
+  .grp-head .count.ok {
+    color: var(--ok);
+  }
+  .grp-head .count.bad {
+    color: var(--danger-ink);
+  }
+  .steps {
+    list-style: none;
+    margin: 0 0 6px;
+    padding: 0 0 0 22px;
+  }
+
+  /* a step: a row with its mark; opened, its body in place */
+  .st-row {
+    min-height: 34px;
+    padding: 5px 6px;
+    color: var(--fg-1);
+  }
+  .st-row .t {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .st-row[aria-expanded='true'] {
+    color: var(--fg-0);
+    font-weight: 600;
+  }
+  .st-row .no {
+    margin-left: auto;
+    flex: none;
+    font: 11px var(--f-mono);
+    color: var(--fg-4);
+  }
+  .mk {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    font-size: 12px;
+    line-height: 1;
+    font-weight: 600;
+    color: var(--fg-3);
+    border: 1.5px solid var(--line-strong);
+  }
+  .st.pass .mk {
+    background: var(--ok);
+    border-color: var(--ok);
+    color: var(--acc-ink);
+  }
+  .st.fail .mk {
+    background: var(--danger);
+    border-color: var(--danger);
+    color: var(--on-danger);
+  }
+  .st.skip .mk {
+    border-color: var(--fg-4);
+    color: var(--fg-2);
+  }
+  .st.due .mk,
+  .st.owed .mk {
+    border-color: var(--warn);
+    color: var(--warn-ink);
+  }
+  .st.blocked .mk {
+    border-style: dashed;
+  }
+  .st.proven .mk {
+    border-color: var(--ok-line);
+    color: var(--ok);
+  }
+  .st.proven .st-row {
+    color: var(--fg-3);
+  }
+  .st-body {
+    margin: 4px 0 14px 30px;
+    padding: 14px 16px 12px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--bg-1);
+    max-width: 680px;
+  }
+  .how {
+    display: grid;
+    grid-template-columns: 64px minmax(0, 1fr);
+    gap: 10px 14px;
+    margin: 0 0 14px;
+  }
+  .how dt,
+  .lbl {
+    font: 600 11px var(--f-cond);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--fg-3);
+    padding-top: 2px;
+  }
+  .how dd {
+    margin: 0;
+    color: var(--fg-0);
+    font-size: 14px;
+    line-height: 1.5;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .how ol,
+  .how ul {
+    margin: 0;
+    padding-left: 20px;
+  }
+  .how li + li {
+    margin-top: 3px;
+  }
+  .how ol li::marker {
+    color: var(--fg-3);
+    font: 12px var(--f-mono);
+  }
+  .how ul li::marker {
+    color: var(--fg-3);
+  }
+  .asks {
+    margin: 0 0 14px;
+  }
+  .asks label {
+    display: block;
+    color: var(--fg-0);
+    margin-bottom: 6px;
+  }
+  .needs {
+    display: grid;
+    grid-template-columns: 64px minmax(0, 1fr);
+    gap: 4px 14px;
+    margin: 0 0 14px;
+    font-size: 12px;
+    color: var(--fg-2);
+  }
+  .needs div div + div {
+    margin-top: 2px;
+  }
+  .st-body .acts {
+    margin: 0 0 8px;
+  }
+  .add-note {
+    font-size: 12px;
+    color: var(--fg-2);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .next-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    align-items: center;
+    justify-content: flex-end;
+    margin-top: 10px;
+  }
+  .next-row .hint {
+    margin-right: auto;
+    font-size: 12px;
+    color: var(--fg-3);
+  }
+  .more {
+    margin-top: 12px;
+    padding-top: 8px;
+    border-top: 1px solid var(--line-soft);
+    font-size: 12px;
+    color: var(--fg-3);
+  }
+  .more dl {
+    display: grid;
+    grid-template-columns: 110px minmax(0, 1fr);
+    gap: 4px 12px;
+    margin: 8px 0 0;
+  }
+  .more dd {
+    margin: 0;
+    color: var(--fg-2);
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .more dd div + div {
+    margin-top: 2px;
+  }
+  .due-note,
+  .block {
+    font-size: 12px;
+    padding: 7px 10px;
+    border-radius: 6px;
+    margin: 0 0 12px;
+  }
+  .due-note {
+    color: var(--warn-ink);
+    background: var(--warn-a);
+  }
+  .block {
+    color: var(--fg-1);
+    background: var(--bg-3);
+  }
+
+  /* the foot: history, occasional failures, keys */
+  .foot {
+    margin-top: 28px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .foot > *,
+  .foot .fold > div {
+    min-width: 0;
+  }
+  .foot > .fold > summary {
+    font-weight: 600;
+    color: var(--fg-1);
+    min-height: 32px;
+  }
+  .foot .fold > div {
+    margin-top: 8px;
+  }
+  .keys {
+    font-size: 12px;
+    color: var(--fg-3);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 14px;
+  }
+  .page .acts .sub {
+    flex: 1 1 260px;
+  }
+
   @media (max-width: 640px) {
     .old > summary {
       grid-template-columns: minmax(0, 1fr) auto;
@@ -1199,37 +1251,32 @@
     .old .body {
       padding-left: 12px;
     }
-    .sec {
-      grid-template-columns: minmax(0, 1fr);
-    }
-    .nums {
-      text-align: left;
-    }
-    .run {
-      grid-template-columns: minmax(0, 1fr);
-      grid-template-rows: minmax(120px, 34%) minmax(0, 1fr);
+    .sec-body {
+      padding-left: 6px;
     }
     .steps {
-      border-right: 0;
-      border-bottom: 1px solid var(--line);
+      padding-left: 6px;
     }
-    .stage {
-      padding-left: var(--gl);
+    .st-body {
+      margin-left: 0;
+      padding: 12px;
     }
-    .rows {
+    .how,
+    .needs {
       grid-template-columns: minmax(0, 1fr);
       gap: 2px;
     }
-    .rows dd {
-      margin-bottom: 8px;
+    .how dd {
+      margin-bottom: 10px;
     }
-    .build {
-      display: none;
+    .sec-head {
+      flex-wrap: wrap;
     }
-    .tabs {
-      order: 3;
-      flex: 1 0 100%;
-      overflow-x: auto;
+    .sec > .track {
+      margin-left: 6px;
+    }
+    .more dl {
+      grid-template-columns: minmax(0, 1fr);
     }
   }
   @media (prefers-reduced-motion: reduce) {
@@ -1243,20 +1290,12 @@
 <div class="app">
   <div class="bar">
     <div class="mark"><i></i>Test hub</div>
-    <div class="tabs" role="tablist">
-      <button type="button" role="tab" data-view="overview" aria-selected="true">Overview</button>
-      <button type="button" role="tab" data-view="run" aria-selected="false">Run</button>
-      <button type="button" role="tab" data-view="retest" aria-selected="false">
-        Retest<span class="n" id="n-retest">0</span>
-      </button>
-      <button type="button" role="tab" data-view="history" aria-selected="false">History</button>
-    </div>
-    <div class="grow"></div>
     <div class="build" id="build"></div>
+    <div class="grow"></div>
     <div class="save" id="save" data-mode="connecting">
       <span id="save-text" role="status">Starting</span>
       <button type="button" class="ghost" id="retry" hidden>Try again</button>
-      <button type="button" class="ghost" id="download" hidden>Download results</button>
+      <button type="button" class="ghost" id="download" hidden>Save results file</button>
       <input type="file" id="file-in" accept=".json,application/json" hidden />
     </div>
     <button type="button" class="ghost" id="theme">Light</button>
@@ -1265,16 +1304,10 @@
     <span id="notice-text"></span>
     <button type="button" class="ghost" id="notice-close">Close</button>
   </div>
-  <main>
-    <section class="view" id="overview"></section>
-    <section class="view" id="run" hidden>
-      <div class="run">
-        <nav class="steps" id="run-steps" aria-label="Steps"></nav>
-        <div class="stage" id="run-stage"></div>
-      </div>
-    </section>
-    <section class="view" id="retest" hidden></section>
-    <section class="view" id="history" hidden></section>
+  <main class="page" id="hub">
+    <div id="top"></div>
+    <div id="sections"></div>
+    <div class="foot" id="foot"></div>
   </main>
 </div>
 
@@ -1309,7 +1342,7 @@
       }
     }
     if (!MODEL || !hasLogic) {
-      $('overview').innerHTML = `<div class="wide"><div class="panel empty">${esc(modelIssue)} Build it with <code>node tools/test-hub/build.mjs</code>.</div></div>`;
+      $('sections').innerHTML = `<div><div class="panel empty">${esc(modelIssue)} Build it with <code>node tools/test-hub/build.mjs</code>.</div></div>`;
       $('save').hidden = true;
       return;
     }
@@ -1335,17 +1368,6 @@
         minute: '2-digit',
       });
     const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-    const STATUS_LABELS = {
-      pass: 'Works',
-      fail: 'Does not work',
-      skip: 'Skipped',
-      blocked: 'Waits',
-      due: 'Due again',
-      owed: 'Not run yet',
-      proven: 'Proven',
-      todo: 'To do',
-    };
-    const VIEWS = ['overview', 'run', 'retest', 'history'];
     const COMMIT = MODEL.facts.commit;
 
     // ---- what this browser keeps --------------------------------------------------------------
@@ -1382,11 +1404,12 @@
       runs: kept.runs ?? {},
       pending: new Set(kept.pending ?? []),
       ui: {
-        view: 'overview',
+        // the open step (one at a time), the section it is in, and what he folded or opened
+        open: null,
         section: null,
         cursor: {},
         scope: {},
-        mode: 'one',
+        fold: {},
         theme: null,
         drafts: {},
         ...kept.ui,
@@ -1397,7 +1420,7 @@
       // how many documents did not hold the contract: of this browser, and of the store
       leftOut: { local: kept.leftOut ?? 0, store: 0 },
     };
-    for (const key of ['cursor', 'scope', 'drafts'])
+    for (const key of ['cursor', 'scope', 'drafts', 'fold'])
       if (!state.ui[key] || typeof state.ui[key] !== 'object') state.ui[key] = {};
 
     function persist() {
@@ -1424,11 +1447,9 @@
       const scopes = Object.fromEntries(MODEL.sections.map((s) => [s.id, scopeOf(s.id)]));
       hub = hubView(MODEL, state.runs, scopes);
     }
+    /** The open step: its section view, its place, its item; all null when no step is open. */
     function current() {
-      const view = sectionOf(hub, state.ui.section) ?? hub.sections[0] ?? null;
-      if (!view) return { view: null, idx: -1, item: null };
-      const idx = resumeAt(view, state.ui.cursor[view.section.id]);
-      return { view, idx, item: view.steps[idx] ?? null };
+      return (state.ui.open && locate(state.ui.open)) || { view: null, idx: -1, item: null };
     }
     const ANSWERS = ['pass', 'fail', 'skip'];
     /** What the card shows for a step: the unsaved draft, else the answer of this build. */
@@ -1523,7 +1544,7 @@
           .catch(() => null);
       use('assets').then((found) => {
         assets = found;
-        if (found) renderStage();
+        if (found) refresh({ keepCard: true });
       });
       use('downloads').then((found) => {
         downloads = found;
@@ -1655,7 +1676,7 @@
       JSON.stringify(a.assets) === JSON.stringify(b.assets);
 
     /**
-     * Stores the draft of a step when it is a whole answer. False when the run may not move on:
+     * Stores the draft of a step when it is a whole answer. False when the step may not be left:
      * a fail without a note, or a skip without a reason. A note without an answer just waits.
      */
     function settle(item) {
@@ -1680,20 +1701,21 @@
       return true;
     }
     const PROBLEM_TEXT = {
-      note: 'A fail needs a note before the run moves on: what did you do, what did you see?',
-      reason: 'A skip needs a reason before the run moves on.',
+      note: 'A fail needs a note: what did you do, what did you see?',
+      reason: 'A skip needs a reason.',
     };
     function refuse(item) {
       const draft = state.ui.drafts[item.step.id];
       const lacks = answerProblem(draft.s, draft.c);
       const key = draft.s === 'fail' ? '2' : '3';
       notice(`Step ${item.n} is not stored yet. ${PROBLEM_TEXT[lacks]} Press ${key} again to take the answer back.`);
-      renderStage();
-      $('note')?.focus();
+      refresh();
+      $('note')?.focus({ preventScroll: true });
     }
 
+    /** Answers the open step. The step stays open, whatever the answer: he moves on himself. */
     function press(s) {
-      const { view, idx, item } = current();
+      const { view, item } = current();
       if (!item || item.blockedBy || item.lacks) return;
       const id = item.step.id;
       const shown = draftOf(item);
@@ -1711,61 +1733,102 @@
         flush();
         hideNotice();
         refresh();
+        $('body-acts')?.querySelector(`[data-set="${s}"]`)?.focus({ preventScroll: true });
         return;
       }
       state.ui.drafts[id] = { ...shown, s };
       const whole = settle(item);
       if (whole) hideNotice();
-      if (whole && s === 'pass') {
-        const after = view.steps.findIndex((next, i) => i > idx && next.required);
-        if (after >= 0) state.ui.cursor[view.section.id] = view.steps[after].step.id;
-        persist();
-      }
       refresh();
-      if (!(whole && s === 'pass')) $('note')?.focus();
+      if (whole) $('body-acts')?.querySelector(`[data-set="${s}"]`)?.focus({ preventScroll: true });
+      else $('note')?.focus({ preventScroll: true });
     }
 
-    /** Moves to a step of the section on screen, unless the answer on screen is not whole yet. */
-    function goTo(stepId) {
-      const { view, item } = current();
-      if (!view) return false;
+    /** Where a step lives: its section view and its place in it. */
+    function locate(stepId) {
+      for (const view of hub.sections) {
+        const idx = view.steps.findIndex((it) => it.step.id === stepId);
+        if (idx >= 0) return { view, idx, item: view.steps[idx] };
+      }
+      return null;
+    }
+    const groupKey = (sectionId, groupId) => `g:${sectionId}/${groupId}`;
+    /** Opens a step in place, its section and group with it. False when the open one may not be left. */
+    function openStep(stepId, { scroll = false } = {}) {
+      const { item } = current();
       if (item && item.step.id !== stepId && !settle(item)) {
         refuse(item);
         return false;
       }
-      state.ui.cursor[view.section.id] = stepId;
+      const found = locate(stepId);
+      if (!found) return false;
+      state.ui.open = stepId;
+      state.ui.section = found.view.section.id;
+      state.ui.cursor[found.view.section.id] = stepId;
+      state.ui.fold[`s:${found.view.section.id}`] = true;
+      state.ui.fold[groupKey(found.view.section.id, found.item.group.id)] = true;
       persist();
-      refresh();
+      refresh({ anchor: !scroll });
+      if (scroll) bringIntoView(stepId);
       return true;
     }
-    function move(by) {
-      const { view, idx } = current();
-      if (!view) return;
-      const to = Math.min(view.steps.length - 1, Math.max(0, idx + by));
-      if (to !== idx) goTo(view.steps[to].step.id);
-    }
-    function moveToOpen() {
-      const { view, idx } = current();
-      if (!view) return;
-      const to = nextOpen(view, idx);
-      if (to >= 0) goTo(view.steps[to].step.id);
-      else notice('Every step of this run has an answer.');
-    }
-    function openSection(sectionId, stepId) {
+    function closeStep() {
       const { item } = current();
-      if (item && !settle(item) && state.ui.view === 'run') return refuse(item);
-      state.ui.section = sectionId;
-      if (stepId) state.ui.cursor[sectionId] = stepId;
+      if (item && !settle(item)) return refuse(item);
+      state.ui.open = null;
       persist();
       refresh();
-      show('run');
+    }
+    const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    function bringIntoView(stepId) {
+      const row = document.querySelector(`.st[data-step="${CSS.escape(stepId)}"]`);
+      row?.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' });
+      row?.querySelector('.st-row')?.focus({ preventScroll: true });
+    }
+    /** "Next step": the next step of his that still wants an answer, opened and scrolled to. */
+    function nextStep() {
+      const { view, idx } = current();
+      const here = view ?? sectionOf(hub, state.ui.section);
+      if (!here) return;
+      const to = nextOpen(here, view ? idx : -1);
+      if (to >= 0) return openStep(here.steps[to].step.id, { scroll: true });
+      const other = hub.sections.find((v) => v !== here && v.next >= 0 && v.state !== 'not-ready');
+      notice(
+        other
+          ? `Every step of ${here.section.title} has an answer. ${other.section.title} still has open steps.`
+          : `Every step of ${here.section.title} has an answer.`,
+      );
+    }
+    /** J and K: the step after or before the open one, opened in place. */
+    function step(by) {
+      const { view, idx } = current();
+      if (!view) return nextStep();
+      const to = Math.min(view.steps.length - 1, Math.max(0, idx + by));
+      if (to !== idx) openStep(view.steps[to].step.id, { scroll: true });
     }
 
-    function setScope(scope) {
-      const { view } = current();
-      if (!view || !RUN_SCOPES.includes(scope)) return;
-      state.ui.scope[view.section.id] = scope;
-      const active = activeRunId(state.runs, view.section.id, COMMIT);
+    function toggle(key) {
+      const open = isOpen(key);
+      if (open) {
+        // folding away the open step stores it first, or keeps it open when it is not whole
+        const { item } = current();
+        const inside =
+          item &&
+          (key === `s:${item.section.id}` || key === groupKey(item.section.id, item.group.id));
+        if (inside) {
+          if (!settle(item)) return refuse(item);
+          state.ui.open = null;
+        }
+      }
+      state.ui.fold[key] = !open;
+      persist();
+      refresh();
+    }
+
+    function setScope(sectionId, scope) {
+      if (!RUN_SCOPES.includes(scope) || !sectionOf(hub, sectionId)) return;
+      state.ui.scope[sectionId] = scope;
+      const active = activeRunId(state.runs, sectionId, COMMIT);
       if (active && state.runs[active].scope !== scope) {
         state.runs[active].scope = scope;
         state.pending.add(runKey(active));
@@ -1775,8 +1838,8 @@
       refresh();
     }
 
-    function approve() {
-      const { view } = current();
+    function approve(sectionId) {
+      const view = sectionOf(hub, sectionId);
       if (!view || view.approve !== 'offered') return;
       const id = ensureRun(view.section);
       const run = state.runs[id];
@@ -1814,7 +1877,7 @@
         }
         try {
           const made = await assets.upload(file);
-          const now = current().view?.steps.find((i) => i.step.id === stepId);
+          const now = locate(stepId)?.item;
           if (!now || !ASSET_ID.test(String(made?.id))) continue;
           const draft = draftOf(now);
           state.ui.drafts[stepId] = { ...draft, assets: [...draft.assets, made.id] };
@@ -1899,8 +1962,8 @@
     function renderBar() {
       const facts = MODEL.facts;
       $('build').innerHTML =
-        `<span class="opt">Build under test</span> <span class="mono">${esc(short(facts.commit))}</span>` +
-        ` <span>tools <span class="mono">${esc(facts.pack)}</span></span>`;
+        `<span>Build <span class="mono">${esc(short(facts.commit))}</span></span>` +
+        `<span>Processing tools <span class="mono">${esc(facts.pack)}</span></span>`;
       const store = state.store;
       const waiting = state.pending.size;
       let mode = store.mode;
@@ -1915,7 +1978,7 @@
       else if (store.mode === 'file') text = 'Kept in this browser';
       if (state.localBroken && store.mode !== 'online') {
         mode = 'error';
-        text = 'This browser refuses to keep answers. Download the results before you close the page.';
+        text = 'This browser refuses to keep answers. Save the results file before you close the page.';
       }
       $('save').dataset.mode = mode;
       $('save-text').textContent = text;
@@ -1945,132 +2008,63 @@
       }
       return `<div class="track" aria-hidden="true">${out}</div>`;
     }
-    const legendCell = (status) => `<div class="track" aria-hidden="true"><i class="${status}"></i></div>`;
-    const stateMeta = (view) => {
-      const { counts, approval, state: derived } = view;
-      if (derived === 'approved')
-        return `Approved ${esc(dayText(approval.on))} on ${esc(short(approval.build))}`;
-      if (derived === 'not-ready') return 'Its list is still being written.';
-      if (derived === 'ready') return 'Handed over. Nothing answered yet.';
-      if (derived === 'fixes-needed') return `${plural(counts.fail, 'step')} failed.`;
-      return `${counts.done} of ${counts.required} answered.`;
-    };
+    /** A step text: one text as it is, a list numbered (do) or as bullets (expect). */
+    const textHtml = (value, tag) =>
+      Array.isArray(value)
+        ? `<${tag}>${value.map((item) => `<li>${marks(item)}</li>`).join('')}</${tag}>`
+        : marks(value);
 
-    function renderOverview() {
-      const facts = MODEL.facts;
-      const rows = hub.sections
-        .map((view) => {
-          const { section, counts } = view;
-          const phases = [...new Set(view.steps.map((i) => PHASE_LABELS[i.group.phase]))].join(', ');
-          let right = '';
-          if (counts.blocked > 0) right = `<b>${counts.blocked}</b> waiting on a failed step`;
-          else if (view.next >= 0) right = `Next: step ${view.steps[view.next].n}`;
-          const open = counts.owed + counts.due;
-          const mine = [
-            counts.eye ? `${counts.eye} need your eye` : '',
-            counts.data ? `${counts.data} your data` : '',
-          ]
-            .filter(Boolean)
-            .join(', ');
-          return `<button type="button" class="sec" data-section="${esc(section.id)}">
-            <div><div class="name">${esc(section.title)}</div><div class="meta">${stateMeta(view)}</div>
-              <span class="state ${view.state}">${esc(STATE_LABELS[view.state])}</span></div>
-            <div>${track(view.steps)}<div class="trk-cap"><span>${esc(phases)}</span><span>${right}</span></div></div>
-            <div class="nums"><div class="big">${counts.done} / ${counts.required}</div>
-              ${counts.fail ? `<div class="bad">${counts.fail} failed</div>` : ''}
-              ${counts.skip ? `<div>${counts.skip} skipped</div>` : ''}
-              ${open ? `<div class="owe">${open} to run again or not run yet</div>` : ''}
-              ${mine ? `<div>${mine}</div>` : ''}
-              ${counts.proven ? `<div>${counts.proven} proven by agents</div>` : ''}</div>
-          </button>`;
-        })
-        .join('');
-
-      const waiting = waitingList(hub)
-        .map((w) => {
-          const where = `${esc(w.section.title)}, step ${w.n}`;
-          if (w.type === 'fail')
-            return `<li class="f"><button type="button" data-section="${esc(w.section.id)}" data-step="${esc(w.step.id)}"><div class="t">Step ${w.n} failed: ${esc(w.step.title)}</div><div class="d">${w.note ? esc(w.note) : 'The note is with the recorded run.'} ${esc(w.section.title)}, fix item <code>${esc(w.step.id)}</code>.</div></button></li>`;
-          if (w.type === 'ask')
-            return `<li class="q"><button type="button" data-section="${esc(w.section.id)}" data-step="${esc(w.step.id)}"><div class="t">${marks(w.question)}</div><div class="d">${where}. Answer it on the step.</div></button></li>`;
-          return `<li class="o"><button type="button" data-view="retest"><div class="t">${plural(w.steps.length, 'step')} of ${esc(w.section.title)} ${w.steps.length === 1 ? 'was' : 'were'} never run</div><div class="d">Step ${w.steps.join(', ')}. Approved without ${w.steps.length === 1 ? 'it' : 'them'}; listed in Retest.</div></button></li>`;
-        })
-        .join('');
-
-      const changed = changedList(hub)
-        .map((c) => {
-          if (c.first)
-            return `<li><div><div class="t">${esc(c.section.title)}: first hand-over</div><div class="d">${plural(c.count, 'step')}, driven before this build.</div></div></li>`;
-          const why = Object.entries(c.reasons)
-            .map(([reason, n]) => `${n} ${REASON_LABELS[reason].toLowerCase()}`)
-            .join(', ');
-          return `<li><button type="button" data-view="retest"><div class="t">${esc(c.section.title)}: ${plural(c.count, 'step')} to look at again</div><div class="d">${esc(why)}.</div></button></li>`;
-        })
-        .join('');
-
-      const flaky = MODEL.flaky
-        .map(
-          (f) =>
-            `<tr><td><code>${esc(f.spec)}</code> ${esc(f.test)}<div class="sub">${esc(f.known)}</div></td><td>seen ${esc(f.seen)}${f.lastSeen ? `<br />${esc(dayText(f.lastSeen))}` : ''}</td></tr>`,
-        )
-        .join('');
-
-      const standing = buildStanding(facts);
-      const [count, ...words] = standing.value.split(' ');
-      const standingValue = /^\d+$/.test(count)
-        ? `${count} <small>${esc(words.join(' '))}</small>`
-        : `<small>${esc(standing.value)}</small>`;
-      const unpushed = facts.unpushed.map((c) => `${short(c.sha)} ${c.subject}`).join('\n');
-      $('overview').innerHTML = `<div class="dash"><div>
-        <dl class="panel under">
-          <div><dt>Build under test</dt><dd>${esc(short(facts.commit))} <small>${esc(facts.branch)}, ${esc(dayTime(facts.commitDate))}</small></dd></div>
-          <div><dt>App</dt><dd>${esc(facts.app)}</dd></div>
-          <div><dt>Processing tools</dt><dd>${esc(facts.pack)}</dd></div>
-          <div id="standing" title="${esc(unpushed)}"><dt>${esc(standing.label)}</dt><dd>${standingValue}</dd></div>
-          <div><dt>Last pushed (origin main)</dt><dd>${facts.lastPushed ? esc(short(facts.lastPushed)) : '<small>nothing yet</small>'}</dd></div>
-          <div><dt>Page built</dt><dd><small>${esc(dayTime(MODEL.builtAt))}${MODEL.private ? '' : ', generic words for your data'}</small></dd></div>
-        </dl>
-        <div class="panel">${rows || '<div class="empty">No section has steps yet. They arrive with the build of each section.</div>'}
-          <div class="legend"><span>${legendCell('pass')}Passed</span><span>${legendCell('fail')}Failed</span><span>${legendCell('skip')}Skipped</span><span>${legendCell('blocked')}Waits for a failed step</span><span>${legendCell('owed')}Not run yet, or due again</span><span>${legendCell('proven')}Proven by agents</span><span>${legendCell('todo')}To do</span></div>
-        </div></div>
-        <div class="side">
-          <div class="panel"><h2>Waiting for you</h2>${waiting ? `<ul class="todo">${waiting}</ul>` : '<div class="sub">Nothing. No failed step, no open question, no step left out.</div>'}</div>
-          <div class="panel"><h2>What changed since you last tested</h2>${changed ? `<ul class="todo">${changed}</ul>` : '<div class="sub">Nothing is due again.</div>'}</div>
-          <div class="panel"><h2>Known occasional test failures</h2>${flaky ? `<table class="flaky">${flaky}</table><div class="sub" style="margin-top:6px">One rerun is the answer. Anything else red is real.</div>` : '<div class="sub">None on record.</div>'}</div>
-        </div></div>`;
-      const due = retestList(hub).length;
-      $('n-retest').textContent = String(due);
-      $('n-retest').className = due > 0 ? 'n hot' : 'n';
+    /** Folded or open: what he chose, else open for the section in test and the groups up to its next step. */
+    function isOpen(key) {
+      if (typeof state.ui.fold[key] === 'boolean') return state.ui.fold[key];
+      if (key.startsWith('s:')) return key.slice(2) === defaultSection;
+      if (key.startsWith('a:')) return false;
+      const [sectionId, groupId] = key.slice(2).split('/');
+      const view = sectionOf(hub, sectionId);
+      if (!view) return false;
+      const open = locate(state.ui.open ?? '')?.item;
+      if (open && open.section.id === sectionId) return open.group.id === groupId;
+      const next = view.next >= 0 ? view.steps[view.next].group.id : null;
+      if (!next) return false;
+      const order = groupsOf(view).map((g) => g.group.id);
+      return order.indexOf(groupId) <= order.indexOf(next);
     }
+    let defaultSection = null;
 
-    function renderSteps() {
-      const { view, item } = current();
-      if (!view) return void ($('run-steps').innerHTML = '');
-      const { counts } = view;
-      const options = hub.sections
-        .map(
-          (v) =>
-            `<option value="${esc(v.section.id)}"${v === view ? ' selected' : ''}>${esc(v.section.title)}</option>`,
-        )
+    function renderTop() {
+      const facts = MODEL.facts;
+      const standing = buildStanding(facts);
+      const unpushed = facts.unpushed.map((c) => `${short(c.sha)} ${c.subject}`).join('\n');
+      const list = waitingList(hub);
+      const fails = list.filter((w) => w.type === 'fail').length;
+      const asks = list.filter((w) => w.type === 'ask').length;
+      const owed = list.filter((w) => w.type === 'owed').length;
+      const summary = [
+        fails ? `${plural(fails, 'step')} ${fails === 1 ? 'fails' : 'fail'}` : '',
+        asks ? plural(asks, 'question') : '',
+        owed ? `${plural(owed, 'section')} with steps never run` : '',
+      ]
+        .filter(Boolean)
+        .join(', ');
+      const waiting = list
+        .map((w) => {
+          if (w.type === 'fail')
+            return `<li class="f"><button type="button" data-section="${esc(w.section.id)}" data-step="${esc(w.step.id)}"><div class="t">${esc(w.section.title)}, step ${w.n} fails: ${esc(w.step.title)}</div>${w.note ? `<div class="d">${esc(w.note)}</div>` : ''}</button></li>`;
+          if (w.type === 'ask')
+            return `<li class="q"><button type="button" data-section="${esc(w.section.id)}" data-step="${esc(w.step.id)}"><div class="t">${marks(w.question)}</div><div class="d">${esc(w.section.title)}, step ${w.n}. Answer it on the step.</div></button></li>`;
+          return `<li class="o"><button type="button" data-again="${esc(w.section.id)}"><div class="t">${plural(w.steps.length, 'step')} of ${esc(w.section.title)} ${w.steps.length === 1 ? 'was' : 'were'} never run</div><div class="d">Step ${w.steps.join(', ')}. Approved without ${w.steps.length === 1 ? 'it' : 'them'}.</div></button></li>`;
+        })
         .join('');
-      let list = '';
-      let group = null;
-      for (const it of view.steps) {
-        if (it.group.id !== group) {
-          group = it.group.id;
-          list += `<div class="grp">${esc(it.group.title)}</div>`;
-        }
-        list += `<button type="button" class="st ${it.status}" data-step="${esc(it.step.id)}" aria-current="${it === item}" title="${esc(STATUS_LABELS[it.status])}"><span class="no">${String(it.n).padStart(2, '0')}</span><span>${esc(it.step.title)}</span><span class="dot ${it.status}"></span></button>`;
-      }
-      const seg = (name, value, label, on) =>
-        `<button type="button" data-${name}="${value}" aria-pressed="${on}">${label}</button>`;
-      $('run-steps').innerHTML = `<header>
-        <select id="pick-section" aria-label="Section">${options}</select>
-        <div class="sub">${counts.pass} passed, ${counts.fail} failed, ${counts.skip} skipped of ${counts.required}${view.scope === 'mine' && counts.proven ? `, ${counts.proven} proven` : ''}</div>
-        <div style="margin-top:8px">${track(view.steps, item?.step.id)}</div>
-        <div class="seg" role="group" aria-label="Which steps the run walks">${seg('scope', 'mine', 'Your steps', view.scope === 'mine')}${seg('scope', 'all', 'All steps', view.scope === 'all')}</div>
-        <div class="seg" role="group" aria-label="How the steps are shown">${seg('mode', 'one', 'One step', state.ui.mode !== 'list')}${seg('mode', 'list', 'List', state.ui.mode === 'list')}</div>
-      </header>${list}`;
+      $('top').innerHTML = `<details class="about" id="about"${isOpen('x:about') ? ' open' : ''}><summary>About this build</summary>
+          <dl class="facts">
+            <div><dt>Build under test</dt><dd>${esc(short(facts.commit))} <small>${esc(facts.branch)}, ${esc(dayTime(facts.commitDate))}</small></dd></div>
+            <div><dt>App</dt><dd>${esc(facts.app)}</dd></div>
+            <div><dt>Processing tools</dt><dd>${esc(facts.pack)}</dd></div>
+            <div id="standing" title="${esc(unpushed)}"><dt>${esc(standing.label)}</dt><dd>${esc(standing.value)}</dd></div>
+            <div><dt>Last pushed (origin main)</dt><dd>${facts.lastPushed ? esc(short(facts.lastPushed)) : '<small>nothing yet</small>'}</dd></div>
+            <div><dt>Page made</dt><dd><small>${esc(dayTime(MODEL.builtAt))}${MODEL.private ? '' : ', generic words for your data'}</small></dd></div>
+          </dl></details>
+        ${waiting ? `<details class="fold waiting" id="waiting" data-fold-details="x:waiting"${state.ui.fold['x:waiting'] ? ' open' : ''}><summary>Waiting for you: ${esc(summary)}</summary><ul class="todo">${waiting}</ul></details>` : ''}`;
     }
 
     function banner(view) {
@@ -2082,22 +2076,22 @@
         const parts = [
           skipped.length ? `Skipped: step ${skipped.join(', ')}.` : '',
           left.length
-            ? `Not run by you: step ${left.join(', ')}${view.scope === 'mine' ? ' (proven by agents)' : ''}.`
+            ? `Not run by you: step ${left.join(', ')}${view.scope === 'mine' ? ' (checked by tests)' : ''}.`
             : '',
         ]
           .filter(Boolean)
           .join(' ');
         const asking = state.confirming === section.id;
-        return `<div class="done"><span><b>Every step of this run has an answer and none failed.</b> Approving records ${esc(section.title)} as approved on build ${build}. ${parts}</span>${
+        return `<div class="done"><span><b>Every step of this run has an answer and none fails.</b> Approving records ${esc(section.title)} as approved on build ${build}. ${parts}</span>${
           asking
-            ? `<span style="flex:0 0 auto;display:flex;gap:8px"><button type="button" class="primary" id="approve-yes">Approve on ${build}</button><button type="button" class="ghost" id="approve-no">Not yet</button></span>`
-            : '<button type="button" class="primary" id="approve">Approve section</button>'
+            ? `<span style="flex:0 0 auto;display:flex;gap:8px"><button type="button" class="primary" id="approve-yes" data-sec="${esc(section.id)}">Approve on ${build}</button><button type="button" class="ghost" id="approve-no">Not yet</button></span>`
+            : `<button type="button" class="primary" id="approve" data-sec="${esc(section.id)}">Approve section</button>`
         }</div>`;
       }
       if (view.state === 'approved' && view.approve === 'approved')
-        return `<div class="done"><span><b>${esc(section.title)} approved on ${esc(short(approval.build))}, ${esc(dayText(approval.on))}.</b>${counts.owed ? ` ${plural(counts.owed, 'step')} never run; ${counts.owed === 1 ? 'it is' : 'they are'} in Retest.` : ''}</span></div>`;
+        return `<div class="done"><span><b>${esc(section.title)} approved on ${esc(short(approval.build))}, ${esc(dayText(approval.on))}.</b>${counts.owed ? ` ${plural(counts.owed, 'step')} never run; ${counts.owed === 1 ? 'it is' : 'they are'} open below.` : ''}</span></div>`;
       if (view.approve === 'draft')
-        return `<div class="done quiet"><span><b>This list is a draft.</b> Every step has an answer, but the section can only be approved once it is handed over.</span></div>`;
+        return `<div class="done quiet"><span><b>This list is a draft.</b> Every step has an answer, but the section can only be approved once its list is final.</span></div>`;
       if (section.state === 'building')
         return `<div class="done quiet"><span><b>This list is a draft.</b> The section is still being built; steps and wording can change.</span></div>`;
       return '';
@@ -2106,21 +2100,21 @@
     function wasLine(item) {
       const answer = item.answer;
       if (!answer) return '';
-      const label = { pass: 'Passed', fail: 'Failed', skip: 'Skipped' }[answer.s];
+      const label = { pass: 'Works', fail: 'Fails', skip: 'Skipped' }[answer.s];
       if (answer.source === 'verdict')
-        return `<p class="was">${label} with the section on build ${esc(short(answer.build))}.</p>`;
+        return `<p class="was">${label}: approved with the section on build ${esc(short(answer.build))}.</p>`;
       const where = sameCommit(answer.build, COMMIT) ? 'this build' : `build ${esc(short(answer.build))}`;
-      const again = item.status === 'due' ? ' It is due again.' : '';
-      return `<p class="was">${label} ${esc(dayTime(answer.t))} on ${where}.${again}</p>`;
+      const again = item.status === 'due' ? ' Look at it again.' : '';
+      return `<p class="was" id="answered"><b>Your answer: ${label}</b>, ${esc(dayTime(answer.t))} on ${where}.${again}</p>`;
     }
     const REASON_DETAIL = {
       failed: (r) => r.detail ?? 'It failed last time.',
-      'fix-landed': (r) => `A fix for it landed${r.detail ? ` in ${r.detail}` : ''}.`,
+      'fix-landed': (r) => `A fix for it arrived${r.detail ? ` in build ${r.detail}` : ''}.`,
       'text-changed': () => 'The step reads differently than when you answered it.',
       'code-changed': (r) =>
         /^answered on build /.test(r.detail ?? '')
-          ? `It was ${r.detail}: nobody compared the code under it between that build and this one. Record the run and rebuild the page, or pass it again here.`
-          : `Code under it changed since your pass${r.detail ? `: ${r.detail}` : ''}.`,
+          ? `It was ${r.detail}: nobody compared the app between that build and this one. Answer it again here.`
+          : `The app changed under it since your pass${r.detail ? `: ${r.detail}` : ''}.`,
       'never-run': () => 'It was never recorded as run.',
     };
     const reasonText = (reasons) => reasons.map((r) => REASON_DETAIL[r.reason](r)).join(' ');
@@ -2150,27 +2144,14 @@
       holder.hidden = !html;
     }
 
-    function renderStage() {
-      const { view, idx, item } = current();
-      const stage = $('run-stage');
-      if (!view || !item) {
-        stage.innerHTML = '<div class="card"><div class="panel empty">No section has steps yet.</div></div>';
-        return;
-      }
-      if (state.ui.mode === 'list') return renderList(view, item);
+    /** The open step: where, what to do, what to check, the question, what he needs, his answer. */
+    function bodyHtml(view, item) {
       const step = item.step;
       const draft = draftOf(item);
       const wants = draft.s ? answerProblem(draft.s, draft.c) : null;
       const by = item.blockedBy;
       const lacks = item.lacks;
       const off = by || lacks ? 'disabled' : '';
-      const kind = `<span class="chip ${step.kind === 'recheck' ? '' : step.kind}">${esc(KIND_LABELS[step.kind])}</span>`;
-      const needChip = (need) =>
-        need.type === 'pack'
-          ? `Tools ${esc(need.value)}`
-          : need.type === 'demo'
-            ? `Demo: ${esc(need.value)}`
-            : `Data ${esc(need.value)}`;
       const dueNote =
         !by && !lacks && item.reasons.length > 0 && item.status !== 'fail'
           ? `<div class="due-note">${esc(reasonText(item.reasons))}</div>`
@@ -2178,7 +2159,7 @@
       const blockNote = lacks
         ? `<div class="block">Waits for a later build. This step needs the demo project "${esc(lacks.value)}", which arrives with build ${esc(short(lacks.since))}; the build under test, ${esc(short(COMMIT))}, does not hold it. This is not a failure of the step.</div>`
         : by
-          ? `<div class="block">Waits for step ${by.n}${by.section.id === view.section.id ? '' : ` of ${esc(by.section.title)}`}, "${esc(by.title)}", which failed. It comes back when that step passes.</div>`
+          ? `<div class="block">Waits for step ${by.n}${by.section.id === view.section.id ? '' : ` of ${esc(by.section.title)}`}, "${esc(by.title)}", which fails. It comes back when that step works.</div>`
           : '';
       const placeholder =
         draft.s === 'fail'
@@ -2186,80 +2167,107 @@
           : draft.s === 'skip'
             ? 'Why is it skipped?'
             : 'Note (optional)';
+      const noteShown = draft.s === 'fail' || draft.s === 'skip' || Boolean(draft.c) || noteOpen === step.id;
       const shots = shotsHtml(draft, Boolean(by || lacks));
-      stage.innerHTML = `<div class="card">
-        ${banner(view)}
-        <div class="crumb"><span>${esc(item.group.title)}</span><span>Step ${item.n} of ${view.steps.length}</span><code>${esc(step.id)}</code></div>
-        <h1>${esc(step.title)}</h1>
-        <div class="chips">${kind}${step.needs.map((need) => `<span class="chip">${needChip(need)}</span>`).join('')}</div>
+      const kind = esc(KIND_LABELS[step.kind]);
+      const proofs = step.proof.length
+        ? step.proof.map((p) => `<div>${marks(proofText(p))}</div>`).join('')
+        : 'Nothing on record yet.';
+      const chips = step.needs
+        .map((need) =>
+          need.type === 'pack'
+            ? `Processing tools ${esc(need.value)}`
+            : need.type === 'demo'
+              ? `Demo project ${esc(need.value)}`
+              : `Data ${esc(need.value)}`,
+        )
+        .join(', ');
+      return `<div class="st-body" data-step="${esc(step.id)}">
         ${blockNote}${dueNote}
-        <dl class="rows">
-          <dt>Where</dt><dd>${marks(step.where)}</dd>
-          <dt>Do</dt><dd>${marks(step.do)}</dd>
-          <dt>Should happen</dt><dd>${marks(step.expect)}</dd>
-          ${step.asks ? `<dt><label for="ask">Question</label></dt><dd>${marks(step.asks)}<input class="ask" id="ask" style="margin-top:6px;display:block" placeholder="Your answer" value="${esc(draft.a)}" ${off} /></dd>` : ''}
-          ${step.needs.length ? `<dt>You need</dt><dd class="small">${step.needs.map((need) => `<div>${marks(need.text)}</div>`).join('')}</dd>` : ''}
-          <dt>Driven before hand-over</dt><dd class="small">${step.proof.length ? step.proof.map((p) => `<div>${marks(proofText(p))}</div>`).join('') : 'Nothing on record yet.'}</dd>
+        <dl class="how">
+          <dt>Go to</dt><dd>${marks(step.where)}</dd>
+          <dt>Do</dt><dd>${textHtml(step.do, 'ol')}</dd>
+          <dt>Check</dt><dd>${textHtml(step.expect, 'ul')}</dd>
         </dl>
-        ${wasLine(item)}
-        <div class="acts">
-          <button type="button" class="act p" data-set="pass" aria-pressed="${draft.s === 'pass'}" ${off}>Works <kbd>1</kbd></button>
-          <button type="button" class="act f" data-set="fail" aria-pressed="${draft.s === 'fail'}" ${off}>Does not work <kbd>2</kbd></button>
+        ${step.asks ? `<div class="asks"><label for="ask">${marks(step.asks)}</label><input class="ask" id="ask" placeholder="Your answer" value="${esc(draft.a)}" ${off} /></div>` : ''}
+        ${step.needs.length ? `<div class="needs"><span class="lbl">You need</span><div>${step.needs.map((need) => `<div>${marks(need.text)}</div>`).join('')}</div></div>` : ''}
+        <div class="acts" id="body-acts">
+          <button type="button" class="act p" data-set="pass" aria-pressed="${draft.s === 'pass'}" ${off}>✓ Works <kbd>1</kbd></button>
+          <button type="button" class="act f" data-set="fail" aria-pressed="${draft.s === 'fail'}" ${off}>✗ Fails <kbd>2</kbd></button>
           <button type="button" class="act s" data-set="skip" aria-pressed="${draft.s === 'skip'}" ${off}>Skip <kbd>3</kbd></button>
         </div>
         <p class="problem" id="problem" role="alert" ${wants ? '' : 'hidden'}>${wants ? esc(PROBLEM_TEXT[wants]) : ''}</p>
-        <textarea id="note" aria-label="Note" class="${wants ? 'need' : ''}" placeholder="${placeholder}" ${off}>${esc(draft.c)}</textarea>
+        ${noteShown ? `<textarea id="note" aria-label="Note" class="${wants ? 'need' : ''}" placeholder="${placeholder}" ${off}>${esc(draft.c)}</textarea>` : off ? '' : '<button type="button" class="add-note" id="add-note">Add a note</button>'}
         <div class="shots" id="shots" ${shots ? '' : 'hidden'}>${shots}</div>
-        <div class="under-note">${RUNTIME && assets ? '<span>Paste a screenshot into the note, or drop a file on it.</span>' : ''}<span><kbd>N</kbd> note</span><span><kbd>J</kbd> <kbd>K</kbd> next and previous</span><span><kbd>U</kbd> next unanswered</span><span><kbd>Ctrl</kbd> <kbd>Enter</kbd> store the note and go on</span></div>
-        <div class="nav"><button type="button" class="ghost" data-go="-1" ${idx === 0 ? 'disabled' : ''}>Previous</button><button type="button" class="ghost" data-go="1" ${idx === view.steps.length - 1 ? 'disabled' : ''}>Next</button><button type="button" class="ghost" id="to-open">Next unanswered</button><span class="grow"></span><button type="button" class="ghost" data-view="overview">Overview</button></div>
+        ${wasLine(item)}
+        <div class="next-row"><span class="hint">${draft.s ? 'Press another answer to change it, or the same one to take it back.' : ''}</span><button type="button" class="ghost" id="next" data-next="1">Next step ↓ <kbd>N</kbd></button></div>
+        <details class="more"><summary>Details</summary><dl>
+          <dt>Step</dt><dd><code>${esc(step.id)}</code>, step ${item.n} of ${view.steps.length}</dd>
+          <dt>Why you</dt><dd>${kind}</dd>
+          ${chips ? `<dt>It uses</dt><dd>${chips}</dd>` : ''}
+          <dt>Tested before you got it</dt><dd>${proofs}</dd>
+        </dl></details>
       </div>`;
     }
+    let noteOpen = null;
 
-    function renderList(view, currentItem) {
-      const rows = view.steps
-        .filter((it) => it.required || ANSWERS.includes(it.status) || it.status === 'due')
-        .map((it) => {
-          const note = state.ui.drafts[it.step.id]?.c ?? it.answer?.c ?? '';
-          const can = !it.blockedBy && !it.lacks && it.status !== 'pass';
-          return `<div class="lst"${it === currentItem ? ' aria-current="true"' : ''}>
-            <span class="no">${String(it.n).padStart(2, '0')}</span>
-            <div><div class="t">${esc(it.step.title)}</div>
-              <div class="d">${marks(it.step.do)}</div>
-              <div class="d">Should happen: ${marks(it.step.expect)}</div>
-              ${it.lacks ? `<div class="d">Waits for build ${esc(short(it.lacks.since))}, which brings the demo project "${esc(it.lacks.value)}".</div>` : it.blockedBy ? `<div class="d">Waits for step ${it.blockedBy.n}, which failed.</div>` : ''}
-              ${note ? `<div class="d">Note: ${esc(note)}</div>` : ''}</div>
-            <div class="side"><span class="pill ${it.status}">${esc(STATUS_LABELS[it.status])}</span>
-              ${can ? `<button type="button" class="ghost" data-quick="${esc(it.step.id)}">Works</button>` : ''}
-              <button type="button" class="ghost" data-open-step="${esc(it.step.id)}">Open</button></div>
-          </div>`;
-        })
-        .join('');
-      const hidden = view.steps.length - view.steps.filter((it) => it.required || ANSWERS.includes(it.status) || it.status === 'due').length;
-      $('run-stage').innerHTML = `<div class="card">${banner(view)}
-        <h1 style="font-size:15px;margin-bottom:4px">${esc(view.section.title)}</h1>
-        <p class="sub" style="margin:0 0 8px">${view.scope === 'mine' ? `The steps that need your eye or your data.${hidden ? ` ${plural(hidden, 'step')} proven by agents ${hidden === 1 ? 'is' : 'are'} left out; switch to All steps to walk ${hidden === 1 ? 'it' : 'them'}.` : ''}` : 'Every step of the section.'} A fail or a skip is answered on the step, where the note goes.</p>
-        ${rows}</div>`;
+    function groupHtml(view, g) {
+      const key = groupKey(view.section.id, g.group.id);
+      const open = isOpen(key);
+      const tone = g.fail ? ' bad' : g.complete ? ' ok' : g.required ? '' : ' quiet';
+      const count = g.required ? `${g.done} / ${g.required}${g.complete ? ' ✓' : ''}` : 'checked by tests';
+      const rows = open
+        ? g.items
+            .map((it) => {
+              const mark = STATUS_MARKS[it.status];
+              const isCur = state.ui.open === it.step.id;
+              return `<li class="st ${it.status}" data-step="${esc(it.step.id)}"><button type="button" class="st-row" data-open="${esc(it.step.id)}" aria-expanded="${isCur}" title="${esc(mark.label)}"><span class="mk" aria-label="${esc(mark.label)}">${mark.glyph}</span><span class="t">${esc(it.step.title)}</span><span class="no">${it.n}</span></button>${isCur ? bodyHtml(view, it) : ''}</li>`;
+            })
+            .join('')
+        : '';
+      return `<div class="grp" data-group="${esc(g.group.id)}"><button type="button" class="grp-head" data-fold="${esc(key)}" aria-expanded="${open}"><span class="chev"></span><span>${g.n}. ${esc(g.group.title)}</span><span class="count${tone}">${count}</span></button>${open ? `<ol class="steps">${rows}</ol>` : ''}</div>`;
     }
 
-    function renderRetest() {
-      const all = retestList(hub);
-      const total = hub.sections.reduce((n, view) => n + view.counts.total, 0);
-      const rows = all
-        .map((r) => {
-          const why = r.reasons
-            .map((x) => `<span class="why ${x.reason}">${esc(REASON_LABELS[x.reason])}</span>`)
-            .join('');
-          const note = r.status === 'fail' && r.note ? ` Your note: ${r.note}` : '';
-          return `<tr><td>${esc(r.section.title)}</td><td><div class="t">${r.n}. ${esc(r.step.title)}</div><div class="sub">${esc(reasonText(r.reasons) + note)}</div></td><td>${why}</td><td><button type="button" class="ghost" data-section="${esc(r.section.id)}" data-step="${esc(r.step.id)}">Open</button></td></tr>`;
+    function againHtml(view) {
+      const due = view.steps.filter((it) => it.reasons.length > 0);
+      if (due.length === 0) return '';
+      const key = `a:${view.section.id}`;
+      const rows = due
+        .map((it) => {
+          const why = it.reasons.map((x) => `<span class="why ${x.reason}">${esc(REASON_LABELS[x.reason])}</span>`).join(' ');
+          const note = it.status === 'fail' && it.answer?.c ? ` Your note: ${it.answer.c}` : '';
+          return `<li><div><div class="t">${it.n}. ${esc(it.step.title)}</div><div class="sub">${esc(reasonText(it.reasons) + note)}</div></div>${why}<button type="button" class="ghost" data-section="${esc(view.section.id)}" data-step="${esc(it.step.id)}">Open</button></li>`;
         })
         .join('');
-      $('retest').innerHTML = `<div class="wide"><h1>Retest</h1>
-        <p class="sub" style="margin:4px 0 12px">Only what moved since your last pass, earlier fails, and steps that were never run. ${plural(all.length, 'step')} instead of ${total}.</p>
-        <div class="panel scroll">${
-          rows
-            ? `<table class="tbl"><thead><tr><th>Section</th><th>Step</th><th>Why it is here</th><th></th></tr></thead><tbody>${rows}</tbody></table>`
-            : '<div class="empty">Nothing is due again. A step comes here when it failed, when a fix for it landed, when its wording or the code under it changed, or when its section was approved without it.</div>'
-        }</div></div>`;
+      return `<details class="fold again" data-fold-details="${esc(key)}"${isOpen(key) ? ' open' : ''}><summary>What changed: ${plural(due.length, 'step')} to look at again</summary><ul>${rows}</ul></details>`;
+    }
+
+    function sectionHtml(view) {
+      const { section, counts } = view;
+      const key = `s:${section.id}`;
+      const open = isOpen(key);
+      const waits = view.steps.filter((it) => it.lacks).length;
+      const prog =
+        view.state === 'approved' && counts.done === counts.required
+          ? 'approved'
+          : `${counts.done} / ${counts.required} done`;
+      const body = open
+        ? `<div class="sec-body">${banner(view)}${againHtml(view)}${groupsOf(view)
+            .map((g) => groupHtml(view, g))
+            .join('')}
+          <div class="sec-foot"><span>Show</span><div class="seg" role="group" aria-label="Which steps to show">${seg(section.id, 'mine', 'Your steps', view.scope === 'mine')}${seg(section.id, 'all', 'All steps', view.scope === 'all')}</div><span>${view.scope === 'mine' && counts.proven ? `${plural(counts.proven, 'step')} checked by tests ${counts.proven === 1 ? 'is' : 'are'} yours to look at only if you like.` : ''}</span></div></div>`
+        : '';
+      return `<section class="sec ${view.state}" data-section-id="${esc(section.id)}">
+        <h2><button type="button" class="sec-head" data-fold="${esc(key)}" aria-expanded="${open}"><span class="chev"></span><span class="name">${esc(section.title)}</span><span class="state ${view.state}">${esc(STATE_LABELS[view.state])}</span><span class="prog">${prog}${waits ? `<span class="wait">${plural(waits, 'step')} wait for a later build</span>` : ''}</span></button></h2>
+        ${track(view.steps, state.ui.open)}${body}</section>`;
+    }
+    const seg = (sectionId, value, label, on) =>
+      `<button type="button" data-scope="${value}" data-scope-of="${esc(sectionId)}" aria-pressed="${on}">${label}</button>`;
+
+    function renderSections() {
+      $('sections').innerHTML = hub.sections.length
+        ? hub.sections.map(sectionHtml).join('')
+        : '<div class="empty">No section has steps yet. They arrive with the build of each section.</div>';
     }
 
     const OLD_RESULT = { pass: 'Passed', fail: 'Failed', skip: 'Skipped', 'not-run': 'Not run' };
@@ -2290,22 +2298,22 @@
           const steps = entry.steps
             .map(
               (item) =>
-                `<li><span class="no">${String(item.n).padStart(2, '0')}</span><div><b>${esc(item.step.title)}</b><div>${marks(item.step.do)}</div><div>Should happen: ${marks(item.step.expect)}</div></div>${item.result ? `<span class="pill ${item.result === 'not-run' ? 'owed' : item.result}">${OLD_RESULT[item.result]}</span>` : '<span class="pill">No result of its own</span>'}</li>`,
+                `<li><span class="no">${String(item.n).padStart(2, '0')}</span><div><b>${esc(item.step.title)}</b><div>${marks(flatText(item.step.do))}</div><div>Should happen: ${marks(flatText(item.step.expect))}</div></div>${item.result ? `<span class="pill ${item.result === 'not-run' ? 'owed' : item.result}">${OLD_RESULT[item.result]}</span>` : '<span class="pill">No result of its own</span>'}</li>`,
             )
             .join('');
           const build = entry.build
-            ? `Recorded at commit <span class="mono">${esc(short(entry.build))}</span> (app ${esc(entry.app)}, tools ${esc(entry.pack)}).`
+            ? `Recorded at build <span class="mono">${esc(short(entry.build))}</span> (app ${esc(entry.app)}, processing tools ${esc(entry.pack)}).`
             : '';
           return `<details class="old" data-old="${esc(entry.section.id)}"><summary><span class="when">${entry.on ? esc(dayText(entry.on)) : ''}</span><span class="t">${esc(entry.section.title)}<small>${entry.steps.length ? plural(entry.steps.length, 'step') : ''}</small></span>${outcome}</summary>
             <div class="body"><p>${entry.reconstructed ? '<span class="recon">Reconstructed from notes.</span> ' : ''}${build} ${counted ? `${counted}. ` : ''}${entry.note ? `The record${entry.outcome === 'approved' ? ', with anything the verdict depended on' : ''}: <code>${esc(entry.note)}</code>` : ''}</p>${steps ? `<ol>${steps}</ol>` : entry.outcome === 'reported' ? '<p>You reported this while testing. The note says what you saw and what was done about it; no list of steps was kept.</p>' : '<p>The note records the outcome for the area as a whole; no list of steps was kept.</p>'}</div></details>`;
         })
         .join('');
       return `<h2 id="earlier" style="margin:22px 0 4px">Earlier testing</h2>
-        <p class="sub" style="margin:0 0 10px">Testing from before the hub, taken from the session notes. Read-only: nothing here is in a run or due again.</p>
+        <p class="sub" style="margin:0 0 10px">Testing from before the hub, taken from the session notes. Read-only.</p>
         <div class="panel">${rows}</div>`;
     }
 
-    function renderHistory() {
+    function renderFoot() {
       const rows = historyLines(MODEL, state.runs)
         .map((line) => {
           const c = line.counts;
@@ -2321,53 +2329,80 @@
             line.outcome === 'approved'
               ? 'Approved'
               : line.outcome === 'fixes'
-                ? plural(c.fail, 'fix item')
+                ? plural(c.fail, 'failed step')
                 : 'No verdict yet';
           const when = line.reconstructed ? dayText(line.startedAt) : dayTime(line.startedAt);
-          return `<tr${line.reconstructed ? ' data-reconstructed' : ''}><td>${esc(when)}</td><td class="t">${esc(line.section.title)}</td><td class="mono">${esc(short(line.build))}</td><td class="mono">${esc(line.pack)}</td><td>${result}<div class="sub">${line.scope === 'mine' ? 'Your steps' : 'All steps'}</div></td><td>${outcome}<div class="sub">${line.reconstructed ? 'Reconstructed from notes' : line.recorded ? 'In the ledger' : 'On this page, not recorded yet'}</div></td></tr>`;
+          return `<tr${line.reconstructed ? ' data-reconstructed' : ''}><td>${esc(when)}</td><td class="t">${esc(line.section.title)}</td><td class="mono">${esc(short(line.build))}</td><td class="mono">${esc(line.pack)}</td><td>${result}<div class="sub">${line.scope === 'mine' ? 'Your steps' : 'All steps'}</div></td><td>${outcome}<div class="sub">${line.reconstructed ? 'Reconstructed from notes' : line.recorded ? 'Recorded' : 'On this page, not recorded yet'}</div></td></tr>`;
         })
         .join('');
-      $('history').innerHTML = `<div class="wide"><h1>History</h1>
-        <p class="sub" style="margin:4px 0 12px">One line per run, on the build it was made on.</p>
-        <div class="acts"><button type="button" class="ghost" id="download-2" ${(RUNTIME ? Boolean(downloads) : true) ? '' : 'hidden'}>Download results</button><button type="button" class="ghost" id="load">Load results file</button><span class="sub">The results file holds every run of this page with its notes. Loading one adds its runs; the later answer of a step counts.</span></div>
-        <div class="panel scroll">${
-          rows
-            ? `<table class="tbl"><thead><tr><th>Started</th><th>Section</th><th>Build</th><th>Tools</th><th>Result</th><th>Outcome</th></tr></thead><tbody>${rows}</tbody></table>`
-            : '<div class="empty">No run yet. The first answer on a section starts one.</div>'
-        }</div>
-        <p class="sub" style="margin-top:10px">A run recorded with its section only (before the hub) counts its steps as passed with the verdict. "Reconstructed from notes" marks a run that was written from the session notes afterwards: its build is the commit that records the result, and its time of day is not known.</p>
-        ${earlierHtml()}</div>`;
+      const flaky = MODEL.flaky
+        .map(
+          (f) =>
+            `<tr><td><code>${esc(f.spec)}</code> ${esc(f.test)}<div class="sub">${esc(f.known)}</div></td><td>seen ${esc(f.seen)}${f.lastSeen ? `<br />${esc(dayText(f.lastSeen))}` : ''}</td></tr>`,
+        )
+        .join('');
+      const canDownload = RUNTIME ? Boolean(downloads) : true;
+      $('foot').innerHTML = `<details class="fold" id="history" data-fold-details="x:history"${isOpen('x:history') ? ' open' : ''}><summary>History</summary><div>
+          <div class="acts"><button type="button" class="ghost" id="download-2" ${canDownload ? '' : 'hidden'}>Save results file</button><button type="button" class="ghost" id="load">Load results file</button><span class="sub">The results file holds every run of this page with its notes. Loading one adds its runs; the later answer of a step counts.</span></div>
+          <div class="panel scroll">${
+            rows
+              ? `<table class="tbl"><thead><tr><th>Started</th><th>Section</th><th>Build</th><th>Tools</th><th>Result</th><th>Outcome</th></tr></thead><tbody>${rows}</tbody></table>`
+              : '<div class="empty">No run yet. The first answer on a section starts one.</div>'
+          }</div>
+          <p class="sub" style="margin-top:10px">One line per run, on the build it was made on. "Reconstructed from notes" marks a run written from the session notes afterwards: its build is the one that records the result, and its time of day is not known.</p>
+          ${earlierHtml()}</div></details>
+        <details class="fold" id="flaky" data-fold-details="x:flaky"${isOpen('x:flaky') ? ' open' : ''}><summary>Known occasional test failures</summary><div>${flaky ? `<table class="flaky">${flaky}</table><div class="sub" style="margin-top:6px">One rerun is the answer. Anything else red is real.</div>` : '<div class="sub">None on record.</div>'}</div></details>
+        <div class="keys"><span><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> works, fails, skip</span><span><kbd>N</kbd> next step</span><span><kbd>J</kbd> <kbd>K</kbd> next and previous</span><span><kbd>Ctrl</kbd> <kbd>Enter</kbd> store the note</span>${RUNTIME && assets ? '<span>Paste a screenshot into the note, or drop a file on it.</span>' : ''}</div>`;
     }
 
-    /** Draws everything from the runs as they are. `keepCard` leaves the step card as it is. */
-    function refresh({ keepCard = false } = {}) {
+    /**
+     * Draws everything from the runs as they are, without moving what he looks at: the open step
+     * (or the row he clicked) stays where it was on the screen. `keepCard` keeps the open step's
+     * body as it is, so a note he is typing keeps its focus and caret.
+     */
+    function refresh({ keepCard = false, anchor = true } = {}) {
       compute();
-      if (!sectionOf(hub, state.ui.section)) {
-        const first =
-          hub.sections.find((v) => ['in-test', 'fixes-needed', 'ready'].includes(v.state)) ??
-          hub.sections[0];
-        state.ui.section = first?.section.id ?? null;
-      }
+      if (!sectionOf(hub, state.ui.section)) state.ui.section = null;
+      const first =
+        hub.sections.find((v) => ['in-test', 'fixes-needed', 'ready'].includes(v.state)) ??
+        hub.sections[0];
+      defaultSection = state.ui.section ?? first?.section.id ?? null;
+      state.ui.section ??= defaultSection;
+      if (state.ui.open && !locate(state.ui.open)) state.ui.open = null;
+
+      const pin = anchor ? anchorOf() : null;
+      const keptBody = keepCard ? document.querySelector('.st-body') : null;
+      const focused = keptBody?.contains(document.activeElement) ? document.activeElement : null;
+      const caret = focused && 'selectionStart' in focused ? [focused.selectionStart, focused.selectionEnd] : null;
+
       renderBar();
-      renderOverview();
-      renderSteps();
-      if (!keepCard) renderStage();
-      renderRetest();
-      renderHistory();
-    }
-    function show(name) {
-      const view = VIEWS.includes(name) ? name : 'overview';
-      state.ui.view = view;
-      for (const id of VIEWS) $(id).hidden = id !== view;
-      document
-        .querySelectorAll('[role=tab]')
-        .forEach((tab) => tab.setAttribute('aria-selected', String(tab.dataset.view === view)));
-      try {
-        if (location.hash.slice(1) !== view) history.replaceState(null, '', `#${view}`);
-      } catch {
-        /* a frame that refuses the address change: the view still shows */
+      renderTop();
+      renderSections();
+      renderFoot();
+
+      if (keptBody) {
+        const fresh = document.querySelector('.st-body');
+        if (fresh && fresh.dataset.step === keptBody.dataset.step) {
+          fresh.replaceWith(keptBody);
+          if (focused) {
+            focused.focus({ preventScroll: true });
+            if (caret) focused.setSelectionRange(caret[0], caret[1]);
+          }
+        }
       }
-      persist();
+      if (pin) {
+        const now = document.querySelector(pin.selector);
+        if (now) window.scrollBy(0, now.getBoundingClientRect().top - pin.top);
+      }
+    }
+    let clicked = null;
+    /** What to hold still on the screen: the row or header he just clicked, else the open step. */
+    function anchorOf() {
+      const selector =
+        clicked ?? (state.ui.open ? `.st[data-step="${CSS.escape(state.ui.open)}"]` : null);
+      clicked = null;
+      const node = selector ? document.querySelector(selector) : null;
+      return node ? { selector, top: node.getBoundingClientRect().top } : null;
     }
 
     // ---- events -------------------------------------------------------------------------------
@@ -2375,36 +2410,38 @@
       const button = event.target.closest('button');
       if (!button) return;
       const data = button.dataset;
-      if (data.section) openSection(data.section, data.step);
-      else if (data.view) {
-        const { item } = current();
-        settle(item);
-        show(data.view);
-      } else if (data.step) goTo(data.step);
-      else if (data.set) press(data.set);
-      else if (data.go) move(Number(data.go));
-      else if (data.scope) setScope(data.scope);
-      else if (data.mode) {
-        const { item } = current();
-        if (item && !settle(item)) return refuse(item);
-        state.ui.mode = data.mode === 'list' ? 'list' : 'one';
+      if (data.fold) {
+        clicked = `[data-fold="${CSS.escape(data.fold)}"]`;
+        toggle(data.fold);
+      } else if (data.open) {
+        clicked = `.st[data-step="${CSS.escape(data.open)}"]`;
+        if (state.ui.open === data.open) closeStep();
+        else openStep(data.open);
+      } else if (data.section && data.step) openStep(data.step, { scroll: true });
+      else if (data.again) {
+        state.ui.fold[`s:${data.again}`] = true;
+        state.ui.fold[`a:${data.again}`] = true;
         persist();
+        refresh({ anchor: false });
+        document
+          .querySelector(`[data-fold-details="a:${CSS.escape(data.again)}"]`)
+          ?.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' });
+      } else if (data.set) press(data.set);
+      else if (data.next) nextStep();
+      else if (data.scope) setScope(data.scopeOf, data.scope);
+      else if (data.detach) detach(data.detach);
+      else if (button.id === 'add-note') {
+        noteOpen = current().item?.step.id ?? null;
         refresh();
-      } else if (data.openStep) {
-        state.ui.mode = 'one';
-        goTo(data.openStep);
-      } else if (data.quick) {
-        if (goTo(data.quick)) press('pass');
-      } else if (data.detach) detach(data.detach);
-      else if (button.id === 'to-open') moveToOpen();
-      else if (button.id === 'approve') {
-        state.confirming = current().view?.section.id ?? null;
-        renderStage();
-        $('approve-yes')?.focus();
+        $('note')?.focus({ preventScroll: true });
+      } else if (button.id === 'approve') {
+        state.confirming = data.sec;
+        refresh();
+        $('approve-yes')?.focus({ preventScroll: true });
       } else if (button.id === 'approve-no') {
         state.confirming = null;
-        renderStage();
-      } else if (button.id === 'approve-yes') approve();
+        refresh();
+      } else if (button.id === 'approve-yes') approve(data.sec);
       else if (button.id === 'attach') $('attach-in')?.click();
       else if (button.id === 'retry') {
         if (state.store.mode === 'offline') pull();
@@ -2423,6 +2460,18 @@
         renderBar();
       }
     });
+    // a fold of the foot or of a section's changes: remembered like the others
+    document.addEventListener(
+      'toggle',
+      (event) => {
+        const node = event.target;
+        const key = node.dataset?.foldDetails ?? (node.id === 'about' ? 'x:about' : null);
+        if (!key || state.ui.fold[key] === node.open) return;
+        state.ui.fold[key] = node.open;
+        persist();
+      },
+      true,
+    );
 
     let noteTimer = 0;
     document.addEventListener('input', (event) => {
@@ -2435,7 +2484,7 @@
       else draft.a = target.value;
       state.ui.drafts[item.step.id] = draft;
       const lacks = draft.s ? answerProblem(draft.s, draft.c) : null;
-      $('note').classList.toggle('need', Boolean(lacks));
+      $('note')?.classList.toggle('need', Boolean(lacks));
       $('problem').hidden = !lacks;
       if (lacks) $('problem').textContent = PROBLEM_TEXT[lacks];
       clearTimeout(noteTimer);
@@ -2454,8 +2503,7 @@
         const { item } = current();
         if (item && settle(item)) hideNotice();
         refresh({ keepCard: true });
-      } else if (target.id === 'pick-section') openSection(target.value);
-      else if (target.id === 'attach-in') {
+      } else if (target.id === 'attach-in') {
         attach([...target.files]);
         target.value = '';
       } else if (target.id === 'file-in') {
@@ -2493,32 +2541,24 @@
         else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && target.id === 'note') {
           event.preventDefault();
           clearTimeout(noteTimer);
-          const { view, idx, item } = current();
+          const { item } = current();
           if (!settle(item)) return refuse(item);
           hideNotice();
           target.blur();
-          const after = view.steps.findIndex((next, i) => i > idx && next.required);
-          if (after >= 0) goTo(view.steps[after].step.id);
-          else refresh();
+          refresh();
         }
         return;
       }
-      if (event.ctrlKey || event.metaKey || event.altKey || state.ui.view !== 'run') return;
-      if (state.ui.mode === 'list') return;
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
       const key = event.key.toLowerCase();
-      // an answer key moves the focus into the note: keep the digit out of it
+      // an answer key may move the focus into the note: keep the digit out of it
       if (['1', '2', '3', 'n'].includes(key)) event.preventDefault();
       if (key === '1') press('pass');
       else if (key === '2') press('fail');
       else if (key === '3') press('skip');
-      else if (key === 'j' || key === 'arrowdown' || key === 'arrowright') move(1);
-      else if (key === 'k' || key === 'arrowup' || key === 'arrowleft') move(-1);
-      else if (key === 'u') moveToOpen();
-      else if (key === 'n') $('note')?.focus();
-    });
-    window.addEventListener('hashchange', () => {
-      const name = location.hash.slice(1);
-      if (VIEWS.includes(name) && name !== state.ui.view) show(name);
+      else if (key === 'n' || key === 'u') nextStep();
+      else if (key === 'j') step(1);
+      else if (key === 'k') step(-1);
     });
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState !== 'hidden') return;
@@ -2529,9 +2569,8 @@
     // ---- start --------------------------------------------------------------------------------
     if (state.ui.theme === 'light' || state.ui.theme === 'dark')
       document.documentElement.dataset.theme = state.ui.theme;
-    refresh();
-    const asked = location.hash.slice(1);
-    show(VIEWS.includes(asked) ? asked : state.ui.view);
+    refresh({ anchor: false });
+    if (state.ui.open) requestAnimationFrame(() => bringIntoView(state.ui.open));
     sayLeftOut();
     connect();
   })();

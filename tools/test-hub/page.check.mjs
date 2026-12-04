@@ -14,13 +14,21 @@
 //            `page-check` beside the page; it must lie outside the repository or be git-ignored)
 //   QUADRION_TEST_HUB_CHROME   another browser to start than the one Playwright installed
 //
-// What it proves, on the real sections and ledgers of the build:
-//   A  from disk at 1100 x 720: every view; an answer by click and by key; a fail that needs a
-//      note and blocks its chain; a skip that needs a reason; reload and resume; the draft
-//      section refuses an approval; an approved section is approved again on this build; the
-//      results file out and in; record.mjs takes those results into a scratch copy of the
-//      ledgers; History with its rounds and "Earlier testing"; light and dark; 640 and 400 wide.
-//   A2 the same page with one section turned to `ready` (a first hand-over): the approve flow.
+// What it proves, on the real sections and ledgers of the build. The largest section in test
+// whose steps depend on each other is driven as a fresh draft (no results, no demo waiting for a
+// later build), so the run starts from nothing whatever state the real sections are in.
+//   A  from disk at 1100 x 720: one column, no tabs; sections and groups fold and unfold; the
+//      rows and the group counts as the rules give them; a step opens in place and reads Go to,
+//      Do, Check; an answer by click and by key stays on its step without moving the page, and
+//      Next (or the key N) opens the next one; the same answer again takes it back; a fail that
+//      needs a note and blocks its chain; a skip that needs a reason; reload reopens the step
+//      and the folds; the draft refuses an approval; an approved section is approved again on
+//      this build; the results file out and in; record.mjs takes those results into a scratch
+//      copy of the ledgers; History with its rounds and "Earlier testing"; no developer terms in
+//      the page's own labels; light and dark; 640, 400 and 360 wide without sideways scroll.
+//   A4 a step written as lists (numbered Do, Check as bullets), and an answer to an earlier
+//      wording that the step lists in `was`, which still counts.
+//   A2 the same page with one section turned to `ready` (its first test): the approve flow.
 //   B  inside a stand-in for the Artifact runtime (`window.claude`): the store, a failed write,
 //      screenshots, downloads, and record.mjs on the documents of that store.
 //   B3 two windows on one store: a run approved elsewhere is never written over and an answer
@@ -53,8 +61,10 @@ import {
   activeRunId,
   buildStanding,
   earlierTesting,
+  groupsOf,
   hubView,
   isLive,
+  nextOpen,
   retestList,
   sectionOf,
 } from './logic.mjs';
@@ -82,23 +92,59 @@ if (!existsSync(PAGE)) {
   process.exit(2);
 }
 const HTML = readFileSync(PAGE, 'utf8');
-const MODEL = readModel(HTML);
-if (!MODEL) {
+const BUILT = readModel(HTML);
+if (!BUILT) {
   console.error(`${PAGE} holds no page model; it is not a built page.`);
   process.exit(2);
 }
 mkdirSync(SHOTS, { recursive: true });
 const scratch = mkdtempSync(join(tmpdir(), 'test-hub-page-check-'));
+
+/** The built page with another model in it: the same page, the same logic. */
+function withModel(model, name) {
+  const mark = `id="${'test-hub-model'}">`;
+  const from = HTML.indexOf(mark) + mark.length;
+  const file = join(scratch, name);
+  writeFileSync(
+    file,
+    HTML.slice(0, from) + scriptJson(model) + HTML.slice(HTML.indexOf('</script>', from)),
+  );
+  assert.deepEqual(readModel(readFileSync(file, 'utf8')), model);
+  return file;
+}
+// The section to drive as a draft: the largest one in test whose steps depend on each other,
+// made a fresh draft without results (and without a demo a later build brings), so the run
+// starts from nothing whatever state the real sections are in.
+const countOf = (section) => section.groups.reduce((n, group) => n + group.steps.length, 0);
+const chained = (section) => section.groups.some((g) => g.steps.some((step) => step.after.length));
+const candidates = BUILT.sections
+  .filter((section) => isLive(section) && chained(section))
+  .sort((a, b) => countOf(b) - countOf(a));
+const DRAFT_ID = (candidates.find((section) => section.state !== 'approved') ?? candidates[0])?.id;
+assert.ok(DRAFT_ID, 'the build has a section whose steps depend on each other');
+const MODEL = structuredClone(BUILT);
+for (const section of MODEL.sections.filter((one) => one.id === DRAFT_ID)) {
+  Object.assign(section, { state: 'building', ledger: null, retest: [] });
+  for (const group of section.groups)
+    for (const step of group.steps)
+      for (const need of step.needs) {
+        delete need.since;
+        delete need.missing;
+      }
+}
+const PAGE_URL = pathToFileURL(withModel(MODEL, 'page.html')).href;
 const shot = (name) => join(SHOTS, name);
 const log = (...words) => console.log('  ', ...words);
 
 // ---- what the build holds -------------------------------------------------------------------
 const LIVE = MODEL.sections.filter(isLive);
 const ARCHIVED = MODEL.sections.filter((section) => !isLive(section));
-const DRAFT = LIVE.find((section) => section.state === 'building');
+const DRAFT = LIVE.find((section) => section.id === DRAFT_ID);
 const APPROVED = LIVE.filter((section) => section.state === 'approved');
 /** The approved section with the most steps still owed: the one to approve again. */
-const AGAIN = [...APPROVED].sort((a, b) => b.retest.length - a.retest.length)[0];
+const AGAIN = [...APPROVED]
+  .filter((section) => section !== DRAFT)
+  .sort((a, b) => b.retest.length - a.retest.length)[0];
 assert.ok(DRAFT, 'the build has a section that is still a draft');
 assert.ok(AGAIN, 'the build has an approved section');
 const stepsOf = (section) => allSteps(section).map((entry) => entry.step);
@@ -164,24 +210,93 @@ async function open(url, { scheme = 'dark', init, width = 1100, height = 720 } =
 
 const kept = (page) =>
   page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? 'null'), LOCAL_KEY);
-const crumb = (page) => page.locator('.crumb').innerText();
-const statusOf = (page, id) => page.locator(`.st[data-step="${id}"]`).getAttribute('class');
-const tab = (page, view) => page.locator(`[role=tab][data-view="${view}"]`).click();
-const rowOf = (page, section) => page.locator(`button.sec[data-section="${section.id}"]`);
+/** Where a step sits in the build: its section and its group. */
+function placeOf(id) {
+  for (const section of MODEL.sections)
+    for (const group of section.groups)
+      if (group.steps.some((step) => step.id === id)) return { section, group };
+  throw new Error(`no step ${id} in the build`);
+}
+const sectionBox = (page, section) => page.locator(`[data-section-id="${section.id}"]`);
+const rowOf = (page, section) => sectionBox(page, section).locator('.sec-head');
 const stateOf = (page, section) => rowOf(page, section).locator('.state').innerText();
+const groupHead = (page, section, group) =>
+  page.locator(`.grp-head[data-fold="g:${section.id}/${group.id}"]`);
+const isExpanded = async (locator) => (await locator.getAttribute('aria-expanded')) === 'true';
+async function expand(locator) {
+  if (!(await isExpanded(locator))) await locator.click();
+}
+async function collapse(locator) {
+  if (await isExpanded(locator)) await locator.click();
+}
+const openSection = (page, section) => expand(rowOf(page, section));
+/** Unfolds the section and the group of a step, so its row is on the page. */
+async function reveal(page, id) {
+  const { section, group } = placeOf(id);
+  await openSection(page, section);
+  await expand(groupHead(page, section, group));
+}
+/** Every group of a section unfolded: all its rows on the page. */
+async function expandAll(page, section) {
+  await openSection(page, section);
+  for (const group of section.groups) await expand(groupHead(page, section, group));
+}
+/** Opens a step in place by its row, as he clicks it. */
+async function goToStep(page, id) {
+  await reveal(page, id);
+  await expand(page.locator(`.st-row[data-open="${id}"]`));
+}
+/** The step that is open, by its id; null when none is. */
+const openStepId = async (page) =>
+  (await page.locator('.st-body').count())
+    ? page.locator('.st-body').getAttribute('data-step')
+    : null;
+async function statusOf(page, id) {
+  await reveal(page, id);
+  return page.locator(`.st[data-step="${id}"]`).getAttribute('class');
+}
+/** Leaves the note or the field he typed in: the page stores it, as when he clicks elsewhere. */
+const blur = (page) => page.evaluate(() => document.activeElement?.blur());
+/** The note of the open step: opened with "Add a note" when it is not shown yet. */
+async function noteOf(page) {
+  if ((await page.locator('#note').count()) === 0) await page.locator('#add-note').click();
+  return page.locator('#note');
+}
+async function openFold(page, id) {
+  const fold = page.locator(`#${id}`);
+  if (!(await fold.evaluate((node) => node.open))) await fold.locator('summary').first().click();
+}
+/** The rows of "What changed" of every section, unfolded. */
+async function againRows(page) {
+  let rows = 0;
+  for (const section of LIVE) {
+    await openSection(page, section);
+    const fold = sectionBox(page, section).locator('details.again');
+    if ((await fold.count()) === 0) continue;
+    if (!(await fold.evaluate((node) => node.open))) await fold.locator('summary').click();
+    rows += await fold.locator('li').count();
+  }
+  return rows;
+}
 async function noOverflow(page, what) {
   const wide = await page.evaluate(
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   );
-  assert.ok(wide <= 0, `${what}: the page scrolls sideways by ${wide}px`);
+  if (wide <= 0) return;
+  const culprits = await page.evaluate(() => {
+    const edge = document.documentElement.clientWidth;
+    return [...document.querySelectorAll('body *')]
+      .filter((node) => node.getBoundingClientRect().right > edge + 1)
+      .slice(0, 5)
+      .map((node) => `${node.tagName.toLowerCase()}.${node.className}`);
+  });
+  assert.fail(`${what}: the page scrolls sideways by ${wide}px (${culprits.join(', ')})`);
 }
 /** No text a template left behind: an unprinted token, a missing value. */
 async function noLeftovers(page, what) {
-  for (const view of ['overview', 'run', 'retest', 'history']) {
-    const text = await page.locator(`#${view}`).evaluate((node) => node.textContent);
-    const found = /\{\{|\}\}|\bundefined\b|\bNaN\b|\[object |\bnull\b|__TEST_HUB/.exec(text);
-    assert.equal(found, null, `${what}, ${view}: the page shows "${found?.[0]}"`);
-  }
+  const text = await page.locator('#hub').evaluate((node) => node.textContent);
+  const found = /\{\{|\}\}|\bundefined\b|\bNaN\b|\[object |\bnull\b|__TEST_HUB/.exec(text);
+  assert.equal(found, null, `${what}: the page shows "${found?.[0]}"`);
 }
 
 /** What logic.mjs says the page shows for a section, from the runs this browser keeps. */
@@ -195,11 +310,12 @@ async function expected(page, model, section) {
   const hub = hubView(model, local.runs ?? {}, scopes);
   return { hub, view: sectionOf(hub, section.id), local };
 }
-/** The run list on screen against the rules: every step, its status, in working order. */
+/** The rows of a section on screen against the rules: every step, its status, in working order. */
 async function sameAsRules(page, model, section, what) {
   const { view } = await expected(page, model, section);
-  const shown = await page
-    .locator('#run-steps .st')
+  await expandAll(page, section);
+  const shown = await sectionBox(page, section)
+    .locator('.st')
     .evaluateAll((nodes) =>
       nodes.map((node) => [node.dataset.step, node.className.replace(/^st /, '')]),
     );
@@ -208,19 +324,23 @@ async function sameAsRules(page, model, section, what) {
     view.steps.map((item) => [item.step.id, item.status]),
     `${what}: the step list differs from what the rules say`,
   );
+  const counts = await sectionBox(page, section).locator('.grp-head .count').allInnerTexts();
+  assert.deepEqual(
+    counts,
+    groupsOf(view).map((g) =>
+      g.required ? `${g.done} / ${g.required}${g.complete ? ' ✓' : ''}` : 'checked by tests',
+    ),
+    `${what}: the counts of the groups differ from the rules`,
+  );
   return view;
 }
-const openSection = async (page, section) => {
-  await tab(page, 'overview');
-  await rowOf(page, section).click();
-};
-const goToStep = (page, id) => page.locator(`.st[data-step="${id}"]`).click();
-/** Passes every step that still wants an answer, each by the key 1. */
-async function passAllOpen(page) {
+/** Answers every step of a section that still wants one, each by the key 1. */
+async function passAllOpen(page, section) {
   for (let guard = 0; guard < 400; guard++) {
-    const open = page.locator('#run-steps .st.todo, #run-steps .st.owed, #run-steps .st.due');
+    await expandAll(page, section);
+    const open = sectionBox(page, section).locator('.st.todo, .st.owed, .st.due');
     if ((await open.count()) === 0) return guard;
-    await open.first().click();
+    await expand(open.first().locator('.st-row'));
     await page.keyboard.press('1');
   }
   throw new Error('the run never ran out of open steps');
@@ -232,6 +352,11 @@ const answersOf = (run) =>
 function scratchCheckout(name) {
   const root = join(scratch, name, 'checkout');
   cpSync(join(repoRoot, 'docs', 'testing'), join(root, 'docs', 'testing'), { recursive: true });
+  // the section driven as a draft is one here too, without its results
+  const sectionFile = join(root, PATHS.sections, `${DRAFT.id}.json`);
+  const raw = JSON.parse(readFileSync(sectionFile, 'utf8'));
+  writeFileSync(sectionFile, JSON.stringify({ ...raw, state: 'building' }));
+  rmSync(join(root, PATHS.results, `${DRAFT.id}.json`), { force: true });
   return { root, privateDir: join(scratch, name, 'private') };
 }
 
@@ -241,13 +366,13 @@ console.log(
   `   built from ${MODEL.facts.commit}: ${LIVE.length} sections, ${ARCHIVED.length} of earlier testing`,
 );
 {
-  const { context, page } = await open(pathToFileURL(PAGE).href);
-  const start = hubView(MODEL, {});
+  const { context, page } = await open(PAGE_URL);
 
-  // the overview
-  assert.equal(await page.locator('button.sec').count(), LIVE.length);
+  // one column: a header per section tested now, in order, no archived one and no tabs
+  assert.equal(await page.locator('[role=tab]').count(), 0, 'no tabs');
+  assert.equal(await page.locator('.sec-head').count(), LIVE.length);
   assert.deepEqual(
-    await page.locator('button.sec .name').allInnerTexts(),
+    await page.locator('.sec-head .name').allInnerTexts(),
     LIVE.map((section) => section.title),
     'the sections tested now, in their order, and no archived one',
   );
@@ -255,55 +380,130 @@ console.log(
   assert.equal(await page.locator('#download').isVisible(), true);
   assert.equal(await stateOf(page, DRAFT), 'Not ready');
   for (const section of APPROVED) assert.equal(await stateOf(page, section), 'Approved');
-  assert.equal(await page.locator('#n-retest').innerText(), String(retestList(start).length));
+  // the bar names the build the setup step compares with the app
   assert.match(await page.locator('#build').innerText(), new RegExp(MODEL.facts.commit));
-  // the strip says what the build is: a branch is never called local main
+  assert.match(
+    await page.locator('#build').innerText(),
+    new RegExp(`Processing tools ${MODEL.facts.pack}`),
+  );
+  // the build facts sit folded; a branch is never called local main
+  await openFold(page, 'about');
   const standing = buildStanding(MODEL.facts);
   assert.equal(await page.locator('#standing dt').innerText(), standing.label);
   assert.equal(await page.locator('#standing dd').innerText(), standing.value);
   if (MODEL.facts.branch !== 'main')
-    assert.doesNotMatch(await page.locator('#overview').innerText(), /local main/i);
-  await noOverflow(page, 'overview');
+    assert.doesNotMatch(await page.locator('#hub').innerText(), /local main/i);
+  // the page's own words: no developer terms in his face
+  // (the steps' own words are the section files'; these are the labels of the page)
+  const words = (
+    await page
+      .locator(
+        '.bar, #about summary, #waiting summary, .sec-head, .grp-head, .sec-foot, .done, .foot > .fold > summary, .keys, .st-body .lbl, .st-body .how dt, .st-body .acts, .next-row, .more summary',
+      )
+      .allInnerTexts()
+  ).join('\n');
+  for (const jargon of [/\bpack\b/i, /\bcommit\b/i, /hand-over/i, /agents proved/i, /\brecheck\b/i])
+    assert.doesNotMatch(words, jargon, `the page says ${jargon}`);
+  await noOverflow(page, 'home');
   await noLeftovers(page, 'at the start');
-  await page.screenshot({ path: shot('01-overview-dark.png') });
-  log(
-    `overview: ${LIVE.map((s) => s.title).join(' / ')}; ${retestList(start).length} due in Retest`,
-  );
+  for (const head of await page.locator('.sec-head[aria-expanded="true"]').all())
+    await head.click();
+  assert.equal(await page.locator('.sec-body').count(), 0, 'every section folds');
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.screenshot({ path: shot('01-home-folded-dark.png') });
+  log(`home: ${LIVE.map((s) => s.title).join(' / ')}; every section folds`);
 
-  // every section lists its steps in working order: the nine phases, never backwards
+  // every section lists its groups and steps in working order: the nine phases, never backwards
   for (const section of LIVE) {
     await openSection(page, section);
-    await page.locator('[data-scope="all"]').click();
+    await sectionBox(page, section).locator('[data-scope="all"]').click();
     const view = await sameAsRules(page, MODEL, section, section.id);
     const phases = view.steps.map((item) => PHASES.indexOf(item.group.phase));
     assert.ok(
       phases.every((phase, i) => phase >= 0 && (i === 0 || phase >= phases[i - 1])),
       `${section.id}: the steps do not follow the nine phases`,
     );
+    const titles = await sectionBox(page, section)
+      .locator('.grp-head > span:nth-child(2)')
+      .allInnerTexts();
     assert.deepEqual(
-      await page.locator('#run-steps .grp').allInnerTexts(),
-      section.groups.map((group) => group.title),
+      titles,
+      section.groups.map((group, i) => `${i + 1}. ${group.title}`),
     );
     assert.equal(view.steps[0].group.phase, 'setup');
-    await page.locator('[data-scope="mine"]').click();
+    await sectionBox(page, section).locator('[data-scope="mine"]').click();
+    // a group folds and unfolds, and its rows go and come with it
+    const [group] = section.groups;
+    await collapse(groupHead(page, section, group));
+    assert.equal(
+      await sectionBox(page, section).locator(`[data-group="${group.id}"] .st`).count(),
+      0,
+      `${section.id}: a folded group shows no rows`,
+    );
+    await expand(groupHead(page, section, group));
+    assert.equal(
+      await sectionBox(page, section).locator(`[data-group="${group.id}"] .st`).count(),
+      group.steps.length,
+    );
+    await collapse(rowOf(page, section));
   }
-  log('each section: its groups in phase order, setup first, the list as the rules give it');
+  log(
+    'each section: its groups in phase order, setup first, rows and counts as the rules give them; groups fold',
+  );
 
-  // the draft section: answers by click and by key
+  // the draft section: an answer stays on its step; Next opens the next one
   const steps = stepsOf(DRAFT);
   await openSection(page, DRAFT);
-  await page.locator('[data-scope="all"]').click();
+  await sectionBox(page, DRAFT).locator('[data-scope="all"]').click();
   await goToStep(page, steps[0].id);
-  assert.match(await crumb(page), new RegExp(`Step 1 of ${steps.length}`));
-  await page.screenshot({ path: shot('02-run-first-dark.png') });
+  assert.equal(await openStepId(page), steps[0].id);
+  const body = page.locator('.st-body');
+  assert.deepEqual(
+    await body.locator('.how dt').allInnerTexts(),
+    ['GO TO', 'DO', 'CHECK'],
+    'the step reads Go to, Do, Check',
+  );
+  assert.equal(
+    await body.locator('details.more').evaluate((node) => node.open),
+    false,
+    'Details folded',
+  );
+  await page.screenshot({ path: shot('02-step-open-dark.png') });
+  const rowTop = () =>
+    page
+      .locator(`.st[data-step="${steps[0].id}"] .st-row`)
+      .evaluate((n) => n.getBoundingClientRect().top);
+  await page.locator('.act.p').scrollIntoViewIfNeeded();
+  const before = await rowTop();
   await page.locator('.act.p').click();
+  assert.equal(Math.round(await rowTop()), Math.round(before), 'and the page does not jump');
   assert.match(await statusOf(page, steps[0].id), /pass/);
-  assert.match(await crumb(page), /Step 2 of/, 'a pass moves on to the next step');
-  await page.locator('.card h1').click();
+  assert.equal(await openStepId(page), steps[0].id, 'a pass stays on the step');
+  assert.equal(await page.locator('.act.p').getAttribute('aria-pressed'), 'true');
+  assert.match(await page.locator('#answered').innerText(), /Your answer: Works/);
+  await page.screenshot({ path: shot('03-after-works-dark.png') });
+  await page.locator('#next').click();
+  const second = (await expected(page, MODEL, DRAFT)).view;
+  assert.equal(
+    await openStepId(page),
+    second.steps[nextOpen(second, 0)].step.id,
+    'Next opens the next open step',
+  );
   await page.keyboard.press('1');
-  assert.match(await statusOf(page, steps[1].id), /pass/);
+  const secondId = await openStepId(page);
+  assert.match(await statusOf(page, secondId), /pass/);
+  assert.equal(await openStepId(page), secondId, 'the key 1 stays on the step too');
+  await page.keyboard.press('n');
+  assert.notEqual(await openStepId(page), secondId, 'the key N opens the next step');
   await sameAsRules(page, MODEL, DRAFT, 'after two passes');
-  log('a pass by click on step 1 and by the key 1 on step 2; the run moves on');
+  log('a pass by click and by the key 1 stays on its step; Next and the key N open the next one');
+
+  // the same answer again takes it back
+  await goToStep(page, steps[0].id);
+  await page.keyboard.press('1');
+  assert.doesNotMatch(await statusOf(page, steps[0].id), /pass/, 'the same answer takes it back');
+  await page.keyboard.press('1');
+  assert.match(await statusOf(page, steps[0].id), /pass/);
 
   // a fail needs a note, and blocks the steps that depend on it
   const failing =
@@ -322,22 +522,23 @@ console.log(
   assert.equal(await page.locator('#problem').isVisible(), true);
   assert.equal(await page.evaluate(() => document.activeElement.id), 'note');
   assert.equal(await page.locator('#note').inputValue(), '', 'the digit stays out of the note');
-  await page.locator('[data-go="1"]').click();
+  await page.locator('#next').click();
   assert.match(await page.locator('#notice-text').innerText(), /is not stored yet/);
+  assert.equal(await openStepId(page), failing.id, 'a fail without a note keeps its step open');
   let local = await kept(page);
   const draftRun = Object.keys(local.runs).find((id) => local.runs[id].section === DRAFT.id);
   assert.equal(local.runs[draftRun].steps[failing.id], undefined, 'no fail without a note');
   assert.equal(local.ui.drafts[failing.id].s, 'fail', 'the unfinished answer is kept as a draft');
-  await page.screenshot({ path: shot('03-fail-needs-note-dark.png') });
+  await page.screenshot({ path: shot('04-fail-needs-note-dark.png') });
   await page.locator('#note').fill('The list shows four items where five came in.');
-  await page.locator('.card h1').click();
+  await blur(page);
   local = await kept(page);
   assert.equal(local.runs[draftRun].steps[failing.id].s, 'fail');
   for (const id of chain) assert.match(await statusOf(page, id), /blocked/, `${id} waits`);
   assert.doesNotMatch(await statusOf(page, free.id), /blocked/);
   await sameAsRules(page, MODEL, DRAFT, 'after the fail');
   await goToStep(page, chain[0]);
-  assert.match(await page.locator('.block').innerText(), /Waits for step \d+.*which failed/);
+  assert.match(await page.locator('.block').innerText(), /Waits for step \d+.*which fails/);
   assert.equal(await page.locator('.act.p').isDisabled(), true);
   await page.keyboard.press('1');
   assert.equal(
@@ -345,7 +546,7 @@ console.log(
     undefined,
     'a step that waits takes no answer',
   );
-  await page.screenshot({ path: shot('04-blocked-chain-dark.png') });
+  await page.screenshot({ path: shot('05-blocked-chain-dark.png') });
   log(
     `step ${failing.id} failed with a note; ${chain.length} steps wait for it, ${free.id} does not`,
   );
@@ -358,20 +559,20 @@ console.log(
   await page.keyboard.press('Control+Enter');
   local = await kept(page);
   assert.equal(local.runs[draftRun].steps[free.id].s, 'skip');
+  assert.equal(await openStepId(page), free.id, 'Ctrl+Enter stores the note and stays');
   await sameAsRules(page, MODEL, DRAFT, 'after the skip');
   log(`step ${free.id} skipped: the key 3 asks for a reason, Ctrl+Enter stores it`);
 
-  // the overview, retest and history know the fail
-  await tab(page, 'overview');
+  // the header, "Waiting for you" and "What changed" know the fail
   assert.equal(await stateOf(page, DRAFT), 'Fixes needed');
-  assert.match(await page.locator('.todo li.f').first().innerText(), /failed/);
-  await page.screenshot({ path: shot('05-overview-fixes-dark.png') });
-  await tab(page, 'retest');
+  await openFold(page, 'waiting');
+  assert.match(await page.locator('#waiting .todo li.f').first().innerText(), /fails/);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.screenshot({ path: shot('06-waiting-fixes-dark.png') });
   const due = retestList((await expected(page, MODEL, DRAFT)).hub);
-  assert.equal(await page.locator('#retest .tbl tbody tr').count(), due.length);
+  assert.equal(await againRows(page), due.length, 'what changed lists every step due again');
   assert.ok(due.some((item) => item.step.id === failing.id));
-  await noOverflow(page, 'retest');
-  await page.screenshot({ path: shot('06-retest-dark.png') });
+  await noOverflow(page, 'what changed');
 
   // the results file while the fail stands: record.mjs opens a fix item from it
   const save = async (name) => {
@@ -398,20 +599,18 @@ console.log(
   assert.match(recorded.fixItems.map((item) => item.text).join('\n'), new RegExp(failing.id));
   log('record.mjs on the results file: the answers as ledger rows, one fix item for the fail');
 
-  // reload: the run reopens where he stopped
-  await tab(page, 'run');
+  // reload: the same step is open, the folds as he left them
   await goToStep(page, chain[0]);
+  const folded = AGAIN;
+  await collapse(rowOf(page, folded));
   await page.reload();
-  assert.equal(await page.locator('#run').isVisible(), true, 'reopens on Run');
-  assert.match(
-    await crumb(page),
-    new RegExp(`Step ${steps.findIndex((s) => s.id === chain[0]) + 1} of`),
-  );
+  assert.equal(await openStepId(page), chain[0], 'reopens on the step he left');
+  assert.equal(await isExpanded(rowOf(page, folded)), false, 'a folded section stays folded');
   assert.match(await statusOf(page, failing.id), /fail/);
   assert.match(await statusOf(page, steps[0].id), /pass/);
   assert.match(await statusOf(page, free.id), /skip/);
   await sameAsRules(page, MODEL, DRAFT, 'after the reload');
-  log('reload: Run reopens on the step he left, with the answers');
+  log('reload: the step he left is open again, with the answers and the folds');
 
   // the fail passes, the chain comes back, every step gets an answer: a draft is not approved
   await goToStep(page, failing.id);
@@ -421,13 +620,13 @@ console.log(
   );
   await page.locator('.act.p').click();
   for (const id of chain) assert.doesNotMatch(await statusOf(page, id), /blocked/);
-  const passed = await passAllOpen(page);
+  const passed = await passAllOpen(page, DRAFT);
   const done = await sameAsRules(page, MODEL, DRAFT, 'with every step answered');
   assert.equal(done.approve, 'draft');
   assert.equal(await page.locator('#approve').count(), 0, 'a draft offers no approval');
   assert.match(
-    await page.locator('.done').innerText(),
-    /This list is a draft\..*can only be approved once it is handed over/s,
+    await sectionBox(page, DRAFT).locator('.done').innerText(),
+    /This list is a draft\..*can only be approved once its list is final/s,
   );
   await page.screenshot({ path: shot('07-draft-not-approved-dark.png') });
   log(
@@ -435,16 +634,18 @@ console.log(
   );
 
   // an approved section, approved again on this build once its open steps are answered
+  await collapse(rowOf(page, DRAFT));
   await openSection(page, AGAIN);
-  const before = await sameAsRules(page, MODEL, AGAIN, AGAIN.id);
+  const beforeAgain = await sameAsRules(page, MODEL, AGAIN, AGAIN.id);
   assert.equal(await page.locator('#approve').count(), 0, 'nothing to approve before an answer');
-  if (before.counts.owed > 0)
-    assert.match(await statusOf(page, before.steps[before.next].step.id), /owed/);
+  if (beforeAgain.counts.owed > 0)
+    assert.match(await statusOf(page, beforeAgain.steps[beforeAgain.next].step.id), /owed/);
   await page.screenshot({ path: shot('08-approved-section-owed-dark.png') });
-  const again = await passAllOpen(page);
+  const again = await passAllOpen(page, AGAIN);
   const ready = await sameAsRules(page, MODEL, AGAIN, 'with its open steps answered');
   assert.equal(ready.approve, 'offered');
   assert.equal(await page.locator('#approve').isVisible(), true);
+  await page.locator('#approve').scrollIntoViewIfNeeded();
   await page.screenshot({ path: shot('09-approve-offered-dark.png') });
   await page.locator('#approve').click();
   await page.locator('#approve-yes').click();
@@ -461,7 +662,7 @@ console.log(
   for (const doc of Object.values(local.runs[againRun].steps))
     assert.deepEqual(validateStepDoc(doc), []);
   assert.match(
-    await page.locator('.done').innerText(),
+    await sectionBox(page, AGAIN).locator('.done').innerText(),
     new RegExp(`${AGAIN.title} approved on ${MODEL.facts.commit}`),
   );
   log(
@@ -510,7 +711,7 @@ console.log(
     /Nothing new/.test(document.getElementById('notice-text').textContent),
   );
   {
-    const fresh = await open(pathToFileURL(PAGE).href);
+    const fresh = await open(PAGE_URL);
     assert.equal(await stateOf(fresh.page, DRAFT), 'Not ready');
     await fresh.page.locator('#file-in').setInputFiles(resultsPath);
     await fresh.page.waitForFunction(() =>
@@ -532,7 +733,7 @@ console.log(
 
   // history: the rounds of the ledgers, the runs of this page, and the earlier testing
   await page.locator('#notice-close').click();
-  await tab(page, 'history');
+  await openFold(page, 'history');
   const rounds = LIVE.reduce((n, section) => n + (section.ledger?.runs.length ?? 0), 0);
   assert.equal(await page.locator('#history .tbl tbody tr').count(), rounds + 2);
   for (const section of APPROVED) {
@@ -588,53 +789,59 @@ console.log(
     assert.match(await block.locator('.body').innerText(), /no list of steps was kept/);
   }
   // archived sections are nowhere else
-  const options = await page
-    .locator('#pick-section option')
-    .evaluateAll((nodes) => nodes.map((node) => node.value));
   assert.deepEqual(
-    options,
+    await page
+      .locator('[data-section-id]')
+      .evaluateAll((nodes) => nodes.map((n) => n.dataset.sectionId)),
     LIVE.map((section) => section.id),
   );
-  await tab(page, 'retest');
-  const retestText = await page.locator('#retest').innerText();
-  for (const section of ARCHIVED) assert.ok(!retestText.includes(section.title));
+  await againRows(page);
+  const sectionsText = await page.locator('#sections').innerText();
+  for (const section of ARCHIVED) assert.ok(!sectionsText.includes(section.title));
   await noLeftovers(page, 'after the runs');
   log(
     `history: ${rounds} recorded rounds, 2 runs of this page, ${ARCHIVED.length} of earlier testing, read-only`,
   );
 
-  // light, the list view, and narrow
+  // a step written as lists: Do numbered, Check as bullets
+  const listed = LIVE.flatMap((section) => stepsOf(section)).find(
+    (step) => Array.isArray(step.do) || Array.isArray(step.expect),
+  );
+  if (listed) {
+    await goToStep(page, listed.id);
+    if (Array.isArray(listed.do))
+      assert.equal(await page.locator('.st-body .how ol li').count(), listed.do.length);
+    if (Array.isArray(listed.expect))
+      assert.equal(await page.locator('.st-body .how ul li').count(), listed.expect.length);
+    log(`${listed.id}: its lists show as a numbered list and bullets`);
+  } else log('no section of this build writes a step as lists yet (A4 drives them)');
+
+  // light, and narrow down to 360 wide
   await page.locator('#theme').click();
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'light');
-  await tab(page, 'overview');
-  await page.screenshot({ path: shot('12-overview-light.png') });
-  await openSection(page, DRAFT);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.screenshot({ path: shot('12-home-light.png') });
   await goToStep(page, steps[0].id);
-  await page.screenshot({ path: shot('13-run-light.png') });
-  await page.locator('[data-mode="list"]').click();
-  assert.equal(await page.locator('.lst').count(), steps.length);
-  await page.screenshot({ path: shot('14-list-light.png') });
-  await page.locator('[data-mode="one"]').click();
-  await tab(page, 'retest');
-  await page.screenshot({ path: shot('15-retest-light.png') });
-  await tab(page, 'history');
-  await page.screenshot({ path: shot('16-history-light.png'), fullPage: true });
+  await page.screenshot({ path: shot('13-step-light.png') });
+  await openFold(page, 'history');
+  await page.locator('#history').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: shot('14-history-light.png') });
   for (const [width, name] of [
     [640, 'beside'],
     [400, 'phone'],
+    [360, 'small'],
   ]) {
     await page.setViewportSize({ width, height: 720 });
-    for (const view of ['overview', 'run', 'retest', 'history']) {
-      await tab(page, view);
-      await noOverflow(page, `${view} at ${width}`);
-      await page.screenshot({ path: shot(`17-${name}-${view}-light.png`) });
-    }
+    await goToStep(page, steps[0].id);
+    await noOverflow(page, `a step at ${width}`);
+    await page.locator('.st-body').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: shot(`15-${name}-step-light.png`) });
+    await openFold(page, 'history');
+    await noOverflow(page, `history at ${width}`);
     await page.locator('#theme').click();
-    await tab(page, 'run');
-    await page.screenshot({ path: shot(`18-${name}-run-dark.png`) });
-    await tab(page, 'history');
-    await noOverflow(page, `history at ${width}, dark`);
-    await page.screenshot({ path: shot(`18-${name}-history-dark.png`) });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await noOverflow(page, `home at ${width}, dark`);
+    await page.screenshot({ path: shot(`16-${name}-home-dark.png`) });
     await page.locator('#theme').click();
   }
   await page.reload();
@@ -643,12 +850,77 @@ console.log(
     'light',
     'the theme is remembered',
   );
-  log('light and dark, the list view, 640 and 400 wide: no view scrolls sideways');
+  log('light and dark, 640, 400 and 360 wide: nothing scrolls sideways');
   await context.close();
 }
 
+// ---- A4. a step written as lists, and one reworded with was ------------------------------------
+console.log('A4. a step written as lists, and an answer to an earlier wording listed in was');
+{
+  const model = structuredClone(MODEL);
+  const section = model.sections.find((one) => one.id === DRAFT.id);
+  const [first, second] = allSteps(section).map((entry) => entry.step);
+  first.do = ['Open the first place.', 'Click the first **button**.', 'Wait for it.'];
+  first.expect = ['One row per item.', 'Nothing else moves.'];
+  const answeredRev = 'abcdefabcdef';
+  second.was = [answeredRev];
+  const mark = `id="${'test-hub-model'}">`;
+  const from = HTML.indexOf(mark) + mark.length;
+  const variant = join(scratch, 'lists.html');
+  writeFileSync(
+    variant,
+    HTML.slice(0, from) + scriptJson(model) + HTML.slice(HTML.indexOf('</script>', from)),
+  );
+  const OLD = `${DRAFT.id}-20260101T000000`;
+  const seeded = {
+    runs: {
+      [OLD]: {
+        section: DRAFT.id,
+        build: MODEL.facts.commit,
+        app: MODEL.facts.app,
+        pack: MODEL.facts.pack,
+        startedAt: '2026-01-01T00:00:00Z',
+        scope: 'all',
+        verdict: null,
+        approvedAt: null,
+        steps: {
+          [second.id]: {
+            s: 'pass',
+            c: '',
+            t: '2026-01-01T00:05:00Z',
+            rev: answeredRev,
+            assets: [],
+          },
+        },
+      },
+    },
+    pending: [],
+    ui: {},
+  };
+  const seed = `if (!localStorage.getItem(${JSON.stringify(LOCAL_KEY)})) localStorage.setItem(${JSON.stringify(LOCAL_KEY)}, ${JSON.stringify(JSON.stringify(seeded))});`;
+  const { context, page } = await open(pathToFileURL(variant).href, { init: seed, width: 1280 });
+  await goToStep(page, first.id);
+  const how = page.locator('.st-body .how');
+  assert.deepEqual(
+    await how.locator('ol li').evaluateAll((nodes) => nodes.map((n) => n.textContent)),
+    ['Open the first place.', 'Click the first button.', 'Wait for it.'],
+  );
+  assert.equal(await how.locator('ol li .ui').innerText(), 'button', 'bold inside an item');
+  assert.deepEqual(await how.locator('ul li').allInnerTexts(), [
+    'One row per item.',
+    'Nothing else moves.',
+  ]);
+  await page.screenshot({ path: shot('17-step-as-lists-dark.png') });
+  assert.match(await statusOf(page, second.id), /pass/, 'an answer to a wording in was stands');
+  await sameAsRules(page, model, section, 'with lists and was');
+  await page.setViewportSize({ width: 360, height: 720 });
+  await noOverflow(page, 'lists at 360');
+  await context.close();
+  log('lists render as a numbered list and bullets; an answer to a wording in was still counts');
+}
+
 // ---- A2. a first hand-over: one section of the build turned to `ready` --------------------------
-console.log('A2. the same page with a section handed over for the first time');
+console.log('A2. the same page with a section ready for its first test');
 {
   const model = structuredClone(MODEL);
   const section = model.sections.find((one) => one.id === AGAIN.id);
@@ -665,22 +937,19 @@ console.log('A2. the same page with a section handed over for the first time');
   const { context, page } = await open(pathToFileURL(variant).href, { scheme: 'light' });
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), undefined);
   assert.equal(await stateOf(page, section), 'Ready to test');
-  assert.match(
-    await page.locator('#overview').innerText(),
-    new RegExp(`${section.title}: first hand-over`),
-  );
-  await page.screenshot({ path: shot('19-ready-overview-system-light.png') });
-  await rowOf(page, section).click();
-  const first = await sameAsRules(page, model, section, 'handed over');
-  assert.ok(first.counts.proven > 0, 'the default run leaves the proven steps to their proof');
+  await page.screenshot({ path: shot('19-ready-home-system-light.png') });
+  await openSection(page, section);
+  const first = await sameAsRules(page, model, section, 'ready');
+  assert.ok(first.counts.proven > 0, 'his steps leave the ones checked by tests to their tests');
   assert.equal(await page.locator('#approve').count(), 0);
-  const answered = await passAllOpen(page);
+  const answered = await passAllOpen(page, section);
   const view = await sameAsRules(page, model, section, 'his steps answered');
   assert.equal(view.approve, 'offered');
   assert.match(
-    await page.locator('.done').innerText(),
-    /Not run by you: step .*\(proven by agents\)/,
+    await sectionBox(page, section).locator('.done').innerText(),
+    /Not run by you: step .*\(checked by tests\)/,
   );
+  await page.locator('#approve').scrollIntoViewIfNeeded();
   await page.screenshot({ path: shot('20-ready-approve-offered-light.png') });
   await page.locator('#approve').click();
   assert.equal(await page.locator('#approve-yes').isVisible(), true);
@@ -693,7 +962,6 @@ console.log('A2. the same page with a section handed over for the first time');
   assert.equal(local.runs[runId].verdict, 'approved');
   assert.equal(local.runs[runId].scope, 'mine');
   assert.equal(Object.keys(local.runs[runId].steps).length, answered);
-  await tab(page, 'overview');
   assert.equal(await stateOf(page, section), 'Approved');
   await page.screenshot({ path: shot('21-ready-approved-light.png') });
 
@@ -819,12 +1087,11 @@ console.log('B. with a runtime: the store, screenshots, downloads');
 {
   const steps = stepsOf(DRAFT);
   const [one, two] = steps;
-  const { context, page } = await open(pathToFileURL(PAGE).href, {
+  const { context, page } = await open(PAGE_URL, {
     init: withRuntime({ assets: true, downloads: true, failWrites: 1 }),
   });
   await online(page);
   assert.equal(await page.locator('#download').isVisible(), true);
-  await rowOf(page, DRAFT).click();
   await goToStep(page, one.id);
   assert.equal(await page.locator('#attach').isVisible(), true);
   await page.locator('.act.p').click(); // the first write fails
@@ -871,10 +1138,10 @@ console.log('B. with a runtime: the store, screenshots, downloads');
   await page.waitForFunction(() =>
     /Only pictures/.test(document.getElementById('notice-text').textContent),
   );
-  await page.locator('.card h1').click();
+  await blur(page);
   await page.keyboard.press('2');
   await page.locator('#note').fill('It shows the wrong version.');
-  await page.locator('.card h1').click();
+  await blur(page);
   await stored(page);
   docs = await fakeDb(page);
   const failed = docs[`${STORE.steps(runId)}/${two.id}`];
@@ -952,27 +1219,26 @@ console.log('B. with a runtime: the store, screenshots, downloads');
 console.log('B2. a runtime without assets or downloads, and one whose store cannot be read');
 {
   const [one] = stepsOf(DRAFT);
-  const { context, page } = await open(pathToFileURL(PAGE).href, { init: withRuntime({}) });
+  const { context, page } = await open(PAGE_URL, { init: withRuntime({}) });
   await online(page);
   assert.equal(await page.locator('#download').isVisible(), false);
-  await tab(page, 'history');
+  await openFold(page, 'history');
   assert.equal(await page.locator('#load').isVisible(), true);
   assert.equal(await page.locator('#download-2').isVisible(), false);
-  await openSection(page, DRAFT);
+  await goToStep(page, one.id);
   assert.equal(await page.locator('#attach').count(), 0);
-  assert.doesNotMatch(await page.locator('.under-note').innerText(), /screenshot/);
+  assert.doesNotMatch(await page.locator('.keys').innerText(), /screenshot/);
   await context.close();
 
-  const off = await open(pathToFileURL(PAGE).href, { init: withRuntime({ readFails: true }) });
+  const off = await open(PAGE_URL, { init: withRuntime({ readFails: true }) });
   await off.page.waitForFunction(() => document.getElementById('save').dataset.mode === 'error');
   assert.match(await off.page.locator('#save-text').innerText(), /cannot be reached yet/);
-  await rowOf(off.page, DRAFT).click();
   await goToStep(off.page, one.id);
   await off.page.locator('.act.p').click();
   assert.equal((await kept(off.page)).pending.length, 2);
   await off.context.close();
 
-  const none = await open(pathToFileURL(PAGE).href, { init: withRuntime({ db: false }) });
+  const none = await open(PAGE_URL, { init: withRuntime({ db: false }) });
   await none.page.waitForFunction(() => document.getElementById('save').dataset.mode === 'local');
   assert.match(await none.page.locator('#save-text').innerText(), /No store in this view/);
   await none.context.close();
@@ -983,11 +1249,10 @@ console.log('B2. a runtime without assets or downloads, and one whose store cann
 console.log('B3. a window left open while the run was approved elsewhere');
 {
   const [one, two, three] = stepsOf(DRAFT);
-  const { context, page } = await open(pathToFileURL(PAGE).href, {
+  const { context, page } = await open(PAGE_URL, {
     init: withRuntime({ assets: true, downloads: true }),
   });
   await online(page);
-  await rowOf(page, DRAFT).click();
   await goToStep(page, one.id);
   await page.keyboard.press('1');
   await stored(page);
@@ -1049,7 +1314,9 @@ console.log('B3. a window left open while the run was approved elsewhere');
   const secondAt = justNow();
   await setDoc(`${STORE.runs}/${newRunId}`, { verdict: 'approved', approvedAt: secondAt });
   const scopeBefore = (await fakeDb(page))[`${STORE.runs}/${newRunId}`].scope;
-  await page.locator(`[data-scope="${scopeBefore === 'mine' ? 'all' : 'mine'}"]`).click();
+  await sectionBox(page, DRAFT)
+    .locator(`[data-scope="${scopeBefore === 'mine' ? 'all' : 'mine'}"]`)
+    .click();
   await page.waitForFunction(
     ([key, id]) => JSON.parse(localStorage.getItem(key)).runs[id].verdict === 'approved',
     [LOCAL_KEY, newRunId],
@@ -1139,11 +1406,10 @@ console.log('A3. a fail from an older build, and markup in a title, a note and a
     ui: {},
   };
   const seed = `if (!localStorage.getItem(${JSON.stringify(LOCAL_KEY)})) localStorage.setItem(${JSON.stringify(LOCAL_KEY)}, ${JSON.stringify(JSON.stringify(seeded))});`;
-  const { context, page } = await open(pathToFileURL(PAGE).href, { init: seed });
-  await rowOf(page, DRAFT).click();
+  const { context, page } = await open(PAGE_URL, { init: seed });
   await goToStep(page, one.id);
   assert.match(await statusOf(page, one.id), /fail/, 'the list still shows the old result');
-  assert.equal(await page.locator('#note').inputValue(), '', 'the card starts empty');
+  assert.equal(await (await noteOf(page)).inputValue(), '', 'the step starts empty');
   await page.locator('#note').fill('Is it still like that?');
   await goToStep(page, two.id);
   let local = await kept(page);
@@ -1152,7 +1418,7 @@ console.log('A3. a fail from an older build, and markup in a title, a note and a
   // the note waits as a draft; with an answer it is an answer of this build, in a run of its own
   await goToStep(page, one.id);
   assert.equal(await page.locator('#note').inputValue(), 'Is it still like that?');
-  await page.locator('.card h1').click();
+  await blur(page);
   await page.keyboard.press('2');
   await goToStep(page, two.id);
   local = await kept(page);
@@ -1192,25 +1458,23 @@ console.log('A3. a fail from an older build, and markup in a title, a note and a
     );
     assert.equal(made, 0, `${what}: markup became an element`);
   };
-  await plainText('the overview');
-  assert.match(await hostile.page.locator('#overview').innerText(), /<img src=x onerror=/);
-  await rowOf(hostile.page, section).click();
+  await plainText('the home');
+  assert.match(await hostile.page.locator('#hub').innerText(), /<img src=x onerror=/);
   await goToStep(hostile.page, first.id);
   assert.match(
-    await hostile.page.locator('.card h1').innerText(),
+    await hostile.page.locator('.st-row[aria-expanded="true"]').innerText(),
     /<img src=x onerror=.* in a title/,
   );
-  await plainText('the card');
+  await plainText('the step');
   // a note, on a fail, shows on the overview and in Retest
   await hostile.page.keyboard.press('2');
   await hostile.page.locator('#note').fill(`${HOSTILE} in a note`);
   await goToStep(hostile.page, second.id);
-  for (const view of ['overview', 'retest', 'history', 'run']) {
-    await tab(hostile.page, view);
-    await plainText(`a note, ${view}`);
-  }
-  await tab(hostile.page, 'overview');
-  assert.match(await hostile.page.locator('#overview').innerText(), /<b>bold<\/b> in a note/);
+  await openFold(hostile.page, 'waiting');
+  await againRows(hostile.page);
+  await openFold(hostile.page, 'history');
+  await plainText('a note');
+  assert.match(await hostile.page.locator('#waiting').innerText(), /<b>bold<\/b> in a note/);
   // a results file from somewhere else, with markup in the note and in the answer
   const fileRun = `${section.id}-20300101T000000`;
   const results = {
@@ -1242,7 +1506,6 @@ console.log('A3. a fail from an older build, and markup in a title, a note and a
     ],
   };
   assert.deepEqual(validateResultsFile(results), []);
-  await tab(hostile.page, 'history');
   await hostile.page.locator('#file-in').setInputFiles({
     name: 'results.json',
     mimeType: 'application/json',
@@ -1251,16 +1514,16 @@ console.log('A3. a fail from an older build, and markup in a title, a note and a
   await hostile.page.waitForFunction(() =>
     /Loaded 1 run/.test(document.getElementById('notice-text').textContent),
   );
-  for (const view of ['overview', 'retest', 'history']) {
-    await tab(hostile.page, view);
-    await plainText(`a results file, ${view}`);
-  }
-  await tab(hostile.page, 'retest');
-  assert.match(await hostile.page.locator('#retest').innerText(), /<b>bold<\/b> in a results file/);
-  await openSection(hostile.page, section);
+  await againRows(hostile.page);
+  await openFold(hostile.page, 'history');
+  await plainText('a results file');
+  assert.match(
+    await hostile.page.locator('#sections').innerText(),
+    /<b>bold<\/b> in a results file/,
+  );
   await goToStep(hostile.page, third.id);
   assert.match(await hostile.page.locator('#note').inputValue(), /in a results file$/);
-  await plainText('the card of a loaded answer');
+  await plainText('the step of a loaded answer');
   await hostile.page.screenshot({ path: shot('26-markup-is-text-dark.png') });
   await hostile.context.close();
   log('markup in a title, a note and a results file shows as text and runs nothing');
@@ -1270,7 +1533,7 @@ console.log('A3. a fail from an older build, and markup in a title, a note and a
 {
   const before = errors.length;
   const { context, page } = await open(pathToFileURL(join(here, 'page.html')).href);
-  assert.match(await page.locator('#overview').innerText(), /was not built/);
+  assert.match(await page.locator('#sections').innerText(), /was not built/);
   await context.close();
   errors.length = before; // an unbuilt page has no logic to run; what it logs is not a finding
   console.log('C. the unbuilt page says it was not built');

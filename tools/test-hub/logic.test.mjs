@@ -4,7 +4,9 @@ import {
   DEFAULT_SCOPE,
   REASON_LABELS,
   STATE_LABELS,
+  STATUS_MARKS,
   STEP_STATUSES,
+  groupsOf,
   activeRunId,
   answerProblem,
   answersOf,
@@ -673,6 +675,33 @@ describe('what is due again', () => {
     expect(reasonsOf(view, 'sc-view-look')).toEqual(['text-changed']);
     expect(statuses(view)['sc-view-look']).toBe('due');
     expect(view.approve).toBe('open');
+  });
+
+  it('groups the steps by phase group, each with its own count', () => {
+    const view = chambers({ 'sc-setup-build': 'pass', 'sc-setup-pack': 'fail' }, 'all');
+    const groups = groupsOf(view);
+    expect(groups.map((g) => g.group.id)).toEqual([
+      ...new Set(view.steps.map((item) => item.group.id)),
+    ]);
+    expect(groups.flatMap((g) => g.items)).toEqual(view.steps);
+    expect(groups.map((g) => g.n)).toEqual(groups.map((_, i) => i + 1));
+    const setup = groups[0];
+    expect(setup).toMatchObject({ done: 2, fail: 1, complete: false });
+    expect(setup.required).toBe(setup.items.length);
+    for (const g of groups.slice(1)) {
+      expect(g.done).toBe(0);
+      expect(g.open + g.items.filter((i) => i.status === 'blocked').length).toBe(g.required);
+    }
+    const passed = groupsOf(chambers({ 'sc-setup-build': 'pass', 'sc-setup-pack': 'skip' }, 'all'));
+    expect(passed[0]).toMatchObject({ done: 2, fail: 0, open: 0, complete: true });
+  });
+
+  it('has a mark and a plain label for every status', () => {
+    expect(Object.keys(STATUS_MARKS).sort()).toEqual([...STEP_STATUSES].sort());
+    expect(STATUS_MARKS.pass.glyph).toBe('✓');
+    expect(STATUS_MARKS.fail.glyph).toBe('✗');
+    expect(STATUS_MARKS.skip.glyph).toBe('–');
+    expect(STATUS_MARKS.todo.glyph).toBe('○');
   });
 
   it('an answer given to a wording the step lists in was still stands', () => {
