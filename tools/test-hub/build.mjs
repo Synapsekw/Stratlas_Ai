@@ -17,6 +17,10 @@
 //   --out <folder>     where to write (default: tools/test-hub/dist, or <private folder>/dist)
 //   --name <file>      the name of the page in that folder (default: test-hub.html)
 //   --page <file>      another page.html;  --logic <file>  another logic.mjs
+//   node tools/test-hub/build.mjs --revs <section id>  print the text hash (rev) of every step
+//                                                      of that section as the page would have it,
+//                                                      one "<step id> <rev> <title>" per line;
+//                                                      writes nothing
 //
 // The private folder lies outside the repository. Its config.json is
 // `{ "data": { "<section id>": { "<letter>": "<what that letter is on this PC>" } } }`; the
@@ -544,6 +548,31 @@ export function readSources(root) {
 }
 
 /**
+ * `--revs <section id>`: the text hash of every step of one section, as the page model has it
+ * (labels printed from the catalogue, `{{pack}}` and `{{app}}` from this checkout). Writes nothing.
+ */
+export async function revsOfSection({ root = repoRoot, git = gitRunner(root), sectionId }) {
+  const sources = readSources(root);
+  const section = sources.sections.find((s) => s.id === sectionId);
+  if (!section) throw new Error(`There is no section "${sectionId}".`);
+  const { model } = buildModel({
+    sections: [section],
+    labels: await loadCatalogue(root),
+    facts: gatherFacts({ root, git }),
+    builtAt: new Date(),
+  });
+  return model.sections[0].groups.flatMap((group) =>
+    group.steps.map((step) => ({ id: step.id, rev: step.rev, title: step.title })),
+  );
+}
+
+async function printRevs({ root, git, sectionId, say }) {
+  const revs = await revsOfSection({ root, git, sectionId });
+  for (const { id, rev, title } of revs) say(`${id} ${rev} ${title}`);
+  return { code: 0, model: null, files: [] };
+}
+
+/**
  * Runs the command. Returns the exit code, the model, and the files written (none for `--check`).
  * @param {object} [o]
  * @param {string} [o.root] the checkout to build from
@@ -561,6 +590,8 @@ export async function runBuild({
   git = gitRunner(root),
   say = console.log,
 } = {}) {
+  const revsOf = option(argv, '--revs');
+  if (revsOf) return printRevs({ root, git, sectionId: revsOf, say });
   const folder = argv.includes('--public') ? null : privateFolder(argv, env);
   if (folder) assertOutsideRepo(folder, root);
   const out = outputFolder({ root, folder, out: option(argv, '--out'), git });

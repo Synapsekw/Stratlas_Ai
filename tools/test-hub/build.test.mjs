@@ -578,6 +578,18 @@ async function run(root, argv = [], { env = {}, git = fakeGit(), now = new Date(
 }
 
 describe('the command', () => {
+  it('prints the text hash of every step of one section with --revs, and writes nothing', async () => {
+    const root = checkout('revs');
+    const { code, files, lines } = await run(root, ['--revs', 'sample-rooms']);
+    expect(code).toBe(0);
+    expect(files).toEqual([]);
+    expect(existsSync(join(root, PATHS.dist))).toBe(false);
+    const model = (await run(checkout('revs-model'))).model;
+    const steps = model.sections[0].groups.flatMap((group) => group.steps);
+    expect(lines).toEqual(steps.map((step) => `${step.id} ${step.rev} ${step.title}`));
+    await expect(run(root, ['--revs', 'no-such'])).rejects.toThrow(/no section "no-such"/);
+  });
+
   it('writes the generic build to the ignored dist: the page, and a whole document of it', async () => {
     const root = checkout('generic');
     const { code, model, files, lines } = await run(root);
