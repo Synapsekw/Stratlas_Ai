@@ -98,16 +98,31 @@ Every section starts with a `setup` group whose steps compare the build of the p
 | `title`  | yes      | One line                                                                                                      |
 | `kind`   | yes      | `eye` (a person has to judge it), `data` (it needs his own data) or `recheck` (agents proved it; he confirms) |
 | `where`  | yes      | Where in the app                                                                                              |
-| `do`     | yes      | What to do                                                                                                    |
-| `expect` | yes      | What should happen                                                                                            |
+| `do`     | yes      | What to do: one text, or a list of short texts that the page numbers                                          |
+| `expect` | yes      | What should happen: one text, or a list of short texts that the page shows as bullets                         |
 | `asks`   | no       | A question for the founder; it shows on the overview until he answers                                         |
 | `names`  | no       | Bold texts of this step that are no catalogue text (a demo project, a file)                                   |
 | `needs`  | yes      | A list, may be empty: `{ "data": "X" }`, `{ "demo": "<name>" }` or `{ "pack": "current" }` (or a version)     |
 | `after`  | yes      | A list, may be empty: the ids of the steps this one depends on; they come earlier                             |
 | `covers` | no       | Source paths for this step only                                                                               |
 | `proof`  | yes      | What drove the step before the hand-over (see Proof)                                                          |
+| `was`    | no       | Earlier text hashes (`rev`) of this step whose meaning is the same (see Rewording a step)                     |
 
 Removing a step: delete it and add its id to `retired`. Rewording a step keeps its id.
+
+### Lists in do and expect
+
+A step with more than one action or check writes `do` and `expect` as lists of short texts: `"do": ["Drop your export folder on {{nav.projects}}.", "Click {{fly.picker.import}}."]`. The page numbers the items of `do` and shows those of `expect` as bullets. Each item takes `{{key}}`, `**bold**` and `` `code` `` as a text does. A list needs at least one item, and no item is empty. `where` and `asks` stay one text.
+
+### Rewording a step
+
+The page knows a step by its text hash (`rev`, see the page model below). An answer given to another wording is due again ("Wording changed"), since he answered something else. When the words change and the meaning does not (a list instead of one long sentence, a clearer verb), list the hashes of the earlier wording in `was`, so his answers keep standing: `"was": ["9cb3e3ee4c13"]`. Get the hash a step has now, before you change it, with
+
+```
+node tools/test-hub/build.mjs --revs <section id>
+```
+
+which prints `<step id> <rev> <title>` for every step of the section and writes nothing. Use `was` only when the meaning is unchanged. A step that checks something else now, a changed `expect`, a new condition or a different place gets no `was`: his answer was to the old check, and it must be due again. The check warns (`was-current`) on a `was` entry that is the step's hash now. A list of the same items as a text of lines hashes the same, so turning a text into a list of its lines needs no `was`; splitting or rewording the items does.
 
 Adding a step to an approved section: give it its proof, and set the section's `state` back to `ready` in the same commit. No verdict accounts for the new step, so the check refuses `approved` (`verdict-steps`) until the founder has answered it: on the page the section still shows its approval, the new step is open in the run, and once it has an answer **Approve section** is offered again. Recording that approval writes a verdict that accounts for every step and sets `approved` again. Never add the id to an old verdict by hand.
 
@@ -187,7 +202,7 @@ These are for the modules of `tools/test-hub`, not for section writers.
 - **Page model** (`quadrion-test-page/1`): what the build embeds: `builtAt`, `private`, `facts` (commit, branch, versions, the commits not on the pushed `main`, the last pushed commit; `buildStanding` in `logic.mjs` turns them into what the overview says the build is: a branch by its name, "On local main, not pushed" only for `main` ahead of the pushed `main`, "On origin main" when they are the same commit), `sections` (every label printed, each step with its number `n` and its text hash `rev`, needs as `{ type, value, text }` and for a demo with a known build `since` and `missing`, the ledger, the retest list, the `note` of an archived one) and `flaky`.
 - **The page file**: one self-contained document. The build writes the model, the two modules `schema.mjs` and `logic.mjs` and the app's fonts (as data) into `page.html` at its three marks, and makes every inlined text safe inside a script element. The page loads nothing from another computer and uses three capabilities of the Artifact runtime, each optional: `db` (the answers), `assets` (screenshots) and `downloads` (the results file).
 
-The text hash `rev` is 12 hex digits: the start of the SHA-256 of the printed `title`, `where`, `do`, `expect` and `asks` joined by line breaks. It changes when the step reads differently and not when it moves.
+The text hash `rev` is 12 hex digits: the start of the SHA-256 of the printed `title`, `where`, `do`, `expect` and `asks` joined by line breaks, a list of `do` or `expect` with its items on their own lines. It changes when the step reads differently and not when it moves. An answer to a hash the step lists in `was` counts as an answer to the current wording on the page, in the retest list and in the ledger's view of what is due. `record.mjs` copies each answer's hash as it was given and compares none.
 
 ## Private folder
 

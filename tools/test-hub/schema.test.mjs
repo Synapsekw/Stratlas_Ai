@@ -15,6 +15,10 @@ import {
   STORE,
   allSteps,
   boldTexts,
+  flatText,
+  mapText,
+  sameWording,
+  textItems,
   fixTrailerSteps,
   newRunId,
   phaseIndex,
@@ -234,6 +238,63 @@ describe('validateSection', () => {
   it('answers a value that is no object with one issue at the root', () => {
     for (const value of [null, [], 'x', 3])
       expect(validateSection(value)).toMatchObject([{ path: '(root)', code: 'type' }]);
+  });
+
+  it('takes do and expect as a list of short texts, each item checked as a text', () => {
+    const section = clone(valid);
+    const step = section.groups[0].steps[0];
+    step.do = ['Open {{fly.picker.import}}.', 'Click it.'];
+    step.expect = ['It opens.'];
+    expect(validateSection(section)).toEqual([]);
+    step.do = [];
+    step.expect = ['Fine', '', 'open {{fly.picker', 3];
+    expect(lines(validateSection(section))).toEqual([
+      'groups[0].steps[0].do empty',
+      'groups[0].steps[0].expect[1] empty',
+      'groups[0].steps[0].expect[2] token',
+      'groups[0].steps[0].expect[3] type',
+    ]);
+    step.do = 'One text.';
+    step.expect = 'One text.';
+    step.where = ['A list'];
+    step.asks = ['A list'];
+    expect(lines(validateSection(section))).toEqual([
+      'groups[0].steps[0].asks type',
+      'groups[0].steps[0].where type',
+    ]);
+  });
+
+  it('takes was as a list of earlier text hashes, each once', () => {
+    const section = clone(valid);
+    const step = section.groups[0].steps[0];
+    step.was = ['0123456789ab', 'abcdef012345'];
+    expect(validateSection(section)).toEqual([]);
+    step.was = ['0123456789ab', 'nothex', '0123456789ab'];
+    expect(lines(validateSection(section))).toEqual([
+      'groups[0].steps[0].was[1] format',
+      'groups[0].steps[0].was[2] duplicate-rev',
+    ]);
+    step.was = [];
+    expect(lines(validateSection(section))).toEqual(['groups[0].steps[0].was empty']);
+  });
+});
+
+describe('step texts', () => {
+  it('reads one text or a list the same way', () => {
+    expect(textItems('One')).toEqual(['One']);
+    expect(textItems(['One', 'Two'])).toEqual(['One', 'Two']);
+    expect(flatText(['One', 'Two'])).toBe(['One', 'Two'].join(String.fromCharCode(10)));
+    expect(flatText('One')).toBe('One');
+    expect(mapText(['a', 'b'], (t) => t.toUpperCase())).toEqual(['A', 'B']);
+    expect(mapText('a', (t) => t.toUpperCase())).toBe('A');
+  });
+
+  it('takes an answer to the current wording or to one listed in was', () => {
+    expect(sameWording('aaaaaaaaaaaa', 'aaaaaaaaaaaa')).toBe(true);
+    expect(sameWording(undefined, 'aaaaaaaaaaaa')).toBe(true);
+    expect(sameWording('bbbbbbbbbbbb', 'aaaaaaaaaaaa')).toBe(false);
+    expect(sameWording('bbbbbbbbbbbb', 'aaaaaaaaaaaa', ['bbbbbbbbbbbb'])).toBe(true);
+    expect(sameWording('cccccccccccc', 'aaaaaaaaaaaa', ['bbbbbbbbbbbb'])).toBe(false);
   });
 });
 

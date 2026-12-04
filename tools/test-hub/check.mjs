@@ -31,14 +31,18 @@
 //   - a commit in `demos` is in the history of the build (existing in git is not enough). Where
 //     git cannot say (a shallow clone, as on CI, or a folder that is no checkout) the commits
 //     are skipped with one warning.
+// A warning in every state:
+//   - a step's `was` lists the text hash the step has now (it is no earlier wording).
 // Only for `approved`: the ledger holds a verdict that accounts for every current step.
 // An `archived` section is testing that predates the hub: its shape, its ids and its ledger's
 // shape are checked, and nothing else. Its steps are what a note said then, not a list to keep.
 import { spawnSync } from 'node:child_process';
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { sectionRevs } from './build.mjs';
 import { catalogueTexts, loadCatalogue } from './catalogue.mjs';
+import { appVersion, packVersion, VERSION_FILES } from './facts.mjs';
 import { ledgerFile, PATHS, readJson, repoRoot } from './files.mjs';
 import { resolveProof } from './proofs.mjs';
 import { coveredFiles } from './retest.mjs';
@@ -47,6 +51,7 @@ import {
   allSteps,
   boldTexts,
   BUILD_TOKENS,
+  flatText,
   PHASES,
   phaseIndex,
   STEP_TEXT_FIELDS,
@@ -71,12 +76,14 @@ import {
 
 /** A step is the build check when it prints the app version or speaks of the commit or build. */
 const isBuildCheck = (step) =>
-  ['where', 'do', 'expect'].some((field) => templateKeys(step[field]).includes('app')) ||
-  /\b(?:commit|build)\b/i.test([step.title, step.where, step.do, step.expect].join('\n'));
+  ['where', 'do', 'expect'].some((field) => templateKeys(flatText(step[field])).includes('app')) ||
+  /\b(?:commit|build)\b/i.test(
+    [step.title, step.where, flatText(step.do), flatText(step.expect)].join('\n'),
+  );
 
 /** A step is the tools check when it prints the processing tools version or needs one. */
 const isPackCheck = (step) =>
-  ['where', 'do', 'expect'].some((field) => templateKeys(step[field]).includes('pack')) ||
+  ['where', 'do', 'expect'].some((field) => templateKeys(flatText(step[field])).includes('pack')) ||
   step.needs.some((need) => Object.hasOwn(need, 'pack'));
 
 /**
@@ -228,12 +235,13 @@ export function proofAndLabelIssues(section, { catalogue, texts, root, cache }) 
 
     const names = new Set(step.names ?? []);
     for (const field of STEP_TEXT_FIELDS) {
-      if (typeof step[field] !== 'string') continue;
-      for (const key of new Set(templateKeys(step[field]))) {
+      if (step[field] === undefined) continue;
+      const value = flatText(step[field]);
+      for (const key of new Set(templateKeys(value))) {
         if (BUILD_TOKENS.includes(key) || Object.hasOwn(catalogue, key)) continue;
         add(`${path}.${field}`, 'label-key', `the catalogue has no label {{${key}}}.`);
       }
-      for (const bold of new Set(boldTexts(step[field]))) {
+      for (const bold of new Set(boldTexts(value))) {
         if (bold.includes('{{') || texts.has(bold) || names.has(bold)) continue;
         add(
           `${path}.${field}`,
@@ -397,6 +405,41 @@ export function trackedFilesOf(root) {
   return out.status === 0 ? out.stdout.split(/\r?\n/).filter(Boolean) : null;
 }
 
+/**
+ * A `was` entry that is the step's text hash now: it names no earlier wording, so it is dropped.
+ * `revs` maps each step id to its text hash as the page prints it now. Always a warning.
+ * @param {import('./schema.mjs').Section} section
+ * @param {Record<string, string>} revs
+ * @returns {{ path: string, step: string, code: string, text: string }[]}
+ */
+export function wasIssues(section, revs) {
+  const out = [];
+  for (const { step, path } of allSteps(section))
+    (step.was ?? []).forEach((rev, i) => {
+      if (rev === revs[step.id])
+        out.push({
+          path: `${path}.was[${i}]`,
+          step: step.id,
+          code: 'was-current',
+          text: `${rev} is the text hash of the step now, no earlier wording; drop it.`,
+        });
+    });
+  return out;
+}
+
+/** The app and processing tools versions of a checkout, or null when it has no version files. */
+function versionsOf(root) {
+  try {
+    const read = (file) => readFileSync(join(root, file), 'utf8');
+    return {
+      app: appVersion(read(VERSION_FILES.app)),
+      pack: packVersion(read(VERSION_FILES.pack)),
+    };
+  } catch {
+    return null;
+  }
+}
+
 /** How grave each demo issue is: by the state of the section, except where it says otherwise. */
 const DEMO_LEVELS = {
   'demo-unknown': () => 'error',
@@ -512,6 +555,8 @@ export async function checkRepo({
   const sections = [];
   /** @type {string[] | null | undefined} the checkout's files, asked of git once, when needed */
   let tracked;
+  /** @type {{ app: string, pack: string } | null | undefined} read once, when a step has `was` */
+  let versions;
   for (const { file, value, id, sound: isSound } of entries) {
     const state = typeof value?.state === 'string' ? value.state : null;
     if (!isSound) {
@@ -539,6 +584,15 @@ export async function checkRepo({
         tracked = trackedFiles === undefined ? trackedFilesOf(root) : trackedFiles;
       for (const issue of coversIssues(value, tracked))
         add(strict ? 'error' : 'warning', file, id, issue);
+      if (allSteps(value).some(({ step }) => step.was)) {
+        if (versions === undefined) versions = versionsOf(root);
+        if (versions)
+          for (const issue of wasIssues(
+            value,
+            sectionRevs(value, { labels: catalogue, ...versions }),
+          ))
+            add('warning', file, id, issue);
+      }
     }
 
     const ledgerPath = ledgerFile(id);

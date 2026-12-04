@@ -12,7 +12,14 @@
 // So wherever git cannot tell (a commit this checkout does not have), the step is listed.
 //
 // `retestList` is pure. `retestSources` gives it what it needs from git.
-import { ARCHIVED, allSteps, fixTrailerSteps, sameCommit, verdictTime } from './schema.mjs';
+import {
+  ARCHIVED,
+  allSteps,
+  fixTrailerSteps,
+  sameCommit,
+  sameWording,
+  verdictTime,
+} from './schema.mjs';
 import { tryGit } from './facts.mjs';
 import { OTHER_LINE_PASS, SAME_BUILD_PASS } from './logic.mjs';
 
@@ -137,7 +144,7 @@ export function retestList({ section, revs, ledger, landed = {}, changedSince = 
     }
     if (open.has(step.id) && landed[step.id]?.length)
       reasons.push({ reason: 'fix-landed', detail: landed[step.id].join(', ') });
-    if (known?.rev && known.rev !== revs[step.id]) reasons.push({ reason: 'text-changed' });
+    if (!sameWording(known?.rev, revs[step.id], step.was)) reasons.push({ reason: 'text-changed' });
     if (known?.s === 'pass') {
       const covers = coversOf(section, group, step);
       const files = covers.length ? changedSince(known.build) : [];

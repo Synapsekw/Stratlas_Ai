@@ -52,6 +52,8 @@ import {
   FORMATS,
   STEP_TEXT_FIELDS,
   allSteps,
+  flatText,
+  mapText,
   renderText,
   templateKeys,
   validateFlaky,
@@ -72,13 +74,47 @@ export const DOCUMENT_FILE = 'Quadrion-Test-Hub.html';
 /**
  * The text hash of a step, 12 hex digits: the start of the SHA-256 of its printed `title`,
  * `where`, `do`, `expect` and `asks` joined by line breaks (a step without `asks` hashes an empty
- * last line). It changes when the step reads differently and not when it moves. Only the build
- * computes it; everything else copies it.
- * @param {{ title: string, where: string, do: string, expect: string, asks?: string }} printed
+ * last line; a `do` or `expect` that is a list hashes its items on their own lines). It changes
+ * when the step reads differently and not when it moves. Only the build computes it; everything
+ * else copies it. Never change what it hashes: every answer given would be due again.
+ * @param {{ title: string, where: string, do: string | string[], expect: string | string[],
+ *   asks?: string }} printed
  */
 export function stepRev(printed) {
-  const text = [printed.title, printed.where, printed.do, printed.expect, printed.asks ?? ''];
+  const text = [
+    printed.title,
+    printed.where,
+    flatText(printed.do),
+    flatText(printed.expect),
+    printed.asks ?? '',
+  ];
   return createHash('sha256').update(text.join('\n')).digest('hex').slice(0, 12);
+}
+
+/**
+ * The text hash of every step of a section, by step id, as the page model gives it: labels from
+ * `labels`, `{{pack}}` and `{{app}}` from the versions. A key the catalogue lacks prints as
+ * `[key]`, as in a draft, so this never throws on a label.
+ * @param {import('./schema.mjs').Section} section
+ * @param {{ labels: Record<string, string>, pack: string, app: string }} context
+ * @returns {Record<string, string>}
+ */
+export function sectionRevs(section, { labels, pack, app }) {
+  const print = (text) => {
+    let known = labels;
+    for (const key of templateKeys(text))
+      if (!BUILD_TOKENS.includes(key) && !Object.hasOwn(known, key))
+        known = { ...known, [key]: `[${key}]` };
+    return renderText(text, { labels: known, pack, app });
+  };
+  const revs = {};
+  for (const { step } of allSteps(section)) {
+    const printed = { title: step.title };
+    for (const field of STEP_TEXT_FIELDS)
+      if (step[field] !== undefined) printed[field] = mapText(step[field], print);
+    revs[step.id] = stepRev(printed);
+  }
+  return revs;
 }
 
 /** Throws with every issue of a list, each on its own line. */
@@ -227,9 +263,13 @@ export function buildModel({
           const printed = { title: step.title };
           for (const field of STEP_TEXT_FIELDS)
             if (step[field] !== undefined)
-              printed[field] = print(step[field], `${step.id}.${field}`);
+              printed[field] = mapText(step[field], (text) => print(text, `${step.id}.${field}`));
           const rev = stepRev(printed);
           revs[step.id] = rev;
+          if (step.was?.includes(rev))
+            warnings.push(
+              `${section.id}: ${step.id}.was lists ${rev}, the step's text hash now; drop it.`,
+            );
           return {
             id: step.id,
             n: numbers.get(step.id),
@@ -243,6 +283,7 @@ export function buildModel({
             after: [...step.after],
             proof: step.proof.map((proof) => ({ ...proof })),
             rev,
+            ...(step.was === undefined ? {} : { was: [...step.was] }),
           };
         }),
       }));

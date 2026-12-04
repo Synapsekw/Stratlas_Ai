@@ -675,6 +675,21 @@ describe('what is due again', () => {
     expect(view.approve).toBe('open');
   });
 
+  it('an answer given to a wording the step lists in was still stands', () => {
+    const model = structuredClone(MODEL);
+    const look = model.sections
+      .flatMap((s) => s.groups.flatMap((g) => g.steps))
+      .find((s) => s.id === 'sc-view-look');
+    look.was = ['000000000000'];
+    const answers = { 'sc-view-look': doc('sc-view-look', 'pass', { rev: '000000000000' }) };
+    const view = sectionOf(
+      hubView(model, { [RUN]: run('sample-chambers', answers) }, {}),
+      'sample-chambers',
+    );
+    expect(reasonsOf(view, 'sc-view-look')).toEqual([]);
+    expect(statuses(view)['sc-view-look']).toBe('pass');
+  });
+
   it('a step never run in an approved section is due until it has an answer', () => {
     const model = structuredClone(MODEL);
     model.sections[0].retest = [];

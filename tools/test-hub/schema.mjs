@@ -26,8 +26,9 @@
  *   | { type: 'planned', task: string, what: string }} Proof
  * @typedef {{ data: string } | { demo: string } | { pack: string }} Need
  * @typedef {{ id: string, title: string, kind: 'eye' | 'data' | 'recheck', where: string,
- *   do: string, expect: string, asks?: string, names?: string[], needs: Need[], after: string[],
- *   covers?: string[], proof: Proof[] }} Step
+ *   do: StepText, expect: StepText, asks?: string, names?: string[], needs: Need[],
+ *   after: string[], covers?: string[], proof: Proof[], was?: string[] }} Step
+ * @typedef {string | string[]} StepText `do` and `expect`: one text, or a list of short ones
  * @typedef {{ id: string, phase: string, title: string, covers?: string[], steps: Step[] }} Group
  * @typedef {{ format: string, id: string, prefix: string, title: string, order: number,
  *   state: 'building' | 'ready' | 'approved' | 'archived', plan?: string, note?: string,
@@ -119,6 +120,26 @@ export const RETEST_REASONS = list(
 export const BUILD_TOKENS = list('pack', 'app');
 /** The step fields that may hold `{{key}}` tokens and `**bold**` labels. */
 export const STEP_TEXT_FIELDS = list('where', 'do', 'expect', 'asks');
+/** The step fields that may be a list of short texts instead of one: numbered, and bullets. */
+export const STEP_LIST_FIELDS = list('do', 'expect');
+
+/** The texts of a step field, one per item: a list as it is, one text as a list of one. */
+export const textItems = (value) => (Array.isArray(value) ? value : [value]);
+/** A step field as one text, the items of a list on their own lines: for searching and hashing. */
+export const flatText = (value) => (Array.isArray(value) ? value.join('\n') : value);
+/** A step field printed item by item: `print` maps each text, a list stays a list. */
+export const mapText = (value, print) =>
+  Array.isArray(value) ? value.map((item) => print(item)) : print(value);
+
+/**
+ * True when an answer given to the wording `rev` still answers the step as it reads now: it is
+ * the step's current text hash, or one of its `was` (an earlier wording with the same meaning).
+ * An answer without a hash is taken as it is.
+ * @param {string | undefined} rev the hash the answer was given to
+ * @param {string} current the step's text hash now
+ * @param {string[]} [was] the step's earlier hashes of the same meaning
+ */
+export const sameWording = (rev, current, was = []) => !rev || rev === current || was.includes(rev);
 
 /** The place of a phase in the working order, or -1 when it is not one of the nine. */
 export const phaseIndex = (phase) => PHASES.indexOf(phase);
@@ -365,6 +386,20 @@ const printedText = (value, path, add) => {
   if (typeof value === 'string' && /\{\{|\}\}/.test(value))
     add(path, 'token', 'still holds a label token; the build prints them all.');
 };
+/** One text, or a list of at least one: `do` and `expect`. @returns {Checker} */
+const textOrList = (checker) => (value, path, add) => {
+  if (Array.isArray(value)) arrayOf(checker, { min: 1 })(value, path, add);
+  else checker(value, path, add);
+};
+/** Earlier text hashes of a step, each once. @type {Checker} */
+const wasList = (value, path, add) => {
+  arrayOf(rev, { min: 1 })(value, path, add);
+  if (!Array.isArray(value)) return;
+  value.forEach((item, i) => {
+    if (value.indexOf(item) !== i)
+      add(`${path}[${i}]`, 'duplicate-rev', `"${item}" is listed twice.`);
+  });
+};
 
 // ---- the section file --------------------------------------------------------------------------
 
@@ -406,13 +441,15 @@ const step = shape(
     title: text,
     kind: oneOf(STEP_KINDS),
     where: stepText,
-    do: stepText,
-    expect: stepText,
+    do: textOrList(stepText),
+    expect: textOrList(stepText),
     needs: arrayOf(need),
     after: arrayOf(stepId),
     proof: arrayOf(proof),
   },
-  { asks: stepText, names: arrayOf(text), covers },
+  // `was`: the text hashes of earlier wordings with the same meaning; an answer to one of them
+  // answers the step as it reads now
+  { asks: stepText, names: arrayOf(text), covers, was: wasList },
 );
 const group = shape({ id: slug, phase, title: text, steps: arrayOf(step, { min: 1 }) }, { covers });
 const docPath = matches(DOC_PATH, 'the path of a document, such as docs/sessions/<note>.md');
@@ -769,8 +806,8 @@ const pageStep = shape(
     title: text,
     kind: oneOf(STEP_KINDS),
     where: printedText,
-    do: printedText,
-    expect: printedText,
+    do: textOrList(printedText),
+    expect: textOrList(printedText),
     needs: arrayOf(
       shape(
         { type: oneOf(['data', 'demo', 'pack']), value: text, text: printedText },
@@ -781,7 +818,7 @@ const pageStep = shape(
     proof: arrayOf(proof),
     rev,
   },
-  { asks: printedText },
+  { asks: printedText, was: wasList },
 );
 const pageSection = shape(
   {

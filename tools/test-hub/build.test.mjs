@@ -27,6 +27,7 @@ import {
   readPrivateConfig,
   runBuild,
   scriptJson,
+  sectionRevs,
   staleReasons,
   stepRev,
   validatePrivateConfig,
@@ -167,6 +168,49 @@ describe('the text hash', () => {
     expect(stepRev(printed)).toBe('74f07e0451f3');
     expect(stepRev({ ...printed, asks: '' })).toBe('74f07e0451f3');
     expect(stepRev({ ...printed, asks: 'Why?' })).not.toBe('74f07e0451f3');
+  });
+
+  it('keeps the hash of every unchanged step as it was before lists and was', () => {
+    // pinned: a change here would make every answer the founder gave due again
+    const revs = Object.fromEntries(stepsOf(modelOf().model).map((step) => [step.id, step.rev]));
+    expect(revs).toEqual({
+      'sr-setup-build': '74f07e0451f3',
+      'sr-setup-pack': '12b52d2f4d9e',
+      'sr-import-one': '355e890290bf',
+      'sr-import-again': '8937518b0bd8',
+      'sr-real-import': 'f2ce8865be3c',
+    });
+    expect(sectionRevs(fixture('section-valid'), { labels: LABELS, ...FACTS })).toEqual(revs);
+  });
+
+  it('prints a list of do or expect item by item, and hashes its items on their own lines', () => {
+    const listed = clone(fixture('section-valid'));
+    const step = listed.groups[1].steps[0];
+    const lines = ['Drop the folder on the library.', 'Click {{fly.picker.import}}.'];
+    step.do = lines;
+    step.expect = ['One row per inspection.'];
+    const { model } = modelOf({ sections: [listed] });
+    const printed = stepOf(model, 'sr-import-one');
+    expect(printed.do).toEqual(['Drop the folder on the library.', 'Click **Import**.']);
+    expect(printed.expect).toEqual(['One row per inspection.']);
+    expect(validatePageModel(model)).toEqual([]);
+    const flat = clone(listed);
+    flat.groups[1].steps[0].do = lines.join('\n');
+    flat.groups[1].steps[0].expect = 'One row per inspection.';
+    expect(stepOf(modelOf({ sections: [flat] }).model, 'sr-import-one').rev).toBe(printed.rev);
+  });
+
+  it('carries was into the model, and warns when it lists the hash the step has now', () => {
+    const before = stepOf(modelOf().model, 'sr-import-one').rev;
+    const withWas = clone(fixture('section-valid'));
+    withWas.groups[1].steps[0].was = ['0123456789ab'];
+    const { model, warnings } = modelOf({ sections: [withWas] });
+    expect(stepOf(model, 'sr-import-one')).toMatchObject({ rev: before, was: ['0123456789ab'] });
+    expect(warnings).toEqual([]);
+    withWas.groups[1].steps[0].was = [before];
+    expect(modelOf({ sections: [withWas] }).warnings).toEqual([
+      `sample-rooms: sr-import-one.was lists ${before}, the step's text hash now; drop it.`,
+    ]);
   });
 
   it('changes with the text of a step, and with the label or version it prints', () => {

@@ -10,6 +10,7 @@
 // documents and the entries of a results file in one shape.
 
 import { ARCHIVED, FORMATS, allSteps, newRunId, sameCommit, verdictTime } from './schema.mjs';
+import { sameWording } from './schema.mjs';
 import { validateResultsFile, validateRunDoc, validateStepDoc } from './schema.mjs';
 
 /** @typedef {import('./schema.mjs').PageModel} PageModel */
@@ -267,7 +268,7 @@ export function reasonsFor(section, step, answer, commit, approval) {
   }
   if (live && !fresh && answer.s === 'pass' && !isRecorded(section, answer))
     add('code-changed', `answered on build ${answer.build.slice(0, 9)}, not recorded yet`);
-  if (answer?.rev && answer.rev !== step.rev) add('text-changed');
+  if (!sameWording(answer?.rev, step.rev, step.was)) add('text-changed');
   const leftOut = approval?.notRun
     ? approval.notRun.includes(step.id)
     : approval && inScope(step, approval.scope);

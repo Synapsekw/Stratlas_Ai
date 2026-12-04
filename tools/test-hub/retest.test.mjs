@@ -261,6 +261,21 @@ describe('retestList', () => {
     expect(reasonsOf(items, 'sr-setup-pack')).toEqual([{ reason: 'text-changed' }]);
   });
 
+  it('text-changed: not when the answer was given to a wording the step lists in was', () => {
+    const ledger = ledgerOf({ 'sr-setup-build': 'pass' });
+    const answered = ledger.runs[0].steps['sr-setup-build'].rev;
+    const revs = { ...REVS, 'sr-setup-build': '000000000000' };
+    const reworded = structuredClone(section);
+    reworded.groups[0].steps[0].was = [answered];
+    expect(reasonsOf(retestList({ section: reworded, revs, ledger }), 'sr-setup-build')).toBe(
+      undefined,
+    );
+    reworded.groups[0].steps[0].was = ['999999999999'];
+    expect(reasonsOf(retestList({ section: reworded, revs, ledger }), 'sr-setup-build')).toEqual([
+      { reason: 'text-changed' },
+    ]);
+  });
+
   it('code-changed: a file under the covers changed since the commit it was passed on', () => {
     const ledger = ledgerOf({
       'sr-setup-build': 'pass',

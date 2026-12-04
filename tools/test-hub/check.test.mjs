@@ -12,7 +12,11 @@ import {
   orderIssues,
   parseArgs,
   report,
+  wasIssues,
 } from './check.mjs';
+import { sectionRevs } from './build.mjs';
+import { loadCatalogue } from './catalogue.mjs';
+import { VERSION_FILES } from './facts.mjs';
 import { ledgerFile, PATHS, repoRoot } from './files.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -489,6 +493,49 @@ describe('labels: a warning while building, an error from ready', () => {
     ]);
     expect(handed.errors[0].message).toContain('"about" in bold');
     expect(handed.errors[1].message).toContain('"Projects" in bold');
+  });
+});
+
+describe('lists and was', () => {
+  it('checks the labels of every item of a do or expect list', async () => {
+    const { table } = await bothStates((s) => {
+      const real = step(s, 'ck-real-import');
+      real.do = ['Click {{rooms.import}}.', 'Then {{rooms.gone}}.'];
+      real.expect = ['It reads **nothing known**.'];
+    });
+    expect(table).toEqual([
+      'warning groups[3].steps[0].do label-key',
+      'warning groups[3].steps[0].expect label-bold',
+    ]);
+  });
+
+  it('warns on a was entry that is the hash the step has now, in every state', async () => {
+    const revs = { 'ck-real-import': '0123456789ab' };
+    const section = changed((s) => {
+      step(s, 'ck-real-import').was = ['0123456789ab', 'abcdefabcdef'];
+    });
+    expect(wasIssues(section, revs)).toEqual([
+      {
+        path: 'groups[3].steps[0].was[0]',
+        step: 'ck-real-import',
+        code: 'was-current',
+        text: '0123456789ab is the text hash of the step now, no earlier wording; drop it.',
+      },
+    ]);
+    write(VERSION_FILES.app, '{ "version": "0.32.0" }');
+    write(VERSION_FILES.pack, '[project]\nname = "aio-pipelines"\nversion = "0.36.0"\n');
+    try {
+      const labels = await loadCatalogue(root);
+      const now = sectionRevs(base, { labels, app: '0.32.0', pack: '0.36.0' });
+      const stale = changed((s) => {
+        step(s, 'ck-real-import').was = [now['ck-real-import']];
+      });
+      const result = await check([stale]);
+      expect(lines(result)).toContain('warning groups[3].steps[0].was[0] was-current');
+    } finally {
+      rmSync(join(root, VERSION_FILES.app), { force: true });
+      rmSync(join(root, VERSION_FILES.pack), { force: true });
+    }
   });
 });
 
