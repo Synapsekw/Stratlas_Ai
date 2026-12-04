@@ -45,6 +45,19 @@
           "rev": "78b8ab5e6287"
         }
       }
+    },
+    {
+      "id": "confined-spaces-20261204T055803",
+      "granularity": "step",
+      "scope": "mine",
+      "build": "f0feca76b",
+      "app": "0.32.0",
+      "pack": "0.38.0",
+      "startedAt": "2026-12-04T05:58:03Z",
+      "recordedAt": "2026-12-04T06:51:01Z",
+      "steps": {
+        "cs-work-card": { "s": "pass", "t": "2026-12-04T05:58:03Z", "rev": "a90fa3e91ae7" }
+      }
     }
   ],
   "verdicts": [],
@@ -54,7 +67,7 @@
       "openedOn": "2026-12-03",
       "build": "cda66856a",
       "run": "confined-spaces-20261203T151937",
-      "fixedIn": null,
+      "fixedIn": "f0feca76b",
       "closedOn": null,
       "closedBy": null
     }
