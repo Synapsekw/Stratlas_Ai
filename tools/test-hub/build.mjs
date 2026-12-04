@@ -250,7 +250,7 @@ export function buildModel({
           };
         }
         const version = item.pack === 'current' ? facts.pack : item.pack;
-        return { type: 'pack', value: version, text: `Processing tools ${version}.` };
+        return { type: 'pack', value: version, text: `Processing tools ${version} or later.` };
       };
 
       const numbers = new Map(allSteps(section).map(({ step, n }) => [step.id, n]));

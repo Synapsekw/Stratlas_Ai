@@ -67,7 +67,7 @@
                 {
                   "type": "pack",
                   "value": "0.36.0",
-                  "text": "Processing tools 0.36.0."
+                  "text": "Processing tools 0.36.0 or later."
                 }
               ],
               "after": ["sy-setup-build"],
@@ -288,7 +288,7 @@
                 {
                   "type": "pack",
                   "value": "0.36.0",
-                  "text": "Processing tools 0.36.0."
+                  "text": "Processing tools 0.36.0 or later."
                 }
               ],
               "after": ["sc-setup-build"],
@@ -329,7 +329,7 @@
                 {
                   "type": "pack",
                   "value": "0.36.0",
-                  "text": "Processing tools 0.36.0."
+                  "text": "Processing tools 0.36.0 or later."
                 }
               ],
               "after": ["sc-setup-pack"],
@@ -479,7 +479,7 @@
                 {
                   "type": "pack",
                   "value": "0.36.0",
-                  "text": "Processing tools 0.36.0."
+                  "text": "Processing tools 0.36.0 or later."
                 }
               ],
               "after": ["sc-setup-pack"],
@@ -546,7 +546,7 @@
                 {
                   "type": "pack",
                   "value": "0.36.0",
-                  "text": "Processing tools 0.36.0."
+                  "text": "Processing tools 0.36.0 or later."
                 }
               ],
               "after": ["sx-setup-build"],

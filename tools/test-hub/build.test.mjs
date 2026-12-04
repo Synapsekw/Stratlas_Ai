@@ -93,13 +93,13 @@ describe('the model', () => {
     const { model } = modelOf({ facts: { ...FACTS, pack: '0.37.0' } });
     expect(stepOf(model, 'sr-import-one').needs).toEqual([
       { type: 'data', value: 'X', text: 'A generated export folder of two rooms.' },
-      { type: 'pack', value: '0.37.0', text: 'Processing tools 0.37.0.' },
+      { type: 'pack', value: '0.37.0', text: 'Processing tools 0.37.0 or later.' },
       { type: 'demo', value: 'Demo tower', text: 'The demo project **Demo tower**.' },
     ]);
     expect(stepOf(model, 'sr-real-import').needs[1]).toEqual({
       type: 'pack',
       value: '0.36.0',
-      text: 'Processing tools 0.36.0.',
+      text: 'Processing tools 0.36.0 or later.',
     });
   });
 

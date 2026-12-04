@@ -2176,7 +2176,7 @@
       const chips = step.needs
         .map((need) =>
           need.type === 'pack'
-            ? `Processing tools ${esc(need.value)}`
+            ? `Processing tools ${esc(need.value)} or later`
             : need.type === 'demo'
               ? `Demo project ${esc(need.value)}`
               : `Data ${esc(need.value)}`,

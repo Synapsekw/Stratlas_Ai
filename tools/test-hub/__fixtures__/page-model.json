@@ -64,7 +64,7 @@
                 {
                   "type": "pack",
                   "value": "0.36.0",
-                  "text": "Processing tools 0.36.0."
+                  "text": "Processing tools 0.36.0 or later."
                 }
               ],
               "after": ["sr-setup-build"],
@@ -105,7 +105,7 @@
                 {
                   "type": "pack",
                   "value": "0.36.0",
-                  "text": "Processing tools 0.36.0."
+                  "text": "Processing tools 0.36.0 or later."
                 },
                 {
                   "type": "demo",
@@ -178,7 +178,7 @@
                 {
                   "type": "pack",
                   "value": "0.36.0",
-                  "text": "Processing tools 0.36.0."
+                  "text": "Processing tools 0.36.0 or later."
                 }
               ],
               "after": ["sr-setup-pack"],
