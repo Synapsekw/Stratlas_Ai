@@ -990,7 +990,10 @@
           "title": "Your real project opens with its spaces",
           "kind": "recheck",
           "where": "{{nav.projects}}",
-          "do": ["Open the project you made from your real export."],
+          "do": [
+            "Good to know for this group: **North room** and **South room** are the two spaces made when you import the generated test folder's `north-room` and `south-room` into the first project (the import steps). If you skipped those, do \"Make the first confined space project\", then \"The picker reads one export\", \"The import runs and counts what arrived\" and \"A second export becomes a second space\" first. Many of the steps below can also be done in the **Demo chamber** on {{nav.projects}}, which holds the same two rooms.",
+            "Open the project you made from your real export."
+          ],
           "expect": [
             "It opens on one of its spaces.",
             "The space menu in the title bar lists one space per inspection.",
@@ -1018,7 +1021,8 @@
               "test": "each space lists and pins only its own findings, and a finding card names its flight, its thermal picture and both distances"
             }
           ],
-          "was": ["22e4dec2142a"]
+          "was": ["22e4dec2142a", "737c9fee1936"],
+          "names": ["North room", "South room", "Demo chamber"]
         },
         {
           "id": "cs-view-crumb",
@@ -1171,6 +1175,7 @@
           "kind": "recheck",
           "where": "The first project: {{fly.summary.title}}, {{nav.processing}}, then the footage strip",
           "do": [
+            "**North room** and **South room** are the two spaces made when you import the generated test folder's `north-room` and `south-room` into the first project (the import steps). If you skipped those, do \"Make the first confined space project\", then \"The picker reads one export\", \"The import runs and counts what arrived\" and \"A second export becomes a second space\" first.",
             "Import `north-room` of the generated test folder with the videos ticked.",
             "Right away, open {{fly.summary.title}} on **North room**.",
             "Look in {{nav.processing}}.",
@@ -1224,7 +1229,7 @@
               "test": "says how far the videos are while their copies are being made, and offers no second start"
             }
           ],
-          "was": ["94ed16cd1864"]
+          "was": ["94ed16cd1864", "63316818c8e4"]
         },
         {
           "id": "cs-view-video-at",
@@ -1297,6 +1302,7 @@
           "kind": "recheck",
           "where": "The first project: {{island.mode.3d}} and **Datasets**, group **Annotations**",
           "do": [
+            "You can do this in the first project or in the **Demo chamber** on {{nav.projects}}, which holds the same **North room** and **South room** without an import. Stay in the one you pick for the steps that build on this one.",
             "Show **North room**, with no finding selected.",
             "Click the eye on the **Drafts** row twice.",
             "Click the eye on the **Issues** row twice.",
@@ -1308,7 +1314,7 @@
             "The heading eye hides every finding pin, code and outline, then shows them again.",
             "Each choice is kept on this computer."
           ],
-          "names": ["Datasets", "Annotations", "North room"],
+          "names": ["Datasets", "Annotations", "North room", "South room", "Demo chamber"],
           "needs": [
             {
               "data": "X"
@@ -1349,7 +1355,7 @@
               "test": "each row hides its own kind; the heading both; the rows read hidden with the pins off"
             }
           ],
-          "was": ["78b8ab5e6287"]
+          "was": ["78b8ab5e6287", "0fe355dcda08"]
         }
       ]
     },
@@ -1621,12 +1627,16 @@
           "title": "Measure inside a space",
           "kind": "recheck",
           "where": "The first project: {{island.tools}} > {{island.group.measure}} > {{measureCat.family.line}}",
-          "do": ["In **North room**, measure a wall.", "Click {{measureBench.save}}."],
+          "do": [
+            "You can do this in the first project or in the **Demo chamber** on {{nav.projects}}, which holds the same **North room** and **South room** without an import. Stay in the one you pick for the steps that build on this one.",
+            "In **North room**, measure a wall.",
+            "Click {{measureBench.save}}."
+          ],
           "expect": [
             "The length reads in metres of the room.",
             "The measurement is listed in this space."
           ],
-          "names": ["North room"],
+          "names": ["North room", "South room", "Demo chamber"],
           "needs": [
             {
               "data": "X"
@@ -1646,20 +1656,24 @@
               "test": "a space with a tool open is neither left nor deleted; a deleted space goes with its datasets, findings, measurements and folders, and the space left keeps saving after the project is opened again"
             }
           ],
-          "was": ["ed989e7d6037"]
+          "was": ["ed989e7d6037", "f1212645ac7d"]
         },
         {
           "id": "cs-work-own-space",
           "title": "Each space keeps its own findings",
           "kind": "recheck",
           "where": "The first project: the space name in the title bar",
-          "do": ["Switch to **South room**.", "Switch back to **North room**."],
+          "do": [
+            "You can do this in the first project or in the **Demo chamber** on {{nav.projects}}, which holds the same **North room** and **South room** without an import. Stay in the one you pick for the steps that build on this one.",
+            "Switch to **South room**.",
+            "Switch back to **North room**."
+          ],
           "expect": [
             "**South room** lists and draws only its own findings, pins and measurements.",
             "The measurement you just saved is not there.",
             "Back in **North room**, it is."
           ],
-          "names": ["North room", "South room"],
+          "names": ["North room", "South room", "Demo chamber"],
           "needs": [
             {
               "data": "X"
@@ -1692,7 +1706,7 @@
               "test": "the issue pins and the measurements follow the space on screen"
             }
           ],
-          "was": ["1d8a750a8271"]
+          "was": ["1d8a750a8271", "77577231c4db"]
         },
         {
           "id": "cs-work-inspect",
@@ -1743,6 +1757,7 @@
           "kind": "recheck",
           "where": "The first project: {{island.tools}} > {{island.group.measure}} > {{measureCat.family.line}}",
           "do": [
+            "You can do this in the first project or in the **Demo chamber** on {{nav.projects}}, which holds the same **North room** and **South room** without an import. Stay in the one you pick for the steps that build on this one.",
             "Set one point of a line and leave it.",
             "Pick **South room** in the title bar.",
             "Finish or cancel the line, then pick again."
@@ -1751,7 +1766,7 @@
             "The first pick changes nothing; the notice reads {{fly.space.busy}}",
             "After the line is finished or cancelled, the pick works."
           ],
-          "names": ["South room"],
+          "names": ["South room", "North room", "Demo chamber"],
           "needs": [
             {
               "data": "X"
@@ -1775,20 +1790,24 @@
               "test": "a pick goes through the switch guard: the space stays while a tool is open"
             }
           ],
-          "was": ["d70ad198f33e"]
+          "was": ["d70ad198f33e", "0f7ab197b543"]
         },
         {
           "id": "cs-work-add-other",
           "title": "Photos with GPS stay outside the room",
           "kind": "recheck",
           "where": "The first project: the left sidebar",
-          "do": ["Show **North room**.", "Import a few photos that have a GPS position."],
+          "do": [
+            "You can do this in the first project or in the **Demo chamber** on {{nav.projects}}, which holds the same **North room** and **South room** without an import. Stay in the one you pick for the steps that build on this one.",
+            "Show **North room**.",
+            "Import a few photos that have a GPS position."
+          ],
           "expect": [
             "A notice reads \"n datasets have map coordinates and stay outside North room, which has its own frame. Find them under Outside the spaces in the title bar.\"",
             "The space menu lists {{fly.space.main}} last.",
             "The photos are there, not in the room."
           ],
-          "names": ["North room"],
+          "names": ["North room", "South room", "Demo chamber"],
           "needs": [
             {
               "data": "X"
@@ -1819,7 +1838,7 @@
               "test": "a layer with map coordinates stays outside a space with its own frame"
             }
           ],
-          "was": ["bacbfcc3538c"]
+          "was": ["bacbfcc3538c", "45173f675c39"]
         },
         {
           "id": "cs-work-add-no-gps",
@@ -1827,6 +1846,7 @@
           "kind": "recheck",
           "where": "The first project: the left sidebar",
           "do": [
+            "You can do this in the first project or in the **Demo chamber** on {{nav.projects}}, which holds the same **North room** and **South room** without an import. Stay in the one you pick for the steps that build on this one.",
             "Show **North room**.",
             "Import a few photos without a GPS position.",
             "Switch to **South room** and back."
@@ -1836,7 +1856,7 @@
             "The photos are in **Datasets** of **North room**, not of **South room**.",
             "The space menu gains no entry for them."
           ],
-          "names": ["North room", "South room"],
+          "names": ["North room", "South room", "Demo chamber"],
           "needs": [
             {
               "data": "X"
@@ -1867,7 +1887,7 @@
               "test": "photos without GPS, a 360 walk without a track and an unplaced model carry none"
             }
           ],
-          "was": ["3dcd5c2fc322"]
+          "was": ["3dcd5c2fc322", "20eb97d969de"]
         },
         {
           "id": "cs-work-rename",
@@ -1875,6 +1895,7 @@
           "kind": "recheck",
           "where": "The first project: the space menu in the title bar",
           "do": [
+            "You can do this in the first project or in the **Demo chamber** on {{nav.projects}}, which holds the same **North room** and **South room** without an import. Stay in the one you pick for the steps that build on this one.",
             "Choose {{fly.space.rename}} on **North room**.",
             "Type **South room**.",
             "Type a free name instead and click {{fly.space.rename.save}}.",
@@ -1885,7 +1906,7 @@
             "The free name shows in the title bar at once.",
             "It is still there after the project is opened again."
           ],
-          "names": ["North room", "South room"],
+          "names": ["North room", "South room", "Demo chamber"],
           "needs": [
             {
               "data": "X"
@@ -1913,7 +1934,7 @@
               "test": "a name another space has is refused before main is asked"
             }
           ],
-          "was": ["ddccc3b944ba"]
+          "was": ["ddccc3b944ba", "375071c21e95"]
         },
         {
           "id": "cs-work-delete",
@@ -2291,7 +2312,11 @@
           "title": "The register, grouped by space",
           "kind": "eye",
           "where": "The first project: {{nav.reports}} > {{issues.register}}",
-          "do": ["Make the report for {{fly.space.all}}.", "Read it."],
+          "do": [
+            "You can do this in the first project or in the **Demo chamber** on {{nav.projects}}, which holds the same **North room** and **South room** without an import. Stay in the one you pick for the steps that build on this one.",
+            "Make the report for {{fly.space.all}}.",
+            "Read it."
+          ],
           "expect": [
             "One group per room: \"Space: North room\" and \"Space: South room\".",
             "Each finding: pictures (thermal captioned {{fly.card.thermal}}), flight, time, and \"X ..., Y ..., Z ... in the local frame of [room]\".",
@@ -2335,7 +2360,8 @@
               "why": "Whether the report reads as a hand-over for a customer."
             }
           ],
-          "was": ["f5a13bd88093"]
+          "was": ["f5a13bd88093", "a01abce77abb"],
+          "names": ["North room", "South room", "Demo chamber"]
         },
         {
           "id": "cs-report-3d",
@@ -2413,6 +2439,7 @@
           "kind": "recheck",
           "where": "The first project: {{nav.reports}} > {{issues.register}}, and {{nav.issues}} > **Export**",
           "do": [
+            "You can do this in the first project or in the **Demo chamber** on {{nav.projects}}, which holds the same **North room** and **South room** without an import. Stay in the one you pick for the steps that build on this one.",
             "Delete the findings of **South room**.",
             "With **South room** on screen, read the choice {{fly.report.scope}}.",
             "Open the **Export** menu of {{nav.issues}}."
@@ -2421,7 +2448,7 @@
             "\"This space: South room\" is greyed with {{fly.report.scopeEmpty}}, in both places.",
             "{{fly.space.all}} still counts the other room's findings."
           ],
-          "names": ["South room", "Export"],
+          "names": ["South room", "Export", "North room", "Demo chamber"],
           "needs": [
             {
               "data": "X"
@@ -2446,7 +2473,7 @@
               "test": "writes a scope as one line: its count, or the reason in its place"
             }
           ],
-          "was": ["b577049d249b"]
+          "was": ["b577049d249b", "ba6425dc8a11"]
         },
         {
           "id": "cs-report-csv",
@@ -2454,6 +2481,7 @@
           "kind": "recheck",
           "where": "The first project: {{island.tools}} > {{island.group.measure}} > {{measureCat.family.siteData}} > {{measureBench.siteExport}}",
           "do": [
+            "You can do this in the first project or in the **Demo chamber** on {{nav.projects}}, which holds the same **North room** and **South room** without an import. Stay in the one you pick for the steps that build on this one.",
             "Export the measurement from \"Measure inside a space\" as CSV.",
             "Export it again as DXF.",
             "Open both files."
@@ -2491,7 +2519,8 @@
               "test": "says whose local frame its rows are in, and claims no map coordinate system"
             }
           ],
-          "was": ["bfd1978228f1"]
+          "was": ["bfd1978228f1", "bec7e2e92e62"],
+          "names": ["North room", "South room", "Demo chamber"]
         },
         {
           "id": "cs-report-map-formats",
