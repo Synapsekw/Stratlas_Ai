@@ -58,6 +58,46 @@
       "steps": {
         "cs-work-card": { "s": "pass", "t": "2026-12-04T05:58:03Z", "rev": "a90fa3e91ae7" }
       }
+    },
+    {
+      "id": "confined-spaces-20261205T095152",
+      "granularity": "step",
+      "scope": "mine",
+      "build": "0158771a3",
+      "app": "0.32.0",
+      "pack": "0.38.0",
+      "startedAt": "2026-12-05T09:51:52Z",
+      "recordedAt": "2026-12-05T14:49:02Z",
+      "steps": {
+        "cs-setup-pack": { "s": "pass", "t": "2026-12-05T09:51:52Z", "rev": "cfe8946da9d6" },
+        "cs-import-will-arrive": {
+          "s": "pass",
+          "t": "2026-12-05T09:51:58Z",
+          "rev": "44406429d62a"
+        },
+        "cs-work-pictures": { "s": "pass", "t": "2026-12-05T09:53:15Z", "rev": "b77ebcb21855" },
+        "cs-work-location-line": {
+          "s": "pass",
+          "t": "2026-12-05T09:53:45Z",
+          "rev": "d63563adf87b"
+        },
+        "cs-work-location-differs": {
+          "s": "pass",
+          "t": "2026-12-05T09:54:10Z",
+          "rev": "8699902adf48"
+        },
+        "cs-work-picture-place": {
+          "s": "pass",
+          "t": "2026-12-05T09:54:45Z",
+          "rev": "6307b38b5051"
+        },
+        "cs-work-move-point": { "s": "pass", "t": "2026-12-05T09:55:48Z", "rev": "62987bc55c33" },
+        "cs-work-measure": { "s": "pass", "t": "2026-12-05T09:57:12Z", "rev": "f1212645ac7d" },
+        "cs-work-own-space": { "s": "skip", "t": "2026-12-05T09:57:35Z", "rev": "77577231c4db" },
+        "cs-work-inspect": { "s": "pass", "t": "2026-12-05T12:16:41Z", "rev": "67a111e9f136" },
+        "cs-work-switch-busy": { "s": "pass", "t": "2026-12-05T12:29:13Z", "rev": "0f7ab197b543" },
+        "cs-work-add-other": { "s": "skip", "t": "2026-12-05T14:40:08Z", "rev": "45173f675c39" }
+      }
     }
   ],
   "verdicts": [],
