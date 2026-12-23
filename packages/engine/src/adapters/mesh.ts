@@ -17,6 +17,7 @@ import { MASK_LAYER, maskTerrainMaterial, type GroundUniforms } from '../stage/g
 import { componentOf, isMesh, layerMatrix, markNodes, mergeByMaterial, nodeById } from './model';
 import { fitTextureSize } from './rasterMath';
 import { SharedAssets } from './shared';
+import { prepareStaticPicks } from './staticPicking';
 
 /** Extra hooks the engine's own stage offers; other SceneHandle implementations may lack them. */
 interface StageHooks {
@@ -326,6 +327,7 @@ export const meshAdapter: LayerAdapter<'mesh'> = {
 
     const unregister = [
       stage.addRaycastTarget(root, layer.id),
+      prepareStaticPicks(root),
       ...merged.map((m) => stage.addProjectionReceiver(m)),
     ];
     // unmerged meshes (multi-material, skinned) are drawn as they are and receive too
