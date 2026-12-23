@@ -254,6 +254,35 @@ td.code {
   break-before: page;
   break-inside: avoid;
 }
+.issue-page[data-inspection] {
+  break-inside: auto;
+  overflow-wrap: anywhere;
+}
+.review-pages {
+  table-layout: fixed;
+  font-size: inherit;
+}
+.review-pages td {
+  padding: 0;
+  border: none;
+}
+.review-pages tbody tr {
+  break-inside: auto;
+}
+.review-overview {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  break-inside: avoid;
+}
+.review-overview .meta {
+  grid-template-columns: 22mm minmax(0, 1fr);
+  gap: 1mm 2mm;
+  margin: 0;
+  font-size: 8.5pt;
+}
+.review-overview figure img {
+  object-fit: contain;
+}
 .ih {
   display: flex;
   align-items: center;

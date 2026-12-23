@@ -13,13 +13,7 @@ import {
   severityColor,
   useAnnotateReadOnly,
 } from '@aio/annotate';
-import {
-  issueFlight,
-  issueFrame,
-  issueLocalPlace,
-  issueLocation,
-  isThermalPhoto,
-} from '@aio/project/export';
+import { issueFrame, issueLocalPlace, issueLocation, isThermalPhoto } from '@aio/project/export';
 import { DEFAULT_SPACE_ID, spacesOf, type Issue } from '@aio/schema';
 import {
   crsLabel,
@@ -35,6 +29,8 @@ import {
 import { assetUrl, dateShiftOf, useWorkspace, workspace } from '@aio/workspace';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { frameImage, type FrameImage } from '../detections/prepare';
+import { InspectionEvidence } from './InspectionEvidence';
+import { ReviewDecision } from '../inspectionReview/ReviewDecision';
 import { FindingVideoRow } from '../flyability/FindingVideoRow';
 import { LocationCheckRow } from '../flyability/LocationCheckRow';
 import { FieldsList } from '../inspect/FieldsForm';
@@ -42,7 +38,6 @@ import { shell } from '../shell';
 import { useActiveSpace } from '../spaces/activeSpace';
 import { inSpace as issueInSpace } from '../spaces/spaceModel';
 import { setEvidenceEnabled, useEvidence } from './evidence';
-import { flightLine } from './flightLine';
 import { Mark } from './Marks';
 import {
   issueEvidence,
@@ -430,7 +425,6 @@ export function IssueCard({
   const local = issueLocalPlace(m, issue, shiftOf);
   // the space is named once the project has more than one place an issue can be in
   const inSpace = frame.space !== DEFAULT_SPACE_ID || spacesOf(m).length > 1;
-  const flight = flightLine(issueFlight(m, issue));
   const sevText =
     issue.severity === 'uncertain'
       ? facts.severityLabel
@@ -518,7 +512,19 @@ export function IssueCard({
         </div>
 
         <FindingVideoRow issue={issue} />
-        <Evidence issue={issue} color={color} />
+        <LocationCheckRow issue={issue} />
+        <ReviewDecision key={'review-' + issue.id} issue={issue} readOnly={readOnly} />
+        {issue.external ? (
+          <InspectionEvidence
+            key={issue.id}
+            issue={issue}
+            readOnly={readOnly}
+            Preview={PhotoPreview}
+            color={color}
+          />
+        ) : (
+          <Evidence issue={issue} color={color} />
+        )}
         {place === 'scene' && <SplitSwitch />}
 
         <dl className="kv ic-kv">
@@ -579,13 +585,7 @@ export function IssueCard({
             <FieldsList fields={issue.fields} />
           </div>
         )}
-        {flight && (
-          <div className="ic-loc" data-testid="issue-card-flight">
-            <span>{flight}</span>
-          </div>
-        )}
-        <LocationCheckRow issue={issue} />
-        {facts.action && (
+        {facts.action && !issue.inspectionReview?.action?.trim() && (
           <div className="ic-block">
             <h4>{t('card.action')}</h4>
             <p>{facts.action}</p>

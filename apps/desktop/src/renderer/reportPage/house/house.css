@@ -668,6 +668,26 @@ ol.contents li.sub {
 }
 
 /* ------------------------------------------------------------------ issue page */
+.inspection.ip-head,
+.inspection.ip-top {
+  height: auto;
+}
+.inspection .ip-tl h2,
+.inspection .ip-meta dd {
+  display: block;
+  overflow: visible;
+  overflow-wrap: anywhere;
+}
+.inspection .ip-meta {
+  grid-template-columns: 22mm minmax(0, 1fr);
+  overflow: visible;
+}
+.inspection.ip-top {
+  grid-template-columns: 89mm minmax(0, 1fr);
+}
+.inspection .ip-view img {
+  object-fit: contain;
+}
 .ip-head {
   display: flex;
   align-items: flex-end;

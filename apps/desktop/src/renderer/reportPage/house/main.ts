@@ -3,6 +3,8 @@
 import '../../zodJitless';
 import '@aio/ui/fonts.css';
 import './house.css';
+import '../reviewPrint.css';
+import { inspectionLoader } from '../inspectionAssets';
 import { brand } from '@aio/brand';
 import {
   HOUSE_SECTIONS,
@@ -55,7 +57,7 @@ import {
   coverHtml,
   disclaimerOf,
   frameHtml,
-  issuePageHtml,
+  layoutIssuePage,
   kickerOf,
   layoutAppendices,
   layoutAudit,
@@ -575,17 +577,27 @@ async function run(): Promise<void> {
         let done = 0;
         let photoMs = 0;
         let viewMs = 0;
+        const inspection = await inspectionLoader(
+          projectId,
+          manifest,
+          h.issuePages.flatMap((row) => byId.get(row.id) ?? []),
+          surveyFiles?.measurements,
+        );
         for (const row of h.issuePages) {
           const images: IssueImages = {};
           const a = performance.now();
-          try {
-            const p = await issuePhotos(fetchBlob, byId.get(row.id), row);
-            const photo = blobUrl(p.photo);
-            const closeup = blobUrl(p.closeup);
-            if (photo) images.photo = photo;
-            if (closeup) images.closeup = closeup;
-          } catch (e) {
-            console.warn(`Report: photo of ${row.code}`, e);
+          const evidence = await inspection(row);
+          if (evidence) images.inspection = evidence;
+          else {
+            try {
+              const p = await issuePhotos(fetchBlob, byId.get(row.id), row);
+              const photo = blobUrl(p.photo);
+              const closeup = blobUrl(p.closeup);
+              if (photo) images.photo = photo;
+              if (closeup) images.closeup = closeup;
+            } catch (e) {
+              console.warn(`Report: photo of ${row.code}`, e);
+            }
           }
           const b = performance.now();
           photoMs += b - a;
@@ -611,19 +623,17 @@ async function run(): Promise<void> {
             }
           }
           viewMs += performance.now() - b;
-          const pf = row.photo ? photoFacts(manifest, row.photo.layer, row.photo.photo) : null;
+          const pf =
+            row.photo && !evidence ? photoFacts(manifest, row.photo.layer, row.photo.photo) : null;
           const issue = byId.get(row.id);
-          pager.fixed(
-            'issue',
-            issuePageHtml(row, images, {
-              photoName: pf?.name ?? '',
-              captured: pf?.at ?? '',
-              action: issue ? issueAction(manifest, issue) : '',
-              actionIsCriteria: issue ? !hasAction(manifest, issue) : false,
-              disclaimer: disclaimerOf(h),
-            }),
-          );
-          issuePageOf.set(row.id, pager.pages.length);
+          const first = layoutIssuePage(pager, row, images, {
+            photoName: pf?.name ?? '',
+            captured: pf?.at ?? '',
+            action: issue ? issueAction(manifest, issue) : '',
+            actionIsCriteria: issue ? !hasAction(manifest, issue) : false,
+            disclaimer: disclaimerOf(h),
+          });
+          issuePageOf.set(row.id, first);
           done++;
           if (done % 5 === 0 || done === h.issuePages.length) {
             set({ phase: 'Drawing issue pages', done, total: h.issuePages.length });

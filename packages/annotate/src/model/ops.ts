@@ -210,6 +210,7 @@ export interface IssuePatch {
   title?: string;
   note?: string;
   measurements?: NonNullable<Issue['measurements']>;
+  inspectionReview?: NonNullable<Issue['inspectionReview']>;
 }
 
 /** Edit fields; a class change brings the class's severity model with it. Always validated. */
@@ -230,5 +231,17 @@ export function updateIssue(
   if (patch.title !== undefined) next.title = patch.title;
   if (patch.note !== undefined) next.note = patch.note;
   if (patch.measurements !== undefined) next.measurements = patch.measurements;
+  if (patch.inspectionReview !== undefined) {
+    // A removed sighting may still be an explicit selection. Allow editing the action or
+    // recording a missing-file decision without silently dropping that selection.
+    const prior = issue.inspectionReview?.photos ?? [];
+    for (const ref of patch.inspectionReview.photos ?? []) {
+      const matches = (s: { layer: string; photo: string }) =>
+        s.layer === ref.layer && s.photo === ref.photo;
+      if (!issue.sightings.some((s) => s.on === 'image' && matches(s)) && !prior.some(matches))
+        return err('The selected photo does not belong to this finding.');
+    }
+    next.inspectionReview = patch.inspectionReview;
+  }
   return validateIssue(next, ctx);
 }

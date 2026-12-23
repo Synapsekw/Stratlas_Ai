@@ -137,6 +137,18 @@ describe('approvals and material content (decision 6)', () => {
     measurements: [],
   };
   const hash = (i: typeof issue) => sha(issueMaterial(i, fields));
+  it('applies the approval policy to reviewed evidence without changing legacy hashes', () => {
+    const material = (
+      inspectionReview: NonNullable<Parameters<typeof issueMaterial>[0]['inspectionReview']>,
+    ) => sha(issueMaterial({ ...issue, inspectionReview }, fields));
+    expect(material({})).toBe(hash(issue));
+    expect(material({ photos: [{ layer: 'l', photo: 'p' }] })).not.toBe(hash(issue));
+    expect(material({ measurementId: 'length' })).not.toBe(hash(issue));
+    expect(material({ action: 'Inspect seam' })).toBe(hash(issue));
+    expect(
+      issueMaterial({ ...issue, inspectionReview: { action: 'Inspect seam' } }, ['note']),
+    ).toHaveProperty('action', 'Inspect seam');
+  });
   const target = (i: typeof issue) => ({
     creator: rana,
     materialHash: hash(i),

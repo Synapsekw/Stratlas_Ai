@@ -186,23 +186,34 @@ describe('the issue register on the Reports screen', () => {
       .map(([, req]) => req as { format: string; issueIds?: string[] });
   const press = async () => {
     await act(async () => {
-      exportButton()?.click();
-      await new Promise((r) => setTimeout(r, 0));
+      const button = exportButton();
+      if (!button) throw new Error('Missing register export');
+      button.click();
+      // The saved revision is computed asynchronously before the export request is sent.
+      if (button.getAttribute('aria-disabled') !== 'true') {
+        await vi.waitFor(() => {
+          expect(runs()).toHaveLength(1);
+        });
+      }
     });
   };
   const tanks = async (space: string) => {
     vi.spyOn(issueSaver, 'flush').mockResolvedValue(undefined);
-    setActiveSpace('tanks', space);
-    workspace.setState({
-      project: { id: 'tanks', root: 'C:/tanks', manifest: spacesManifest() },
-      issues: spacesIssues(),
-    } as never);
+    act(() => {
+      setActiveSpace('tanks', space);
+      workspace.setState({
+        project: { id: 'tanks', root: 'C:/tanks', manifest: spacesManifest() },
+        issues: spacesIssues(),
+      } as never);
+    });
     await remount();
   };
 
   it('has no choice of scope in a project without spaces, and exports every issue', async () => {
     vi.spyOn(issueSaver, 'flush').mockResolvedValue(undefined);
-    workspace.setState({ issues: spacesIssues() } as never);
+    act(() => {
+      workspace.setState({ issues: spacesIssues() } as never);
+    });
     await remount();
     expect(scope()).toBeNull();
     expect(register()?.textContent).not.toContain(t('fly.report.scope'));

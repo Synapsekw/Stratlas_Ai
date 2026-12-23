@@ -1,0 +1,69 @@
+/* Inspection pages share the same frame sizes in the register and the house template.
+   Fixed image boxes let the pager measure before the browser finishes decoding the JPEGs. */
+.review-gallery {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3mm;
+  margin: 3mm 0;
+  break-inside: avoid;
+}
+.review-gallery.pictures-1 {
+  grid-template-columns: minmax(0, 1fr);
+}
+.review-gallery.pictures-3 {
+  grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr);
+}
+.review-gallery figure {
+  min-width: 0;
+  margin: 0;
+}
+.review-gallery img,
+.review-gallery .noimg {
+  display: block;
+  width: 100%;
+  height: 68mm;
+  object-fit: contain;
+  background: var(--band);
+}
+.review-gallery .noimg {
+  display: grid;
+  place-items: center;
+  color: var(--ink-2);
+  font-size: 8.5pt;
+}
+.review-gallery.pictures-1 img,
+.review-gallery.pictures-3 > figure img,
+.review-gallery.pictures-3 > figure .noimg {
+  height: 83mm;
+}
+.review-gallery.pictures-3 > div img,
+.review-gallery.pictures-3 > div .noimg {
+  height: 36mm;
+}
+.review-gallery.pictures-3 > div figure + figure {
+  margin-top: 2mm;
+}
+.review-gallery figcaption {
+  margin-top: 1mm;
+  color: var(--ink-2);
+  font-size: 7.8pt;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.review-label {
+  margin: 1.5mm 0 0.3mm;
+  color: var(--ink-2);
+  font-size: 7.5pt;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  break-after: avoid;
+}
+.review-text,
+.review-empty {
+  margin: 0 0 1.8mm;
+  font-size: 9pt;
+  line-height: 1.35;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

@@ -1,0 +1,119 @@
+import type {
+  ExternalFinding,
+  InspectionReviewDecision,
+  InspectionReviewKind,
+  Issue,
+} from '@aio/schema';
+
+export interface InspectionException {
+  kind: InspectionReviewKind;
+  subject: string;
+  /** Omitted if the decision concerned earlier evidence, or there is no decision yet. */
+  decision?: InspectionReviewDecision;
+}
+
+export interface InspectionFiles {
+  missingPhotos: ReadonlySet<string>;
+  unavailableVideos: ReadonlySet<string>;
+}
+
+type ReadLocation = (
+  finding: ExternalFinding,
+  length: (m: number) => string,
+) => { text: string; tone: 'plain' | 'warn'; note?: string };
+
+function evidence(issue: Issue, kind: InspectionReviewKind) {
+  const ext = issue.external;
+  switch (kind) {
+    case 'draft':
+      return [
+        issue.status,
+        issue.title,
+        issue.note,
+        issue.classId,
+        issue.severityModelId,
+        issue.severity,
+      ];
+    case 'unrated':
+      return [issue.severity, issue.classId, issue.severityModelId, issue.title];
+    case 'missing-photo':
+      return [
+        ext?.snapshots,
+        issue.inspectionReview?.photos?.map((p) => [p.layer, p.photo]),
+        issue.sightings.flatMap((s) => (s.on === 'image' ? [[s.layer, s.photo]] : [])),
+      ];
+    case 'video':
+      return [ext?.flight, ext?.capturedAt, ext?.video?.layer, ext?.video?.t];
+    default:
+      return [
+        ext?.locationCheck,
+        ext?.wallDistanceM,
+        ext?.hitDistanceM,
+        issue.sightings.flatMap((s) =>
+          s.on === 'pointcloud' && s.geom.type === 'point3' ? [[s.layer, s.geom.p]] : [],
+        ),
+      ];
+  }
+}
+
+/** Bind a decision to the actual evidence, never to updatedAt (saving the decision changes it). */
+export function inspectionSubject(issue: Issue, kind: InspectionReviewKind): string {
+  const value = JSON.stringify([
+    1,
+    issue.id,
+    issue.space,
+    issue.external?.poi,
+    kind,
+    evidence(issue, kind),
+  ]);
+  if (value.length <= 512) return value;
+  // A long photo list or note must fit the same field without losing changes near the end.
+  let hash = 0xcbf29ce484222325n;
+  for (let i = 0; i < value.length; i++) {
+    hash = BigInt.asUintN(64, (hash ^ BigInt(value.charCodeAt(i))) * 0x100000001b3n);
+  }
+  return 'v1:' + hash.toString(16);
+}
+
+export function canVerifyException(kind: InspectionReviewKind): boolean {
+  return kind !== 'draft' && kind !== 'unrated';
+}
+
+/** The Issues register, report preview and printed register use the same evidence checks.
+ * Pass the card's locationLine so old distance comparisons read exactly as they do on screen. */
+export function reviewExceptions(
+  issue: Issue,
+  files: InspectionFiles,
+  locationLine: ReadLocation,
+): InspectionException[] {
+  const entries: InspectionException[] = [];
+  const add = (kind: InspectionReviewKind) => {
+    const subject = inspectionSubject(issue, kind);
+    const decision = issue.inspectionReview?.decisions?.find(
+      (d) =>
+        d.kind === kind &&
+        d.subject === subject &&
+        d.reason.trim() &&
+        (d.outcome === 'deferred' || canVerifyException(kind)),
+    );
+    entries.push(decision ? { kind, subject, decision } : { kind, subject });
+  };
+  if (issue.status === 'draft') add('draft');
+  if (issue.severity === 'uncertain') add('unrated');
+  const ext = issue.external;
+  if (ext?.source !== 'flyability') return entries;
+  if (!issue.sightings.some((s) => s.on === 'image') || files.missingPhotos.has(issue.id))
+    add('missing-photo');
+  const line = locationLine(ext, String);
+  if (
+    !issue.sightings.some((s) => s.on === 'pointcloud' && s.geom.type === 'point3') ||
+    line.text === 'fly.check.noHit'
+  )
+    add('unplaced');
+  else if (ext.locationCheck === 'moved') add('moved');
+  else if (line.tone === 'warn') add('conflict');
+  else if (line.text === 'fly.check.unchecked' || line.note === 'fly.check.differs')
+    add('unchecked');
+  if (!ext.video || files.unavailableVideos.has(issue.id)) add('video');
+  return entries;
+}

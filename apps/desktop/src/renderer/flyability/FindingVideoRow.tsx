@@ -1,6 +1,7 @@
 import type { Issue } from '@aio/schema';
 import { Icon, useT, type MessageKey } from '@aio/ui';
 import { useWorkspace } from '@aio/workspace';
+import { useInspectionAvailability } from '../inspectionReview/availability';
 import { useJobs, useShell } from '../shell';
 import { findingInspection, videoMoment, type VideoMoment } from './videoAt';
 import { copyStateOf, useVideoLane } from './videoLane';
@@ -38,12 +39,21 @@ export function FindingVideoRow({ issue }: { issue: Issue }) {
   const root = useWorkspace((s) => s.project?.root ?? null);
   const excludedLayers = useShell((s) => s.pkg?.header.excludedLayers);
   const lane = useVideoLane(root);
+  const files = useInspectionAvailability();
   // where the copies of THIS finding's space stand: another space's job is not this one's
   const inspection = manifest ? findingInspection(manifest, issue) : undefined;
   const line = useJobs((s) => (root === null ? null : copyStateOf(s.jobs, lane, root, inspection)));
   if (!manifest) return null;
   const at = videoMoment(manifest, issue, line, excludedLayers);
   if (!at) return null;
+  if (at.state === 'ready' && files.unavailableVideos.has(issue.id))
+    return (
+      <div className="ic-loc" data-testid="fly-video-row" data-state="unavailable">
+        <span>
+          {t(excludedLayers ? 'fly.video.unavailable' : 'reviewEvidence.missingVideoFile')}
+        </span>
+      </div>
+    );
   if (at.state === 'nomoment')
     // the export did not say when the video started: the flight's video opens at its start
     return (

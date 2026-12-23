@@ -22,6 +22,7 @@ import {
 import { t } from '@aio/ui';
 import { flightLine, locationNote } from '../issueCard/flightLine';
 import { viewLayers } from './cloudView';
+import type { InspectionPrint } from './reviewPrint';
 
 export function esc(s: string): string {
   return s
@@ -137,6 +138,7 @@ export function barChart(rows: readonly CountRow[], width = 520): string {
 }
 
 export interface IssueImages {
+  inspection?: InspectionPrint;
   photo?: string;
   view?: string;
   /** The view was drawn from a point cloud (a cutaway), not from a model: its caption says so. */
@@ -396,6 +398,38 @@ export function photoCaption(r: ReportRow): string {
   return r.photo.thermal ? t('fly.card.thermal') : `Photo ${r.photo.photo}`;
 }
 
+/** The lead and the two related views fit together. Further pairs can break onto another page. */
+export function inspectionGallery(inspection: InspectionPrint): string {
+  const figure = (p: InspectionPrint['photos'][number]) =>
+    `<figure>${p.src ? `<img src="${esc(p.src)}" alt="">` : `<div class="noimg">${txt(t('reports.photoUnavailable'))}</div>`}<figcaption>${txt(p.caption)}</figcaption></figure>`;
+  const [lead, ...rest] = inspection.photos;
+  if (!lead) return `<p class="review-empty">${txt(t('house.issue.noPhoto'))}</p>`;
+  const side = rest.splice(0, 2);
+  const blocks = [
+    `<div class="review-gallery pictures-${String(side.length + 1)}">${figure(lead)}${side.length ? `<div>${side.map(figure).join('')}</div>` : ''}</div>`,
+  ];
+  for (let n = 0; n < rest.length; n += 2) {
+    blocks.push(
+      `<div class="review-gallery review-pair">${rest
+        .slice(n, n + 2)
+        .map(figure)
+        .join('')}</div>`,
+    );
+  }
+  return blocks.join('');
+}
+
+/** Each label and paragraph can flow separately through either template's page layout. */
+export function inspectionText(entries: [string, string][]): string {
+  return entries
+    .filter(([, value]) => value.trim())
+    .map(
+      ([label, value]) =>
+        `<h3 class="review-label">${txt(label)}</h3><p class="review-text">${esc(noDashes(value))}</p>`,
+    )
+    .join('');
+}
+
 function issuePage(r: ReportRow, img: IssueImages | undefined, space: string | null): string {
   const fig = (src: string | undefined, caption: string, empty: string) =>
     `<figure>${src ? `<img src="${esc(src)}" alt="">` : `<div class="noimg">${esc(empty)}</div>`}<figcaption>${esc(caption)}</figcaption></figure>`;
@@ -414,21 +448,34 @@ function issuePage(r: ReportRow, img: IssueImages | undefined, space: string | n
     ['Author', r.author],
     ['Updated', r.updatedAt],
   ];
+  const view = fig(
+    img?.view,
+    img?.view && img.cloud ? t('fly.report.viewCloud') : '3D view',
+    r.position
+      ? (img?.noView ?? '3D view not available')
+      : noPoint(r)
+        ? t('fly.report.noPoint')
+        : 'No 3D position',
+  );
+  const facts = `<dl class="meta">${meta.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${txt(v)}</dd>`).join('')}</dl>`;
+  const header = `<header class="ih"><span class="code">${esc(r.code)}</span><h3>${txt(r.title)}</h3>${chip(r.severityColor, r.severityLabel)}</header>${flight ? `<p class="small flight" style="margin:-2mm 0 3mm">${img?.inspection ? txt(t('house.issue.flight')) + ' · ' : ''}${txt(flight)}</p>` : ''}`;
+  if (img?.inspection) {
+    // Chromium repeats a table header on continuation sheets, including a long assessment.
+    return `<section class="issue-page" data-inspection>
+      <table class="review-pages" role="presentation"><thead><tr><td>${header}</td></tr></thead><tbody><tr><td>
+      <div class="figs review-overview">${view}${facts}</div>
+      ${inspectionGallery(img.inspection)}
+      ${inspectionText([...img.inspection.details, [t('house.issue.note'), r.note], [t('house.issue.action'), r.inspectionAction ?? '']])}
+      </td></tr></tbody></table>
+    </section>`;
+  }
   return `<section class="issue-page">
-  <header class="ih"><span class="code">${esc(r.code)}</span><h3>${txt(r.title)}</h3>${chip(r.severityColor, r.severityLabel)}</header>${flight ? `<p class="small flight" style="margin:-2mm 0 3mm">${txt(flight)}</p>` : ''}
+  ${header}
   <div class="figs">
     ${fig(img?.photo, r.photoFallback ? photoCaption(r) + ' · ' + t('reports.photoFallback') : photoCaption(r), r.photo ? t('reports.photoUnavailable') : 'No photo')}
-    ${fig(
-      img?.view,
-      img?.view && img.cloud ? t('fly.report.viewCloud') : '3D view',
-      r.position
-        ? (img?.noView ?? '3D view not available')
-        : noPoint(r)
-          ? t('fly.report.noPoint')
-          : 'No 3D position',
-    )}
+    ${view}
   </div>
-  <dl class="meta">${meta.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${txt(v)}</dd>`).join('')}</dl>
+  ${facts}
   ${r.note ? `<div class="note">${txt(r.note)}</div>` : ''}
 </section>`;
 }

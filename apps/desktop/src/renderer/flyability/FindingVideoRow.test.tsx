@@ -12,6 +12,7 @@ type Answer =
   | { ok: false; error: string };
 const h = vi.hoisted(() => {
   const state = {
+    missing: new Set<string>(),
     pkg: null as { header: { excludedLayers: string[] } } | null,
     jobs: [] as unknown[],
     openVideoAt: vi.fn<(layer: unknown, t: number) => boolean>(() => true),
@@ -22,6 +23,9 @@ const h = vi.hoisted(() => {
   state.call.mockImplementation(() => Promise.resolve({ ok: true, value: state.answer }));
   return state;
 });
+vi.mock('../inspectionReview/availability', () => ({
+  useInspectionAvailability: () => ({ unavailableVideos: h.missing }),
+}));
 vi.mock('../shell', () => ({
   useShell: (pick: (s: typeof h) => unknown) => pick(h),
   useJobs: (pick: (s: { jobs: unknown[] }) => unknown) => pick({ jobs: h.jobs }),
@@ -147,6 +151,7 @@ afterEach(() => {
   host?.remove();
   h.jobs = [];
   h.pkg = null;
+  h.missing.clear();
   h.answer = { ok: true, state: 'started' };
   noteVideoLane(ROOT, { waiting: [], running: [] });
   clearToasts();
@@ -155,6 +160,13 @@ afterEach(() => {
 });
 
 describe('the flight video on a finding card', () => {
+  it('does not offer to play a missing project file even when its layer is ready', () => {
+    h.missing.add(issue.id);
+    show('ready', true);
+    expect(row()?.getAttribute('data-state')).toBe('unavailable');
+    expect(row()?.textContent).not.toContain('package');
+    expect(row()?.querySelector('button')).toBeNull();
+  });
   it('distinguishes a layer left out of a package from one that cannot be played', () => {
     h.pkg = { header: { excludedLayers: [LAYER] } };
     show('ready', false);

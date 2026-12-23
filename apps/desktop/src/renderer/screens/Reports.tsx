@@ -14,6 +14,7 @@ import { Button, formatBytes, Icon, SevChip, t } from '@aio/ui';
 import { assetUrl, useWorkspace } from '@aio/workspace';
 import { useRef, useState } from 'react';
 import { useStore } from 'zustand';
+import { ReportReview } from '../inspectionReview/ReviewQueue';
 import { FocusZone } from '../FocusZone';
 import {
   actionAllowed,
@@ -357,6 +358,18 @@ export function ReportsScreen() {
           </h2>
           <span className="sub">{project.manifest.name}</span>
         </div>
+        <ReportReview
+          issues={included}
+          scope={
+            registerScope
+              ? scopeLine(registerScope)
+              : t('fly.report.issues', { count: included.length })
+          }
+          acrossSpaces={registerScope?.id === ALL_SPACES}
+          {...(allowRegister && registerScope
+            ? { chooseScope: () => selectRef.current?.focus() }
+            : {})}
+        />
         <div className="rep-side-in">
           <section className="sblock">
             <h2>{t('reports.delivered')}</h2>

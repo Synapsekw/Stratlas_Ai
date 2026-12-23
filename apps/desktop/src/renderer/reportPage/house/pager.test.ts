@@ -92,6 +92,28 @@ describe('Pager', () => {
     expect(text).toContain('Sentence 11');
   });
 
+  it('keeps long unspaced inspection notes visible across pages', () => {
+    const { pager } = setup();
+    pager.start('issue');
+    const p = document.createElement('p');
+    p.textContent = '角'.repeat(515);
+    pager.add(p);
+    expect(pager.pages.length).toBeGreaterThan(2);
+    expect(pager.pages.every((pg) => pg.textContent.length <= 200)).toBe(true);
+    expect(pager.pages.map((pg) => pg.textContent).join('')).toEqual('角'.repeat(515));
+  });
+
+  it('does not leave the heading alone when even half of its paragraph is taller than a page', () => {
+    const { pager } = setup();
+    pager.start('issue');
+    pager.add(block(1, 'h3'), true);
+    const p = document.createElement('p');
+    p.textContent = 'Remark. '.repeat(180);
+    pager.add(p);
+    expect(page(pager, 0).querySelector('h3 + p')?.textContent).toContain('Remark.');
+    expect(pager.pages.every((pg) => pg.querySelector('p'))).toBe(true);
+  });
+
   it('flows table rows over pages and repeats the header', () => {
     const { pager } = setup();
     pager.start('register');

@@ -13,7 +13,8 @@ import { DEFAULT_SPACE_ID, type NarrativeSectionId, type ReportSectionId } from 
 import { t } from '@aio/ui';
 import { flightLine, locationNote } from '../../issueCard/flightLine';
 import { listOf, longDate, num, num1 } from '../../report/narrativeTemplate';
-import { barChart, esc, logoUrl, spaceGroups } from '../layout';
+import { barChart, esc, inspectionGallery, inspectionText, logoUrl, spaceGroups } from '../layout';
+import type { InspectionPrint } from '../reviewPrint';
 import { isFlat, planMap, sideView } from './charts';
 import type { Pager } from './pager';
 import { layoutHaul, layoutHydrology, type SiteRuns } from './runs';
@@ -767,6 +768,7 @@ function layoutFieldTables(p: Pager, rows: readonly ReportRow[]): void {
 const km = (v: number) => (Math.round(v * 100) / 100).toFixed(2);
 
 export interface IssueImages {
+  inspection?: InspectionPrint;
   /** Where an issue placed on the map only lies, among its neighbours (SVG). */
   locator?: string;
   /** Source photo with the marked area and the close-up frame. */
@@ -804,13 +806,15 @@ export function issuePageHtml(r: ReportRow, img: IssueImages, extra: IssueExtra)
     [tk('house.issue.position'), r.coords || tk('house.issue.notPlaced')],
     ...(check ? ([[tk('house.issue.locationCheck'), check]] as [string, string][]) : []),
     ...(r.wgs84 ? ([[tk('house.issue.wgs84'), r.wgs84]] as [string, string][]) : []),
-    ...(extra.photoName
+    ...(extra.photoName && !img.inspection
       ? ([[tk('house.issue.photo'), extra.photoName]] as [string, string][])
       : []),
-    ...(extra.captured && !r.flight?.capturedAt
+    ...(extra.captured && !img.inspection && !r.flight?.capturedAt
       ? ([[tk('house.issue.captured'), extra.captured]] as [string, string][])
       : []),
-    ...r.fields.map((f): [string, string] => [f.label, formatFieldValue(f, fieldWords())]),
+    ...(img.inspection
+      ? []
+      : r.fields.map((f): [string, string] => [f.label, formatFieldValue(f, fieldWords())])),
     [tk('house.issue.author'), `${r.author}${r.updatedAt ? `, ${r.updatedAt}` : ''}`],
   ];
   const view = img.view
@@ -818,6 +822,25 @@ export function issuePageHtml(r: ReportRow, img: IssueImages, extra: IssueExtra)
     : img.locator
       ? `<div class="ip-loc">${img.locator}</div><figcaption>${txt(tk('house.issue.locator'))}</figcaption>`
       : `<div class="noimg">${txt(r.position ? tk('house.issue.noView') : tk('house.issue.noPosition'))}</div>`;
+  const heading = `<div class="ip-head"><div class="ip-tl"><div class="kicker">${txt(kicker)}</div><h2>${txt(r.title)}</h2></div><div class="ip-sev"><span class="lbl">${txt(tk('house.issue.severity'))}</span>${chip(r.severityColor, r.severityLabel)}</div>${height ? `<div class="ip-ht"><span class="lbl">${txt(heightLabel)}</span><b>${esc(height)}</b></div>` : ''}</div>
+<div class="ip-top"><figure class="ip-view">${view}</figure><dl class="ip-meta">${meta.map(([k, v]) => `<dt>${txt(k)}</dt><dd>${txt(v)}</dd>`).join('')}</dl></div>`;
+  const note = r.note.trim();
+  if (img.inspection) {
+    const text = inspectionText([
+      ...img.inspection.details,
+      ...r.fields.map((f): [string, string] => [f.label, formatFieldValue(f, fieldWords())]),
+      [tk('house.issue.note'), note || tk('house.issue.noNote')],
+      [
+        tk(
+          !r.inspectionAction && extra.actionIsCriteria
+            ? 'house.issue.criteria'
+            : 'house.issue.action',
+        ),
+        r.inspectionAction ?? extra.action,
+      ],
+    ]);
+    return `${heading}${inspectionGallery(img.inspection)}${text}<p class="faint small">${txt(extra.disclaimer)}</p>`;
+  }
   // the thermal picture of an imported finding says so, as its card does
   const source = [
     r.photoFallback ? tk('reports.photoFallback') : '',
@@ -830,11 +853,37 @@ export function issuePageHtml(r: ReportRow, img: IssueImages, extra: IssueExtra)
   const photo = img.photo
     ? `<div class="ip-photo"><img src="${esc(img.photo)}" alt=""></div><p class="caption">${txt(source)}</p>`
     : `<div class="ip-photo"><div class="noimg">${txt(tk(count ? 'reports.photoUnavailable' : 'house.issue.noPhoto'))}</div></div>`;
-  const note = r.note.trim();
-  return `<div class="ip-head"><div class="ip-tl"><div class="kicker">${txt(kicker)}</div><h2>${txt(r.title)}</h2></div><div class="ip-sev"><span class="lbl">${txt(tk('house.issue.severity'))}</span>${chip(r.severityColor, r.severityLabel)}</div>${height ? `<div class="ip-ht"><span class="lbl">${txt(heightLabel)}</span><b>${esc(height)}</b></div>` : ''}</div>
-<div class="ip-top"><figure class="ip-view">${view}</figure><dl class="ip-meta">${meta.map(([k, v]) => `<dt>${txt(k)}</dt><dd>${txt(v)}</dd>`).join('')}</dl></div>
+  return `${heading}
 ${photo}
 <div class="ip-bottom${img.closeup ? '' : ' wide'}">${img.closeup ? `<figure class="ip-close"><img src="${esc(img.closeup)}" alt=""><figcaption>${txt(tk('house.issue.closeup'))}</figcaption></figure>` : ''}<div class="ip-note"><h3>${txt(tk('house.issue.note'))}</h3><p class="note${extra.action ? '' : ' long'}">${note ? txt(note) : `<span class="faint">${txt(tk('house.issue.noNote'))}</span>`}</p>${extra.action ? `<h3>${txt(tk(extra.actionIsCriteria ? 'house.issue.criteria' : 'house.issue.action'))}</h3><p class="action">${txt(extra.action)}</p>` : ''}<p class="faint small">${txt(extra.disclaimer)}</p></div></div>`;
+}
+
+/** The register links to the first page even if photos and notes continue on later pages. */
+export function layoutIssuePage(
+  pager: Pager,
+  row: ReportRow,
+  images: IssueImages,
+  extra: IssueExtra,
+): number {
+  const html = issuePageHtml(row, images, extra);
+  if (!images.inspection) {
+    pager.fixed('issue', html);
+    return pager.pages.length;
+  }
+  const first = pager.start('issue');
+  const content = document.createElement('template');
+  content.innerHTML = html;
+  for (const block of [...content.content.children]) {
+    if (block instanceof HTMLElement) {
+      if (block.matches('.ip-head, .ip-top')) block.classList.add('inspection');
+      pager.add(block, block.tagName === 'H3');
+    }
+  }
+  for (let i = first; i < pager.pages.length; i++) {
+    const title = pager.pages[i]?.querySelector('.pg-t');
+    if (title) title.textContent = `${row.code} · ${title.textContent}`;
+  }
+  return first;
 }
 
 /* ------------------------------------------------------------------------------- appendices */

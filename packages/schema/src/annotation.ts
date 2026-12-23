@@ -143,6 +143,50 @@ export const ExternalFinding = z.object({
   video: z.object({ layer: Id, t: z.number().nonnegative() }).optional(),
 });
 
+/** Inspector review is separate from the imported observation and formal approval. */
+export const InspectionReviewKind = z.enum([
+  'draft',
+  'unrated',
+  'missing-photo',
+  'unplaced',
+  'unchecked',
+  'conflict',
+  'moved',
+  'video',
+]);
+export const InspectionReviewDecision = z.object({
+  kind: InspectionReviewKind,
+  outcome: z.enum(['verified', 'deferred']),
+  reason: z.string().trim().min(1).max(1000),
+  subject: z.string().min(1).max(512),
+  at: IsoTime,
+});
+export const InspectionReview = z.object({
+  /** Ordered, lead first. An absent list uses the source snapshot and its variants. */
+  photos: z
+    .array(z.object({ layer: Id, photo: Id }))
+    .min(1)
+    .max(12)
+    .refine(
+      (rows) => new Set(rows.map((p) => JSON.stringify([p.layer, p.photo]))).size === rows.length,
+      'Select each photo only once.',
+    )
+    .optional(),
+  action: z.string().max(2000).optional(),
+  measurementId: Id.regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/).optional(),
+  decisions: z
+    .array(InspectionReviewDecision)
+    .max(8)
+    .refine(
+      (rows) => new Set(rows.map((d) => d.kind)).size === rows.length,
+      'Keep one decision per review kind.',
+    )
+    .optional(),
+});
+export type InspectionReviewKind = z.infer<typeof InspectionReviewKind>;
+export type InspectionReviewDecision = z.infer<typeof InspectionReviewDecision>;
+export type InspectionReview = z.infer<typeof InspectionReview>;
+
 export const Issue = z.object({
   id: Id,
   code: z.string().regex(/^[A-Z]{1,3}\d{2,4}$/, 'Issue code must look like F01 or D012'),
@@ -172,6 +216,7 @@ export const Issue = z.object({
   fields: z.array(FieldValue).max(14).optional(),
   /** The Flyability Inspector point this finding was imported from; absent otherwise. */
   external: ExternalFinding.optional(),
+  inspectionReview: InspectionReview.optional(),
   /**
    * The space the issue belongs to (29 Nov 2026), written by an import and when an issue is made
    * in a space. Read only when none of the sightings' layers is left (`spaceOfIssue`); absent on

@@ -1,0 +1,228 @@
+import { DEFAULT_SPACE_ID, InspectionReviewKind, type Issue, type Space } from '@aio/schema';
+import { Icon, useT } from '@aio/ui';
+import { useMemo } from 'react';
+import { shell } from '../shell';
+import { useActiveSpace } from '../spaces/activeSpace';
+import {
+  filterReview,
+  matching,
+  showRoom,
+  useReviewFilter,
+  useReviewIndex,
+  type ReviewIndex,
+  type ReviewRows,
+  type ReviewState,
+} from './queue';
+import './review.css';
+
+function Counts({
+  rows,
+  index,
+  selected,
+  choose,
+}: {
+  rows: ReviewRows;
+  index: ReviewIndex;
+  selected?: InspectionReviewKind | null;
+  choose: (kind: InspectionReviewKind) => void;
+}) {
+  const t = useT();
+  return (
+    <>
+      <div className="rq-counts">
+        {InspectionReviewKind.options.map((kind) => {
+          const count = matching(rows, kind).length;
+          const label = t(`reviewQueue.${kind}`);
+          const pending = index.checking && (kind === 'missing-photo' || kind === 'video');
+          return (
+            <button
+              key={kind}
+              type="button"
+              data-testid={`review-count-${kind}`}
+              aria-pressed={selected === undefined ? undefined : selected === kind}
+              aria-label={
+                pending
+                  ? label + ', ' + t('reviewQueue.checking')
+                  : t('reviewQueue.count', { label, number: count })
+              }
+              disabled={pending || (count === 0 && selected !== kind)}
+              onClick={() => {
+                choose(kind);
+              }}
+            >
+              <span>{label}</span> <b className="mono">{pending ? '…' : count}</b>
+            </button>
+          );
+        })}
+      </div>
+      {index.checking && (
+        <span className="muted" role="status">
+          {t('reviewQueue.checking')}
+        </span>
+      )}
+    </>
+  );
+}
+
+function Recheck({ index }: { index: ReviewIndex }) {
+  const t = useT();
+  return (
+    <button
+      type="button"
+      className="btn sm icon ghost"
+      data-testid="review-recheck"
+      aria-label={t('reviewQueue.recheck')}
+      title={t('reviewQueue.recheck')}
+      disabled={index.checking}
+      onClick={index.refresh}
+    >
+      <Icon name="refresh" size={14} />
+    </button>
+  );
+}
+
+/** The project report scope is independent of the register's search and filters. */
+export function ReportReview({
+  issues,
+  scope,
+  acrossSpaces,
+  chooseScope,
+}: {
+  issues: readonly Issue[];
+  scope: string;
+  acrossSpaces: boolean;
+  chooseScope?: () => void;
+}) {
+  const t = useT();
+  const { spaceId } = useActiveSpace();
+  const index = useReviewIndex(issues, 'open');
+  const { rows } = index;
+  if (!rows) return null;
+  return (
+    <section className="rq-panel" aria-label={t('reviewQueue.report')} data-testid="report-review">
+      <div className="rq-line">
+        <h2>{t('reviewQueue.report')}</h2>
+        <Recheck index={index} />
+      </div>
+      <div className="rq-line">
+        <span className="muted" aria-live="polite">
+          {scope}
+        </span>
+        {chooseScope && (
+          <button type="button" className="btn sm ghost" onClick={chooseScope}>
+            {t('fly.report.chooseScope')}
+          </button>
+        )}
+      </div>
+      <Counts
+        rows={rows}
+        index={index}
+        choose={(kind) => {
+          const matches = matching(rows, kind);
+          const destination = matches.some((r) => r.space === spaceId)
+            ? spaceId
+            : matches[0]?.space;
+          if (destination && acrossSpaces && !showRoom(destination)) return;
+          filterReview({ kind, state: 'open', acrossSpaces }, true);
+          shell.getState().go('issues');
+        }}
+      />
+    </section>
+  );
+}
+
+export function useIssueReview(
+  issues: readonly Issue[],
+  spaceId: string,
+  spaces: readonly Space[],
+) {
+  const t = useT();
+  const filter = useReviewFilter();
+  const state = filter?.state ?? 'open';
+  const kind = filter?.kind ?? null;
+  const index = useReviewIndex(issues, state);
+  const { rows } = index;
+  const current = useMemo(
+    () => (spaces.length > 1 ? rows?.filter((r) => r.space === spaceId) : rows),
+    [rows, spaceId, spaces.length],
+  );
+  const matches = useMemo(
+    () => (filter && current ? new Set(matching(current, kind).map((r) => r.id)) : null),
+    [filter, current, kind],
+  );
+  if (!current || !rows) return { panel: null, matches: null };
+  const acrossSpaces = Boolean(filter?.acrossSpaces && spaces.length > 1);
+  const all = acrossSpaces ? matching(rows, kind) : [];
+  const panel = (
+    <section className="rq-panel" data-testid="review-queue" aria-label={t('reviewQueue.title')}>
+      <div className="rq-line">
+        <h2>{t('reviewQueue.title')}</h2>
+        <select
+          className="input"
+          aria-label={t('reviewQueue.status')}
+          data-testid="review-state"
+          value={filter ? state : 'all'}
+          onChange={(e) => {
+            const next = e.target.value as ReviewState | 'all';
+            filterReview(next === 'all' ? null : { kind, state: next, acrossSpaces });
+          }}
+        >
+          <option value="all">{t('reviewQueue.all')}</option>
+          {(['open', 'deferred', 'verified'] as const).map((s) => (
+            <option key={s} value={s}>
+              {t(`reviewQueue.${s}`)}
+            </option>
+          ))}
+        </select>
+        <Recheck index={index} />
+        {filter && (
+          <button
+            type="button"
+            className="btn sm ghost"
+            data-testid="review-clear"
+            onClick={() => {
+              filterReview(null);
+            }}
+          >
+            {t('reviewQueue.clear')}
+          </button>
+        )}
+      </div>
+      {acrossSpaces && (
+        <div className="rq-line">
+          <span className="muted" aria-live="polite">
+            {t('reviewQueue.total', { count: all.length })}
+          </span>
+          <select
+            className="input"
+            aria-label={t('reviewQueue.room')}
+            data-testid="review-room"
+            value={spaceId}
+            onChange={(e) => {
+              showRoom(e.target.value);
+            }}
+          >
+            {spaces.map((space) => (
+              <option key={space.id} value={space.id}>
+                {t('reviewQueue.roomCount', {
+                  name: space.id === DEFAULT_SPACE_ID ? t('fly.space.main') : space.name,
+                  number: all.filter((r) => r.space === space.id).length,
+                })}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+      <Counts
+        rows={current}
+        index={index}
+        selected={kind}
+        choose={(next) => {
+          if (next !== kind) filterReview({ kind: next, state, acrossSpaces });
+          else filterReview(state === 'open' ? null : { kind: null, state, acrossSpaces });
+        }}
+      />
+    </section>
+  );
+  return { panel, matches };
+}

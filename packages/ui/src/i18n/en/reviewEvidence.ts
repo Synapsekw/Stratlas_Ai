@@ -1,0 +1,27 @@
+/** Finding pictures, inspector action and survey link in the issue card. */
+export const enReviewEvidence = {
+  'reviewEvidence.title': 'Report pictures',
+  'reviewEvidence.lead': 'Lead picture',
+  'reviewEvidence.fallback': 'Lead picture unavailable. Showing an alternative.',
+  'reviewEvidence.missingVideoFile': 'The linked flight video is unavailable.',
+  'reviewEvidence.makeLead': 'Set lead',
+  'reviewEvidence.leadOf': 'Set lead picture to {picture}',
+  'reviewEvidence.include': 'Include {picture} in the report',
+  'reviewEvidence.restore': 'Restore defaults',
+  'reviewEvidence.limit':
+    'Remove a picture before adding another. The report can include up to 12.',
+  'reviewEvidence.missing': 'Picture unavailable',
+  'reviewEvidence.missingFile': 'Some pictures are unavailable. Check the selection before export.',
+  'reviewEvidence.noPictures': 'This finding has no pictures.',
+  'reviewEvidence.video': 'Source video at {time}',
+  'reviewEvidence.videoMissing': 'Source video unavailable at {time}',
+  'reviewEvidence.action': 'Inspector action',
+  'reviewEvidence.actionHint': 'What needs to happen next?',
+  'reviewEvidence.measurement': 'Saved measurement',
+  'reviewEvidence.none': 'No measurement linked',
+  'reviewEvidence.gone': 'Linked measurement unavailable in this space',
+  'reviewEvidence.empty': 'Save a measurement in this space to link it.',
+  'reviewEvidence.loading': 'Reading saved measurements...',
+  'reviewEvidence.failed': 'Could not read saved measurements.',
+  'reviewEvidence.number': 'Picture {number} in the report',
+} as const satisfies Record<string, string>;

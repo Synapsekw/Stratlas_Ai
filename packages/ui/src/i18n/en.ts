@@ -37,6 +37,9 @@ import { enFlyability } from './en/flyability';
 import { enToolReg } from './en/toolReg';
 import { enFacts } from './en/facts';
 import { enMcp } from './en/mcp';
+import { reviewPrint } from './en/reviewPrint';
+import { enReviewEvidence } from './en/reviewEvidence';
+import { enReviewQueue } from './en/reviewQueue';
 import { enSiteRegions } from './en/siteRegions';
 
 /**
@@ -128,6 +131,9 @@ export const en = {
   ...enFacts,
   ...enMcp,
   ...enSiteRegions,
+  ...enReviewQueue,
+  ...enReviewEvidence,
+  ...reviewPrint,
 } as const satisfies Record<string, string>;
 
 /** Every key in the catalogue, plural forms included. */

@@ -1,4 +1,4 @@
-import type { Sighting } from '@aio/schema';
+import { Issue, type Sighting } from '@aio/schema';
 import { describe, expect, it } from 'vitest';
 import { LATER, NOW, ctx, makeIssue, meshSighting, photoSighting, videoSighting } from '../testing';
 import {
@@ -13,6 +13,48 @@ import {
   updateIssue,
   validateIssue,
 } from './ops';
+
+describe('inspection review', () => {
+  const issue = makeIssue({ sightings: [photoSighting] });
+  const photos = [{ layer: 'photos', photo: 'F01' }];
+  const decision = {
+    kind: 'video',
+    outcome: 'deferred',
+    reason: 'Check flight log',
+    subject: 'clip',
+    at: LATER,
+  } as const;
+  it('round trips the selected evidence, action and decision through normal issue edits', () => {
+    const inspectionReview = {
+      photos,
+      measurementId: 'm1',
+      action: 'Inspect seam',
+      decisions: [decision],
+    };
+    const result = updateIssue(issue, { inspectionReview }, LATER, ctx);
+    expect(result.ok && Issue.parse(result.value).inspectionReview).toEqual(inspectionReview);
+    expect(result.ok && result.value.updatedAt).toBe(LATER);
+    expect(issue.inspectionReview).toBeUndefined();
+  });
+  it('rejects another finding’s photos, duplicate selections and incomplete decisions', () => {
+    expect(
+      updateIssue(
+        issue,
+        { inspectionReview: { photos: [{ layer: 'photos', photo: 'F02' }] } },
+        LATER,
+        ctx,
+      ).ok,
+    ).toBe(false);
+    for (const inspectionReview of [
+      { photos: [...photos, ...photos] },
+      { photos: [] },
+      { decisions: [decision, decision] },
+      { decisions: [{ ...decision, reason: ' ' }] },
+    ]) {
+      expect(Issue.safeParse({ ...issue, inspectionReview }).success).toBe(false);
+    }
+  });
+});
 
 describe('createIssue', () => {
   it('creates a draft issue from a sighting with the next code', () => {

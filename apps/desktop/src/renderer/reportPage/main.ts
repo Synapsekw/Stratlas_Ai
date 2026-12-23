@@ -4,6 +4,8 @@ import '../zodJitless';
 import { loadPhoto } from './photoSource';
 import '@aio/ui/fonts.css';
 import './report.css';
+import './reviewPrint.css';
+import { inspectionLoader } from './inspectionAssets';
 import { brand } from '@aio/brand';
 import {
   reportFooter,
@@ -144,6 +146,7 @@ async function run(): Promise<void> {
 
   set({ phase: 'Loading the 3D model', total: model.rows.length });
   const images = new Map<string, IssueImages>();
+  const inspection = await inspectionLoader(projectId, manifest, issues);
   let done = 0;
   // one space after the other: each has its own frame, so each gets its own 3D views
   for (const group of pageGroups(model)) {
@@ -158,11 +161,15 @@ async function run(): Promise<void> {
     for (const row of group.rows) {
       const entry: IssueImages = {};
       if (noView) entry.noView = noView;
-      try {
-        const photo = await photoCrop(projectId, row);
-        if (photo) entry.photo = photo;
-      } catch (e) {
-        console.warn(`Report: photo of ${row.code}`, e);
+      const evidence = await inspection(row);
+      if (evidence) entry.inspection = evidence;
+      else {
+        try {
+          const photo = await photoCrop(projectId, row);
+          if (photo) entry.photo = photo;
+        } catch (e) {
+          console.warn(`Report: photo of ${row.code}`, e);
+        }
       }
       if (snap && row.position) {
         const view = blobUrl(await snap.shoot(row.position, row.normal, row.severityColor));

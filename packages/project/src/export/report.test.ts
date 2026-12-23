@@ -28,6 +28,40 @@ const model = (
   issues = spacesIssues(),
 ): ReturnType<typeof reportModel> => reportModel({ manifest, issues }, { branding, now });
 
+describe('inspection evidence in the two print models', () => {
+  it('preserves the explicit lead, a missing selection and the order without re-including omitted photos', () => {
+    const issue = spacesIssues()[0];
+    if (!issue) throw new Error('fixture');
+    const photos = ['snap-1-thermal', 'deleted', 'snap-1'].map((photo) => ({
+      layer: 'photos-a',
+      photo,
+    }));
+    const [row] = model(spacesManifest(), [
+      { ...issue, inspectionReview: { photos, action: 'Check again in 3 days' } },
+    ]).rows;
+    expect(row?.photo?.photo).toBe('snap-1-thermal');
+    expect(row?.photoCandidates?.map((p) => p.photo)).toEqual([
+      'snap-1-thermal',
+      'deleted',
+      'snap-1',
+    ]);
+    expect(row?.inspectionPhotos?.[1]?.src).toBeNull();
+    expect(row?.inspectionAction).toBe('Check again in 3 days');
+    expect(row?.photoCount).toBe(3);
+  });
+
+  it('groups the original, marked and thermal photos on legacy findings only', () => {
+    expect(model().rows[0]?.inspectionPhotos?.map((photo) => photo.kind)).toEqual([
+      'original',
+      'marked',
+      'thermal',
+    ]);
+    expect(model(sampleManifest(), sampleIssues()).rows.every((r) => !r.inspectionPhotos)).toBe(
+      true,
+    );
+  });
+});
+
 describe('the place of a finding in a local frame', () => {
   it('preserves location confidence and ranked alternatives for both reports', () => {
     const [first] = spacesIssues();
@@ -161,6 +195,16 @@ describe('the issue register of a project with spaces', () => {
     // no flight line of that flight in the project: the id, shortened
     expect(by.get('F02')?.flight).toEqual({ name: 'flight-b', capturedAt: null });
     expect(by.get('F03')?.flight).toBeNull();
+  });
+
+  it('does not borrow a matching flight ID from a different inspection', () => {
+    const m = spacesManifest();
+    const other = spacesIssues()[1];
+    const line = m.layers.find((l) => l.kind === 'flightline');
+    if (!other?.external || line?.kind !== 'flightline') throw new Error('fixture');
+    other.external.flight = line.flight;
+    m.layers.push({ ...line, id: 'line-b1', space: 'tank-b', name: 'South pass' });
+    expect(model(m, [other]).rows[0]?.flight?.name).toBe('South pass');
   });
 
   it('reads the flight name from the import summary when the flight line is gone', () => {

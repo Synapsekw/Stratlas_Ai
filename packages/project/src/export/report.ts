@@ -1,5 +1,7 @@
 import {
   DEFAULT_SPACE_ID,
+  spaceOfIssue,
+  spaceOfLayer,
   spacesOf,
   type Crs,
   type FieldValue,
@@ -25,6 +27,11 @@ import {
   type LocalPlace,
   type PhotoPick,
 } from './facts';
+import {
+  inspectionEvidence,
+  inspectionPhotoOptions,
+  type InspectionPhoto,
+} from './inspectionEvidence';
 
 export interface CountRow {
   label: string;
@@ -59,6 +66,10 @@ export interface ReportRow {
   photo: PhotoPick | null;
   photoCandidates?: PhotoPick[];
   photoFallback?: boolean;
+  /** Selected in display order. Only an automatic selection may fall back to other sightings. */
+  inspectionPhotos?: InspectionPhoto[];
+  inspectionAlternates?: InspectionPhoto[];
+  inspectionAction?: string;
   location?: Pick<
     NonNullable<Issue['external']>,
     'locationCheck' | 'wallDistanceM' | 'hitDistanceM'
@@ -172,12 +183,20 @@ const crsText = (crs: Crs) => ('epsg' in crs ? `EPSG:${String(crs.epsg)}` : 'pro
  * #1"), else that of its flight line (which an import names "Flight #1 path"), else the start of
  * its id.
  */
-export function flightName(m: ProjectManifest, flight: string): string {
+export function flightName(m: ProjectManifest, flight: string, space?: string): string {
   for (const s of m.spaces ?? []) {
+    if (space !== undefined && s.id !== space) continue;
     const named = s.source?.summary?.flights?.find((f) => f.id === flight)?.name.trim();
     if (named) return named;
   }
-  for (const l of m.layers) if (l.kind === 'flightline' && l.flight === flight) return l.name;
+  for (const l of m.layers) {
+    if (
+      l.kind === 'flightline' &&
+      l.flight === flight &&
+      (space === undefined || spaceOfLayer(l, m) === space)
+    )
+      return l.name;
+  }
   return flight.slice(0, 8);
 }
 
@@ -186,7 +205,7 @@ export function issueFlight(m: ProjectManifest, issue: Issue): ReportFlight | nu
   const ext = issue.external;
   if (!ext?.flight && !ext?.capturedAt) return null;
   return {
-    name: ext.flight ? noDashes(flightName(m, ext.flight)) : '',
+    name: ext.flight ? noDashes(flightName(m, ext.flight, spaceOfIssue(m, issue))) : '',
     capturedAt: ext.capturedAt ?? null,
   };
 }
@@ -275,7 +294,15 @@ export function reportModel(
   }));
 
   const rows: ReportRow[] = issues.map((issue) => {
-    const photos = photoCandidates(m, issue);
+    const options =
+      issue.external || issue.inspectionReview ? inspectionPhotoOptions(m, issue) : undefined;
+    const selected = options ? inspectionEvidence(m, issue, options) : undefined;
+    const photos = options ?? photoCandidates(m, issue);
+    const alternates =
+      options && !issue.inspectionReview?.photos
+        ? options.filter((p) => !selected?.includes(p))
+        : [];
+    const candidates = selected ? [...selected, ...alternates] : photos;
     const sev = severityInfo(m, issue);
     const cls = classInfo(m, issue.classId);
     // a finding of a local frame has no grid coordinates and no latitude and longitude
@@ -310,8 +337,12 @@ export function reportModel(
       updatedAt: issue.updatedAt.slice(0, 10),
       sightings: issue.sightings.length,
       photoCount: new Set(photos.map((p) => JSON.stringify([p.layer, p.photo]))).size,
-      photo: photos[0] ?? null,
-      photoCandidates: photos,
+      photo: candidates[0] ?? null,
+      photoCandidates: candidates,
+      ...(selected ? { inspectionPhotos: selected, inspectionAlternates: alternates } : {}),
+      ...(issue.inspectionReview?.action
+        ? { inspectionAction: noDashes(issue.inspectionReview.action) }
+        : {}),
       ...(issue.external
         ? {
             location: {

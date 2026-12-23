@@ -1,4 +1,4 @@
-import type { CollabTarget, MaterialField } from '@aio/schema';
+import type { CollabTarget, InspectionReview, MaterialField } from '@aio/schema';
 
 /**
  * What an approval signs: the material content of its target (decision 6). Main hashes these
@@ -25,6 +25,7 @@ export interface IssueLike {
   author?: string;
   sightings?: unknown[];
   measurements?: unknown[];
+  inspectionReview?: InspectionReview;
 }
 
 /** The material view of an issue under the policy's `materialFields`. */
@@ -43,9 +44,12 @@ export function issueMaterial(
         break;
       case 'sightings':
         out.sightings = issue.sightings ?? [];
+        if (issue.inspectionReview?.photos) out.selectedPhotos = issue.inspectionReview.photos;
         break;
       case 'measurements':
         out.measurements = issue.measurements ?? [];
+        if (issue.inspectionReview?.measurementId)
+          out.measurementId = issue.inspectionReview.measurementId;
         break;
       case 'status':
         out.status = statusPhase(issue.status ?? 'draft');
@@ -55,6 +59,9 @@ export function issueMaterial(
         break;
       case 'note':
         out.note = issue.note ?? '';
+        if (issue.inspectionReview?.action) out.action = issue.inspectionReview.action;
+        if (issue.inspectionReview?.decisions?.length)
+          out.decisions = issue.inspectionReview.decisions;
         break;
     }
   }

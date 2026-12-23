@@ -73,10 +73,6 @@ export class Pager {
     return this.body ?? this.newPage();
   }
 
-  private empty(body: HTMLElement): boolean {
-    return body.childElementCount === 0;
-  }
-
   /**
    * Add a block. `keep`: keep this block on the page of the next one (a heading). Returns the
    * page number the block landed on.
@@ -112,14 +108,20 @@ export class Pager {
   /** Lay out a paragraph too tall for a page, splitting its text between sentences. */
   private splitInto(p: HTMLElement): void {
     const text = p.textContent;
-    const parts = splitSentences(text);
+    let parts = splitSentences(text);
+    if (!parts) {
+      // Long identifiers and languages without spaces can still wrap in the print stylesheet.
+      const characters = Array.from(text);
+      const mid = Math.floor(characters.length / 2);
+      if (mid) parts = [characters.slice(0, mid).join(''), characters.slice(mid).join('')];
+    }
     const make = (t: string) => {
       const q = p.cloneNode(false) as HTMLElement;
       q.textContent = t;
       return q;
     };
     if (!parts) {
-      // one unbreakable run: let it clip rather than loop
+      // A single character cannot be split any further.
       this.current().appendChild(make(text));
       return;
     }
@@ -129,7 +131,8 @@ export class Pager {
       body.appendChild(q);
       if (!this.opts.overflows(body)) continue;
       body.removeChild(q);
-      if (!this.empty(body)) {
+      // A held heading still needs the first fragment of its paragraph here.
+      if (!this.onlyHeld(body, q)) {
         this.newPage();
         const next = this.current();
         next.appendChild(q);

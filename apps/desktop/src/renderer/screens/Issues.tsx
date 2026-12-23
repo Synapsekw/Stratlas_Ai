@@ -4,6 +4,7 @@ import { useWorkspace } from '@aio/workspace';
 import { useMemo, useState } from 'react';
 import { ExportMenu } from '../exports/ExportMenu';
 import { FocusZone } from '../FocusZone';
+import { useIssueReview } from '../inspectionReview/ReviewQueue';
 import { IssueCard } from '../issueCard/IssueCard';
 import { NoProject } from './NoProject';
 import { PageHeader } from '../shell/PageHeader';
@@ -16,11 +17,13 @@ export function IssuesScreen() {
   const hasProject = useWorkspace((s) => s.project !== null);
   const manifest = useWorkspace((s) => s.project?.manifest);
   const { spaceId, spaces } = useActiveSpace();
+  const issues = useWorkspace((s) => s.issues);
+  const { panel, matches } = useIssueReview(issues, spaceId, spaces);
   // the register lists the active space's issues; with one space nothing is filtered
-  const issueFilter = useMemo(
-    () => (manifest && spaces.length > 1 ? inSpace(manifest, spaceId) : () => true),
-    [manifest, spaceId, spaces.length],
-  );
+  const issueFilter = useMemo(() => {
+    const within = manifest && spaces.length > 1 ? inSpace(manifest, spaceId) : () => true;
+    return (issue: (typeof issues)[number]) => within(issue) && (!matches || matches.has(issue.id));
+  }, [manifest, spaceId, spaces.length, matches]);
   const issueId = useWorkspace((s) => (s.selection?.kind === 'issue' ? s.selection.id : null));
   const openSeq = useWorkspace((s) => s.openSeq);
   const [order, setOrder] = useState<readonly string[]>([]);
@@ -48,6 +51,7 @@ export function IssuesScreen() {
         label={t('split.issues')}
         start={
           <div className="iss-main">
+            {panel}
             {/* one header row: the register's title, count, save state, undo and redo, and Export */}
             <IssueRegister
               key={`${openSeq}:${spaceId}`}

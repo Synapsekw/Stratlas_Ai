@@ -1,0 +1,111 @@
+/* Inspection pictures share the issue card's previews, lightbox and input styles. */
+.ie,
+.ie-source,
+.ie-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: 4px;
+  overflow-wrap: anywhere;
+  font-size: var(--t-12);
+  line-height: 1.4;
+  color: var(--fg-1);
+}
+.ie {
+  gap: 10px;
+}
+.ie-source {
+  gap: 2px;
+  color: var(--fg-2);
+}
+.ie-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  column-gap: 4px;
+  min-height: var(--sp-7);
+}
+.ie-field > span:first-child,
+.ie-head strong {
+  color: var(--fg-1);
+  font-weight: 600;
+}
+.ie-head .mono {
+  margin-inline-start: 4px;
+  font-weight: 400;
+}
+.ie-lead,
+.ie-head .mono {
+  color: var(--fg-2);
+  font-size: var(--t-11);
+}
+.ie .ic-strip {
+  grid-template-columns: repeat(auto-fill, minmax(min(86px, 100%), 1fr));
+  align-items: start;
+}
+.ie-picture {
+  min-width: 0;
+}
+.ie-picture[data-included='true'] .ic-photo:not(.lead) {
+  border-color: var(--acc-a40);
+}
+.ie-picture .ic-photo:disabled {
+  cursor: default;
+}
+.ie .ic-strip .ic-ph.empty {
+  padding: 3px;
+  line-height: 1.15;
+}
+.ie-rank {
+  position: absolute;
+  inset-block-start: 4px;
+  inset-inline-end: 4px;
+  padding: 1px 4px;
+  border-radius: var(--r-4);
+  background: var(--scrim);
+  color: var(--ov);
+  font-size: var(--t-11);
+}
+.ie-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 1px;
+}
+.ie-controls label {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+}
+.ie-controls input {
+  accent-color: var(--acc);
+  margin: 0;
+  width: 14px;
+  height: 14px;
+}
+.ie-controls .btn.sm {
+  padding: 0 4px;
+  min-height: 24px;
+  height: auto;
+  white-space: normal;
+}
+.ie-field .input {
+  width: 100%;
+  font-size: var(--t-12);
+  text-overflow: ellipsis;
+}
+.ie-field textarea.input {
+  min-height: 48px;
+  height: auto;
+  resize: vertical;
+  padding-block: 5px;
+  line-height: 1.45;
+  font-family: inherit;
+}
+.ie-warning {
+  font-size: var(--t-12);
+  color: var(--warn-ink);
+}
