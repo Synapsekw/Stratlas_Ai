@@ -133,8 +133,8 @@
 .team-merge ul {
   max-height: 7em;
   overflow-y: auto;
-  margin: 4px 0;
-  padding-inline-start: 18px;
+  margin: var(--sp-2) 0;
+  padding-inline-start: calc(var(--sp-6) + var(--sp-1));
 }
 .team-actions {
   display: flex;
