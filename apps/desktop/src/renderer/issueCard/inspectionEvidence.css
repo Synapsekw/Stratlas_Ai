@@ -5,17 +5,17 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   min-width: 0;
-  gap: 4px;
+  gap: var(--sp-2);
   overflow-wrap: anywhere;
   font-size: var(--t-12);
   line-height: 1.4;
   color: var(--fg-1);
 }
 .ie {
-  gap: 10px;
+  gap: var(--sp-5);
 }
 .ie-source {
-  gap: 2px;
+  gap: var(--sp-1);
   color: var(--fg-2);
 }
 .ie-head {
@@ -23,7 +23,7 @@
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  column-gap: 4px;
+  column-gap: var(--sp-2);
   min-height: var(--sp-7);
 }
 .ie-field > span:first-child,
@@ -32,7 +32,7 @@
   font-weight: 600;
 }
 .ie-head .mono {
-  margin-inline-start: 4px;
+  margin-inline-start: var(--sp-2);
   font-weight: 400;
 }
 .ie-lead,
@@ -54,14 +54,14 @@
   cursor: default;
 }
 .ie .ic-strip .ic-ph.empty {
-  padding: 3px;
+  padding: var(--sp-2);
   line-height: 1.15;
 }
 .ie-rank {
   position: absolute;
-  inset-block-start: 4px;
-  inset-inline-end: 4px;
-  padding: 1px 4px;
+  inset-block-start: var(--sp-2);
+  inset-inline-end: var(--sp-2);
+  padding: var(--sp-1) var(--sp-2);
   border-radius: var(--r-4);
   background: var(--scrim);
   color: var(--ov);
@@ -72,7 +72,7 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  margin-top: 1px;
+  margin-top: var(--sp-1);
 }
 .ie-controls label {
   display: grid;
@@ -87,7 +87,7 @@
   height: 14px;
 }
 .ie-controls .btn.sm {
-  padding: 0 4px;
+  padding: 0 var(--sp-2);
   min-height: 24px;
   height: auto;
   white-space: normal;
@@ -101,7 +101,7 @@
   min-height: 48px;
   height: auto;
   resize: vertical;
-  padding-block: 5px;
+  padding-block: var(--sp-3);
   line-height: 1.45;
   font-family: inherit;
 }

@@ -80,6 +80,16 @@ describe('M9 additive rule: no new field inside existing records', () => {
     expect(JSON.stringify(parsed)).toBe(JSON.stringify(raw));
   });
 
+  it('keeps the original observation when a legacy reader strips optional inspection review', () => {
+    const raw = readJson(join(here, '__fixtures__', 'compat-0.8', 'issues.json'));
+    const [issue] = z.object({ issues: z.array(Issue) }).parse(raw).issues;
+    if (!issue) throw new Error('Missing legacy issue');
+    const review = { action: 'Inspect the joint', measurementId: 'm1' };
+    const withReview = Issue.parse({ ...issue, inspectionReview: review });
+    expect(withReview.inspectionReview).toEqual(review);
+    expect(Issue.omit({ inspectionReview: true }).parse(withReview)).toEqual(issue);
+  });
+
   // Pinned at 0.8.0. A new key here would be stripped (Issue) or refused (strict records) by an
   // 0.8 build: collaboration data goes into journal ops and their projections instead.
   it('keeps the 0.8 key sets of Issue and the strict review records', () => {
@@ -93,6 +103,9 @@ describe('M9 additive rule: no new field inside existing records', () => {
       'external',
       'fields',
       'id',
+      // Review metadata is optional and never changes the observation or approval state.
+      // Older readers strip it on save, as documented in Known limits (23 Dec 2026).
+      'inspectionReview',
       'measurements',
       'note',
       'resolvedIn',

@@ -34,8 +34,9 @@ export const enReviewQueue = {
   'reviewQueue.hint.unrated': 'Set the severity, or defer it with a reason.',
   'reviewQueue.hint.missing-photo': 'Check the original pictures and record what is missing.',
   'reviewQueue.hint.unplaced': 'Place the point or record how you checked the location.',
-  'reviewQueue.hint.unchecked': 'Check the point against the pictures and the cloud.',
-  'reviewQueue.hint.conflict': 'Compare the two distances and check the point on the cloud.',
+  'reviewQueue.hint.unchecked': 'Check the point against the pictures and the point cloud.',
+  'reviewQueue.hint.conflict':
+    'Compare the two distances and check the position in the point cloud.',
   'reviewQueue.hint.moved': 'Check the new point against the original evidence.',
   'reviewQueue.hint.video': 'Check the flight video or record why it is unavailable.',
   'reviewQueue.note': 'Review decisions do not change the finding status.',

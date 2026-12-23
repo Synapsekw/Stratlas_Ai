@@ -7,7 +7,7 @@ import {
   type InspectionPhoto,
 } from '@aio/project/export';
 import type { InspectionReview, Issue, MeasurementsFile, ProjectManifest } from '@aio/schema';
-import { Icon, toast, useT } from '@aio/ui';
+import { Icon, Tip, toast, useT } from '@aio/ui';
 import { assetUrl, useWorkspace, workspace } from '@aio/workspace';
 import {
   useCallback,
@@ -124,7 +124,6 @@ function Measurement({
         data-testid="inspection-measurement"
         value={id ?? ''}
         disabled={status !== 'ready' || (!id && !options.length)}
-        title={linked ? measurementText(linked) : undefined}
         onChange={(e) => {
           changeReview(projectId, issue.id, { measurementId: e.currentTarget.value || undefined });
         }}
@@ -215,51 +214,61 @@ export function InspectionEvidence({ issue, readOnly, color, Preview }: Props) {
         data-photo={p.photo}
         data-included={included}
       >
-        <button
-          ref={first ? leadButton : undefined}
-          type="button"
-          className={first ? 'ic-photo lead' : 'ic-photo'}
-          disabled={missing}
-          data-testid={first ? 'issue-card-photo' : undefined}
-          aria-label={
+        <Tip
+          content={
             missing
               ? t('reviewEvidence.missing')
-              : t('card.openPhoto', { photo: p.photo.length <= 16 ? p.photo : caption })
+              : [
+                  t('card.openPhoto', { photo: p.photo }),
+                  p.item?.takenAt ? captureTime(p.item.takenAt) : '',
+                ]
+                  .filter(Boolean)
+                  .join(' · ')
           }
-          aria-description={included ? t('reviewEvidence.number', { number: rank + 1 }) : undefined}
-          title={[
-            t('card.openPhoto', { photo: p.photo }),
-            p.item?.takenAt ? captureTime(p.item.takenAt) : '',
-          ]
-            .filter(Boolean)
-            .join(' · ')}
-          onClick={() => {
-            openLightbox(issue.id, viewIndex);
-          }}
+          placement="top"
         >
-          {missing ? (
-            <span className="ic-ph empty">{t('reviewEvidence.missing')}</span>
-          ) : (
-            <Preview projectId={projectId} ev={ev} color={color} />
-          )}
-          {!missing && (
-            <span className="ic-cap mono">
-              {caption}
-              {first && ordered.length > 1 ? ' · 1/' + String(ordered.length) : ''}
-            </span>
-          )}
-          {first ? (
-            <span className="ic-zoom" aria-hidden="true">
-              <Icon name="maximize" size={14} />
-            </span>
-          ) : (
-            included && (
-              <span className="ie-rank mono" aria-hidden="true">
-                {rank + 1}
+          <button
+            ref={first ? leadButton : undefined}
+            type="button"
+            className={first ? 'ic-photo lead' : 'ic-photo'}
+            disabled={missing}
+            data-testid={first ? 'issue-card-photo' : undefined}
+            aria-label={
+              missing
+                ? t('reviewEvidence.missing')
+                : t('card.openPhoto', { photo: p.photo.length <= 16 ? p.photo : caption })
+            }
+            aria-description={
+              included ? t('reviewEvidence.number', { number: rank + 1 }) : undefined
+            }
+            onClick={() => {
+              openLightbox(issue.id, viewIndex);
+            }}
+          >
+            {missing ? (
+              <span className="ic-ph empty">{t('reviewEvidence.missing')}</span>
+            ) : (
+              <Preview projectId={projectId} ev={ev} color={color} />
+            )}
+            {!missing && (
+              <span className="ic-cap mono">
+                {caption}
+                {first && ordered.length > 1 ? ' · 1/' + String(ordered.length) : ''}
               </span>
-            )
-          )}
-        </button>
+            )}
+            {first ? (
+              <span className="ic-zoom" aria-hidden="true">
+                <Icon name="maximize" size={14} />
+              </span>
+            ) : (
+              included && (
+                <span className="ie-rank mono" aria-hidden="true">
+                  {rank + 1}
+                </span>
+              )
+            )}
+          </button>
+        </Tip>
         {(!first || fallback) && !readOnly && (
           <div className="ie-controls">
             <label>

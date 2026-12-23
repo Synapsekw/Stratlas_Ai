@@ -1,5 +1,5 @@
 import { DEFAULT_SPACE_ID, InspectionReviewKind, type Issue, type Space } from '@aio/schema';
-import { Icon, useT } from '@aio/ui';
+import { Icon, Tip, useT } from '@aio/ui';
 import { useMemo } from 'react';
 import { shell } from '../shell';
 import { useActiveSpace } from '../spaces/activeSpace';
@@ -67,17 +67,18 @@ function Counts({
 function Recheck({ index }: { index: ReviewIndex }) {
   const t = useT();
   return (
-    <button
-      type="button"
-      className="btn sm icon ghost"
-      data-testid="review-recheck"
-      aria-label={t('reviewQueue.recheck')}
-      title={t('reviewQueue.recheck')}
-      disabled={index.checking}
-      onClick={index.refresh}
-    >
-      <Icon name="refresh" size={14} />
-    </button>
+    <Tip content={t('reviewQueue.recheck')} repeatsName>
+      <button
+        type="button"
+        className="btn sm icon ghost"
+        data-testid="review-recheck"
+        aria-label={t('reviewQueue.recheck')}
+        disabled={index.checking}
+        onClick={index.refresh}
+      >
+        <Icon name="refresh" size={14} />
+      </button>
+    </Tip>
   );
 }
 
