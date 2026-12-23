@@ -219,6 +219,24 @@ describe('the issue register on the Reports screen', () => {
     expect(Object.keys(runs()[0] ?? {})).not.toContain('issueIds');
   });
 
+  it('previews the actual register scope and takes the user to the scope control', async () => {
+    await tanks('tank-a');
+    const preview = () => host.querySelector('[data-testid="register-preview"]');
+    expect(preview()?.textContent).toContain('All spaces, 3 issues');
+    expect(preview()?.textContent).toContain('3 drafts');
+    act(() => preview()?.querySelector('button')?.click());
+    expect(document.activeElement).toBe(scope());
+    const select = scope();
+    if (!select) throw new Error('no scope');
+    act(() => {
+      select.value = 'tank-a';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(preview()?.textContent).toContain('This space: Tank A, 2 issues');
+    expect(preview()?.textContent).toContain('2 drafts');
+    expect(preview()?.textContent).toContain('1 unrated');
+  });
+
   it('exports the issues of the chosen space', async () => {
     await tanks('tank-a');
     const select = scope();

@@ -336,6 +336,26 @@ export function createShellStore(
   let settingsRev = 0;
   /** Counts library reads started here; only the answer to the latest one is kept. */
   let libraryRev = 0;
+  let acceptedLibraryRev = 0;
+  // Folder size is secondary information. Never hold up project cards or renderer readiness.
+  async function readSizes(entries: LibraryEntry[], rev: number): Promise<void> {
+    for (const entry of entries) {
+      if (rev !== acceptedLibraryRev) return;
+      if (entry.sizeState !== 'pending') continue;
+      const reply = await bridge.call('library:size', { projectId: entry.id });
+      if (rev !== acceptedLibraryRev) return;
+      const size = reply.ok ? reply.value : null;
+      const library = store.getState().library;
+      if (!library) return;
+      store.setState({
+        library: library.map((e): LibraryEntry => {
+          if (e.id !== entry.id || e.path !== entry.path) return e;
+          if (!size || (size.partial && !size.sizeBytes)) return { ...e, sizeState: 'unavailable' };
+          return { ...e, sizeBytes: size.sizeBytes, sizeState: size.partial ? 'partial' : 'ready' };
+        }),
+      });
+    }
+  }
   /** A project being left: its Flyability chambers still waiting their turn are not imported. */
   const dropWaitingChambers = (projectId: string) => {
     void bridge.call('builder:cancelInspectorQueue', { projectId }).catch(() => undefined);
@@ -459,8 +479,11 @@ export function createShellStore(
       const req = ++libraryRev;
       const r = await bridge.call('library:list', {});
       if (req !== libraryRev) return;
-      if (r.ok) set({ library: r.value, libraryError: null });
-      else set({ library: get().library ?? [], libraryError: r.error });
+      if (r.ok) {
+        acceptedLibraryRev = req;
+        set({ library: r.value, libraryError: null });
+        void readSizes(r.value, req);
+      } else set({ library: get().library ?? [], libraryError: r.error });
       const f = await bridge.call('library:folders', {});
       if (req !== libraryRev) return;
       if (f.ok && f.value.ok) set({ folders: f.value.folders });

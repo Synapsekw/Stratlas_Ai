@@ -197,6 +197,16 @@ describe('DateTree', () => {
     expect(q('date-on-nov')).toBeNull();
   });
 
+  it('explains why undated layers are still shown for an empty selection', () => {
+    const { root } = render('sep', {});
+    expect(host.querySelector('.dempty')?.textContent).toContain(
+      'Layers without a date can appear on all dates',
+    );
+    act(() => {
+      root.unmount();
+    });
+  });
+
   it('greys an empty date', () => {
     render('nov', {});
     expect(q('date-folder-sep')?.className).toContain('empty');

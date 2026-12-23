@@ -138,6 +138,8 @@ describe('What arrived', () => {
     expect(byId('import-summary')?.textContent).toContain(
       t('fly.summary.titleSpace', { name: 'North tank' }),
     );
+    expect(byId('import-summary-flights')?.querySelector('h3')).toBeTruthy();
+    expect(byId('import-summary-leftout')?.querySelector('h3')).toBeTruthy();
     const cell = (kind: string) => byId(`import-summary-row-${kind}`);
     expect(cell('clouds')?.querySelector('.fly-arrived-n')?.textContent).toBe('7');
     expect(cell('clouds')?.textContent).toContain('point clouds');

@@ -101,7 +101,98 @@ const files: SourceFile[] = [
 const paths = (p: ReturnType<typeof planPackage>) => p.members.map((m) => m.path).sort();
 
 describe('planPackage', () => {
-  it('takes every project file except backups, temp files, import notes and packages', () => {
+  it('selects vector and content-addressed assets, panorama thumbnails and external walk dependencies', () => {
+    const hash = 'a'.repeat(64);
+    const m = ProjectManifest.parse({
+      ...manifest(),
+      layers: [
+        {
+          kind: 'vector',
+          id: 'v',
+          name: 'Line',
+          src: { path: 'geo/network.geojson' },
+          format: 'geojson',
+        },
+        { kind: 'pointcloud', id: 'c', name: 'Points', format: 'copc', src: { hash } },
+        {
+          kind: 'panoramas',
+          id: 'pan',
+          name: 'Spheres',
+          items: [{ id: 'p', src: { path: 'panoramas/p.png' } }],
+        },
+        {
+          kind: 'walk',
+          id: 'w',
+          name: 'Walk',
+          durationS: 30,
+          record: { path: 'walks/w/walk.json' },
+          src: { path: 'walks/w/playback.mp4' },
+          poster: { path: 'other/poster.jpg' },
+          path: { raw: { path: 'other/raw.json' } },
+          flight: { src: { path: 'other/flight.json' }, startUtcMs: 0 },
+        },
+      ],
+    });
+    const wanted = [
+      'geo/network.geojson',
+      `assets/sha256/${hash}`,
+      'panoramas/p.png',
+      'panoramas/thumbs/p.jpg',
+      'walks/w/walk.json',
+      'walks/w/playback.mp4',
+      'other/poster.jpg',
+      'other/raw.json',
+      'other/flight.json',
+      'walks/w/stills/1.jpg',
+    ];
+    const list = [
+      ...wanted,
+      'walks/w/unused.jpg',
+      'walks/w/private.txt',
+      'private.csv',
+      'geo/private.geojson',
+      `assets/sha256/${'b'.repeat(64)}`,
+    ].map((path) => ({ path, size: 1 }));
+    expect(paths(planPackage(m, list, []))).toEqual(wanted.sort());
+    expect(paths(planPackage(m, list, ['v', 'c', 'pan', 'w']))).toEqual([]);
+  });
+
+  it('keeps supported project records without adding loose files or work folders', () => {
+    const wanted = [
+      'issues.json',
+      'thumbnail.jpg',
+      'volumes.json',
+      'road.json',
+      'road/centreline.geojson',
+      'edits/boundaries.json',
+      'orientation.json',
+      'report/template.json',
+      'report/report.pdf',
+      'survey/measurements.json',
+      'survey/qa/a.json',
+      'survey/surfaces/a/0/0_0.bin',
+      'survey/hydro/run/run.json',
+      'survey/haul/run/haul.geojson',
+      'telecom/antennas.json',
+      'rf/sectors.json',
+      'photogrammetry/a/report/accuracy.json',
+    ];
+    const list = [
+      ...wanted,
+      'private.json',
+      'AI/chat.json',
+      'survey/secret.json',
+      'survey/hydro/run/work/notes.json',
+      'report/notes.json',
+      'report/private.txt',
+      'photogrammetry/a/report/private.txt',
+    ].map((path) => ({ path, size: 1 }));
+    const plan = planPackage(manifest(), list, []);
+    expect(paths(plan)).toEqual(wanted.sort());
+    expect(plan.baseBytes).toBe(wanted.length);
+  });
+
+  it('skips backups, temp files, import notes and packages', () => {
     const p = planPackage(manifest(), files, []);
     expect(paths(p)).not.toContain('issues.json.bak');
     expect(paths(p)).not.toContain('IMPORT-REPORT.md');
@@ -138,7 +229,7 @@ describe('planPackage', () => {
     expect(paths(p)).not.toContain('legacy/OPEN Review.html');
     expect(p.manifest.layers.some((l) => l.kind === 'legacy')).toBe(false);
     // The grids are no layer's files: they count with the base and cannot be left out.
-    expect(p.baseBytes).toBe(100 + 50 + 1000 + 40 + 9000);
+    expect(p.baseBytes).toBe(100 + 50 + 1000 + 9000);
     expect(paths(planPackage(stockpile, files, ['legacy']))).toContain('legacy/data/model.js');
   });
 
@@ -192,7 +283,9 @@ describe('planPackage', () => {
   });
 
   it('drops a tile pyramid folder and photo thumbnails', () => {
-    const p = planPackage(manifest(), files, ['ortho', 'photos']);
+    const p = planPackage(manifest(), files, ['ortho', 'photos'], [], {
+      assets: { byLayer: new Map(), base: new Set(['photos/masks/p1_mask.png']) },
+    });
     expect(paths(p)).not.toContain('rasters/ortho/0/0_0.webp');
     expect(paths(p)).not.toContain('photos/thumbs/p1.jpg');
     // Issue masks are not a layer's files: they stay with the issues.
@@ -200,7 +293,10 @@ describe('planPackage', () => {
   });
 
   it('reports bytes per layer, the base and the total for the exclusions', () => {
-    const p = planPackage(manifest(), files, ['c2']);
+    // The index, not every sibling, identifies the chunks of this cloud.
+    const p = planPackage(manifest(), files, ['c2'], [], {
+      assets: { byLayer: new Map([['c2', ['clouds/big/c000.png']]]), base: new Set() },
+    });
     const byId = Object.fromEntries(p.layers.map((l) => [l.id, l]));
     expect(byId.c1?.bytes).toBe(3000);
     expect(byId.c2?.bytes).toBe(4010);
@@ -209,7 +305,7 @@ describe('planPackage', () => {
     expect(byId.v1?.bytes).toBe(5007);
     // A retired viewer is not offered: it has no share and its files are not base files.
     expect(byId.legacy).toBeUndefined();
-    expect(p.baseBytes).toBe(100 + 50 + 1000 + 40);
+    expect(p.baseBytes).toBe(100 + 50 + 1000);
     expect(p.totalBytes).toBe(p.members.reduce((n, m) => n + m.size, 0));
     expect(p.totalFiles).toBe(p.members.length);
   });
@@ -219,7 +315,7 @@ describe('planPackage', () => {
     expect(p.excluded).toEqual(['legacy']);
   });
 
-  it('leaves draft model previews out and carries change sets, models and drawings', () => {
+  it('carries change sets and models without draft previews or unreferenced drawings', () => {
     const m = manifest();
     const draft = {
       kind: 'mesh' as const,
@@ -243,12 +339,18 @@ describe('planPackage', () => {
       { path: 'drawings/plot/placement.json', size: 15 },
       { path: 'change/c1-c2-issues.json', size: 16 },
     ];
-    const p = planPackage(withModels, [...files, ...extra], []);
+    const p = planPackage(withModels, [...files, ...extra], [], [], {
+      assets: { byLayer: new Map(), base: new Set(['change/c1-c2-issues.json']) },
+    });
     expect(p.excluded).toEqual(['model-draft-site', 'legacy']);
     expect(p.manifest.layers.map((l) => l.id)).not.toContain('model-draft-site');
     expect(p.manifest.layers.map((l) => l.id)).toContain('model-site');
     expect(paths(p)).not.toContain('models/draft-site.glb');
-    for (const f of extra.slice(1)) expect(paths(p)).toContain(f.path);
+    expect(paths(p)).toContain('models/site.glb');
+    expect(paths(p)).toContain('models/site.procmodel.json');
+    expect(paths(p)).toContain('change/c1-c2-issues.json');
+    expect(paths(p)).not.toContain('drawings/plot.dxf');
+    expect(paths(p)).not.toContain('drawings/plot/placement.json');
   });
 });
 
@@ -276,7 +378,9 @@ describe('photogrammetry run folders', () => {
   ];
 
   it('carries run.json, gcp.json, report/ and tiles, never work/', () => {
-    const p = planPackage(manifest(), [...files, ...extra], []);
+    const p = planPackage(manifest(), [...files, ...extra], [], [], {
+      assets: { byLayer: new Map(), base: new Set(['tiles/20261007-0915-mesh/tileset.json']) },
+    });
     expect(
       p.members
         .map((m) => m.path)
@@ -351,7 +455,9 @@ describe('rf coverage runs', () => {
   ].map((path) => ({ path, size: 10 }));
 
   it('carries the sectors, the catalogue, run.json and the composite grids', () => {
-    const p = planPackage(manifest(), files, []);
+    const p = planPackage(manifest(), files, [], [], {
+      assets: { byLayer: new Map(), base: new Set(['rf/patterns/x-2600-4.msi']) },
+    });
     expect(
       p.members
         .map((m) => m.path)
@@ -369,7 +475,9 @@ describe('rf coverage runs', () => {
   });
 
   it('leaves out the per-sector path-loss cache and counts it nowhere', () => {
-    const p = planPackage(manifest(), files, []);
+    const p = planPackage(manifest(), files, [], [], {
+      assets: { byLayer: new Map(), base: new Set(['rf/patterns/x-2600-4.msi']) },
+    });
     expect(p.members.some((m) => /path-?loss/.test(m.path))).toBe(false);
     expect(p.baseBytes).toBe(7 * 10);
   });
@@ -397,8 +505,8 @@ describe('rf path-loss folders named by run.json', () => {
     `${run}/cached-not/keep.txt`,
   ].map((path) => ({ path, size: 10 }));
 
-  it('leaves out the folder the run names, and only that folder', () => {
-    const p = planPackage(manifest(), files, [], [`${run}/cache`]);
+  it('leaves out the folder the run names even in a working archive', () => {
+    const p = planPackage(manifest(), files, [], [`${run}/cache`], { readOnly: false });
     expect(
       p.members
         .map((m) => m.path)

@@ -68,6 +68,37 @@ describe('shell store', () => {
     expect(s.getState().settingsError).toBeNull();
   });
 
+  it('opens Projects before sizes finish and ignores an old size after a reload', async () => {
+    const answers: ((n: number) => void)[] = [];
+    const bridge: Bridge = {
+      call: (channel) => {
+        if (channel === 'library:size')
+          return new Promise((resolve) => {
+            answers.push((sizeBytes) => {
+              resolve({ ok: true, value: { sizeBytes, partial: true } } as Res<never>);
+            });
+          });
+        const value =
+          channel === 'library:list'
+            ? [{ ...entry, sizeState: 'pending' }]
+            : channel === 'library:folders'
+              ? { ok: true, folders: [] }
+              : DEFAULT_SETTINGS;
+        return Promise.resolve({ ok: true, value } as Res<never>);
+      },
+    };
+    const s = createShellStore(bridge, createWorkspace());
+    await s.getState().init();
+    expect(s.getState().library?.[0]?.sizeState).toBe('pending');
+    await s.getState().loadLibrary();
+    expect(answers).toHaveLength(2);
+    answers[1]?.(44);
+    await Promise.resolve();
+    answers[0]?.(33);
+    await Promise.resolve();
+    expect(s.getState().library?.[0]).toMatchObject({ sizeBytes: 44, sizeState: 'partial' });
+  });
+
   it('keeps defaults and records the error when settings cannot load', async () => {
     const { bridge } = fakeBridge({});
     const s = createShellStore(bridge, createWorkspace());

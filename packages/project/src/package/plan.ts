@@ -1,4 +1,5 @@
 import type { AssetRef, Layer, ProjectManifest } from '@aio/schema';
+import { assetPath, customerProjectFile, PRIVATE, walkFile, type CustomerAssets } from './customer';
 
 /** A file of the source project, path relative to its root with forward slashes. */
 export interface SourceFile {
@@ -60,6 +61,8 @@ const SKIP = [
   // The notes Ask AI keeps about this project (`ai/memory.json`, A3) steer its answers: they are
   // the person's own and stay with the project folder, never handed on in a package.
   /^ai\/memory\.json$/i,
+  // Writer coordination is local, even in a working archive.
+  /^jobs\/\.manifest\.(?:lock|sqlite(?:-journal|-wal|-shm)?)$/i,
 ];
 
 /** What a built procedural model layer owns beside its GLB, per source model id. */
@@ -79,9 +82,6 @@ export function runFileTravels(path: string): boolean {
   return !m?.[1] || RUN_KEEP.test(m[1]);
 }
 
-const pathOf = (ref: AssetRef | undefined): string | null =>
-  ref && 'path' in ref ? ref.path.replace(/\\/g, '/').replace(/^\.\//, '') : null;
-
 const dirOf = (p: string) => {
   const i = p.lastIndexOf('/');
   return i < 0 ? '' : p.slice(0, i);
@@ -91,17 +91,20 @@ const dirOf = (p: string) => {
  * Paths and folder prefixes a layer's files live under, and `kept`: folders inside those
  * prefixes that the layer does not own.
  */
-function ownership(layer: Layer): { files: string[]; prefixes: string[]; kept: string[] } {
+function ownership(
+  layer: Layer,
+  readOnly: boolean,
+): { files: string[]; prefixes: string[]; kept: string[] } {
   const files: string[] = [];
   const prefixes: string[] = [];
   const kept: string[] = [];
   const add = (ref: AssetRef | undefined) => {
-    const p = pathOf(ref);
+    const p = assetPath(ref);
     if (p) files.push(p);
   };
   /** Index formats keep their chunks or tiles in the folder beside the index. */
   const folderOf = (ref: AssetRef) => {
-    const p = pathOf(ref);
+    const p = assetPath(ref);
     if (!p) return;
     files.push(p);
     const d = dirOf(p);
@@ -117,13 +120,28 @@ function ownership(layer: Layer): { files: string[]; prefixes: string[]; kept: s
           for (const f of MODEL_FILES) files.push(`models/${id}.${f}`);
       break;
     case 'pointcloud':
-      if (layer.format === 'png-packed' || layer.format === 'potree2') folderOf(layer.src);
+      if (!readOnly && (layer.format === 'png-packed' || layer.format === 'potree2'))
+        folderOf(layer.src);
       else add(layer.src);
+      if (readOnly && layer.format === 'potree2') {
+        const folder = dirOf(assetPath(layer.src) ?? '');
+        if (folder) files.push(folder + '/octree.bin', folder + '/hierarchy.bin');
+      }
+      files.push('edits/pointcloud/' + layer.id + '.json');
       break;
-    case 'raster':
-      if (layer.format === 'kit-pyramid') folderOf(layer.src);
+    case 'raster': {
+      if (!readOnly && layer.format === 'kit-pyramid') folderOf(layer.src);
       else add(layer.src);
+      // The original can hold every PDF page. Deliver only the raster and the
+      // records for this page, even when several sheets came from the same file.
+      const path = assetPath(layer.src);
+      if (readOnly && path && /^drawings\/[^/]+\/plan\.png$/.test(path)) {
+        const dir = dirOf(path);
+        files.push(`${dir}/placement.json`, `${dir}/parts.procmodel.json`);
+      }
       break;
+    }
+    case 'vector':
     case 'flightline':
       add(layer.src);
       break;
@@ -137,27 +155,42 @@ function ownership(layer: Layer): { files: string[]; prefixes: string[]; kept: s
       // stills); a record kept elsewhere owns only the files the layer names.
       add(layer.record);
       add(layer.src);
-      const d = dirOf(pathOf(layer.record) ?? pathOf(layer.src) ?? '');
+      add(layer.poster);
+      add(layer.path?.raw);
+      add(layer.path?.orientation);
+      add(layer.path?.orientationData);
+      add(layer.path?.points);
+      add(layer.flight?.src);
+      const d = dirOf(assetPath(layer.record) ?? assetPath(layer.src) ?? '');
       if (d.startsWith('walks/') && !d.slice(6).includes('/')) prefixes.push(`${d}/`);
       break;
     }
     case 'photos':
+    case 'panoramas':
       for (const item of layer.items) {
-        const p = pathOf(item.src);
+        const p = assetPath(item.src);
         if (!p) continue;
         files.push(p);
         const d = dirOf(p);
-        files.push(`${d ? `${d}/` : ''}thumbs/${p.slice(d ? d.length + 1 : 0)}`);
+        const name = p.slice(d ? d.length + 1 : 0);
+        if (/\.(?:jpe?g|png|webp)$/i.test(name))
+          files.push((d ? d + '/' : '') + 'thumbs/' + name.replace(/\.[^.]+$/, '.jpg'));
+        if (layer.kind === 'panoramas') {
+          files.push('panoramas/panoramas.json');
+          if (d.startsWith('panoramas/') && name === 'pano.jpg')
+            files.push(d + '/thumb.jpg', d + '/stitch.json');
+        } else {
+          const stem = 'thermal/rasters/' + layer.id + '/';
+          files.push(stem + item.id + '.f32', stem + item.id + '.json');
+        }
       }
-      break;
-    case 'panoramas':
-      for (const item of layer.items) add(item.src);
+      if (layer.kind === 'photos') files.push('thermal/rasters/' + layer.id + '/index.json');
       break;
     case 'legacy': {
       // Retired: the viewer and its folder never travel. The grids beside a stockpile viewer
       // are what the volumes read, so they are not the layer's files.
       folderOf(layer.entry);
-      const d = dirOf(pathOf(layer.entry) ?? '');
+      const d = dirOf(assetPath(layer.entry) ?? '');
       if (layer.viewer === 'volumetric' && d) kept.push(`${d}/data/`);
       break;
     }
@@ -172,9 +205,9 @@ function ownership(layer: Layer): { files: string[]; prefixes: string[]; kept: s
  * out, and how many bytes each layer brings. A file shared by several layers (one flight file
  * for many clips) stays while any of them stays. Draft layers (`derived.draft`, a Model builder
  * preview nobody accepted) and retired `legacy` layers (the delivered viewer) are always left
- * out, and a `legacy` layer has no share; the rest of the project folder travels, so `change/`,
- * `models/` and `drawings/` go with it, and so does the `data/` folder beside a stockpile
- * viewer, which holds the grids of the volumes. `photogrammetry/<run>/` sends only its records
+ * out, and a `legacy` layer has no share. Customer packages carry supported project records,
+ * selected layers and their dependencies. Only explicit working archives take other files.
+ * `photogrammetry/<run>/` sends only its records
  * and reports (`run.json`, `gcp.json`, `report/`), never its work files, unless a layer owns them.
  * `engineering/` never travels. `rf/` travels (sectors, catalogue, runs), except each run's
  * per-sector path-loss cache. A built model layer owns `models/<id>.procmodel.json`,
@@ -186,6 +219,7 @@ export function planPackage(
   exclude: readonly string[],
   /** Project folders (or files) left out whole, e.g. a run's path-loss folder (`rfPathLossDirs`). */
   skipDirs: readonly string[] = [],
+  { readOnly = true, assets }: { readOnly?: boolean; assets?: CustomerAssets } = {},
 ): PackagePlanResult {
   const ids = new Set(manifest.layers.map((l) => l.id));
   const drafts = manifest.layers.filter((l) => l.derived?.draft === true).map((l) => l.id);
@@ -193,14 +227,20 @@ export function planPackage(
   const excluded = [...new Set([...exclude, ...drafts, ...retired])].filter((id) => ids.has(id));
   const out = new Set(excluded);
 
-  const owned = manifest.layers.map((l) => ({ layer: l, ...ownership(l) }));
+  const owned = manifest.layers.map((l) => ({ layer: l, ...ownership(l, readOnly) }));
   const exact = new Map<string, string[]>();
   for (const o of owned) {
-    for (const f of o.files) exact.set(f, [...(exact.get(f) ?? []), o.layer.id]);
+    for (const f of new Set([...o.files, ...(assets?.byLayer.get(o.layer.id) ?? [])])) {
+      const ids = exact.get(f);
+      if (ids) ids.push(o.layer.id);
+      else exact.set(f, [o.layer.id]);
+    }
   }
+  const folders = owned.filter((o) => o.prefixes.length > 0);
   const ownersOf = (path: string): string[] => {
     const set = new Set(exact.get(path) ?? []);
-    for (const o of owned) {
+    for (const o of folders) {
+      if (readOnly && o.layer.kind === 'walk' && !walkFile.test(path)) continue;
       if (o.kept.some((p) => path.startsWith(p))) continue;
       if (o.prefixes.some((p) => path.startsWith(p))) set.add(o.layer.id);
     }
@@ -227,18 +267,52 @@ export function planPackage(
   // volumes may still read from it.
   const orphanViewer = retired.length === 0;
   const hasVolumes = files.some((f) => f.path.replace(/\\/g, '/') === 'volumes.json');
+  // Old stockpile viewers without a volumes record had two fixed grid names. Once
+  // a record is available the project planner resolves its actual paths instead.
+  const fallbackGrids = new Set<string>();
+  if (!hasVolumes || !assets) {
+    const grids = owned.flatMap((o) => o.kept);
+    if (orphanViewer && hasVolumes) grids.push(RETIRED_GRIDS);
+    for (const prefix of grids) {
+      fallbackGrids.add(prefix + 'vol.js');
+      fallbackGrids.add(prefix + 'model.js');
+    }
+  }
+  // Walks from before the layer migration have no owner. A marker on an unowned walk
+  // means its layer was removed on another replica, so it must not be brought back.
+  const paths = new Set(files.map((f) => f.path.replaceAll('\\', '/')));
+  const sideWalk = (path: string) => {
+    if (!walkFile.test(path)) return false;
+    const dir = path.slice(0, path.indexOf('/', 'walks/'.length));
+    return (
+      paths.has(dir + '/walk.json') &&
+      paths.has(dir + '/playback.mp4') &&
+      !paths.has(dir + '/.layer')
+    );
+  };
   const members: SourceFile[] = [];
   let baseBytes = 0;
   for (const f of files) {
     const path = f.path.replace(/\\/g, '/');
     if (SKIP.some((re) => re.test(path))) continue;
+    if (readOnly && PRIVATE.test(path)) continue;
     if (skipDirs.some((d) => path === d || path.startsWith(`${d}/`))) continue;
     const owners = ownersOf(path);
     if (!runFileTravels(path) && !ownedBeyondRun(path)) continue;
     if (orphanViewer && owners.length === 0 && path.startsWith(RETIRED_DIR)) {
       if (!hasVolumes || !path.startsWith(RETIRED_GRIDS)) continue;
     }
-    if (owners.length === 0) baseBytes += f.size;
+    if (owners.length === 0) {
+      if (
+        readOnly &&
+        !customerProjectFile(path) &&
+        !assets?.base.has(path) &&
+        !sideWalk(path) &&
+        !fallbackGrids.has(path)
+      )
+        continue;
+      baseBytes += f.size;
+    }
     if (owners.length === 1) {
       const s = shares.get(owners[0] ?? '');
       if (s) {

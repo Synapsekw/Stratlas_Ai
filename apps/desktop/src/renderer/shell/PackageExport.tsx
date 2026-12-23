@@ -60,6 +60,7 @@ function ExportForm({ projectId, name }: { projectId: string; name: string }) {
     let live = true;
     const request = {
       projectId,
+      readOnly,
       exclude: [...excluded],
       ...(mapPack ? { mapPack } : {}),
       rasterPacks,
@@ -78,7 +79,7 @@ function ExportForm({ projectId, name }: { projectId: string; name: string }) {
     };
     // excludeKey stands for `excluded`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projectId, excludeKey]);
+  }, [projectId, excludeKey, readOnly]);
 
   const running = phase.kind === 'running' ? phase.jobId : null;
   useEffect(() => {
@@ -176,8 +177,10 @@ function ExportForm({ projectId, name }: { projectId: string; name: string }) {
       <section className="dlg-sec">
         <h3 className="caps">Layers</h3>
         <p>
-          One <code>.aio</code> file, uncompressed so clips and clouds stream straight from it.
-          Leave out what the customer does not need.
+          One <code>.aio</code> file, uncompressed so clips and clouds stream straight from it.{' '}
+          {readOnly
+            ? 'Includes selected layers, findings, reports and project records. Saved AI chats, team history and unrelated files stay private.'
+            : 'Working packages can include saved AI chats, team history and extra files in the project folder.'}
         </p>
         {planError && (
           <p className="notice danger" role="alert">
@@ -212,7 +215,11 @@ function ExportForm({ projectId, name }: { projectId: string; name: string }) {
             <div className="pkg-layer">
               <span />
               <Icon name="issues" size={14} />
-              <span>Issues, report, thumbnail</span>
+              <span>
+                {readOnly
+                  ? 'Findings, reports and project records'
+                  : 'Project records and other files'}
+              </span>
               <span className="n">always</span>
               <span className="mono">{formatBytes(plan.baseBytes)}</span>
             </div>
@@ -492,6 +499,10 @@ function groupIcon(kind: string) {
       return 'cloud' as const;
     case 'video':
       return 'video' as const;
+    case 'flightline':
+      return 'path' as const;
+    case 'vector':
+      return 'map' as const;
     case 'photos':
       return 'photo' as const;
     case 'walk':

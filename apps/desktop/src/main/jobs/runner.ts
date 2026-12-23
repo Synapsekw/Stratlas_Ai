@@ -14,7 +14,7 @@ import {
 } from '@aio/schema';
 import { spawn as nodeSpawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
 import { createWriteStream, type WriteStream } from 'node:fs';
-import { mkdir, readFile, stat } from 'node:fs/promises';
+import { mkdir, open, stat, type FileHandle } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { PackInfo } from './pack';
 import { RPC, RpcClient, RpcError } from './rpc';
@@ -188,6 +188,29 @@ function parseLogText(text: string): JobLogLine[] {
   return out;
 }
 
+/** Read complete records backwards in bounded chunks. Keep a split UTF-8 line as bytes
+ * until we have its start. Malformed lines do not count against the requested tail. */
+export async function readLogTail(file: FileHandle, tail: number): Promise<JobLogLine[]> {
+  let end = (await file.stat()).size;
+  const out: JobLogLine[] = [];
+  let prefix = Buffer.alloc(0);
+  while (end > 0 && out.length < tail) {
+    const start = Math.max(0, end - 64 * 1024);
+    const buf = Buffer.alloc(end - start);
+    const { bytesRead } = await file.read({ buffer: buf, position: start });
+    if (bytesRead !== buf.length) break; // the file was truncated while being read
+    const chunk = Buffer.concat([buf, prefix]);
+    const newline = start === 0 ? -1 : chunk.indexOf(10);
+    if (start === 0 || newline >= 0) {
+      const lines = parseLogText(chunk.toString('utf8', newline + 1));
+      out.unshift(...lines.slice(-(tail - out.length)));
+      prefix = chunk.subarray(0, newline + 1);
+    } else prefix = chunk;
+    end = start;
+  }
+  return out;
+}
+
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
 const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
 
@@ -206,6 +229,9 @@ const num = (v: unknown): number | undefined =>
  */
 export class JobRunner {
   private readonly live = new Map<string, Live>();
+  // A resume can wait for a previous process to close, the pack, and its environment.
+  // Reserve the id synchronously until launch has installed the live process.
+  private readonly resuming = new Set<string>();
   private readonly logs = new Map<string, JobLogLine[]>();
   private readonly spawn: Spawn;
   private readonly now: () => Date;
@@ -227,11 +253,11 @@ export class JobRunner {
   }
 
   isRunning(id: string): boolean {
-    return this.live.has(id);
+    return this.resuming.has(id) || this.live.has(id);
   }
 
   hasActiveWork(): boolean {
-    return this.live.size > 0;
+    return this.resuming.size > 0 || this.live.size > 0;
   }
 
   async start(req: IpcRequest<'jobs:start'>): Promise<IpcResponse<'jobs:start'>> {
@@ -242,7 +268,15 @@ export class JobRunner {
       return { ok: false, error: 'An update restart is in progress.' };
     }
     try {
-      return await this.startReserved(req);
+      if (!('resume' in req)) return await this.startReserved(req);
+      const id = req.resume;
+      if (this.resuming.has(id)) return { ok: false, error: 'That job is already running.' };
+      this.resuming.add(id);
+      try {
+        return await this.startReserved(req);
+      } finally {
+        this.resuming.delete(id);
+      }
     } finally {
       release?.();
     }
@@ -364,7 +398,7 @@ export class JobRunner {
   async remove(jobIds: readonly string[]): Promise<IpcResponse<'jobs:remove'>> {
     const removed: string[] = [];
     for (const id of new Set(jobIds)) {
-      if (this.live.has(id) || !this.deps.store.delete(id)) continue;
+      if (this.isRunning(id) || !this.deps.store.delete(id)) continue;
       this.logs.delete(id);
       removed.push(id);
     }
@@ -378,8 +412,12 @@ export class JobRunner {
     const job = this.deps.store.get(jobId);
     if (!job) return [];
     try {
-      const text = await readFile(join(jobDir(job), 'job.log'), 'utf8');
-      return parseLogText(text).slice(-tail);
+      const file = await open(join(jobDir(job), 'job.log'), 'r');
+      try {
+        return await readLogTail(file, tail);
+      } finally {
+        await file.close();
+      }
     } catch {
       return [];
     }

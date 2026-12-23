@@ -1,117 +1,75 @@
-import type { IpcRequest, JobRecord } from '@aio/schema';
+import type { JobRecord } from '@aio/schema';
+import { en } from '@aio/ui/i18n/en';
 import { readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { runInNewContext } from 'node:vm';
-import ts from 'typescript';
-import { en } from '@aio/ui/i18n/en';
 import { describe, expect, it, vi } from 'vitest';
-import { depthBandRefusal, GROUND_ADDON_MISSING, groundGate, liftRefusal } from './addons/gates';
+import { GROUND_ADDON_MISSING } from './addons/gates';
 import { detectPackRefusal } from './analytics/detectPack';
 import { flyabilityPackRefusal } from './builder';
-import { type VideoStart, VIDEOS, VIDEOS_RUNNING, videoStartAnswer } from './inspectorVideos';
-
-const copyJob = { id: 'copy-1', pipeline: 'flyability.videos' } as unknown as JobRecord;
-import { evidenceJobPackRefusal, evidencePackRefusal } from './evidencePack';
+import { evidencePackRefusal } from './evidencePack';
+import { INSPECTOR_QUEUED, type InspectorLane } from './inspectorLane';
+import { type VideoStart, VIDEOS_RUNNING } from './inspectorVideos';
+import { createJobsStart } from './jobsStart';
 import { thermalPackRefusal } from './thermalPack';
 import { walkTrackPackRefusal } from './walkTrackPack';
 
-/** Exercise the registered IPC callback without starting Electron or a pipeline process. */
+const job: JobRecord = {
+  id: 'job-1',
+  pipeline: 'model.evidence',
+  project: 'synthetic',
+  params: {},
+  status: 'starting',
+  progress: 0,
+  steps: [],
+  artifacts: [],
+  createdAt: '2026-01-01T00:00:00Z',
+  updatedAt: '2026-01-01T00:00:00Z',
+};
+const started = { ok: true as const, job };
+const copyJob: JobRecord = { ...job, id: 'copy-1', pipeline: 'flyability.videos' };
+
+/** Exercise the IPC handler without starting Electron or a pipeline process. */
 function jobsStart(
   version: string,
   status: 'failed' | 'cancelled' | 'interrupted',
-  saved: {
-    params: Record<string, unknown>;
-    packVersion: string;
-    project?: string;
-    pipeline?: string;
-  } = {
+  saved: Pick<JobRecord, 'params' | 'packVersion'> &
+    Partial<Pick<JobRecord, 'project' | 'pipeline'>> = {
     params: {},
     packVersion: '0.13.1',
   },
   gpuBusy: (pipeline: string) => string | null = () => null,
 ) {
-  const source = ts.createSourceFile(
-    'index.ts',
-    readFileSync(new URL('./index.ts', import.meta.url), 'utf8'),
-    ts.ScriptTarget.Latest,
-    true,
-  );
-  let callback: ts.ArrowFunction | undefined;
-  function visit(node: ts.Node): void {
-    if (
-      ts.isCallExpression(node) &&
-      node.expression.getText(source) === 'handle' &&
-      node.arguments[0]?.getText(source) === "'jobs:start'"
-    ) {
-      const fn = node.arguments[1];
-      if (fn && ts.isArrowFunction(fn)) callback = fn;
-    }
-    ts.forEachChild(node, visit);
-  }
-  visit(source);
-  if (!callback) throw new Error('jobs:start handler is not registered.');
-  const start = vi.fn(() => Promise.resolve({ ok: true }));
-  const detectStart = vi.fn(() => Promise.resolve({ ok: true }));
-  const laneStart = vi.fn((): Promise<{ ok: boolean; queued?: true }> =>
-    Promise.resolve({ ok: true }),
-  );
+  const start = vi.fn(() => Promise.resolve(started));
+  const detectStart = vi.fn(() => Promise.resolve(started));
+  const laneStart = vi.fn<InspectorLane['start']>().mockResolvedValue(started);
   const videoStart = vi.fn((): Promise<VideoStart> => Promise.resolve({ ok: true, job: copyJob }));
   const photoStarting = vi.fn();
-  const findPack = vi.fn(() => Promise.resolve({ pack: { version } }));
-  const compiled = ts.transpileModule(`(${callback.getText(source)})`, {
-    compilerOptions: { target: ts.ScriptTarget.ES2022 },
-  }).outputText;
-  const handle = runInNewContext(compiled, {
-    PACKAGE_EXTENSION: '.aio',
+  const findPack = vi.fn(() => Promise.resolve(version));
+  const handle = createJobsStart({
     jobs: {
-      get: () => ({
-        id: 'saved-evidence',
-        project: 'synthetic',
-        pipeline: 'model.evidence',
-        status,
-        ...saved,
-      }),
+      get: () => ({ ...job, id: 'saved-evidence', status, ...saved }),
       start,
     },
     jobStore: { all: () => [] },
-    drawingJobRefusal: () => Promise.resolve(null),
-    photoBusyRefusal: () => null,
     odmGuard: { busy: () => null },
-    settings: { current: () => ({ dataRoot: 'synthetic' }) },
-    process: { env: {} },
-    packApp: {},
-    findPack,
-    walkPackRefusal: () => null,
-    panoPackRefusal: () => null,
-    cleanPackRefusal: () => null,
-    cleanLayerInSpace: () => Promise.resolve(false),
-    flyabilityPackRefusal,
-    antennaPackRefusal: () => null,
-    readAntennaInventory: () => Promise.resolve(null),
-    readAntennaDeletions: () => Promise.resolve(false),
-    rfPackRefusal: () => null,
-    thermalPackRefusal,
-    evidenceJobPackRefusal,
-    detectPackRefusal,
-    walkTrackPackRefusal,
+    dataRoot: () => 'synthetic',
+    installedPackVersion: findPack,
     detectQueue: { start: detectStart, gpuBusy, photoStarting },
-    laneSphere: () => null,
     inspectorQueue: { start: laneStart },
-    INSPECTOR_QUEUED: 'waits',
-    VIDEOS,
     videoQueue: { start: videoStart },
-    videoStartAnswer,
-    // the add-on gates, with no add-on installed
-    depthBandRefusal,
-    groundGate,
-    liftRefusal,
+    panoLane: { start: vi.fn() },
     readGroundAddon: () => Promise.resolve(null),
     installedAddon: () => Promise.resolve(null),
-  }) as (req: IpcRequest<'jobs:start'>) => Promise<{ ok: boolean; error?: string }>;
+  });
   return { handle, start, detectStart, findPack, photoStarting, laneStart, videoStart };
 }
+
+it('registers the job-start handler on the desktop IPC channel', () => {
+  const main = readFileSync(new URL('./index.ts', import.meta.url), 'utf8');
+  expect(main).toMatch(/handle\(\s*['"]jobs:start['"],\s*createJobsStart\(/);
+});
 
 describe('jobs:start add-on gates', () => {
   const banded = {
@@ -148,7 +106,7 @@ describe('jobs:start add-on gates', () => {
         project: 'synthetic',
         params: { mode: 'save', recipe: banded },
       }),
-    ).toEqual({ ok: true });
+    ).toEqual(started);
   });
 
   it('refuses ground and lifting without their add-ons', async () => {
@@ -187,7 +145,7 @@ describe('jobs:start resume feature gate', () => {
     'allows the saved evidence pipeline to resume on pack %s',
     async (version) => {
       const t = jobsStart(version, 'failed');
-      expect(await t.handle({ resume: 'saved-evidence' })).toEqual({ ok: true });
+      expect(await t.handle({ resume: 'saved-evidence' })).toEqual(started);
       expect(t.findPack).toHaveBeenCalledOnce();
       expect(t.start).toHaveBeenCalledWith({ resume: 'saved-evidence' });
     },
@@ -219,7 +177,7 @@ describe('jobs:start resume feature gate', () => {
     });
     expect(old.start).not.toHaveBeenCalled();
     const current = jobsStart('0.22.0', 'failed');
-    expect(await current.handle(req)).toEqual({ ok: true });
+    expect(await current.handle(req)).toEqual(started);
   });
 
   it('refuses flyability.import on a pack below 0.37.0, the new minimum', async () => {
@@ -234,12 +192,12 @@ describe('jobs:start resume feature gate', () => {
       expect(old.laneStart).not.toHaveBeenCalled();
     }
     const current = jobsStart('0.37.0', 'failed');
-    expect(await current.handle(req)).toEqual({ ok: true });
+    expect(await current.handle(req)).toEqual(started);
     // through the one-at-a-time Inspector lane, a resume too; a waiting one says so
     expect(current.laneStart).toHaveBeenCalledWith(req);
     expect(current.start).not.toHaveBeenCalled();
     current.laneStart.mockResolvedValueOnce({ ok: true, queued: true });
-    expect(await current.handle(req)).toEqual({ ok: false, error: 'waits' });
+    expect(await current.handle(req)).toEqual({ ok: false, error: INSPECTOR_QUEUED });
     const resumed = jobsStart('0.37.0', 'failed', {
       params: {},
       packVersion: '0.33.0',
@@ -278,7 +236,7 @@ describe('jobs:start resume feature gate', () => {
     });
     expect(old.start).not.toHaveBeenCalled();
     const current = jobsStart('0.32.0', 'failed');
-    expect(await current.handle(req)).toEqual({ ok: true });
+    expect(await current.handle(req)).toEqual(started);
   });
 
   it('refuses detect.vlm on processing tools below 0.28.0 before the detector queue', async () => {
@@ -290,7 +248,7 @@ describe('jobs:start resume feature gate', () => {
     });
     expect(old.detectStart).not.toHaveBeenCalled();
     const current = jobsStart('0.28.0', 'failed');
-    expect(await current.handle(req)).toEqual({ ok: true });
+    expect(await current.handle(req)).toEqual(started);
     expect(current.detectStart).toHaveBeenCalledWith(req);
   });
 
@@ -309,7 +267,7 @@ describe('jobs:start resume feature gate', () => {
     });
     expect(old.detectStart).not.toHaveBeenCalled();
     const photos = { ...req, params: { run: 'run-a2', layer: 'photos-1', photos: ['p1'] } };
-    expect(await old.handle(photos)).toEqual({ ok: true });
+    expect(await old.handle(photos)).toEqual(started);
     const resumed = jobsStart('0.34.0', 'interrupted', {
       params: frames,
       packVersion: '0.35.0',
@@ -321,7 +279,7 @@ describe('jobs:start resume feature gate', () => {
     });
     expect(resumed.detectStart).not.toHaveBeenCalled();
     const current = jobsStart('0.35.0', 'failed');
-    expect(await current.handle(req)).toEqual({ ok: true });
+    expect(await current.handle(req)).toEqual(started);
     expect(current.detectStart).toHaveBeenCalledWith(req);
   });
 
@@ -338,7 +296,7 @@ describe('jobs:start resume feature gate', () => {
     });
     expect(old.start).not.toHaveBeenCalled();
     const current = jobsStart('0.35.0', 'failed');
-    expect(await current.handle(req)).toEqual({ ok: true });
+    expect(await current.handle(req)).toEqual(started);
     expect(current.start).toHaveBeenCalledWith(req);
   });
 
@@ -350,13 +308,13 @@ describe('jobs:start resume feature gate', () => {
     expect(t.start).not.toHaveBeenCalled();
     expect(t.photoStarting).not.toHaveBeenCalled();
     const other = { pipeline: 'walk.process' as const, project: 'synthetic', params: {} };
-    expect(await t.handle(other)).toEqual({ ok: true });
+    expect(await t.handle(other)).toEqual(started);
   });
 
   it('stops a model kept warm after a local ask before a job that is let through starts', async () => {
     const t = jobsStart('0.23.0', 'failed');
     const req = { pipeline: 'photo.align' as const, project: 'synthetic', params: {} };
-    expect(await t.handle(req)).toEqual({ ok: true });
+    expect(await t.handle(req)).toEqual(started);
     expect(t.photoStarting).toHaveBeenCalledWith('photo.align');
     expect(t.photoStarting.mock.invocationCallOrder[0]).toBeLessThan(
       t.start.mock.invocationCallOrder[0] ?? 0,
@@ -366,7 +324,7 @@ describe('jobs:start resume feature gate', () => {
   it('allows new component evidence on the component-processing pack', async () => {
     const fresh = jobsStart('0.16.0', 'failed');
     const req = { pipeline: 'model.evidence' as const, project: 'synthetic', params: {} };
-    expect(await fresh.handle(req)).toEqual({ ok: true });
+    expect(await fresh.handle(req)).toEqual(started);
     expect(fresh.start).toHaveBeenCalledWith(req);
   });
 

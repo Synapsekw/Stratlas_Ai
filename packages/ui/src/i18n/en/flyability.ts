@@ -168,6 +168,13 @@ export const enFlyability = {
   'fly.card.capturedAt': 'Taken {time}',
   // the caption of a finding's thermal picture, on the card and in the reports
   'fly.card.thermal': 'Thermal',
+  'fly.card.original': 'Original {number}',
+  'fly.card.marked': 'Marked {number}',
+  'fly.card.photo': 'Photo {number}',
+  'fly.report.reviewDrafts_one': '{count} draft',
+  'fly.report.reviewDrafts_other': '{count} drafts',
+  'fly.report.reviewUnrated': '{number} unrated',
+  'fly.report.chooseScope': 'Choose register scope',
   'fly.video.open': 'Open in video',
   'fly.video.none': 'No video of this flight was imported.',
   'fly.video.preparing': 'The video of this flight is still being prepared.',

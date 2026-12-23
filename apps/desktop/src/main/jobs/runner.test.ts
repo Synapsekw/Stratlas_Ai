@@ -1,11 +1,11 @@
 import type { JobEvent, JobRecord } from '@aio/schema';
 import { spawn } from 'node:child_process';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, open, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { odmJobEnv } from '../odm/install';
-import { JobRunner, jobBaseEnv, jobDir } from './runner';
+import { JobRunner, jobBaseEnv, jobDir, readLogTail } from './runner';
 import { JobStore } from './store';
 
 const FAKE = join(import.meta.dirname, '__fixtures__', 'fake-runtime.mjs');
@@ -125,6 +125,57 @@ describe('JobRunner', () => {
     const again = await runner.start({ resume: job.id });
     expect(again.ok).toBe(true);
     expect((await finished(runner, job.id)).status).toBe('failed');
+  });
+
+  it('reserves one process per resume and keeps a pending job out of Clear finished', async () => {
+    const { runner, spawned } = setup('fail');
+    const first = await runner.start({ ...START, project });
+    if (!first.ok) throw new Error(first.error);
+    const { id } = await finished(runner, first.job.id);
+    const attempts = Array.from({ length: 10 }, () => runner.start({ resume: id }));
+    const active = runner.isRunning(id);
+    const answers = await Promise.all(attempts);
+    await finished(runner, id);
+    expect(active).toBe(true);
+    expect(answers.filter((r) => r.ok)).toHaveLength(1);
+    expect(spawned).toHaveLength(2);
+  });
+
+  it('releases the reservation after a failed start so a later retry can run', async () => {
+    const options = { pack: true };
+    const { runner, spawned } = setup('fail', options);
+    const first = await runner.start({ ...START, project });
+    if (!first.ok) throw new Error(first.error);
+    const { id } = await finished(runner, first.job.id);
+    options.pack = false;
+    const pending = runner.start({ resume: id });
+    const removed = await runner.remove([id]);
+    expect((await pending).ok).toBe(false);
+    expect(removed.removed).toEqual([]);
+    expect(runner.isRunning(id)).toBe(false);
+    options.pack = true;
+    expect((await runner.start({ resume: id })).ok).toBe(true);
+    await finished(runner, id);
+    expect(spawned).toHaveLength(2);
+  });
+
+  it('reads a saved log from the end, keeping UTF-8 and tabs across chunk boundaries', async () => {
+    const path = join(base, 'job.log');
+    const row = 'now\tinfo\tone\t';
+    const message = '🌐'.repeat(19000) + '\tmeasured';
+    await writeFile(
+      path,
+      (row + 'earlier\n').repeat(30000) + row + message + '\nbad\n' + row + 'last',
+    );
+    const file = await open(path, 'r');
+    try {
+      const read = vi.spyOn(file, 'read');
+      expect((await readLogTail(file, 2)).map((line) => line.message)).toEqual([message, 'last']);
+      expect(read.mock.calls.length).toBeLessThanOrEqual(3);
+      expect(read.mock.calls[0]?.[0]?.position).toBeGreaterThan(500000);
+    } finally {
+      await file.close();
+    }
   });
 
   it('carries a failure code from job.json', async () => {

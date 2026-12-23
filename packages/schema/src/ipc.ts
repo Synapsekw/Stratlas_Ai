@@ -266,6 +266,7 @@ export const LibraryEntry = z.object({
   site: z.string().optional(),
   kind: z.enum(['native', 'aik', 'volumetric', 'road', 'twin']),
   sizeBytes: z.number().int().nonnegative().optional(),
+  sizeState: z.enum(['pending', 'partial', 'ready', 'unavailable']).optional(),
   lastOpened: z.string().optional(),
   /** aio:// URL of a poster image. */
   thumbnail: z.string().optional(),
@@ -966,6 +967,12 @@ export const ipc = {
     }),
   },
   'library:list': { request: Empty, response: z.array(LibraryEntry) },
+  'library:size': {
+    request: z.object({ projectId: z.string().min(1) }).strict(),
+    response: z
+      .object({ sizeBytes: z.number().int().nonnegative(), partial: z.boolean() })
+      .nullable(),
+  },
   /** Data folder, map packs and pipeline pack as found now (first-start welcome). */
   'app:setupStatus': { request: Empty, response: SetupStatus },
   'library:add': {
@@ -1670,6 +1677,7 @@ export const ipc = {
       .object({
         projectId: z.string().min(1),
         exclude: z.array(z.string()),
+        readOnly: z.boolean().optional(),
         mapPack: PackageMapPackRequest.optional(),
         rasterPacks: z.array(RasterPackRef).max(32).optional(),
       })

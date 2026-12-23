@@ -15,7 +15,6 @@ import {
   emptyRemovalPlan,
   GPU_PIPELINES,
   ipcEvents,
-  PACKAGE_EXTENSION,
   VLM_SERVER_STATE,
   type AddonKind,
   type IpcChannel,
@@ -72,12 +71,10 @@ import { runInUtility } from './exports/utility';
 import {
   builderAltitudePlan,
   builderInspectorScan,
-  flyabilityPackRefusal,
   FLYABILITY_PACK_FEATURE,
   builderCloudDates,
   builderAddDrawingPage,
   builderCloseDrawing,
-  drawingJobRefusal,
   builderEnsureCapture,
   builderImport,
   builderRenameSpace,
@@ -97,14 +94,9 @@ import {
 import { convertMedia } from './convertMedia';
 import { rotateProjectPhoto } from './rotatePhoto';
 import { builderPipelineJobs } from './builderJobs';
-import { INSPECTOR_QUEUED, inspectorLane } from './inspectorLane';
+import { inspectorLane } from './inspectorLane';
 import { inspectorLaneMemo, videoLaneMemo } from './inspectorLaneMemo';
-import {
-  dropCopiesOfRemovedSpaces,
-  inspectorVideoLane,
-  VIDEOS,
-  videoStartAnswer,
-} from './inspectorVideos';
+import { dropCopiesOfRemovedSpaces, inspectorVideoLane, VIDEOS } from './inspectorVideos';
 import { PICK_TITLE, prepareSource } from './inspectorVideoSource';
 import { jobSpaceFiler, noteJobSpace } from './jobSpaces';
 import {
@@ -114,16 +106,10 @@ import {
   projectWalkProcessing,
   walksListAnswer,
   WALK_PACK_FEATURE,
-  walkPackRefusal,
 } from './walks';
-import {
-  COMPONENT_EVIDENCE_PACK_FEATURE,
-  EVIDENCE_PACK_FEATURE,
-  evidenceJobPackRefusal,
-} from './evidencePack';
+import { COMPONENT_EVIDENCE_PACK_FEATURE, EVIDENCE_PACK_FEATURE } from './evidencePack';
 import {
   PANO_PACK_FEATURE,
-  PANO_QUEUED,
   fileLaneRun,
   panoThumbs,
   relayJobEvent,
@@ -132,7 +118,6 @@ import {
   panoFiler,
   panoImportAnswer,
   panoImports,
-  panoPackRefusal,
   panoScanCache,
   scanPanoPaths,
 } from './panos';
@@ -195,7 +180,6 @@ import {
   nodePhotoSystem,
   odmMemoryEnv,
   PHOTO_PACK,
-  photoBusyRefusal,
   photoJobAtWork,
   photoJobEnv,
   processingVerdict,
@@ -211,32 +195,17 @@ import { geoidJobEnv, packGeoidDirsOf, registerGeoidPacksIpc } from './packs/geo
 import { readMeasurements, registerSurveyIpc } from './survey';
 import { registerTelecomIpc } from './telecom';
 import { telecomLabelHost } from './telecomAi';
-import {
-  ANTENNA_FLAG_PACK_FEATURE,
-  ANTENNA_PACK_FEATURE,
-  antennaPackRefusal,
-  readAntennaDeletions,
-  readAntennaInventory,
-} from './telecomPack';
+import { ANTENNA_FLAG_PACK_FEATURE, ANTENNA_PACK_FEATURE } from './telecomPack';
 import { registerThermalIpc } from './thermal';
 import { registerAgentMemoryIpc } from './agentMemory';
-import {
-  THERMAL_HOTSPOTS_PACK_FEATURE,
-  THERMAL_PACK_FEATURE,
-  thermalPackRefusal,
-} from './thermalPack';
-import { RF_PACK_FEATURE, rfPackRefusal } from './rfPack';
+import { THERMAL_HOTSPOTS_PACK_FEATURE, THERMAL_PACK_FEATURE } from './thermalPack';
+import { RF_PACK_FEATURE } from './rfPack';
 import { registerSurveyAiIpc } from './surveyAi';
 import { createSegmenter } from './inference/segment';
 import { qaJobEvents, registerSurveyQaIpc } from './surveyQa';
 import { registerSurveyOverlaysIpc } from './surveyOverlays';
 import { registerSurveyHydroIpc } from './surveyHydro';
-import {
-  CLEAN_PACK_FEATURE,
-  cleanLayerInSpace,
-  cleanPackRefusal,
-  registerPointcloudCleanupIpc,
-} from './pointcloudCleanup';
+import { CLEAN_PACK_FEATURE, registerPointcloudCleanupIpc } from './pointcloudCleanup';
 import { registerSurveyHaulIpc } from './surveyHaul';
 import { createTestVault, useTestVault } from './testVault';
 import { importLogo, removeLogo } from './branding';
@@ -245,6 +214,7 @@ import { CSP_PROBE, GLOBE_PROBE, RENDERER_PROBE, smokeProbe, writeSmokeReport } 
 import { nativeImageOps } from './images';
 import { validated, type Handler } from './ipc';
 import { findPack, findPdal, JobRunner, JobStore, openTarget, safeJobEvent } from './jobs';
+import { createJobsStart } from './jobsStart';
 import { findFfmpeg } from './jobs/pack';
 import { packArchivePlaces, registerPipelinePackIpc } from './jobs/packInstall';
 import { resolveDetectors } from './analytics/detectors';
@@ -256,22 +226,15 @@ import { detectJobGate, detectLane } from './analytics/gate';
 import { checkHardware, execNvidiaSmi } from './analytics/hardware';
 import { ledgerDir, registerLedgerIpc } from './analytics/ledgerIpc';
 import { examplesForRun } from './analytics/fewShot';
-import {
-  DETECT_FRAMES_PACK_FEATURE,
-  DETECT_PACK_FEATURE,
-  detectPackRefusal,
-} from './analytics/detectPack';
-import { WALK_TRACK_PACK_FEATURE, walkTrackPackRefusal } from './walkTrackPack';
+import { DETECT_FRAMES_PACK_FEATURE, DETECT_PACK_FEATURE } from './analytics/detectPack';
+import { WALK_TRACK_PACK_FEATURE } from './walkTrackPack';
 import { localVlmModel } from './analytics/models';
 import { findAnalyticsPack, unusablePacks } from './analytics/pack';
 import { registerAnalyticsPackIpc } from './analytics/packIpc';
 import {
-  depthBandRefusal,
   GROUND_PACK_FEATURE,
-  groundGate,
   installedAddon,
   LIFT_PACK_FEATURE,
-  liftRefusal,
   listInstalledAddons,
   packProblem,
   readGroundAddon,
@@ -282,7 +245,7 @@ import { registerRequestsIpc } from './analytics/requestsIpc';
 import { nodeVlmServerDeps, VlmServer } from './analytics/server';
 import { createKeyVault } from './keys';
 import { createClassLibraryStore } from './classLibrary';
-import { addToLibrary, createLibraryStore, listLibrary } from './library';
+import { addToLibrary, createLibraryStore, listLibrary, librarySizer } from './library';
 import { registerLayerIpc } from './layers';
 import { registerLibraryActionsIpc, samePath } from './libraryActions';
 import {
@@ -1516,6 +1479,8 @@ function registerIpc(): void {
   });
 
   handle('library:list', async () => listView(await libraryEntries()));
+  const measureLibraryEntry = librarySizer(registry);
+  handle('library:size', async ({ projectId }) => measureLibraryEntry(projectId));
   handle('app:setupStatus', async () => {
     const { dataRoot } = await settings.get();
     const [installed, found] = await Promise.all([
@@ -2065,140 +2030,22 @@ function registerIpc(): void {
   });
 
   handle('jobs:list', () => jobs.list());
-  handle('jobs:start', async (req) => {
-    // A package is read-only: pipelines write into a project folder only.
-    if ('project' in req && req.project.toLowerCase().endsWith(PACKAGE_EXTENSION))
-      return {
-        ok: false,
-        error: 'Pipelines run on a project folder. A .aio package is read-only.',
-      };
-    // a DXF must not be filed over a picture drawing of the same name
-    const refused = await drawingJobRefusal(req);
-    if (refused) return { ok: false, error: refused };
-    // one photo processing job at a time on this computer, and none while ODM is installed
-    const pipeline = 'pipeline' in req ? req.pipeline : jobs.get(req.resume)?.pipeline;
-    if (pipeline) {
-      const others = jobStore.all().filter((j) => !('resume' in req) || j.id !== req.resume);
-      // and none while a detector run holds the graphics card (a waiting one holds nothing)
-      const busy =
-        photoBusyRefusal(pipeline, others) ??
-        detectQueue.gpuBusy(pipeline) ??
-        odmGuard.busy(pipeline);
-      if (busy) return { ok: false, error: busy };
-      // a model kept warm after a local ask never sits beside a GPU photo job
-      detectQueue.photoStarting(pipeline);
-    }
-    // Check feature minimums for new jobs and the resolved pipeline of resumed jobs alike.
-    // An old installed pack gets the update path before the runner can launch it.
-    if (
-      pipeline === 'walk.process' ||
-      pipeline === 'pano.stitch' ||
-      pipeline === 'model.evidence' ||
-      pipeline === 'pointcloud.clean' ||
-      pipeline === 'telecom.antennas' ||
-      pipeline === 'telecom.flag' ||
-      pipeline === 'rf.coverage' ||
-      pipeline === 'thermal.decode' ||
-      pipeline === 'flyability.import' ||
-      pipeline === 'thermal.hotspots' ||
-      pipeline === 'detect.vlm' ||
-      pipeline === 'walk.track'
-    ) {
-      const found = await findPack({
-        dataRoot: settings.current().dataRoot,
-        env: process.env,
-        app: packApp,
-      });
-      const version = found.pack?.version ?? null;
-      const tooOld =
-        walkPackRefusal(pipeline, version) ??
-        panoPackRefusal(pipeline, version) ??
-        (await evidenceJobPackRefusal(
-          pipeline,
-          version,
-          'resume' in req ? jobs.get(req.resume) : undefined,
-        )) ??
-        antennaPackRefusal(
-          pipeline,
-          version,
-          await readAntennaInventory(
-            pipeline,
-            'project' in req ? req.project : jobs.get(req.resume)?.project,
-          ),
-          await readAntennaDeletions(
-            pipeline,
-            'project' in req ? req.project : jobs.get(req.resume)?.project,
-          ),
-        ) ??
-        rfPackRefusal(pipeline, version) ??
-        thermalPackRefusal(pipeline, version) ??
-        cleanPackRefusal(
-          pipeline,
-          version,
-          // a cloud in a space: an older pack would file the cleaned copy outside the spaces
-          await cleanLayerInSpace(
-            pipeline,
-            'project' in req ? req.project : jobs.get(req.resume)?.project,
-            'params' in req ? req.params : jobs.get(req.resume)?.params,
-          ),
-        ) ??
-        flyabilityPackRefusal(pipeline, version) ??
-        walkTrackPackRefusal(pipeline, version) ??
-        detectPackRefusal(
-          pipeline,
-          version,
-          'params' in req ? req.params : jobs.get(req.resume)?.params,
-        );
-      if (tooOld) return { ok: false, error: tooOld };
-    }
-    // Add-on features, only with the add-on installed: a noise run marks ground with the Ground
-    // classifier add-on's settings (any `ground` the window sent is replaced; addons/gates.ts),
-    // and lifting photo masks onto a cloud takes the Segmentation add-on. A recipe with regions
-    // from Classify on point cloud (a depth band) is saved or exported only by a pack that reads it.
-    if (
-      pipeline === 'pointcloud.clean' ||
-      pipeline === 'survey.export' ||
-      pipeline === 'segment.lift'
-    ) {
-      const dataRoot = settings.current().dataRoot;
-      const packVersion =
-        (await findPack({ dataRoot, env: process.env, app: packApp })).pack?.version ?? null;
-      const params = 'pipeline' in req ? req.params : (jobs.get(req.resume)?.params ?? {});
-      const banded = depthBandRefusal(pipeline, params, packVersion);
-      if (banded) return { ok: false, error: banded };
-      if ('pipeline' in req) {
-        const g = await groundGate(req.pipeline, req.params, {
-          packVersion,
-          addon: () => readGroundAddon(dataRoot),
-        });
-        if (!g.ok) return { ok: false, error: g.error };
-        req.params = g.params;
-      }
-      const lift = await liftRefusal(pipeline, {
-        packVersion,
-        segmenter: async () => (await installedAddon(dataRoot, 'segmenter'))?.manifest ?? null,
-      });
-      if (lift) return { ok: false, error: lift };
-    }
-    // a detector run:the Analytics pack, the graphics card and the model server first, and it
-    // waits while the card is taken (detect.preset.queued, as PANO_QUEUED)
-    if (pipeline === 'detect.vlm') return detectQueue.start(req);
-    // an Inspector import (new or resumed) waits for the one running, as the chambers of a drop
-    if (pipeline === 'flyability.import') {
-      const r = await inspectorQueue.start(req);
-      return 'queued' in r ? { ok: false, error: INSPECTOR_QUEUED } : r;
-    }
-    // a copy job of flight videos (new or resumed) goes through its lane: one at a time, and
-    // never a second one on a space whose copies are made or wait (review C1)
-    if (pipeline === VIDEOS) return videoStartAnswer(await videoQueue.start(req));
-    // a drone panorama stitch waits for the one running (one at a time on this computer)
-    const sphere = laneSphere(req, (id) => jobs.get(id));
-    if (sphere) {
-      const r = await panoLane.start(req, sphere);
-      return 'queued' in r ? { ok: false, error: PANO_QUEUED } : r;
-    }
-    return jobs.start(req);
-  });
+  handle(
+    'jobs:start',
+    createJobsStart({
+      jobs,
+      jobStore,
+      odmGuard,
+      detectQueue,
+      inspectorQueue,
+      videoQueue,
+      panoLane,
+      dataRoot: () => settings.current().dataRoot,
+      installedPackVersion,
+      readGroundAddon,
+      installedAddon,
+    }),
+  );
   handle('jobs:cancel', ({ jobId }) => jobs.cancel(jobId));
   handle('jobs:remove', async ({ jobIds }) => {
     const before = jobIds.flatMap((id) => jobs.get(id) ?? []);

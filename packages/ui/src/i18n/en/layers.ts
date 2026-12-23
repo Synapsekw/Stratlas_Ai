@@ -71,6 +71,8 @@ export const enLayers = {
   'tree.dates.collapse': 'Collapse {date}',
   'tree.dates.focus': 'View {date}',
   'tree.dates.empty': 'No data for this date yet',
+  'tree.dates.emptyShared':
+    'No datasets assigned to this date. Layers without a date can appear on all dates.',
   'tree.dates.on_one': '{count} on',
   'tree.dates.on_other': '{count} on',
   'tree.dates.dropNoDate': 'Drop for no date',

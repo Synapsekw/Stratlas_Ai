@@ -97,6 +97,24 @@ describe('the card of a finding in a space', () => {
     );
   });
 
+  it('keeps long photo identifiers in the details and pairs the two short captions', () => {
+    const id = 'abdc9cc7-df83-4fa0-a0c4-d484f5ce5038';
+    const replace = (value: object) => JSON.stringify(value).replaceAll('snap-1', id);
+    show(
+      JSON.parse(replace(spacesManifest())) as object,
+      JSON.parse(replace(spacesIssues())) as { id: string }[],
+      'fly-1',
+    );
+    const photos = [...host.querySelectorAll<HTMLButtonElement>('.ic-ev .ic-photo')];
+    expect(photos.map((p) => p.querySelector('.ic-cap')?.textContent)).toEqual([
+      'Original 1 · 1/3',
+      'Marked 1',
+      'Thermal',
+    ]);
+    expect(photos[1]?.title).toContain(id);
+    expect(photos[1]?.getAttribute('aria-label')).toContain('Marked 1');
+  });
+
   it('captions the thermal picture Thermal, the other pictures by their names', () => {
     show(spacesManifest(), spacesIssues(), 'fly-1');
     const captions = [...host.querySelectorAll('.ic-ev .ic-photo .ic-cap')].map(

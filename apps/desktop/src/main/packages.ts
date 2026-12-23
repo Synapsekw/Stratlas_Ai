@@ -2,8 +2,7 @@ import {
   exportPackage,
   extractProject,
   extractRefusal,
-  planPackage,
-  rfPathLossDirs,
+  planProjectPackage,
   scanProject,
   volumeFreeBytes,
   type PackagePlanResult,
@@ -167,9 +166,10 @@ export function createPlanCache(ttlMs = 60_000) {
       root: string,
       manifest: ProjectManifest,
       exclude: readonly string[],
+      readOnly = true,
     ): Promise<PackagePlanResult> {
       const list = await files(root);
-      return planPackage(manifest, list, exclude, await rfPathLossDirs(root, list));
+      return planProjectPackage(root, manifest, list, exclude, readOnly);
     },
     forget(root: string): void {
       scans.delete(root);
@@ -241,13 +241,14 @@ export function createPackageJobs(deps: PackageJobDeps) {
     async plan({
       projectId,
       exclude,
+      readOnly,
       mapPack,
       rasterPacks,
     }: IpcRequest<'package:plan'>): Promise<IpcResponse<'package:plan'>> {
       const m = await manifestOf(projectId);
       if (!m.ok) return m;
       try {
-        const p = await deps.cache.plan(m.root, m.manifest, exclude);
+        const p = await deps.cache.plan(m.root, m.manifest, exclude, readOnly);
         const free = await volumeFreeBytes(m.root);
         const region = mapPack ? embedSummary(await embedPlan(m.manifest, mapPack)) : undefined;
         const rasters = await rasterPlan(m.manifest, mapPack?.marginKm ?? 1);

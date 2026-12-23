@@ -4,11 +4,12 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+const startJob = vi.fn<() => Promise<string | null>>();
 const where = { root: 'D:\\Sites\\A' as string | null, pkg: false };
 const logs: Record<string, { time: string; level: string; message: string }[]> = {};
 
 vi.mock('../shell', () => ({
-  jobs: { getState: () => ({ cancel: vi.fn(), start: vi.fn(), open: vi.fn() }) },
+  jobs: { getState: () => ({ cancel: vi.fn(), start: startJob, open: vi.fn() }) },
   useJobs: (selector: (s: { logs: typeof logs }) => unknown) => selector({ logs }),
   useShell: (selector: (s: { pkg: object | null }) => unknown) =>
     selector({ pkg: where.pkg ? {} : null }),
@@ -71,6 +72,34 @@ describe('a resumable detector job', () => {
     expect(buttons()).toContain('Run the remaining');
     expect(buttons()).not.toContain('Resume');
     expect(host.querySelector('h2')?.textContent).toBe('Finding rust in 2 photos');
+  });
+
+  it('disables Resume while awaiting the runner and allows a retry after refusal', async () => {
+    let finish: (message: string) => void = vi.fn();
+    startJob.mockReturnValueOnce(
+      new Promise<string>((resolve) => {
+        finish = resolve;
+      }),
+    );
+    show({ ...photoJob('project'), status: 'failed' });
+    const btn = [...host.querySelectorAll<HTMLButtonElement>('.jd-acts button')].find(
+      (b) => b.textContent === 'Resume',
+    );
+    if (!btn) throw new Error('missing resume');
+    act(() => {
+      btn.click();
+    });
+    expect(btn.disabled).toBe(true);
+    act(() => {
+      btn.click();
+    });
+    expect(startJob).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      finish('Unavailable');
+      await Promise.resolve();
+    });
+    expect(btn.disabled).toBe(false);
+    expect(host.textContent).toContain('Unavailable');
   });
 
   it('other pipelines still say Resume', () => {

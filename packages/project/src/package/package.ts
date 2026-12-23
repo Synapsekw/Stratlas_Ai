@@ -11,6 +11,8 @@ import {
 } from '@aio/schema';
 import { readFile, readdir, stat, statfs } from 'node:fs/promises';
 import { basename, dirname, join, relative } from 'node:path';
+import { assetPath } from './customer';
+import { readCustomerAssets } from './dependencies';
 import { planPackage, type SourceFile } from './plan';
 import { openZip, ZipError, type ZipArchive } from './reader';
 import { writeZip, type ZipMember, type ZipProgress } from './writer';
@@ -98,6 +100,21 @@ export async function volumeFreeBytes(dir: string): Promise<number | undefined> 
   }
 }
 
+/** One membership decision for both the desktop estimate and the actual archive. */
+export async function planProjectPackage(
+  root: string,
+  manifest: ProjectManifest,
+  files: readonly SourceFile[],
+  exclude: readonly string[],
+  readOnly = true,
+) {
+  const skip = await rfPathLossDirs(root, files);
+  return planPackage(manifest, files, exclude, skip, {
+    readOnly,
+    ...(readOnly ? { assets: await readCustomerAssets(root, manifest, files) } : {}),
+  });
+}
+
 const FIRST = ['manifest.json', 'issues.json', 'thumbnail.jpg'];
 
 /**
@@ -106,7 +123,7 @@ const FIRST = ['manifest.json', 'issues.json', 'thumbnail.jpg'];
  */
 export async function exportPackage(o: ExportPackageOptions): Promise<{ bytes: number }> {
   const files = o.files ?? (await scanProject(o.root));
-  const plan = planPackage(o.manifest, files, o.exclude, await rfPathLossDirs(o.root, files));
+  const plan = await planProjectPackage(o.root, o.manifest, files, o.exclude, o.header.readOnly);
   const header = PackageHeader.parse({
     ...o.header,
     schema: PACKAGE_SCHEMA,
@@ -137,6 +154,17 @@ export async function exportPackage(o: ExportPackageOptions): Promise<{ bytes: n
     ...extra,
   ];
 
+  if (header.readOnly) {
+    const names = new Set(members.map((m) => m.name));
+    for (const layer of plan.manifest.layers) {
+      const missing = requiredFiles(layer).find((path) => !names.has(path));
+      if (missing)
+        throw new Error(
+          `Layer ${layer.name} needs ${missing}, which is missing or private. Restore its source or leave out that layer.`,
+        );
+    }
+  }
+
   const bytes = members.reduce((n, m) => n + ('data' in m ? m.data.length : m.size), 0);
   const need = bytes + 64 * 1024 + members.length * 256;
   const free = await (o.freeBytes ?? volumeFreeBytes)(dirname(o.out));
@@ -163,8 +191,6 @@ export interface OpenedPackage {
 export type OpenPackageResult =
   { ok: true; value: OpenedPackage } | { ok: false; error: string; needsPassphrase?: boolean };
 
-const refPath = (ref: AssetRef | undefined) => (ref && 'path' in ref ? ref.path : null);
-
 /** Files a layer cannot open without. */
 function requiredFiles(layer: Layer): string[] {
   const refs: (AssetRef | undefined)[] = [];
@@ -172,6 +198,7 @@ function requiredFiles(layer: Layer): string[] {
     case 'mesh':
     case 'pointcloud':
     case 'raster':
+    case 'vector':
     case 'flightline':
       refs.push(layer.src);
       break;
@@ -191,7 +218,7 @@ function requiredFiles(layer: Layer): string[] {
     case 'basemap':
       break;
   }
-  return refs.map(refPath).filter((p): p is string => p !== null);
+  return refs.map(assetPath).filter((p): p is string => p !== null);
 }
 
 async function readJsonMember(archive: ZipArchive, name: string): Promise<unknown> {

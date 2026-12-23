@@ -1,11 +1,12 @@
 import { exportPackage, openZip } from '@aio/project/package';
-import { PackageHeader, ProjectManifest } from '@aio/schema';
+import { Conversation, PackageHeader, ProjectManifest } from '@aio/schema';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile as writeFileFs } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { imageryPack } from '../../e2e/m10Fixtures';
+import { saveConversation } from './conversations';
 import { listLibrary } from './library';
 import {
   checkExport,
@@ -310,6 +311,138 @@ describe('package export jobs', () => {
     });
     return { jobs, id: opened.id };
   }
+
+  it.each([true, false])(
+    'keeps private files out of a reopened customer package (cloud selected: %s)',
+    async (selected) => {
+      const privateFiles = [
+        'team.json',
+        'journal/ops/device/000001.jsonl',
+        'journal/devices/person.json',
+        'imports/flyability/room/videos.json',
+        'jobs/id/job.json',
+        'notes-to-self.txt',
+        'ai/memory.json',
+        '.trash/test.txt',
+        'engineering/run/photo.jpg',
+        'manifest.json.bak',
+        'package-origin.json',
+        'clouds/spare.bin',
+        'report/private.txt',
+        'models/unused.glb',
+        'other/a.pdf',
+        'extra.json',
+        'change/private.json',
+        'detections/private.json',
+        'survey/designs/extra/private.glb',
+        'packs/private.pmtiles',
+      ];
+      await writeProject(
+        root,
+        sampleManifest({
+          layers: [
+            {
+              kind: 'pointcloud',
+              id: 'cloud',
+              name: 'Cloud',
+              format: 'kit-packed',
+              src: { path: 'clouds/tiny.bin' },
+            },
+          ],
+        }),
+        {
+          ...Object.fromEntries(privateFiles.map((file) => [file, `PRIVATE-${file}`])),
+          'clouds/tiny.bin': 'cloud',
+          'report/report.pdf': 'report',
+        },
+      );
+      const at = '2026-12-01T00:00:00.000Z';
+      const saved = await saveConversation(
+        root,
+        Conversation.parse({
+          schema: 'aio.conversation/1',
+          id: 'sample',
+          title: 'Chat',
+          window: 'scene3d',
+          createdAt: at,
+          updatedAt: at,
+          steps: {},
+          turns: [{ kind: 'user', id: 'u1', text: 'PRIVATE-chat', chips: [], frame: false }],
+          usage: { inputTokens: 0, outputTokens: 0, costUsd: 0, costKnown: true },
+        }),
+      );
+      expect(saved.ok).toBe(true);
+      const out = join(base, 'customer.aio');
+      const { jobs, id } = await setup(out);
+      const exclude = selected ? [] : ['cloud'];
+      const estimate = await jobs.plan({ projectId: id, exclude });
+      if (!estimate.ok) throw new Error(estimate.error);
+      const result = await jobs.export({
+        jobId: 'customer',
+        options: { ...options(id), exclude, editPolicy: 'allow' },
+      });
+      if (!result.ok) throw new Error(result.error);
+      const reader = new ProjectRegistry();
+      const reopened = await openProject(out, reader);
+      if (!reopened.ok) throw new Error(reopened.error);
+      const pkg = reader.package(reopened.id);
+      if (!pkg) throw new Error('expected an open package');
+      expect(pkg.header).toMatchObject({ readOnly: true, excludedLayers: exclude });
+      expect(reopened.manifest.layers.map((l) => l.id)).toEqual(selected ? ['cloud'] : []);
+      const expected = [
+        'aio-package.json',
+        'manifest.json',
+        'issues.json',
+        'thumbnail.jpg',
+        'report/report.pdf',
+        ...(selected ? ['clouds/tiny.bin'] : []),
+      ];
+      expect([...pkg.archive.entries.keys()].sort()).toEqual(expected.sort());
+      for (const path of expected)
+        expect((await pkg.archive.read(path)).toString()).not.toContain('PRIVATE-');
+      expect(estimate.plan.totalFiles).toBe(expected.length);
+    },
+  );
+
+  it('replans when switching modes and keeps the working archive without local locks', async () => {
+    const locks = [
+      '.manifest.lock',
+      '.manifest.sqlite',
+      '.manifest.sqlite-wal',
+      '.manifest.sqlite-shm',
+      '.manifest.sqlite-journal',
+    ];
+    await writeProject(root, sampleManifest(), {
+      'journal/ops/device/000001.jsonl': 'history',
+      'extra/notes.txt': 'private notes',
+      ...Object.fromEntries(locks.map((name) => [`jobs/${name}`, 'local'])),
+    });
+    const out = join(base, 'working.aio');
+    const { jobs, id } = await setup(out);
+    const calculate = async (readOnly: boolean) => {
+      const result = await jobs.plan({ projectId: id, exclude: [], readOnly });
+      if (!result.ok) throw new Error(result.error);
+      return result.plan;
+    };
+    const customer = await calculate(true);
+    const working = await calculate(false);
+    expect(working.totalFiles - customer.totalFiles).toBe(2);
+    expect(working.totalBytes - customer.totalBytes).toBe('historyprivate notes'.length);
+    expect((await calculate(true)).totalBytes).toBe(customer.totalBytes);
+    const result = await jobs.export({
+      jobId: 'working',
+      options: { ...options(id), readOnly: false },
+    });
+    if (!result.ok) throw new Error(result.error);
+    const registry = new ProjectRegistry();
+    const opened = await openProject(out, registry);
+    if (!opened.ok) throw new Error(opened.error);
+    const archive = registry.package(opened.id)?.archive;
+    expect(archive?.entries.size).toBe(working.totalFiles);
+    expect((await archive?.read('journal/ops/device/000001.jsonl'))?.toString()).toBe('history');
+    expect((await archive?.read('extra/notes.txt'))?.toString()).toBe('private notes');
+    for (const name of locks) expect(archive?.entries.has(`jobs/${name}`)).toBe(false);
+  });
 
   it('writes the package where the person chose, adding the .aio extension', async () => {
     const { jobs, id } = await setup(join(base, 'out', 'delivery'));

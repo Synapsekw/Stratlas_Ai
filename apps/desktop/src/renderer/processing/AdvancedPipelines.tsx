@@ -67,7 +67,7 @@ export function AdvancedPipelines() {
               ))}
             </div>
           )}
-          {job && <JobDetail job={job} now={now} />}
+          {job && <JobDetail key={job.id} job={job} now={now} />}
         </>
       )}
     </details>

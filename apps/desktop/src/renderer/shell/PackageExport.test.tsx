@@ -98,6 +98,19 @@ async function open() {
 }
 const planCalls = () => app.sent.filter((s) => s.channel === 'package:plan');
 
+it('updates the size report for working and customer packages', async () => {
+  app.rasterPacks = [];
+  await open();
+  const toggle = document.querySelector<HTMLButtonElement>('[aria-label="Read-only player"]');
+  expect(planCalls().at(-1)?.payload).toMatchObject({ readOnly: true });
+  act(() => toggle?.click());
+  await flush();
+  expect(planCalls().at(-1)?.payload).toMatchObject({ readOnly: false });
+  act(() => toggle?.click());
+  await flush();
+  expect(planCalls().at(-1)?.payload).toMatchObject({ readOnly: true });
+});
+
 describe('PackageExport imagery and terrain', () => {
   it('lists a customer pack unticked with the licence reminder, and a refused pack without a checkbox', async () => {
     app.rasterPacks = [IMAGERY, TERRAIN];

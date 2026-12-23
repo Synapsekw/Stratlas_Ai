@@ -1853,6 +1853,24 @@ button.chip-status:hover {
   flex: 1;
   min-height: 0;
 }
+/* The floating player and the timeline share a player. Use the actual tile width. */
+[data-video-window] {
+  container-type: inline-size;
+  container-name: footage;
+}
+@container footage (max-width: 440px) {
+  [data-hud='telemetry'] {
+    display: none !important;
+  }
+  [data-hud='utc'] {
+    display: none;
+  }
+}
+@container footage (max-width: 260px) {
+  [data-hud='clip'] {
+    display: none;
+  }
+}
 .pane-x [data-video-window] {
   height: 100%;
 }

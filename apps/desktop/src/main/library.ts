@@ -10,7 +10,7 @@ import {
   type ProjectManifest,
 } from '@aio/schema';
 import { createHash } from 'node:crypto';
-import { readdir, realpath, rm, stat } from 'node:fs/promises';
+import { opendir, readdir, realpath, rm, stat } from 'node:fs/promises';
 import { basename, join, relative, resolve } from 'node:path';
 import { z } from 'zod';
 import { FLYABILITY_MIN_PACK, flyabilityPackRefusal } from './builder';
@@ -121,39 +121,76 @@ async function exists(p: string): Promise<boolean> {
 
 const SIZE_FILE_LIMIT = 20_000;
 
-/** Total size of a folder, stopping after a fixed number of files (a fast estimate). */
-async function folderSize(root: string): Promise<number> {
-  let total = 0;
+/** Stream large directories and keep at most one small batch of stat requests in flight. */
+export async function measureFolder(
+  root: string,
+  limit = SIZE_FILE_LIMIT,
+): Promise<{ sizeBytes: number; partial: boolean }> {
+  let sizeBytes = 0;
+  let partial = false;
   let files = 0;
   const queue = [root];
-  while (queue.length > 0 && files < SIZE_FILE_LIMIT) {
-    const dir = queue.shift();
-    if (dir === undefined) break;
-    let entries;
+  const batch: Promise<void>[] = [];
+  scan: for (const dir of queue) {
     try {
-      entries = await readdir(dir, { withFileTypes: true });
-    } catch {
-      continue;
-    }
-    const sizes = await Promise.all(
-      entries.map(async (e) => {
-        const p = join(dir, e.name);
-        if (e.isDirectory()) {
-          queue.push(p);
-          return 0;
+      const entries = await opendir(dir);
+      for await (const entry of entries) {
+        const path = join(dir, entry.name);
+        if (entry.isDirectory()) {
+          // A sparse project may contain more directories than files.
+          if (queue.length > limit) {
+            partial = true;
+            break scan;
+          }
+          queue.push(path);
         }
-        if (!e.isFile()) return 0;
+        if (!entry.isFile()) continue;
+        if (files >= limit) {
+          partial = true;
+          break scan;
+        }
         files++;
-        try {
-          return (await stat(p)).size;
-        } catch {
-          return 0;
-        }
-      }),
-    );
-    for (const s of sizes) total += s;
+        batch.push(
+          stat(path).then(
+            (s) => {
+              sizeBytes += s.size;
+            },
+            () => {
+              partial = true;
+            },
+          ),
+        );
+        if (batch.length === 16) await Promise.all(batch.splice(0));
+      }
+    } catch {
+      partial = true;
+    }
   }
-  return total;
+  await Promise.all(batch);
+  return { sizeBytes, partial };
+}
+
+/** Share requests from overlapping refreshes and serialize scans across windows. */
+export function librarySizer(registry: ProjectRegistry) {
+  const inflight = new Map<string, ReturnType<typeof measureFolder>>();
+  let tail = Promise.resolve();
+  return (projectId: string) => {
+    const root = registry.root(projectId);
+    if (!root) return null;
+    const current = inflight.get(root);
+    if (current) return current;
+    const result = tail
+      .then(() => measureFolder(root))
+      .finally(() => {
+        inflight.delete(root);
+      });
+    inflight.set(root, result);
+    tail = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
+  };
 }
 
 /** Relative file paths up to a small depth, enough for detectPackageKind. */
@@ -295,7 +332,7 @@ async function buildEntry(dir: string, registry: ProjectRegistry): Promise<Built
     const id = registry.register(dir);
     return {
       ok: true,
-      entry: { id, name: basename(dir), path: dir, kind, sizeBytes: await folderSize(dir) },
+      entry: { id, name: basename(dir), path: dir, kind, sizeState: 'pending' },
     };
   }
   const manifest = await readManifest(dir);
@@ -306,7 +343,7 @@ async function buildEntry(dir: string, registry: ProjectRegistry): Promise<Built
     name: manifest.value.name,
     path: dir,
     kind: 'native',
-    sizeBytes: await folderSize(dir),
+    sizeState: 'pending',
   });
   const thumbTime = await mtimeOf(join(dir, 'thumbnail.jpg'));
   if (thumbTime !== null) entry.thumbnail = `aio://project/${id}/thumbnail.jpg${stamp(thumbTime)}`;

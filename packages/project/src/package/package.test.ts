@@ -1,5 +1,11 @@
 import { georefToLayerTransform, worldOfModelPoint, type ProjectGeo } from '@aio/geo';
-import { ProjectManifest, type Georef, type ProjectManifestInput, type Vec3 } from '@aio/schema';
+import {
+  emptyCleanup,
+  ProjectManifest,
+  type Georef,
+  type ProjectManifestInput,
+  type Vec3,
+} from '@aio/schema';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -74,6 +80,342 @@ describe('scanProject', () => {
 });
 
 describe('exportPackage and openPackage', () => {
+  it('delivers only selected drawing pages and their sidecars while a working copy retains originals', async () => {
+    const pages = ['site-p1', 'site-p2', 'detail', 'plot'];
+    const project = ProjectManifest.parse({
+      ...manifest(),
+      layers: [...pages, 'direct'].map((id) => ({
+        kind: 'raster',
+        id,
+        name: id,
+        role: 'plan',
+        format: 'image',
+        src: { path: id === 'direct' ? 'drawings/direct.png' : `drawings/${id}/plan.png` },
+        corners: { tl: [0, 0, 0], tr: [1, 0, 0], bl: [0, 0, 1] },
+      })),
+    });
+    const originals = ['drawings/site.pdf', 'drawings/detail.png', 'drawings/plot.dxf'];
+    const page = (id: string) =>
+      ['plan.png', 'placement.json', 'parts.procmodel.json'].map(
+        (name) => `drawings/${id}/${name}`,
+      );
+    const all = [...originals, ...pages.flatMap(page), 'drawings/direct.png'];
+    for (const path of all) {
+      await mkdir(dirname(join(root, path)), { recursive: true });
+      await writeFile(join(root, path), path);
+    }
+    const deliver = async (name: string, exclude: string[], readOnly = true) => {
+      const out = join(dir, `${name}.aio`);
+      await exportPackage({ root, out, manifest: project, exclude, header: { readOnly } });
+      const opened = await openPackage(out);
+      if (!opened.ok) throw new Error(opened.error);
+      return [...opened.value.archive.entries.keys()]
+        .filter((path) => path.startsWith('drawings/'))
+        .sort();
+    };
+    expect(await deliver('some', ['site-p2', 'detail'])).toEqual(
+      [...page('site-p1'), ...page('plot'), 'drawings/direct.png'].sort(),
+    );
+    expect(await deliver('none', [...pages, 'direct'])).toEqual([]);
+    expect(await deliver('working', [], false)).toEqual(all.sort());
+  });
+
+  it('keeps only the report pictures in the current frame and the clips, posters and shared poses selected for delivery', async () => {
+    const src = { path: 'imports/flyability/room/poses/flight.json' };
+    const project = ProjectManifest.parse({
+      ...manifest(),
+      layers: [
+        { kind: 'flightline', id: 'line', name: 'Flight', flight: 'f', src, bootStartS: 0 },
+        ...['main', 'thermal'].map((id) => ({
+          kind: 'video',
+          id,
+          name: id,
+          src: { path: `video/flyability/room/${id}.mp4` },
+          poster: { path: `posters/${id}.jpg` },
+          flight: { src, startUtcMs: 0 },
+          lens: { model: 'pinhole', hfovDeg: 80, aspect: 1.5 },
+        })),
+      ],
+    });
+    const frame = {
+      schema: 'aio.report-views/1',
+      extent: [0, 0, 1, 1],
+      widthPx: 64,
+      heightPx: 64,
+      mPerPx: 1 / 64,
+      markers3d: {},
+      fingerprint: 'example',
+      views: [{ name: 'Overview', kind: 'photo', capture: 'c', file: 'new.jpg' }],
+    };
+    const wanted = [
+      src.path,
+      'video/flyability/room/main.mp4',
+      'posters/main.jpg',
+      'report/views/volumetric/new.jpg',
+      'report/issued.pdf',
+    ];
+    for (const path of [
+      ...wanted,
+      'imports/flyability/room/videos.json',
+      'video/flyability/room/thermal.mp4',
+      'posters/thermal.jpg',
+      'report/views/volumetric/old.jpg',
+    ]) {
+      await mkdir(dirname(join(root, path)), { recursive: true });
+      await writeFile(join(root, path), path);
+    }
+    await writeFile(join(root, 'report/views/volumetric/frame.json'), JSON.stringify(frame));
+    const out = join(dir, 'report.aio');
+    await exportPackage({ root, out, manifest: project, exclude: ['line', 'thermal'], header: {} });
+    const opened = await openPackage(out);
+    if (!opened.ok) throw new Error(opened.error);
+    expect([...opened.value.archive.entries.keys()].sort()).toEqual(
+      [
+        'aio-package.json',
+        'manifest.json',
+        'issues.json',
+        'thumbnail.jpg',
+        'report/views/volumetric/frame.json',
+        ...wanted,
+      ].sort(),
+    );
+  });
+
+  it('carries only the grid files named by volume pile ids and capture epochs', async () => {
+    const totals = { fill: 0, cut: 0, net: 0 };
+    const volumes = {
+      schema: 'aio.volumes/1',
+      densityTPerM3: 1,
+      deadbandM: 0,
+      defaultBase: 'tin',
+      bases: [{ id: 'tin', label: 'Tin' }],
+      captures: ['e1', 'e2'].map((epoch) => ({
+        epoch,
+        captureId: epoch,
+        date: '2026-01-01',
+        label: epoch,
+      })),
+      piles: [{ id: 'P01', name: 'Pile', zoneRing: [], change: totals, epochs: {} }],
+      totals: {},
+      pileChange: totals,
+      siteChange: totals,
+      grids: {
+        format: 'vs-kit-js',
+        piles: 'volumetric/data/piles/{id}.js',
+        dsm: 'volumetric/data/dsm_{epoch}.js',
+        coarse: 'volumetric/data/vol.js',
+      },
+    };
+    const names = ['data/piles/P01.js', 'data/dsm_e1.js', 'data/dsm_e2.js', 'data/vol.js'];
+    await writeFile(join(root, 'volumes.json'), JSON.stringify(volumes));
+    await mkdir(join(root, 'legacy/data/piles'), { recursive: true });
+    for (const file of ['piles/old.js', 'private.js', 'vol.js'])
+      await writeFile(join(root, 'legacy/data', file), file);
+    await mkdir(join(root, 'volumetric/data/piles'), { recursive: true });
+    for (const file of [
+      ...names,
+      'data/piles/old.js',
+      'data/dsm_old.js',
+      'data/site.js',
+      'job.json',
+    ])
+      await writeFile(join(root, 'volumetric', file), file);
+    const out = join(dir, 'grids.aio');
+    await exportPackage({ root, out, manifest: manifest(), exclude: [], header: {} });
+    const opened = await openPackage(out);
+    if (!opened.ok) throw new Error(opened.error);
+    const found = [...opened.value.archive.entries.keys()].filter(
+      (p) => p.startsWith('volumetric/') || p.startsWith('legacy/'),
+    );
+    expect(found.sort()).toEqual(names.map((n) => `volumetric/${n}`).sort());
+  });
+
+  it('refuses a selected layer pointing at a private record before creating an unusable archive', async () => {
+    const out = join(dir, 'private.aio');
+    const project = ProjectManifest.parse({
+      ...manifest(),
+      layers: [
+        {
+          kind: 'vector',
+          id: 'line',
+          name: 'Flight',
+          format: 'geojson',
+          src: { path: 'ai/conversations/private.json' },
+        },
+      ],
+    });
+    await mkdir(join(root, 'ai', 'conversations'), { recursive: true });
+    await writeFile(join(root, 'ai', 'conversations', 'private.json'), 'private');
+    await expect(
+      exportPackage({ root, out, manifest: project, exclude: [], header: {} }),
+    ).rejects.toThrow(/Flight/);
+    expect(existsSync(out)).toBe(false);
+    await exportPackage({ root, out, manifest: project, exclude: ['line'], header: {} });
+    const opened = await openPackage(out);
+    if (!opened.ok) throw new Error(opened.error);
+    expect(opened.value.archive.entries.has('ai/conversations/private.json')).toBe(false);
+  });
+
+  it('keeps the current point cloud noise copy and omits old copies', async () => {
+    const path = 'edits/pointcloud/cloud.noise-j1.copc.laz';
+    const recipe = {
+      ...emptyCleanup('cloud'),
+      noise: {
+        path,
+        params: { outlier: { meanK: 8, multiplier: 2 } },
+        marked: 1,
+        total: 10,
+        runId: 'j1',
+      },
+    };
+    await mkdir(join(root, 'edits', 'pointcloud'), { recursive: true });
+    await writeFile(join(root, 'edits', 'pointcloud', 'cloud.json'), JSON.stringify(recipe));
+    await writeFile(join(root, path), 'current');
+    await writeFile(join(root, 'edits', 'pointcloud', 'cloud.noise-old.copc.laz'), 'old');
+    const out = join(dir, 'cleanup.aio');
+    await exportPackage({ root, out, manifest: manifest(), exclude: [], header: {} });
+    const opened = await openPackage(out);
+    if (!opened.ok) throw new Error(opened.error);
+    expect(
+      [...opened.value.archive.entries.keys()].filter((p) => p.startsWith('edits/')).sort(),
+    ).toEqual(['edits/pointcloud/cloud.json', path]);
+  });
+
+  it('follows an active 3D tileset to its nested content without unrelated files beside it', async () => {
+    const files: Record<string, string> = {
+      'tilesets.json': JSON.stringify({
+        schema: 'aio.tilesets/1',
+        entries: [
+          { id: 'site', name: 'Site', kind: 'mesh', src: 'tiles/site/tileset.json', visible: true },
+        ],
+      }),
+      'tiles/site/tileset.json': JSON.stringify({
+        root: {
+          content: { uri: 'child/index.json' },
+          children: [{ content: { uri: 'tiles/{level}/{x}/{y}.glb' } }],
+        },
+      }),
+      'tiles/site/child/index.json': JSON.stringify({
+        root: { contents: [{ uri: '../surface.glb' }, { url: 'points.pnts' }] },
+      }),
+      'tiles/site/child/points.pnts': 'points',
+      'tiles/site/surface.glb': 'surface',
+      'tiles/site/tiles/0/1/1.glb': 'implicit',
+      'tiles/site/unused.glb': 'private',
+      'tiles/site/child/data.json': 'private',
+      'tiles/old/tileset.json': 'private',
+    };
+    for (const [path, body] of Object.entries(files)) {
+      await mkdir(dirname(join(root, path)), { recursive: true });
+      await writeFile(join(root, path), body);
+    }
+    const out = join(dir, 'site.aio');
+    await exportPackage({ root, out, manifest: manifest(), exclude: [], header: {} });
+    const opened = await openPackage(out);
+    if (!opened.ok) throw new Error(opened.error);
+    expect(
+      [...opened.value.archive.entries.keys()].filter((p) => p.startsWith('tiles/')).sort(),
+    ).toEqual([
+      'tiles/site/child/index.json',
+      'tiles/site/child/points.pnts',
+      'tiles/site/surface.glb',
+      'tiles/site/tiles/0/1/1.glb',
+      'tiles/site/tileset.json',
+    ]);
+  });
+
+  it.each([{ exclude: [] }, { exclude: ['a'] }, { exclude: ['a', 'b'] }])(
+    'ships only referenced chunks and tiles when excluding $exclude',
+    async ({ exclude }) => {
+      const project = ProjectManifest.parse({
+        ...manifest(),
+        layers: [
+          ...['a', 'b'].map((id) => ({
+            kind: 'pointcloud',
+            id,
+            name: id,
+            format: 'png-packed',
+            src: { path: `clouds/${id}.json` },
+          })),
+          {
+            kind: 'raster',
+            id: 'ortho',
+            name: 'Map',
+            role: 'ortho',
+            format: 'kit-pyramid',
+            src: { path: 'rasters/tiles.json' },
+          },
+        ],
+      });
+      const files: Record<string, string> = {
+        'clouds/private.txt': 'secret',
+        'clouds/unused.png': 'secret',
+        'rasters/extra.jpg': 'secret',
+        'rasters/tiles.json': JSON.stringify({
+          schema: 'aio.tiles/1',
+          levels: [{ z: 1, cols: 2, rows: 1, pattern: 'imagery/{z}/{x}_{y}.webp' }],
+        }),
+        'imagery/1/0_0.webp': 'tile',
+        'imagery/1/1_0.webp': 'tile',
+        'imagery/1/2_0.webp': 'outside',
+        'shared/overview.png': 'overview',
+        'issues.json': JSON.stringify({
+          schema: 'aio.issues/1',
+          issues: [
+            {
+              sightings: [
+                {
+                  on: 'image',
+                  layer: 'photos',
+                  photo: 'p',
+                  geom: { type: 'mask', src: { path: 'review/custom_mask.png' } },
+                },
+              ],
+            },
+          ],
+        }),
+        'review/custom_mask.png': 'mask',
+        'review/custom_overlay.png': 'overlay',
+        'review/loose.png': 'secret',
+        'photos/masks/unrelated_mask.png': 'secret',
+        'photos/masks/unrelated_overlay.png': 'secret',
+      };
+      for (const id of ['a', 'b']) {
+        files[`clouds/${id}.json`] = JSON.stringify({
+          schema: 'aio.pngcloud/1',
+          chunks: [{ file: 'shared/overview.png' }, { file: `clouds/${id}.png` }],
+        });
+        files[`clouds/${id}.png`] = id;
+      }
+      for (const [path, body] of Object.entries(files)) {
+        await mkdir(dirname(join(root, path)), { recursive: true });
+        await writeFile(join(root, path), body);
+      }
+      const out = join(dir, 'indexed.aio');
+      await exportPackage({ root, out, manifest: project, exclude, header: {} });
+      const opened = await openPackage(out);
+      if (!opened.ok) throw new Error(opened.error);
+      const entries = [...opened.value.archive.entries.keys()];
+      expect(entries.sort()).toEqual(
+        [
+          'manifest.json',
+          'aio-package.json',
+          'issues.json',
+          'thumbnail.jpg',
+          'review/custom_mask.png',
+          'review/custom_overlay.png',
+          'rasters/tiles.json',
+          'imagery/1/0_0.webp',
+          'imagery/1/1_0.webp',
+          ...(exclude.length === 2 ? [] : ['shared/overview.png']),
+          ...['a', 'b']
+            .filter((id) => !exclude.includes(id))
+            .flatMap((id) => [`clouds/${id}.json`, `clouds/${id}.png`]),
+        ].sort(),
+      );
+    },
+  );
+
   it('writes a customer package that opens with its header, manifest and issues', async () => {
     const out = join(dir, 'tiny.aio');
     const r = await exportPackage({
@@ -172,6 +514,7 @@ describe('exportPackage and openPackage', () => {
         ['legacy/Review.html', '<!doctype html>'],
         ['legacy/lib/viewer.js', 'js'],
         ['legacy/data/vol.js', 'grid'],
+        ['legacy/data/private.js', 'private'],
       ] as const) {
         await mkdir(dirname(join(root, rel)), { recursive: true });
         await writeFile(join(root, rel), body);
@@ -187,6 +530,7 @@ describe('exportPackage and openPackage', () => {
       expect(archive.entries.has('legacy/Review.html')).toBe(false);
       expect(archive.entries.has('legacy/lib/viewer.js')).toBe(false);
       expect(archive.entries.has('legacy/data/vol.js')).toBe(true);
+      expect(archive.entries.has('legacy/data/private.js')).toBe(false);
     });
 
     it('does not stop a package made before it was retired from opening', async () => {
@@ -502,6 +846,47 @@ describe('an rf coverage run through a .aio package', () => {
       await writeFile(join(root, rel), body);
     };
     await put('rf/sectors.json', '{}');
+    await put('rf/sectors.origins.json', '{"schema":"aio.rf-origins/1"}');
+    const common = { vendor: 'A', model: 'M', source: 'user', verified: false };
+    const bandRangeMhz = [1700, 1900];
+    const pattern = (file: string) => ({ file, frequencyMhz: 1800, etiltDeg: 2 });
+    const antenna = {
+      ...common,
+      id: 'antenna',
+      kind: 'antenna',
+      ports: [
+        {
+          id: 'one',
+          bandRangeMhz,
+          gainDbi: 10,
+          hBeamwidthDeg: 65,
+          vBeamwidthDeg: 7,
+          frontToBackDb: 28,
+          etilt: { minDeg: 0, maxDeg: 10, stepDeg: 1 },
+          patterns: [pattern('vendor/a/pattern.msi')],
+        },
+      ],
+    };
+    const aau = {
+      ...common,
+      id: 'aau',
+      kind: 'aau',
+      bandRangeMhz,
+      ports: 4,
+      totalPowerDbm: 40,
+      ssbGainDbi: 10,
+      ssbHBeamwidthDeg: 65,
+      ssbVBeamwidthDeg: 7,
+      patterns: [pattern('patterns/b/vertical.txt')],
+    };
+    await put(
+      'rf/catalogue.json',
+      JSON.stringify({ schema: 'aio.rf-catalogue/1', entries: [antenna, aau] }),
+    );
+    await put('rf/vendor/a/pattern.msi', 'pattern');
+    await put('rf/patterns/b/vertical.txt', 'pattern');
+    await put('rf/patterns/unused.msi', 'not referenced');
+    await put('rf/vendor/a/private.txt', 'private');
     await put(`${run}/run.json`, JSON.stringify({ outputs: { pathLossDir: 'tiles' } }));
     await put(`${run}/rsrp.tif`, 'tif');
     await put(`${run}/tiles/sec-a.f32`, 'cache');
@@ -517,6 +902,14 @@ describe('an rf coverage run through a .aio package', () => {
     const opened = await openPackage(out);
     if (!opened.ok) throw new Error(opened.error);
     const names = [...opened.value.archive.entries.keys()].filter((n) => n.startsWith('rf/'));
-    expect(names.sort()).toEqual([`${run}/rsrp.tif`, `${run}/run.json`, 'rf/sectors.json']);
+    expect(names.sort()).toEqual([
+      'rf/catalogue.json',
+      'rf/patterns/b/vertical.txt',
+      `${run}/rsrp.tif`,
+      `${run}/run.json`,
+      'rf/sectors.json',
+      'rf/sectors.origins.json',
+      'rf/vendor/a/pattern.msi',
+    ]);
   });
 });

@@ -9,6 +9,7 @@ import { launchGateMode } from './launchGate';
 const CHANNELS = {
   'app:getInfo': true,
   'library:list': true,
+  'library:size': true,
   'app:setupStatus': true,
   'library:add': true,
   'library:reveal': true,

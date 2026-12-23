@@ -5,7 +5,14 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as builderLib from '@aio/project/builder';
 import { writeInspectorFixture } from '@aio/project/builder/testing';
-import { addToLibrary, createLibraryStore, listLibrary, listPacks, sourceKeyHash } from './library';
+import {
+  addToLibrary,
+  createLibraryStore,
+  listLibrary,
+  listPacks,
+  sourceKeyHash,
+  measureFolder,
+} from './library';
 import { ProjectRegistry } from './project';
 import { sampleManifest, writeProject } from './testing';
 
@@ -77,7 +84,27 @@ describe('listLibrary', () => {
       ) as string,
       layerCounts: { mesh: 1, video: 2 },
     });
-    expect(e?.sizeBytes).toBeGreaterThanOrEqual(13);
+    expect(e?.sizeState).toBe('pending');
+    expect(e?.sizeBytes).toBeUndefined();
+    const size = await measureFolder(join(dataRoot, 'projects', 'alzour'));
+    expect(size.partial).toBe(false);
+    expect(size.sizeBytes).toBeGreaterThanOrEqual(13);
+  });
+
+  it('stops within a flat directory and distinguishes exact totals from partial reads', async () => {
+    const folder = join(base, 'images');
+    await mkdir(folder);
+    for (let i = 0; i < 23; i++) await writeFile(join(folder, String(i)), 'ab');
+    expect(await measureFolder(folder, 20)).toEqual({ sizeBytes: 40, partial: true });
+    expect(await measureFolder(folder, 23)).toEqual({ sizeBytes: 46, partial: false });
+    expect(await measureFolder(join(base, 'unavailable'))).toEqual({ sizeBytes: 0, partial: true });
+  });
+
+  it('also budgets empty subdirectories when sizing a project', async () => {
+    const root = join(base, 'empty');
+    await mkdir(root);
+    for (let i = 0; i < 5; i++) await mkdir(join(root, String(i)));
+    expect(await measureFolder(root, 3)).toEqual({ sizeBytes: 0, partial: true });
   });
 
   it('carries the purpose and a thumbnail URL that changes with the file', async () => {

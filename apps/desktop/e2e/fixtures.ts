@@ -65,7 +65,9 @@ export const ALLOWED_PROTOCOLS = [
   'chrome-extension:',
 ];
 
-export const MAIN_ENTRY = join(import.meta.dirname, '../out/main/index.js');
+// Launch the package so Electron uses the desktop version for processing pack compatibility.
+// Launching out/main/index.js directly gives app.getVersion() the Electron binary's version.
+export const MAIN_ENTRY = join(import.meta.dirname, '..');
 const GUARD = join(import.meta.dirname, 'network-guard.cjs');
 
 /**

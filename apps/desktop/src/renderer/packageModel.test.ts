@@ -8,6 +8,12 @@ const layers = [
 ];
 
 describe('package export model', () => {
+  it.each(['vector', 'flightline'])('offers %s layers for exclusion', (kind) => {
+    const layer = { id: 'a', name: 'Geometry', kind, bytes: 8, files: 1 };
+    const off = toggleGroup(new Set(), [layer], kind);
+    expect(groupLayers([layer], off)).toMatchObject([{ kind, state: 'none' }]);
+  });
+
   it('groups layers by kind in a stable order with their bytes', () => {
     const g = groupLayers(layers, new Set(['c2']));
     expect(g.map((x) => x.kind)).toEqual(['mesh', 'pointcloud']);

@@ -184,7 +184,11 @@ export function VideoWindow({ layerId, className, children }: VideoWindowProps) 
           pointerEvents: 'none',
         }}
       >
-        <span style={chip} data-hud="clip">
+        <span
+          style={{ ...chip, overflow: 'hidden', textOverflow: 'ellipsis' }}
+          data-hud="clip"
+          title={name}
+        >
           <span
             role="img"
             aria-label={playing ? 'Recording time running' : 'Paused'}
@@ -200,12 +204,14 @@ export function VideoWindow({ layerId, className, children }: VideoWindowProps) 
           />
           {name}
         </span>
-        <span style={{ ...chip, marginLeft: 'auto' }} data-hud="timecode">
-          {formatTimecode(Math.max(0, vt), player?.fps ?? 30)} · {clock} UTC
+        <span style={{ ...chip, marginLeft: 'auto', flexShrink: 0 }} data-hud="timecode">
+          {formatTimecode(Math.max(0, vt), player?.fps ?? 30)}
+          <span data-hud="utc"> · {clock} UTC</span>
         </span>
       </div>
       {tele && (
         <div
+          data-hud="telemetry"
           style={{
             ...hudText,
             position: 'absolute',

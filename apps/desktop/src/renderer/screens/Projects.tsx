@@ -198,7 +198,10 @@ function ProjectCard({
           <div className="pc-row">
             <span className="pc-where">{where || entry.path}</span>
             {entry.sizeBytes !== undefined && (
-              <span className="pc-size mono">{formatBytes(entry.sizeBytes)}</span>
+              <span className="pc-size mono">
+                {entry.sizeState === 'partial' ? '≥ ' : ''}
+                {formatBytes(entry.sizeBytes)}
+              </span>
             )}
           </div>
           {folderName !== undefined && (
@@ -470,6 +473,10 @@ export function ProjectsScreen() {
   };
 
   const total = (library ?? []).reduce((n, e) => n + (e.sizeBytes ?? 0), 0);
+  const sizing = library?.some((e) => e.sizeState === 'pending');
+  const incomplete = library?.some(
+    (e) => e.sizeState === 'partial' || e.sizeState === 'unavailable',
+  );
   const empty = library !== null && library.length === 0;
   // only the bundled demo projects so far and nothing open: the first-start welcome; once a
   // project is open or of your own, the welcome folds to one setup line
@@ -498,7 +505,7 @@ export function ProjectsScreen() {
             <p className="muted">
               {library === null
                 ? 'Reading the library'
-                : `${String(library.length)} ${library.length === 1 ? 'project' : 'projects'}${total ? ` · ${formatBytes(total)} on this workstation` : ''}`}
+                : `${String(library.length)} ${library.length === 1 ? 'project' : 'projects'}${total && !sizing ? ` · ${incomplete ? 'at least ' : ''}${formatBytes(total)} on this workstation` : ''}`}
             </p>
           </div>
           <div className="home-acts">

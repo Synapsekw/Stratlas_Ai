@@ -126,7 +126,7 @@ export function ProcessingDrawer() {
       </header>
       <div className="proc-b">
         {job ? (
-          <JobDetail job={job} now={now} folded />
+          <JobDetail key={job.id} job={job} now={now} folded />
         ) : (
           <>
             {/* survey surfaces preparing: each date's progress (the Jobs chip carries its meter) */}

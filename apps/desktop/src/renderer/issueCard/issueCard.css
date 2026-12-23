@@ -169,6 +169,10 @@
 }
 .ic-cap {
   position: absolute;
+  max-width: calc(100% - 12px);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   inset-inline-start: 6px;
   bottom: 6px;
   padding: 2px 6px;
@@ -201,6 +205,8 @@
   gap: 6px;
 }
 .ic-strip .ic-cap {
+  font-family: inherit;
+  max-width: calc(100% - 8px);
   font-size: 10px;
   inset-inline-start: 4px;
   bottom: 4px;

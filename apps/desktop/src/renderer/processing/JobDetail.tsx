@@ -67,6 +67,15 @@ export function JobDetail({
   const project = useWorkspace((s) => s.project?.root ?? null);
   const pkg = useShell((s) => s.pkg !== null);
   const [logOpen, setLogOpen] = useState(false);
+  const [resuming, setResuming] = useState(false);
+  const resume = async () => {
+    setResuming(true);
+    try {
+      await act(jobs.getState().start({ resume: job.id }));
+    } finally {
+      setResuming(false);
+    }
+  };
   const [actionError, setActionError] = useState<string | null>(null);
   const act = async (p: Promise<string | null>) => {
     setActionError(await p);
@@ -169,7 +178,8 @@ export function JobDetail({
             <button
               type="button"
               className="btn sm primary"
-              onClick={() => void act(jobs.getState().start({ resume: job.id }))}
+              disabled={resuming}
+              onClick={() => void resume()}
             >
               <Icon name="refresh" size={14} />
               {job.pipeline === 'detect.vlm' ? t('detect.preset.job.runRemaining') : 'Resume'}

@@ -392,7 +392,15 @@ export function DateTree(props: DateTreeProps) {
                 />
               )}
             </div>
-            {expanded && empty && <p className="dempty">{t('tree.dates.empty')}</p>}
+            {expanded && empty && (
+              <p className="dempty">
+                {t(
+                  folders.some((folder) => folder.id === EVERY_DATE && folder.layerIds.length > 0)
+                    ? 'tree.dates.emptyShared'
+                    : 'tree.dates.empty',
+                )}
+              </p>
+            )}
             {expanded && f.groups.length > 0 && (
               <DatasetTree
                 {...rest}

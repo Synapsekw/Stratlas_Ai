@@ -97,6 +97,7 @@ export function ImportSummary({
   onRetry?: () => void;
 }) {
   const t = useT();
+  const GroupHeading = named ? 'h4' : 'h3';
   const v = summaryView(space, t, { copying, queued, percent, ...(layers ? { layers } : {}) });
   return (
     <section className="fly-arrived" data-testid="import-summary-space" data-space={space.id}>
@@ -151,7 +152,7 @@ export function ImportSummary({
           )}
           {v.flights.length > 0 && (
             <div className="fly-arrived-block" data-testid="import-summary-flights">
-              <h4 className="fly-arrived-head">{t('fly.summary.flights')}</h4>
+              <GroupHeading className="fly-arrived-head">{t('fly.summary.flights')}</GroupHeading>
               <ul className="fly-arrived-lines">
                 {v.flights.map((f, i) => (
                   <li key={`${String(i)}-${f}`}>{f}</li>
@@ -160,7 +161,7 @@ export function ImportSummary({
             </div>
           )}
           <div className="fly-arrived-block" data-testid="import-summary-leftout">
-            <h4 className="fly-arrived-head">{t('fly.summary.leftOut')}</h4>
+            <GroupHeading className="fly-arrived-head">{t('fly.summary.leftOut')}</GroupHeading>
             {v.nothingLeftOut ? (
               <p className="fly-arrived-quiet">{t('fly.summary.leftOut.none')}</p>
             ) : (

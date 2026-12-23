@@ -2,6 +2,7 @@
 export {
   exportPackage,
   openPackage,
+  planProjectPackage,
   rfPathLossDirs,
   scanProject,
   volumeFreeBytes,

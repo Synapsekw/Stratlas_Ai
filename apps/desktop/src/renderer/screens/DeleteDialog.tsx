@@ -83,7 +83,10 @@ export function DeleteDialog({ entry, onClose, returnTo }: EntryDialogProps) {
         {entry.sizeBytes !== undefined && what.path === entry.path && (
           <>
             <dt>{t('library.delete.size')}</dt>
-            <dd className="mono">{formatBytes(entry.sizeBytes)}</dd>
+            <dd className="mono">
+              {entry.sizeState === 'partial' ? '≥ ' : ''}
+              {formatBytes(entry.sizeBytes)}
+            </dd>
           </>
         )}
       </dl>

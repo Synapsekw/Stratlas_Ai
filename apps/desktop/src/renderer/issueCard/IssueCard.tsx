@@ -221,10 +221,22 @@ function Evidence({ issue, color }: { issue: Issue; color: string }) {
   const photos = photoEvidence(evidence);
   const videos = evidence.filter((e): e is VideoEvidence => e.kind === 'video');
   const [first, ...rest] = photos;
-  // a picture is captioned by its name; the thermal picture of an imported finding says what it
-  // is, by the mark on its photo record (its id may be shortened and not say it)
-  const caption = (ev: PhotoEvidence) =>
-    isThermalPhoto(project.manifest, ev.layer, ev.photo) ? t('fly.card.thermal') : ev.photo;
+  // Imported picture pairs share a base ID. Only label an original when the pair exists.
+  // Preserve ordinary short filenames and keep the complete identifier on the button.
+  const ids = new Set(photos.map((ev) => ev.layer + '/' + ev.photo));
+  const pairs = new Map<string, number>();
+  const captions = photos.map((ev, index) => {
+    if (isThermalPhoto(project.manifest, ev.layer, ev.photo)) return t('fly.card.thermal');
+    if (ev.photo.length <= 16) return ev.photo;
+    const base = ev.layer + '/' + ev.photo.replace(/-annotated$/, '');
+    if (!ids.has(base) || !ids.has(base + '-annotated'))
+      return t('fly.card.photo', { number: index + 1 });
+    const number = pairs.get(base) ?? pairs.size + 1;
+    pairs.set(base, number);
+    return t(ev.photo.endsWith('-annotated') ? 'fly.card.marked' : 'fly.card.original', { number });
+  });
+  const openLabel = (ev: PhotoEvidence, index: number) =>
+    t('card.openPhoto', { photo: ev.photo.length > 16 ? (captions[index] ?? ev.photo) : ev.photo });
   if (!first && videos.length === 0) {
     return removedLayersOf(project.manifest, issue).length > 0 ? (
       <p
@@ -245,7 +257,7 @@ function Evidence({ issue, color }: { issue: Issue; color: string }) {
           type="button"
           className="ic-photo lead"
           data-testid="issue-card-photo"
-          aria-label={t('card.openPhoto', { photo: first.photo })}
+          aria-label={openLabel(first, 0)}
           title={t('card.openPhoto', { photo: first.photo })}
           onClick={() => {
             openLightbox(issue.id, 0);
@@ -253,7 +265,7 @@ function Evidence({ issue, color }: { issue: Issue; color: string }) {
         >
           <PhotoPreview projectId={project.id} ev={first} color={color} />
           <span className="ic-cap mono">
-            {caption(first)}
+            {captions[0]}
             {photos.length > 1 ? ` · 1/${String(photos.length)}` : ''}
           </span>
           <span className="ic-zoom" aria-hidden="true">
@@ -268,14 +280,14 @@ function Evidence({ issue, color }: { issue: Issue; color: string }) {
               key={ev.key}
               type="button"
               className="ic-photo"
-              aria-label={t('card.openPhoto', { photo: ev.photo })}
+              aria-label={openLabel(ev, i + 1)}
               title={t('card.openPhoto', { photo: ev.photo })}
               onClick={() => {
                 openLightbox(issue.id, i + 1);
               }}
             >
               <PhotoPreview projectId={project.id} ev={ev} color={color} />
-              <span className="ic-cap mono">{caption(ev)}</span>
+              <span className="ic-cap mono">{captions[i + 1]}</span>
             </button>
           ))}
         </div>
@@ -491,6 +503,7 @@ export function IssueCard({
           </span>
         </div>
 
+        <FindingVideoRow issue={issue} />
         <Evidence issue={issue} color={color} />
         {place === 'scene' && <SplitSwitch />}
 
@@ -557,7 +570,6 @@ export function IssueCard({
             <span>{flight}</span>
           </div>
         )}
-        <FindingVideoRow issue={issue} />
         <LocationCheckRow issue={issue} />
         {facts.action && (
           <div className="ic-block">

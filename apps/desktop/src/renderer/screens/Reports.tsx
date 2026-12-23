@@ -154,11 +154,20 @@ function ProjectReport(props: {
  * force: the choice goes back to all spaces, and the export is greyed with the same reason when
  * there is no issue at all.
  */
-function IssueRegister(props: { allowed: boolean }) {
+function IssueRegister({
+  allowed,
+  scopes,
+  scope,
+  setChosen,
+  selectRef,
+}: {
+  allowed: boolean;
+  scopes: ReturnType<typeof useReportScopes>;
+  scope: ReturnType<typeof scopeChoice>;
+  setChosen: (id: string) => void;
+  selectRef: React.RefObject<HTMLSelectElement | null>;
+}) {
   const issues = useWorkspace((s) => s.issues);
-  const scopes = useReportScopes();
-  const [chosen, setChosen] = useState<string>(ALL_SPACES);
-  const scope = scopeChoice(scopes, chosen);
   const empty = scopeUnavailable({ count: scope?.count ?? issues.length });
   return (
     <section className="sblock" data-testid="register-report">
@@ -168,11 +177,12 @@ function IssueRegister(props: { allowed: boolean }) {
       </h2>
       <p className="muted rep-note">{t('reports.register.text')}</p>
       <p className="faint small rep-note">{t('reports.brandingHint')}</p>
-      {props.allowed && scope && (
+      {allowed && scope && (
         <label className="rep-pages">
           <span className="caps">{t('fly.report.scope')}</span>
           <select
             className="input"
+            ref={selectRef}
             data-testid="register-scope"
             value={scope.id}
             onChange={(e) => {
@@ -187,7 +197,7 @@ function IssueRegister(props: { allowed: boolean }) {
           </select>
         </label>
       )}
-      {props.allowed ? (
+      {allowed ? (
         // nothing to report: greyed, with the reason of the greyed scope
         <Button
           variant="primary"
@@ -308,6 +318,13 @@ export function ReportsScreen() {
   const [picked, setPicked] = useState<Record<string, string>>({});
   const [textOpen, setTextOpen] = useState(false);
   const auditOpen = useAuditOpen();
+  const scopes = useReportScopes();
+  const selectRef = useRef<HTMLSelectElement>(null);
+  const [choice, setChoice] = useState<{ project: string; id: string } | null>(null);
+  const registerScope = scopeChoice(
+    scopes,
+    choice?.project === project?.id ? choice?.id : ALL_SPACES,
+  );
   if (!project)
     return (
       <>
@@ -319,6 +336,9 @@ export function ReportsScreen() {
   const selected = picked[project.id] ?? files?.[0]?.path ?? null;
   const file = files?.find((f) => f.path === selected) ?? null;
   const models = project.manifest.severityModels;
+  const allowRegister = actionAllowed('report-pdf', pkg);
+  const selectedIds = registerScope?.issueIds ? new Set(registerScope.issueIds) : null;
+  const included = selectedIds ? issues.filter((issue) => selectedIds.has(issue.id)) : issues;
   // the volumetric report: offered for stockpile volumes; its editor stays open across screens
   const volumetricOffered = reportPiles(survey.measurements).length > 0;
   const volumetricOpen = volumetricOffered && volumetricFor === project.id;
@@ -388,7 +408,15 @@ export function ReportsScreen() {
             </button>
           </section>
           <SignOff readOnly={Boolean(pkg)} />
-          <IssueRegister allowed={actionAllowed('report-pdf', pkg)} />
+          <IssueRegister
+            allowed={allowRegister}
+            scopes={scopes}
+            scope={registerScope}
+            selectRef={selectRef}
+            setChosen={(id) => {
+              setChoice({ project: project.id, id });
+            }}
+          />
           {!pkg && (
             <section className="sblock">
               <h2>{t('reports.package.title')}</h2>
@@ -489,6 +517,24 @@ export function ReportsScreen() {
           <div className="side-empty">
             <Icon name="report" size={20} />
             <p>{files?.length === 0 ? t('reports.viewer.none') : t('reports.viewer.pick')}</p>
+            {allowRegister && registerScope && files?.length === 0 && (
+              <div className="rep-preview" data-testid="register-preview">
+                <h2>{t('issues.register')}</h2>
+                <p aria-live="polite">{scopeLine(registerScope)}</p>
+                <p className="muted">
+                  {t('fly.report.reviewDrafts', {
+                    count: included.filter((i) => i.status === 'draft').length,
+                  })}
+                  {' · '}
+                  {t('fly.report.reviewUnrated', {
+                    number: included.filter((i) => i.severity === 'uncertain').length,
+                  })}
+                </p>
+                <button type="button" className="btn sm" onClick={() => selectRef.current?.focus()}>
+                  {t('fly.report.chooseScope')}
+                </button>
+              </div>
+            )}
           </div>
         )}
       </section>
