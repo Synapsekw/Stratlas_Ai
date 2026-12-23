@@ -5,7 +5,7 @@
  * every picture of the finding, the thermal one with the others.
  */
 import type * as Annotate from '@aio/annotate';
-import { t } from '@aio/ui';
+import { t, TIP_DELAY_MS } from '@aio/ui';
 import { workspace } from '@aio/workspace';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -130,7 +130,24 @@ describe('the card of a finding in a space', () => {
       'Marked 1',
       'Thermal',
     ]);
-    expect(photos[1]?.title).toContain(id);
+    const marked = photos[1];
+    if (!marked) throw new Error('Missing marked picture');
+    vi.useFakeTimers();
+    try {
+      act(() => {
+        marked.dispatchEvent(
+          new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }),
+        );
+      });
+      act(() => {
+        vi.advanceTimersByTime(TIP_DELAY_MS);
+      });
+      const tip = document.body.querySelector('[role="tooltip"]');
+      expect(tip?.textContent).toContain(id);
+      expect(marked.getAttribute('aria-describedby')).toBe(tip?.id);
+    } finally {
+      vi.useRealTimers();
+    }
     expect(photos[1]?.getAttribute('aria-label')).toContain('Marked 1');
   });
 
