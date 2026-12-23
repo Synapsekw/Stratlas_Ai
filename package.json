@@ -14,6 +14,7 @@
     "typecheck": "tsc -b",
     "test": "vitest run --retry=0",
     "test:watch": "vitest",
+    "check:volume-release": "node tools/check-volume-release.mjs",
     "test:e2e": "pnpm -F @aio/desktop test:e2e",
     "eval:agent": "node tools/agent/agent-eval-run.mjs",
     "eval:agent:compare": "node tools/agent/agent-eval-compare.mjs",

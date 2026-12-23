@@ -277,6 +277,52 @@ describe('compareVolumes', () => {
   });
 });
 
+describe('release coverage', () => {
+  const date = '2026-01-01';
+  const ours = ['A', 'B', 'C'].map((pile, i) => ({
+    pile,
+    date,
+    volume: (i + 1) * 100,
+    status: 'ok',
+    carried: false,
+  }));
+  const ref = parseReference(
+    'pile,date,volume_m3\nA,2026-01-01,100\nB,2026-01-01,200\nC,2026-01-01,300\nTOTAL,2026-01-01,600',
+  );
+  it('lets a partial investigation pass without approving the release', () => {
+    expect(compareVolumes(ours, ref.slice(0, 1))).toMatchObject({ ok: true, releaseReady: false });
+    expect(compareVolumes(ours, ref.slice(0, 3)).releaseReady).toBe(false);
+    expect(compareVolumes(ours, ref).releaseReady).toBe(true);
+  });
+  it('requires fresh, unique and accurate figures on every date', () => {
+    expect(compareVolumes([], []).releaseReady).toBe(false);
+    expect(
+      compareVolumes(
+        ours.map((r) => ({ ...r, carried: r.pile === 'B' })),
+        ref,
+      ).releaseReady,
+    ).toBe(false);
+    expect(compareVolumes([...ours, ...ours], ref).releaseReady).toBe(false);
+    expect(compareVolumes(ours, [...ref, ...ref]).releaseReady).toBe(false);
+    expect(
+      compareVolumes(
+        ours,
+        ref.map((r) => (r.total ? { ...r, volume: 610 } : r)),
+      ).releaseReady,
+    ).toBe(false);
+    expect(
+      compareVolumes(
+        ours.map((r) => ({ ...r, volume: r.pile === 'A' ? 106 : r.volume })),
+        ref,
+      ).releaseReady,
+    ).toBe(false);
+    const later = '2026-02-01';
+    const one = ours.slice(0, 1).map((r) => ({ ...r, date: later }));
+    const partial = parseReference('pile,date,volume_m3\nA,2026-02-01,100\nTOTAL,2026-02-01,100');
+    expect(compareVolumes([...ours, ...one], [...ref, ...partial]).releaseReady).toBe(false);
+  });
+});
+
 describe('formatComparison', () => {
   it('writes a table of pile, date, ours, reference and the difference in %, then what is missing', () => {
     const c = compareVolumes(

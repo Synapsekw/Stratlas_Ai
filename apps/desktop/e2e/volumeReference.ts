@@ -198,6 +198,8 @@ export interface Comparison {
   duplicates: string[];
   /** Every compared figure is within its limit and the app lacks nothing the reference names. */
   ok: boolean;
+  /** Strict release check. A partial investigation may pass without complete coverage. */
+  releaseReady: boolean;
 }
 
 /**
@@ -281,13 +283,28 @@ export function compareVolumes(
       .filter((t) => !named.has(`${norm(TOTAL)}|${t.date}`))
       .map((t) => ({ pile: TOTAL, date: t.date })),
   ];
+  const ok = rows.every((r) => r.ok) && missingInOurs.length === 0;
+  // Both sides could omit the same pile on the same date. Require the full grid and
+  // one independently supplied site total per date, with no repeated or carried rows.
+  const releaseReady =
+    ok &&
+    names.size > 0 &&
+    !names.has(norm(TOTAL)) &&
+    !names.has('') &&
+    shared.size === 0 &&
+    carried.length === 0 &&
+    missingInReference.length === 0 &&
+    named.size === reference.length &&
+    byKey.size === names.size * dates.size &&
+    rows.length === (names.size + 1) * dates.size;
   return {
     rows,
     missingInOurs,
     carried,
     missingInReference,
     duplicates: [...shared].map((n) => names.get(n) ?? n),
-    ok: rows.every((r) => r.ok) && missingInOurs.length === 0,
+    ok,
+    releaseReady,
   };
 }
 
