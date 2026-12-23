@@ -117,7 +117,7 @@ export function SyncStatus() {
   const synced = mode === 'hub' || mode === 'server';
   const offline = synced && (status?.reachable === false || syncError !== null);
   const ago = agoMinutes(status?.lastSync, now);
-  const label =
+  const normalLabel =
     mode === 'off'
       ? t('team.chip.share')
       : mode === 'exchange'
@@ -131,6 +131,15 @@ export function SyncStatus() {
               : ago === 0
                 ? t('team.chip.justNow')
                 : t('team.chip.syncedAgo', { count: ago });
+  const problems = !!status?.mergeProblems?.length;
+  const history = status?.historyOnly?.length ?? 0;
+  const showResult = mode !== 'off' && !syncing && !offline;
+  const label =
+    showResult && problems
+      ? t('team.chip.notApplied')
+      : showResult && history
+        ? t('team.chip.historyOnly', { count: history })
+        : normalLabel;
   const tip =
     mode === 'off'
       ? t('team.chip.shareTip')
@@ -139,14 +148,33 @@ export function SyncStatus() {
         : offline
           ? (syncError ?? t('team.chip.offlineTip'))
           : t('team.chip.hubTip');
-  const state = mode === 'off' ? 'off' : syncing ? 'syncing' : offline ? 'offline' : 'ok';
+  const state =
+    mode === 'off'
+      ? 'off'
+      : syncing
+        ? 'syncing'
+        : offline
+          ? 'offline'
+          : problems
+            ? 'warning'
+            : 'ok';
 
   return (
     <Button
       variant="quiet"
       className={`team-chip ${state}`}
-      icon={mode === 'off' ? 'link' : offline ? 'offline' : synced ? 'refresh' : 'send'}
-      tip={tip}
+      icon={
+        mode === 'off'
+          ? 'link'
+          : offline
+            ? 'offline'
+            : showResult && problems
+              ? 'warn'
+              : synced
+                ? 'refresh'
+                : 'send'
+      }
+      tip={showResult && (problems || history) ? t('team.chip.mergeTip') : tip}
       data-testid="sync-chip"
       data-mode={mode}
       data-state={state}

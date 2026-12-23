@@ -9,7 +9,8 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.team-chip.offline {
+.team-chip.offline,
+.team-chip.warning {
   border-color: var(--warn);
   color: var(--warn-ink);
 }
@@ -124,6 +125,16 @@
 .team-facts dd {
   margin: 2px 0 0;
   color: var(--fg-0);
+}
+.team-merge {
+  align-items: flex-start;
+  overflow-wrap: anywhere;
+}
+.team-merge ul {
+  max-height: 7em;
+  overflow-y: auto;
+  margin: 4px 0;
+  padding-inline-start: 18px;
 }
 .team-actions {
   display: flex;

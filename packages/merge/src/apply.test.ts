@@ -112,6 +112,21 @@ describe('applyIssues', () => {
 describe('applyChangeSet', () => {
   const set = ChangeSet.parse(JSON.parse(fixture('change/issues.json')));
 
+  it('keeps a review pending when the supplied change file lacks its item', () => {
+    const sim = new TeamSim();
+    sim.write(
+      0,
+      'change.review',
+      { rec: 'change-item', id: 'issue:missing', in: set.id },
+      {
+        set: { status: 'confirmed', by: 'Rana Example', at: '2026-10-07T08:00:00Z' },
+      },
+    );
+    const out = applyChangeSet(set, project(sim.all()));
+    expect(out.problems).toEqual([expect.stringContaining('issue:missing')]);
+    expect(out.value).toEqual(set);
+  });
+
   it('merges reviews into items, leaving the rest as today', () => {
     const sim = new TeamSim({ people: 2 });
     const item = (id: string) => ({ rec: 'change-item', id, in: set.id });

@@ -222,15 +222,14 @@ export function createSyncService(d: SyncServiceDeps) {
       ...state.held,
       ...incoming,
     ]);
-    // T1 appends them to their chains and T4 merges them, as one journal step
-    const merged = plan.apply.length > 0 ? await d.journal.ingest(ctx, plan.apply) : null;
+    // An empty pull can still finish a previous merge when a missing file has arrived.
+    const merged = await d.journal.ingest(ctx, plan.apply);
     await saveState(ctx, { ...state, held: plan.held });
-    if (merged && merged.records.length > 0) {
+    if (merged.records.length > 0) {
       d.emit('journal:changed', { projectId: ctx.projectId, records: merged.records });
       await d.blobs?.changed(ctx.projectId);
     }
-    const counts = merged ? { conflicts: merged.conflicts } : await d.merge.counts(ctx);
-    return { plan, conflicts: counts.conflicts };
+    return { plan, conflicts: merged.conflicts };
   }
 
   function hubFor(ctx: ProjectCtx, hubPath: string, team: string): HubTransport {
@@ -399,8 +398,7 @@ export function createSyncService(d: SyncServiceDeps) {
       ...(team ? { teamProjectId: team.teamProjectId, name: team.name } : {}),
       ...(cfg.lastSync ? { lastSync: cfg.lastSync } : {}),
       pending: team && cfg.mode !== 'off' ? Math.max(0, head - sent) : 0,
-      conflicts: counts.conflicts,
-      quarantined: counts.quarantined,
+      ...counts,
       unread: 0,
       ...((cfg.mode === 'hub' || cfg.mode === 'server') && state.reachable !== undefined
         ? { reachable: state.reachable }
@@ -879,6 +877,11 @@ export function createSyncService(d: SyncServiceDeps) {
         const cfg = await config.get(ctx.root);
         const from = opened.header.from.device;
         await config.update(ctx.root, {
+          // A copied team folder can already have team.json but no local sharing setup.
+          // Show its import status without re-enabling a team the person explicitly left.
+          ...(cfg.mode === 'off' && !cfg.teamProjectId
+            ? { mode: 'exchange' as const, teamProjectId: opened.header.teamProjectId }
+            : {}),
           peers: { ...cfg.peers, [from]: mergeHeads(cfg.peers[from] ?? {}, opened.header.heads) },
         });
         d.emit('exchange:progress', {

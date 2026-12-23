@@ -4,6 +4,7 @@ import type { ServerInfo } from '@aio/schema';
 import { useEffect, useState } from 'react';
 import { bridge, shell, useShell } from '../shell';
 import { Members } from './Members';
+import { MergeNotices } from './MergeNotices';
 import { Modal } from './Modal';
 import { TeamConflicts } from './TeamConflicts';
 import { refreshTeamStatus, syncNow } from './SyncStatus';
@@ -361,6 +362,7 @@ function TeamStatusView({ projectId }: { projectId: string }) {
           </div>
         ))}
       </dl>
+      <MergeNotices />
       {status.conflicts > 0 && (
         <p className="notice" data-testid="team-conflicts-note">
           <Icon name="warn" size={14} />
@@ -375,7 +377,7 @@ function TeamStatusView({ projectId }: { projectId: string }) {
       )}
       {note && (
         <p className="notice" role="status" data-testid="sync-note">
-          <Icon name="check" size={14} />
+          <Icon name={status.mergeProblems?.length ? 'warn' : 'check'} size={14} />
           {note}
         </p>
       )}
@@ -389,7 +391,11 @@ function TeamStatusView({ projectId }: { projectId: string }) {
             onClick={() => {
               setNote(null);
               void syncNow(projectId).then((r) => {
-                if (r) setNote(t('team.status.synced', { pulled: r.pulled, pushed: r.pushed }));
+                if (r) {
+                  const result = teamUi.getState().status;
+                  const partial = !!result?.mergeProblems?.length || !!result?.historyOnly?.length;
+                  setNote(t(partial ? 'team.status.transferred' : 'team.status.synced', r));
+                }
               });
             }}
           >

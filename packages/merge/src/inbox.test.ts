@@ -26,6 +26,76 @@ function copies(sim: TeamSim) {
 }
 
 describe('createInbox', () => {
+  it('retains missing-file diagnostics, retries reviews and keeps manifest entries in history', async () => {
+    const sim = new TeamSim({ people: 2 });
+    const layer = { rec: 'manifest', id: 'layer:dem' };
+    const capture = { rec: 'manifest', id: 'project' };
+    sim.write(0, 'manifest.entry', layer, { set: { name: 'Revised DEM' } });
+    sim.write(0, 'manifest.entry', capture, { set: { captures: [{ id: 'c2' }] } });
+    sim.write(
+      0,
+      'detection.review',
+      { rec: 'detection', id: 'a1', in: 'ai-run1.json' },
+      {
+        set: { status: 'accepted', severity: 3 },
+      },
+    );
+    sim.syncAll();
+    const { files, inbox } = copies(sim);
+    const copy = inbox(1);
+    const path = 'detections/ai-run1.json';
+    const first = await copy.refresh();
+    expect(first.problems).toEqual([expect.stringContaining(path)]);
+    expect(first.historyOnly).toEqual([layer, capture]);
+    expect(files[1]?.size).toBe(0);
+    files[1]?.set(path, '{broken');
+    expect((await copy.refresh()).problems).toEqual([expect.stringContaining('not valid')]);
+    expect(files[1]?.get(path)).toBe('{broken');
+    files[1]?.set(
+      path,
+      JSON.stringify({ schema: 'aio.detections/1', source: 'ai', detections: [] }),
+    );
+    expect((await copy.refresh()).problems).toEqual([expect.stringContaining('a1')]);
+    files[1]?.set(
+      path,
+      JSON.stringify({
+        schema: 'aio.detections/1',
+        source: 'ai',
+        detections: [
+          { id: 'a1', photo: 'p001', class: 'crack', status: 'draft', bbox: [1, 1, 5, 5] },
+        ],
+      }),
+    );
+    const retried = await copy.refresh();
+    expect(retried.problems).toEqual([]);
+    expect(retried.historyOnly).toEqual([layer, capture]);
+    expect(JSON.parse(files[1]?.get(path) ?? '{}')).toMatchObject({
+      detections: [{ id: 'a1', status: 'accepted', severity: 3 }],
+    });
+    expect(files[1]?.has('manifest.json')).toBe(false);
+  });
+
+  it('omits local, superseded and already present manifest edits from the incoming warnings', async () => {
+    const sim = new TeamSim({ people: 2 });
+    const layer = { rec: 'manifest', id: 'dem', in: 'layers' };
+    sim.write(0, 'manifest.entry', layer, { set: { name: 'Remote' } });
+    sim.write(
+      0,
+      'manifest.entry',
+      { rec: 'manifest', id: 'project' },
+      {
+        set: { captures: [{ id: 'c2' }] },
+      },
+    );
+    sim.syncAll();
+    const { files, inbox } = copies(sim);
+    files[1]?.set('manifest.json', JSON.stringify({ captures: [{ id: 'c2' }] }));
+    expect((await inbox(0).refresh()).historyOnly).toEqual([]);
+    expect((await inbox(1).refresh()).historyOnly).toEqual([layer]);
+    sim.write(1, 'manifest.entry', layer, { set: { name: 'Local' } });
+    expect((await inbox(1).refresh()).historyOnly).toEqual([]);
+  });
+
   it('Keep mine writes the chosen value on both copies after the next sync', async () => {
     const sim = new TeamSim({ people: 2 });
     sim.write(0, 'issue.create', f02, { record: issueRecord('i_f02', 'F02', 'Rana Example', AT) });
@@ -117,6 +187,7 @@ describe('createInbox', () => {
     const { files, inbox } = copies(sim);
     const p = await inbox(1).refresh();
     expect(p.recodes).toEqual([]);
+    expect((await inbox(0).inspect()).historyOnly).toEqual([]);
     expect(sim.known(1).some((o) => o.kind === 'issue.recode')).toBe(true);
     expect(files[1]?.get('issues.json')).toContain('"code": "F10"');
     const q = await inbox(1).quarantine();

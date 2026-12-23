@@ -101,6 +101,7 @@ import {
 import { z } from 'zod';
 import type { Handler } from './ipc';
 import type { AuditSummary } from '@aio/project/export';
+import type { WaitingReview } from '@aio/merge';
 import { projectCacheKey } from '@aio/sync/blobs';
 import { writeJsonAtomic } from './fsutil';
 import { assertWritable } from './realDataGuard';
@@ -138,7 +139,11 @@ export interface JournalTx {
   /** Ops of other copies, appended to their own chains (planned by the caller: no gaps). */
   ingest(ops: readonly Op[]): Promise<number>;
   /** Write merged state files: atomic with `.bak`, taken as the new known state (no ops). */
-  writeMerged(files: readonly MergedText[]): Promise<void>;
+  writeMerged(files: readonly MergedText[], missing: readonly WaitingReview[]): Promise<void>;
+  /** Set before a remote append and cleared only after writing merged state. */
+  readonly mergePending: boolean;
+  /** Reviews that arrived before the files they refer to. */
+  readonly waiting: readonly string[];
   read(rel: string): Promise<string | null>;
 }
 
@@ -354,6 +359,9 @@ const Meta = z.object({
   journal: z.enum(['on', 'off']).default('on'),
   /** SHA-256 of the text of each journaled file as last seen. */
   files: z.record(z.string(), z.string()).default({}),
+  /** Missing producer files or individual items, rebuilt by the next merge. */
+  waiting: z.array(z.object({ path: z.string(), ids: z.array(z.string()) })).optional(),
+  mergePending: z.boolean().optional(),
   /**
    * Which version of the journaled-file set this cache has seen (0: a build before the set grew).
    * When the set grows, `reconcile` takes the files that already exist but have no snapshot as a
@@ -781,6 +789,9 @@ export function createJournalService(deps: JournalServiceDeps) {
     // A file created later by an app write or job has no snapshot either, but by then this has run
     // (open always comes first), so it is still recorded.
     const growth = rels === null && st.meta.fileSet < FILE_SET_VERSION;
+    const external = via?.external;
+    const found =
+      external && typeof external === 'object' && 'found' in external ? external.found : undefined;
     for (const rel of disk) {
       const now = await readText(join(st.root, ...rel.split('/')));
       const known = st.meta.files[rel];
@@ -793,7 +804,24 @@ export function createJournalService(deps: JournalServiceDeps) {
       }
       const before = known === undefined ? null : await snapText(st, rel);
       if (!baseline) {
-        const drafts = diffRecordFile(rel, parse(before), parse(now));
+        let drafts = diffRecordFile(rel, parse(before), parse(now));
+        const waiting =
+          (found === 'open' || found === 'sync') &&
+          st.meta.waiting?.find((entry) => entry.path === rel);
+        if (waiting) {
+          // Newly supplied producer items are a baseline for the pending reviews. A draft
+          // with a base changed an existing item and must still be recorded as a local edit.
+          const ids = new Set(waiting.ids);
+          drafts = drafts.filter((d) => {
+            if (d.base !== undefined) return true;
+            if (d.target.rec === 'detection' || d.target.rec === 'change-item')
+              return !ids.has(d.target.id);
+            return (
+              known !== undefined ||
+              (d.target.rec !== 'detection-pass' && d.target.rec !== 'change-set')
+            );
+          });
+        }
         await append(st, drafts, via);
         touched.push(...targetsOf(drafts));
       }
@@ -1518,6 +1546,9 @@ export function createJournalService(deps: JournalServiceDeps) {
     const { w } = await writerFor(st);
     const foreign = ops.filter((o) => o.chain !== w.chain);
     if (foreign.length === 0) return 0;
+    // Once the chains advance a later pull can be empty, even if the state write failed.
+    st.meta.mergePending = true;
+    await saveMeta(st);
     await store.append(st.root, foreign);
     // the clock moves past what arrived; the next own op names the new heads in `deps`
     for (const o of foreign) w.observe(o.hlc);
@@ -1527,7 +1558,11 @@ export function createJournalService(deps: JournalServiceDeps) {
   }
 
   /** Merged state written by the merge engine: atomic with `.bak`, the new known state. */
-  async function writeMergedFiles(st: ProjectState, files: readonly MergedText[]) {
+  async function writeMergedFiles(
+    st: ProjectState,
+    files: readonly MergedText[],
+    missing: readonly WaitingReview[],
+  ) {
     for (const f of files) {
       const file = join(st.root, ...f.path.split('/'));
       await mkdir(dirname(file), { recursive: true });
@@ -1535,7 +1570,20 @@ export function createJournalService(deps: JournalServiceDeps) {
       await writeJsonAtomic(file, JSON.parse(f.text) as unknown, { backup: true });
       await snapshot(st, f.path, await readText(file));
     }
-    if (files.length > 0) await saveMeta(st);
+    if (
+      files.length ||
+      st.meta.mergePending ||
+      JSON.stringify(missing) !== JSON.stringify(st.meta.waiting ?? [])
+    ) {
+      st.meta.waiting = [...missing];
+      delete st.meta.mergePending;
+      try {
+        await saveMeta(st);
+      } catch (e) {
+        st.meta.mergePending = true;
+        throw e;
+      }
+    }
   }
 
   function tx(st: ProjectState): JournalTx {
@@ -1545,7 +1593,13 @@ export function createJournalService(deps: JournalServiceDeps) {
       chain: async () => (await writerFor(st)).w.chain,
       append: (drafts, via) => appendOps(st, drafts, via),
       ingest: (ops) => ingestOps(st, ops),
-      writeMerged: (files) => writeMergedFiles(st, files),
+      writeMerged: (files, missing) => writeMergedFiles(st, files, missing),
+      get mergePending() {
+        return st.meta.mergePending === true;
+      },
+      get waiting() {
+        return st.meta.waiting?.map((entry) => entry.path) ?? [];
+      },
       read: (rel) => readText(join(st.root, ...rel.split('/'))),
     };
   }

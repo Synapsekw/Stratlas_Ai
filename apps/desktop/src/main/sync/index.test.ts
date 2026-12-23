@@ -17,7 +17,7 @@ import { createTeamEngine } from './engine';
 import { registerSyncIpc } from './index';
 import { acceptedBlobPaths, createSyncService, safeJoin, type ServerTransport } from './service';
 import { teamPinState } from '../teamPin';
-import type { Heads, Op } from '@aio/schema';
+import { TeamStatus, type Heads, type Op } from '@aio/schema';
 
 /**
  * These tests run the real stack (identity, journal, merge, sync) on real folders: a test of two
@@ -308,6 +308,152 @@ describe('hub folder sync between two copies', () => {
     return { hub, a, b, aDir, bDir };
   }
 
+  it('shows what did not land and retries a restored review file on a zero-pull sync', async () => {
+    const { a, b, aDir, bDir } = await pair();
+    const target = { rec: 'detection', id: 'a1', in: 'ai-run1.json' };
+    const layer = { rec: 'manifest', id: 'dem', in: 'layers' };
+    const path = join(bDir, 'detections', target.in);
+    const original = await readFile(join(bDir, 'manifest.json'), 'utf8');
+    await a.journal.append(aDir, [
+      { kind: 'manifest.entry', target: layer, payload: { set: { name: 'Revised DEM' } } },
+      { kind: 'detection.review', target, payload: { set: { status: 'accepted', severity: 3 } } },
+    ]);
+    expect(await a.ipc.call('sync:now', { projectId: 'p' })).toMatchObject({ ok: true });
+    expect(await b.ipc.call('sync:now', { projectId: 'p' })).toMatchObject({ ok: true, pulled: 2 });
+    const statusOf = async (copy: typeof a) => {
+      const result = await copy.ipc.call('team:status', { projectId: 'p' });
+      if (!result.ok) throw new Error(result.error);
+      return TeamStatus.parse(result.status);
+    };
+    const waiting = {
+      pending: 0,
+      conflicts: 0,
+      quarantined: 0,
+      mergeProblems: [expect.stringContaining('detections/ai-run1.json') as unknown],
+      historyOnly: [layer],
+    };
+    expect(await statusOf(b)).toMatchObject(waiting);
+    expect((await statusOf(a)).historyOnly ?? []).toEqual([]);
+    expect((await statusOf(a)).mergeProblems ?? []).toEqual([]);
+    expect(await readFile(join(bDir, 'manifest.json'), 'utf8')).toBe(original);
+    await expect(stat(path)).rejects.toThrow();
+    // An unrelated local edit invalidates the counts cache. Status must stay read-only.
+    await editIssue(bDir, 'i1', { title: 'Local edit' });
+    await b.journal.catchUp(bDir);
+    expect(await statusOf(b)).toMatchObject({ ...waiting, pending: 1 });
+    await mkdir(join(bDir, 'detections'));
+    await writeFile(
+      path,
+      JSON.stringify({
+        schema: 'aio.detections/1',
+        source: 'ai',
+        detections: [
+          {
+            id: 'a1',
+            photo: 'p001',
+            class: 'crack',
+            bbox: [1, 1, 5, 5],
+            status: 'draft',
+            severity: 2,
+          },
+        ],
+      }),
+    );
+    b.events.length = 0;
+    expect(await b.ipc.call('sync:now', { projectId: 'p' })).toMatchObject({ ok: true, pulled: 0 });
+    expect(JSON.parse(await readFile(path, 'utf8'))).toMatchObject({
+      detections: [{ id: 'a1', status: 'accepted', severity: 3 }],
+    });
+    expect((await readIssues(bDir))[0]?.title).toBe('Local edit');
+    const after = await statusOf(b);
+    expect(after.mergeProblems ?? []).toEqual([]);
+    expect(after.historyOnly).toEqual([layer]);
+    expect(b.events.some((e) => e.event === 'journal:changed')).toBe(true);
+    // The baseline exception ends once the file is present. Later local edits still win.
+    const reviewed = await readFile(path, 'utf8');
+    await writeFile(path, reviewed.replace('accepted', 'rejected'));
+    expect(await b.ipc.call('sync:now', { projectId: 'p' })).toMatchObject({ ok: true, pushed: 1 });
+    expect(JSON.parse(await readFile(path, 'utf8'))).toMatchObject({
+      detections: [{ id: 'a1', status: 'rejected' }],
+    });
+  });
+
+  it.each(['empty', 'other item', 'invalid JSON', 'invalid shape'])(
+    'retries a missing review item after its producer file is supplied (%s)',
+    async (initial) => {
+      const { a, b, aDir, bDir } = await pair();
+      const target = { rec: 'detection', id: 'a1', in: 'review.json' };
+      const path = join(bDir, 'detections', target.in);
+      const detection = (id: string, status = 'draft') => ({
+        id,
+        photo: 'p001',
+        class: 'crack',
+        bbox: [1, 1, 5, 5],
+        status,
+      });
+      const pass = (...detections: ReturnType<typeof detection>[]) =>
+        JSON.stringify({ schema: 'aio.detections/1', source: 'ai', detections });
+      await mkdir(join(bDir, 'detections'));
+      const before =
+        initial === 'other item'
+          ? pass(detection('b2'))
+          : initial === 'invalid JSON'
+            ? '{broken'
+            : initial === 'invalid shape'
+              ? '{"detections":[]}'
+              : pass();
+      await writeFile(path, before);
+      await a.journal.append(aDir, [
+        { kind: 'detection.review', target, payload: { set: { status: 'accepted', severity: 3 } } },
+      ]);
+      expect(await a.ipc.call('sync:now', { projectId: 'p' })).toMatchObject({ ok: true });
+      expect(await b.ipc.call('sync:now', { projectId: 'p' })).toMatchObject({
+        ok: true,
+        pulled: 1,
+      });
+      expect(await b.ipc.call('team:status', { projectId: 'p' })).toMatchObject({
+        status: { mergeProblems: [expect.stringContaining(target.in) as unknown] },
+      });
+      await writeFile(path, pass(detection('a1'), detection('b2', 'rejected')));
+      if (initial === 'other item') await b.journal.opened('p', bDir);
+      expect(await b.ipc.call('sync:now', { projectId: 'p' })).toMatchObject({
+        ok: true,
+        pulled: 0,
+      });
+      expect(JSON.parse(await readFile(path, 'utf8'))).toMatchObject({
+        detections: [
+          { id: 'a1', status: 'accepted', severity: 3 },
+          { id: 'b2', status: 'rejected' },
+        ],
+      });
+      expect(await b.ipc.call('team:status', { projectId: 'p' })).toMatchObject({
+        status: { mergeProblems: [] },
+      });
+      const records = (await b.journal.store.ops(bDir)).filter((o) => o.target.rec === 'detection');
+      expect(records.filter((o) => o.target.id === 'a1')).toHaveLength(1);
+      if (initial === 'other item') {
+        expect(records.filter((o) => o.target.id === 'b2').at(-1)?.payload).toMatchObject({
+          set: { status: 'rejected' },
+        });
+      }
+    },
+  );
+
+  it('retries a failed state write after the remote op is already in the journal', async () => {
+    const { a, b, aDir, bDir } = await pair();
+    await editIssue(aDir, 'i1', { severity: 4 });
+    expect(await a.ipc.call('sync:now', { projectId: 'p' })).toMatchObject({ ok: true });
+    // Force the atomic backup to fail after ingest, without corrupting the original.
+    const blocked = join(bDir, 'issues.json.bak');
+    await mkdir(blocked);
+    expect(await b.ipc.call('sync:now', { projectId: 'p' })).toMatchObject({ ok: false });
+    expect((await readIssues(bDir))[0]?.severity).toBe(1);
+    expect((await b.journal.store.ops(bDir)).some((op) => op.kind === 'issue.patch')).toBe(true);
+    await rename(blocked, join(bDir, 'unblocked'));
+    expect(await b.ipc.call('sync:now', { projectId: 'p' })).toMatchObject({ ok: true, pulled: 0 });
+    expect((await readIssues(bDir))[0]?.severity).toBe(4);
+  });
+
   it('A edits, A syncs, B syncs and has the edit', async () => {
     const { a, b, bDir, aDir } = await pair();
     await editIssue(aDir, 'i1', { severity: 4 });
@@ -549,6 +695,50 @@ describe('exchange files between two copies', () => {
     await addMember(a, b);
     return { a, b, aDir, bDir };
   }
+
+  it('retries missing reviews on reimport without counting duplicate ops or losing later edits', async () => {
+    const { a, b, aDir, bDir } = await pair();
+    const target = { rec: 'detection', id: 'a1', in: 'review.json' };
+    await a.journal.append(aDir, [
+      { kind: 'detection.review', target, payload: { set: { status: 'accepted' } } },
+    ]);
+    const path = join(base, 'review.aiosync');
+    a.saveAs(path);
+    expect(
+      await a.ipc.call('exchange:export', { jobId: 'out', projectId: 'p', kind: 'patch' }),
+    ).toMatchObject({ ok: true });
+    const apply = (jobId: string) => b.ipc.call('exchange:import', { jobId, projectId: 'p', path });
+    expect(await apply('first')).toMatchObject({ ok: true });
+    expect(await b.ipc.call('team:status', { projectId: 'p' })).toMatchObject({
+      status: {
+        mode: 'exchange',
+        mergeProblems: [expect.stringContaining('review.json') as unknown],
+      },
+    });
+    const sidecar = join(bDir, 'detections', target.in);
+    await mkdir(join(bDir, 'detections'));
+    await writeFile(
+      sidecar,
+      JSON.stringify({
+        schema: 'aio.detections/1',
+        source: 'ai',
+        detections: [
+          { id: 'a1', photo: 'p001', class: 'crack', bbox: [1, 1, 5, 5], status: 'draft' },
+        ],
+      }),
+    );
+    await b.journal.opened('p', bDir);
+    // A separate, real edit after the file arrived still goes into the local journal.
+    const supplied = await readFile(sidecar, 'utf8');
+    await writeFile(sidecar, supplied.replace('crack', 'corrosion'));
+    expect(await apply('retry')).toMatchObject({ ok: true, applied: 0 });
+    expect(JSON.parse(await readFile(sidecar, 'utf8'))).toMatchObject({
+      detections: [{ id: 'a1', class: 'corrosion', status: 'accepted' }],
+    });
+    expect(await b.ipc.call('team:status', { projectId: 'p' })).toMatchObject({
+      status: { mergeProblems: [] },
+    });
+  });
 
   it('A exports a patch, B previews and applies it; a second import says already applied', async () => {
     const { a, b, aDir, bDir } = await pair();

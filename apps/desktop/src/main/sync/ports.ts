@@ -1,5 +1,5 @@
 import type { Signer } from '@aio/journal';
-import type { DeviceRecord, Op, RecordRef } from '@aio/schema';
+import type { DeviceRecord, Op, RecordRef, TeamStatus } from '@aio/schema';
 
 /**
  * What sync needs from the other streams: T2's identity (`DevicePort`, `identityPorts.ts`), T1's
@@ -50,8 +50,13 @@ export interface JournalPort {
   ingest(ctx: ProjectCtx, ops: readonly Op[]): Promise<{ records: RecordRef[]; conflicts: number }>;
 }
 
+export type MergeCounts = Pick<
+  TeamStatus,
+  'conflicts' | 'quarantined' | 'mergeProblems' | 'historyOnly'
+>;
+
 /** T4: the merge engine. */
 export interface MergePort {
-  /** Open conflicts and quarantined ops (status and Library badge). */
-  counts(ctx: ProjectCtx): Promise<{ conflicts: number; quarantined: number }>;
+  /** Open conflicts, quarantine and changes not applied to this copy. */
+  counts(ctx: ProjectCtx): Promise<MergeCounts>;
 }

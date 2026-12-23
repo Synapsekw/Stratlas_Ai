@@ -13,6 +13,7 @@ export {
   stateFileText,
   type Applied,
   type MergedFile,
+  type WaitingReview,
 } from './apply';
 export { compareOps, indexOps, type HeldOp, type OpIndex, type OpNode } from './causal';
 export {
@@ -25,7 +26,7 @@ export {
   type OpDraft,
   type Side,
 } from './conflicts';
-export { createInbox, type Inbox, type InboxDeps } from './inbox';
+export { createInbox, type Inbox, type InboxDeps, type InboxState } from './inbox';
 export { lww, type Stamped } from './lww';
 export { project, type ProjectOptions, type Projection } from './project';
 export {

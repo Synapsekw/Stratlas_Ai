@@ -3,6 +3,7 @@ import { formatBytes, Icon, Switch, t, useT } from '@aio/ui';
 import { useEffect, useState } from 'react';
 import { bridge } from '../shell';
 import { Modal } from './Modal';
+import { MergeNotices } from './MergeNotices';
 import { kindGroups, passphraseProblem } from './model';
 import { refreshTeamStatus } from './SyncStatus';
 import { teamUi, useTeamUi } from './store';
@@ -213,6 +214,7 @@ type ImportPhase =
 /** Choose a `.aiosync`, preview what it would change, then apply it. */
 export function ExchangeImportDialog({ projectId }: { projectId: string }) {
   useT();
+  const retry = useTeamUi((s) => !!s.status?.mergeProblems?.length);
   const [phase, setPhase] = useState<ImportPhase>({ kind: 'pick' });
   const [pass, setPass] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -278,7 +280,7 @@ export function ExchangeImportDialog({ projectId }: { projectId: string }) {
   };
 
   const p = phase.kind === 'preview' ? phase.preview : null;
-  const blocked = p !== null && (p.signature !== 'valid' || p.alreadyApplied);
+  const blocked = p !== null && (p.signature !== 'valid' || (p.alreadyApplied && !retry));
 
   return (
     <Modal
@@ -323,7 +325,7 @@ export function ExchangeImportDialog({ projectId }: { projectId: string }) {
               onClick={() => void apply()}
               data-testid="exchange-apply"
             >
-              {t('team.import.apply')}
+              {t(p?.alreadyApplied && retry ? 'team.import.retry' : 'team.import.apply')}
             </button>
           )}
         </>
@@ -401,7 +403,7 @@ export function ExchangeImportDialog({ projectId }: { projectId: string }) {
               })}
             </p>
           )}
-          {p.alreadyApplied && (
+          {p.alreadyApplied && !retry && (
             <p className="notice" data-testid="exchange-already">
               <Icon name="check" size={14} />
               {t('team.import.already')}
@@ -415,10 +417,13 @@ export function ExchangeImportDialog({ projectId }: { projectId: string }) {
         </section>
       )}
       {phase.kind === 'applied' && (
-        <p className="notice" role="status" data-testid="exchange-applied">
-          <Icon name="check" size={14} />
-          {t('team.import.applied', { count: phase.count })}
-        </p>
+        <>
+          <p className="notice" role="status" data-testid="exchange-applied">
+            <Icon name="import" size={14} />
+            {t('team.import.applied', { count: phase.count })}
+          </p>
+          <MergeNotices />
+        </>
       )}
       {error && (
         <p className="notice danger" role="alert" data-testid="exchange-error">

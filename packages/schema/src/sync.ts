@@ -230,6 +230,10 @@ export const TeamStatus = z.object({
   pending: z.number().int().nonnegative(),
   conflicts: z.number().int().nonnegative(),
   quarantined: z.number().int().nonnegative(),
+  /** Incoming state changes that could not be applied on this copy. */
+  mergeProblems: z.array(z.string()).optional(),
+  /** Manifest targets with incoming field values kept only in history on this copy. */
+  historyOnly: z.array(RecordRef).optional(),
   unread: z.number().int().nonnegative(),
   /** Hub or server not reachable: work continues locally. */
   reachable: z.boolean().optional(),

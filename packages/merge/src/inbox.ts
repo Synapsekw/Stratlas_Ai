@@ -1,8 +1,9 @@
-import type { TeamPin } from '@aio/journal';
-import type { Conflict, Op, QuarantineEntry } from '@aio/schema';
-import { mergeStateFiles, type MergedFile } from './apply';
+import { canonicalJson, type TeamPin } from '@aio/journal';
+import type { Conflict, Op, QuarantineEntry, RecordRef } from '@aio/schema';
+import { mergeStateFiles, stateFiles, type MergedFile, type WaitingReview } from './apply';
 import { releaseDraft, resolveDrafts, type OpDraft } from './conflicts';
 import { project, type Projection } from './project';
+import { refKey } from './rules/records';
 
 /**
  * The four `sync:*` inbox channels as functions over injected I/O, so main wires each with one
@@ -14,6 +15,8 @@ export interface InboxDeps {
   ops: () => Promise<readonly Op[]>;
   /** The actor using this copy. */
   viewer: string;
+  /** Distinguish this copy from another one used by the same person. */
+  chain?: () => Promise<string>;
   /** Device public keys from `journal/devices/` (checked: hash, payload, signature). */
   keys?: () => Promise<ReadonlyMap<string, string>>;
   /** This machine's time (clock-ahead hold). */
@@ -25,12 +28,21 @@ export interface InboxDeps {
   /** Read a project-relative state file; null when absent. */
   read: (path: string) => Promise<string | null>;
   /** Write merged state files through the journal service (atomic, `.bak`). */
-  write: (files: readonly MergedFile[]) => Promise<void>;
+  write: (files: readonly MergedFile[], missing: readonly WaitingReview[]) => Promise<void>;
 }
 
 interface Failure {
   ok: false;
   error: string;
+}
+
+export interface InboxState extends Projection {
+  /** Incoming edits that could not be written, separate from conflicts and quarantine. */
+  problems: string[];
+  /** Remote manifest entries that differ here. Sync never writes the manifest. */
+  historyOnly: RecordRef[];
+  /** Files changed by refresh, or that would change on a read-only inspection. */
+  changed: string[];
 }
 
 export interface Inbox {
@@ -45,24 +57,66 @@ export interface Inbox {
   }): Promise<{ ok: true } | Failure>;
   quarantine(): Promise<{ ok: true; entries: QuarantineEntry[] } | Failure>;
   release(req: { op: string }): Promise<{ ok: true } | Failure>;
-  /** Project and write merged state files (after a sync or import); returns the projection. */
-  refresh(): Promise<Projection>;
+  /** Read-only status, including after reopening the project. */
+  inspect(): Promise<InboxState>;
+  /** Project and write merged state files (after a sync or import). */
+  refresh(): Promise<InboxState>;
 }
 
 const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+function manifestRecord(manifest: unknown, ref: RecordRef): Record<string, unknown> {
+  if (!manifest || typeof manifest !== 'object') return {};
+  const root = manifest as Record<string, unknown>;
+  if (ref.id === 'project' && !ref.in) return root;
+  // The journal uses `in: layers`. Also accept `layer:<id>` and `capture:<id>`.
+  const legacy = /^(layer|capture):(.+)$/.exec(ref.id);
+  const group = ref.in ?? (legacy ? `${legacy[1]}s` : '');
+  const id = ref.in ? ref.id : legacy?.[2];
+  const items: unknown = root[group];
+  if (!id || !Array.isArray(items)) return {};
+  return (items as (Record<string, unknown> | null)[]).find((item) => item?.id === id) ?? {};
+}
+
+async function historyOnly(p: Projection, incoming: Set<string>, read: InboxDeps['read']) {
+  const entries = p.subRecords.filter((r) => r.ref.rec === 'manifest');
+  if (!entries.length) return [];
+  const text = await read('manifest.json');
+  let manifest: unknown;
+  try {
+    manifest = text === null ? null : JSON.parse(text);
+  } catch {
+    manifest = null;
+  }
+  const out: RecordRef[] = [];
+  for (const { ref } of entries) {
+    const here = manifestRecord(manifest, ref);
+    const winners = new Map(p.history(ref).map((w) => [w.field, w]));
+    for (const [field, w] of winners) {
+      if (!incoming.has(w.op)) continue;
+      const present = Object.hasOwn(here, field);
+      if (w.absent ? !present : present && canonicalJson(here[field]) === canonicalJson(w.value))
+        continue;
+      out.push(ref);
+      break;
+    }
+  }
+  return out;
+}
+
 export function createInbox(deps: InboxDeps): Inbox {
-  const current = async (): Promise<Projection> =>
-    project(await deps.ops(), {
+  const current = async (ops?: readonly Op[]): Promise<Projection> =>
+    project(ops ?? (await deps.ops()), {
       viewer: deps.viewer,
       ...(deps.keys ? { keys: await deps.keys() } : {}),
       ...(deps.now ? { now: deps.now() } : {}),
       ...(deps.pin ? { pin: await deps.pin() } : {}),
     });
-  const refresh = async (): Promise<Projection> => {
-    let p = await current();
+  const state = async (write: boolean): Promise<InboxState> => {
+    let ops = await deps.ops();
+    let p = await current(ops);
     // codes renumbered here are written down, so they stay (every copy picks the same ones)
-    if (p.recodes.length > 0) {
+    if (write && p.recodes.length > 0) {
       for (const r of p.recodes) {
         await deps.append({
           kind: 'issue.recode',
@@ -71,14 +125,35 @@ export function createInbox(deps: InboxDeps): Inbox {
           label: `${r.from} to ${r.to} (made apart with the same code)`,
         });
       }
-      p = await current();
+      ops = await deps.ops();
+      p = await current(ops);
     }
-    const { files } = await mergeStateFiles(p, deps.read);
-    if (files.length > 0) await deps.write(files);
-    return p;
+    const chain = await deps.chain?.();
+    const applied = new Set(p.applied);
+    const remote = ops.filter(
+      (o) => applied.has(o.id) && (chain ? o.chain !== chain : o.act !== deps.viewer),
+    );
+    const targets = new Set(remote.map((o) => refKey(o.target)));
+    const incoming = new Set(remote.map((o) => o.id));
+    const paths = new Set(
+      stateFiles({
+        issues: p.issues.filter((i) => targets.has(refKey({ rec: 'issue', id: i.id }))),
+        subRecords: p.subRecords.filter((r) => targets.has(refKey(r.ref))),
+        boundaries: remote.some((o) => o.kind === 'boundary.edit') ? p.boundaries : [],
+        narrative: remote.some((o) => o.kind === 'narrative.version') ? p.narrative : [],
+      }),
+    );
+    const { files, problems, missing } = await mergeStateFiles(p, deps.read, paths);
+    const history = remote.some((o) => o.target.rec === 'manifest')
+      ? await historyOnly(p, incoming, deps.read)
+      : [];
+    if (write) await deps.write(files, missing);
+    return { ...p, problems, historyOnly: history, changed: files.map((f) => f.path) };
   };
+  const refresh = () => state(true);
   return {
     refresh,
+    inspect: () => state(false),
     async conflicts() {
       try {
         return { ok: true, conflicts: (await current()).conflicts };

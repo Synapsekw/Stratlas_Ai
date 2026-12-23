@@ -37,6 +37,13 @@ export interface Applied<T> {
   value: T;
   /** Merged records that did not validate and were left as they were. */
   problems: string[];
+  /** Producer items still needed before a review can be applied. */
+  missingIds?: string[];
+}
+
+export interface WaitingReview {
+  path: string;
+  ids: string[];
 }
 
 const obj = (v: unknown): Record<string, unknown> =>
@@ -105,16 +112,27 @@ export function applyChangeSet(
   const set = ChangeSet.parse(input);
   const byId = new Map(overlaysFor(p, 'change-item', set.id).map((r) => [r.ref.id, r]));
   if (byId.size === 0) return { value: set, problems: [] };
+  const missing = new Set(byId.keys());
   const items = set.items.map((item) => {
     const o = byId.get(item.id);
     if (!o) return item;
+    missing.delete(item.id);
     const review = overlay(obj(item.review), o.set, o.unset);
     if (typeof review.status !== 'string') return item;
     return { ...item, review };
   });
   const r = ChangeSet.safeParse({ ...set, items });
+  const missingIds = [...byId.values()]
+    .filter((o) => missing.has(o.ref.id) && Object.keys(o.set).length > 0)
+    .map((o) => o.ref.id);
   return r.success
-    ? { value: r.data, problems: [] }
+    ? {
+        value: r.data,
+        missingIds,
+        problems: missingIds.map(
+          (id) => `${CHANGE_DIR}/${set.id}.json does not contain item ${id}.`,
+        ),
+      }
     : { value: set, problems: [`Change set ${set.id}: ${r.error.issues[0]?.message ?? ''}`] };
 }
 
@@ -137,13 +155,24 @@ export function applyDetections(
     return o ? overlay(det, o.set, o.unset) : d;
   });
   // detections drawn on another copy: added in the order they were made
+  const missingIds: string[] = [];
   for (const o of byId.values()) {
-    if (seen.has(o.ref.id) || o.set.bbox === undefined) continue;
+    if (seen.has(o.ref.id)) continue;
+    if (o.set.bbox === undefined) {
+      if (Object.keys(o.set).length) missingIds.push(o.ref.id);
+      continue;
+    }
     detections.push({ id: o.ref.id, ...o.set });
   }
   const r = DetectionsFile.safeParse({ ...base, detections });
   return r.success
-    ? { value: r.data, problems: [] }
+    ? {
+        value: r.data,
+        missingIds,
+        problems: missingIds.map(
+          (id) => `${DETECTIONS_DIR}/${name} does not contain detection ${id}.`,
+        ),
+      }
     : { value: file, problems: [`Detections ${name}: ${r.error.issues[0]?.message ?? ''}`] };
 }
 
@@ -343,24 +372,40 @@ function applyOne(
 export async function mergeStateFiles(
   p: Pick<Projection, 'issues' | 'subRecords' | 'boundaries' | 'narrative'>,
   read: (path: string) => Promise<string | null>,
-): Promise<{ files: MergedFile[]; problems: string[] }> {
+  /** When reporting to another copy, omit diagnostics for purely local files. */
+  report?: ReadonlySet<string>,
+): Promise<{ files: MergedFile[]; problems: string[]; missing: WaitingReview[] }> {
   const files: MergedFile[] = [];
   const problems: string[] = [];
+  const missing: WaitingReview[] = [];
   for (const path of stateFiles(p)) {
     const before = await read(path);
     const json = before === null ? null : parseJson(before);
     const out = json === undefined ? null : applyOne(path, json, p);
     if (!out) {
+      if (report && !report.has(path)) continue;
+      // A missing or unreadable producer file cannot tell us which items are present yet.
+      const [folder, name] = path.split('/');
+      if (name && (folder === DETECTIONS_DIR || folder === CHANGE_DIR)) {
+        const items =
+          folder === DETECTIONS_DIR
+            ? overlaysFor(p, 'detection', name)
+            : overlaysFor(p, 'change-item', name.replace(/\.json$/, ''));
+        missing.push({ path, ids: items.map((o) => o.ref.id) });
+      }
       problems.push(
-        json === null
+        before === null
           ? `${path} is not in this project, so the merged changes to it wait until it is.`
           : `${path} is not valid, so the merged changes were not written to it.`,
       );
       continue;
     }
-    problems.push(...out.problems);
+    if (!report || report.has(path)) {
+      problems.push(...out.problems);
+      if (out.missingIds?.length) missing.push({ path, ids: out.missingIds });
+    }
     const text = stateFileText(out.value);
     if (text !== before) files.push({ path, text });
   }
-  return { files, problems };
+  return { files, problems, missing };
 }

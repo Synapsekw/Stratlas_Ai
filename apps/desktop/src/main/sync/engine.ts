@@ -4,12 +4,18 @@
  * are appended to their own chains and merged as one journal step per project, so no save of
  * this copy can fall between the append and the merged write.
  */
-import { createInbox, type Inbox, type OpDraft as MergeDraft, type Projection } from '@aio/merge';
+import {
+  createInbox,
+  type Inbox,
+  type InboxState,
+  type OpDraft as MergeDraft,
+  type Projection,
+} from '@aio/merge';
 import type { Conflict, IpcEvent, Op, QuarantineEntry, RecordRef } from '@aio/schema';
 import type { DraftOp } from '@aio/journal';
 import type { JournalService, JournalTx } from '../journal';
 import { teamPinOf } from '../teamPin';
-import type { DevicePort, JournalPort, MergePort, ProjectCtx } from './ports';
+import type { DevicePort, JournalPort, MergeCounts, MergePort, ProjectCtx } from './ports';
 
 type Notice = IpcEvent<'sync:notice'>['notices'][number];
 
@@ -64,19 +70,31 @@ function targetsOf(ops: readonly Pick<Op, 'target'>[]): RecordRef[] {
 export function createTeamEngine(d: TeamEngineDeps): TeamEngine {
   const now = d.now ?? (() => Date.now());
   /** Last projection counts per folder, keyed by the journal's heads (status asks often). */
-  const counted = new Map<string, { stamp: string; conflicts: number; quarantined: number }>();
+  const counted = new Map<string, { stamp: string; counts: MergeCounts }>();
+
+  function remember(root: string, stamp: string, state: InboxState): MergeCounts {
+    const counts = {
+      conflicts: state.conflicts.length,
+      quarantined: state.quarantined.length,
+      mergeProblems: state.problems,
+      historyOnly: state.historyOnly,
+    };
+    counted.set(root, { stamp, counts });
+    return counts;
+  }
 
   async function keysOf(root: string): Promise<Map<string, string>> {
     return new Map((await d.journal.store.devices(root)).map((r) => [r.id, r.key]));
   }
 
   /** An inbox whose writes go through this journal step. */
-  async function inboxIn(t: JournalTx, recodes: Notice[]): Promise<Inbox> {
+  async function inboxIn(t: JournalTx, recodes: Notice[], chain?: string): Promise<Inbox> {
     const me = await d.device.me();
     const keys = await keysOf(t.root);
     return createInbox({
       ops: () => d.journal.store.ops(t.root),
       viewer: me.actor,
+      chain: () => (chain ? Promise.resolve(chain) : t.chain()),
       keys: () => Promise.resolve(keys),
       now,
       // the genesis this copy pinned (team.json): no backdated op makes itself the first owner
@@ -94,7 +112,7 @@ export function createTeamEngine(d: TeamEngineDeps): TeamEngine {
         }
       },
       read: (path) => t.read(path),
-      write: (files) => t.writeMerged(files),
+      write: (files, missing) => t.writeMerged(files, missing),
     });
   }
 
@@ -110,7 +128,7 @@ export function createTeamEngine(d: TeamEngineDeps): TeamEngine {
   }
 
   /** Inside a journal step: project, write, remember the counts, announce. */
-  async function refreshIn(projectId: string, t: JournalTx): Promise<Projection> {
+  async function refreshIn(projectId: string, t: JournalTx): Promise<InboxState> {
     const recodes: Notice[] = [];
     const inbox = await inboxIn(t, recodes);
     let p = await inbox.refresh();
@@ -130,11 +148,7 @@ export function createTeamEngine(d: TeamEngineDeps): TeamEngine {
       );
       p = await inbox.refresh();
     }
-    counted.set(t.root, {
-      stamp: await stampOf(t.root),
-      conflicts: p.conflicts.length,
-      quarantined: p.quarantined.length,
-    });
+    remember(t.root, await stampOf(t.root), p);
     const notices = [...clockNotices(p), ...recodes];
     if (notices.length > 0) d.notice?.(projectId, notices);
     return p;
@@ -162,34 +176,36 @@ export function createTeamEngine(d: TeamEngineDeps): TeamEngine {
     },
     async ingest(ctx, ops) {
       return d.journal.locked(ctx.root, async (t) => {
-        const added = await t.ingest(ops);
-        const p = added > 0 ? await refreshIn(ctx.projectId, t) : null;
-        const mine = await t.chain();
-        const records = added > 0 ? targetsOf(ops.filter((o) => o.chain !== mine)) : [];
-        return { records, conflicts: p?.conflicts.length ?? (await counts(ctx.root)).conflicts };
+        const retry =
+          t.mergePending ||
+          t.waiting.length > 0 ||
+          !!counted.get(t.root)?.counts.mergeProblems?.length;
+        const added = ops.length ? await t.ingest(ops) : 0;
+        if (!added && !retry) return { records: [], conflicts: (await countsIn(ctx, t)).conflicts };
+        const p = await refreshIn(ctx.projectId, t);
+        const records = targetsOf(ops.filter((o) => o.chain !== ctx.chain));
+        if (retry && p.changed.length) records.push({ rec: 'project', id: ctx.projectId });
+        return { records, conflicts: p.conflicts.length };
       });
     },
   };
 
-  async function counts(root: string) {
-    const stamp = await stampOf(root);
-    const hit = counted.get(root);
-    if (hit?.stamp === stamp) return { conflicts: hit.conflicts, quarantined: hit.quarantined };
-    const me = await d.device.me();
-    const keys = await keysOf(root);
-    const { project } = await import('@aio/merge');
-    const p = project(await d.journal.store.ops(root), {
-      viewer: me.actor,
-      keys,
-      now: now(),
-      pin: await teamPinOf(root),
-    });
-    counted.set(root, { stamp, conflicts: p.conflicts.length, quarantined: p.quarantined.length });
-    return { conflicts: p.conflicts.length, quarantined: p.quarantined.length };
+  async function countsIn(ctx: ProjectCtx, t: JournalTx) {
+    const stamp = await stampOf(t.root);
+    const hit = counted.get(t.root);
+    if (hit?.stamp === stamp) return hit.counts;
+    const inbox = await inboxIn(t, [], ctx.chain);
+    const state = await inbox.inspect();
+    const waiting = new Set(t.waiting);
+    for (const path of state.changed) {
+      if (t.mergePending || waiting.has(path))
+        state.problems.push(`${path} is ready to merge on the next sync or import.`);
+    }
+    return remember(t.root, stamp, state);
   }
 
   const merge: MergePort = {
-    counts: (ctx) => counts(ctx.root),
+    counts: (ctx) => d.journal.locked(ctx.root, (t) => countsIn(ctx, t)),
   };
 
   return {
