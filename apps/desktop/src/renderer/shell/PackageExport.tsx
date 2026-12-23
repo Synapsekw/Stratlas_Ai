@@ -9,6 +9,7 @@ import { Dialog, formatBytes, Icon, Switch, t } from '@aio/ui';
 import { useWorkspace } from '@aio/workspace';
 import { useEffect, useMemo, useState } from 'react';
 import { EXPORT_CHOICES, groupLayers, toggleGroup, validatePassphrase } from '../packageModel';
+import { prepareIssueExport } from '../exports/savedIssues';
 import { bridge, shell, useShell } from '../shell';
 
 type Phase =
@@ -103,9 +104,15 @@ function ExportForm({ projectId, name }: { projectId: string; name: string }) {
     if (passError) return;
     const jobId = newJobId();
     setPhase({ kind: 'running', jobId, progress: null });
+    const saved = await prepareIssueExport(projectId);
+    if (!saved.ok) {
+      setPhase({ kind: 'error', message: saved.error });
+      return;
+    }
     const welcome = message.trim();
     const r = await bridge.call('package:export', {
       jobId,
+      issueRevision: saved.value,
       options: {
         projectId,
         exclude: [...excluded],

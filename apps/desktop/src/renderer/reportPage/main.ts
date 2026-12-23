@@ -1,6 +1,7 @@
 // The issue register report page. Main loads it in an offscreen window, waits for
 // `window.__report.state === 'ready'`, then prints it with printToPDF.
 import '../zodJitless';
+import { loadPhoto } from './photoSource';
 import '@aio/ui/fonts.css';
 import './report.css';
 import { brand } from '@aio/brand';
@@ -9,6 +10,7 @@ import {
   reportModel,
   resolveReportBranding,
   type ReportRow,
+  verifiedIssues,
 } from '@aio/project/export';
 import { Issue, parseManifest, type ProjectManifest } from '@aio/schema';
 import { assetUrl, dateShiftOf } from '@aio/workspace';
@@ -62,18 +64,21 @@ const blobUrl = (b: Blob | null) => (b ? URL.createObjectURL(b) : undefined);
 
 /** Crop of the issue's best photo with the marked region outlined. */
 async function photoCrop(projectId: string, row: ReportRow): Promise<string | undefined> {
+  const img = await loadPhoto(row, (path) => loadImage(assetUrl(projectId, { path })));
   const pick = row.photo;
-  if (!pick?.src) return undefined;
-  const img = await loadImage(assetUrl(projectId, { path: pick.src }));
+  if (!img || !pick) return undefined;
   const crop = cropRect(pick.box, img.width, img.height);
   const c = document.createElement('canvas');
   c.width = PHOTO_W;
   c.height = Math.round((PHOTO_W * crop.h) / crop.w);
   if (c.height > PHOTO_H * 1.5) c.height = PHOTO_H;
   const g = c.getContext('2d');
-  if (!g) return undefined;
-  g.drawImage(img, crop.x, crop.y, crop.w, crop.h, 0, 0, c.width, c.height);
-  img.close();
+  try {
+    if (!g) return undefined;
+    g.drawImage(img, crop.x, crop.y, crop.w, crop.h, 0, 0, c.width, c.height);
+  } finally {
+    img.close();
+  }
   if (pick.box) {
     const k = c.width / crop.w;
     const [bx, by, bw, bh] = pick.box;
@@ -126,7 +131,7 @@ async function run(): Promise<void> {
     .object({ issues: z.array(Issue) })
     .parse(await json(assetUrl(projectId, { path: 'issues.json' })));
   const wanted = wantedIds(params);
-  const issues = wanted ? file.issues.filter((i) => wanted.has(i.id)) : file.issues;
+  const issues = await verifiedIssues(file.issues, wanted, params.get('revision'));
   // Branding is the person's own (Settings, Report branding), never the project's client brand.
   const branding = resolveReportBranding(
     brandingFromQuery(params.get('branding')),

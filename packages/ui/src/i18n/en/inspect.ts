@@ -87,6 +87,11 @@ export const enInspect = {
   'reports.package.text':
     'One .aio file for a customer: chosen layers, read-only player, optional passphrase.',
   'reports.byStatus': 'Issues by status',
+  'reports.unsaved': 'Export stopped. The latest issue changes could not be saved. {error}',
+  'reports.savePending': 'A save is still in progress. Try again after it finishes.',
+  'reports.changed': 'The project or findings changed. Check your selection and try again.',
+  'reports.scopeNote':
+    'The space selection applies to this register only. Project reports, CSV files and packages cover the whole project.',
   'reports.graded': '{count} graded',
   'reports.house.title': 'Project report',
   'reports.house.text':
@@ -111,7 +116,10 @@ export const enInspect = {
   'reports.house.noData': 'Add data to the project first.',
   'reports.house.sections': 'Sections',
   'reports.house.issuePages': 'Issue pages',
-  'reports.house.pages.all': 'Every graded issue',
+  'reports.house.pages.all': 'All graded issues and all local findings',
+  'reports.photoFallback': 'Preferred photo unavailable. Another photo is shown.',
+  'reports.photoUnavailable': 'Linked photo unavailable',
+  'reports.locationUnverified': 'Location unverified. The sensor and point cloud distances differ.',
   'reports.house.pages.above': 'All but the lowest level',
   'reports.house.pages.none': 'None, register only',
   'reports.text.title': 'Report text',

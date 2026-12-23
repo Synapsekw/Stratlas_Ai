@@ -1,7 +1,7 @@
 import type { Issue } from '@aio/schema';
 import { Icon, useT, type MessageKey } from '@aio/ui';
 import { useWorkspace } from '@aio/workspace';
-import { useJobs } from '../shell';
+import { useJobs, useShell } from '../shell';
 import { findingInspection, videoMoment, type VideoMoment } from './videoAt';
 import { copyStateOf, useVideoLane } from './videoLane';
 import { openVideoAt } from './videoOpen';
@@ -15,6 +15,8 @@ const LINE: Record<Exclude<VideoMoment['state'], 'ready' | 'nomoment'>, MessageK
   gone: 'fly.video.gone',
   space: 'fly.video.noRoom',
   none: 'fly.video.none',
+  omitted: 'fly.video.omitted',
+  unavailable: 'fly.video.unavailable',
 };
 /** The states a person has to act on read as a warning; the others are plain. */
 const WARN: ReadonlySet<VideoMoment['state']> = new Set(['failed', 'gone', 'space']);
@@ -34,12 +36,13 @@ export function FindingVideoRow({ issue }: { issue: Issue }) {
   const t = useT();
   const manifest = useWorkspace((s) => s.project?.manifest ?? null);
   const root = useWorkspace((s) => s.project?.root ?? null);
+  const excludedLayers = useShell((s) => s.pkg?.header.excludedLayers);
   const lane = useVideoLane(root);
   // where the copies of THIS finding's space stand: another space's job is not this one's
   const inspection = manifest ? findingInspection(manifest, issue) : undefined;
   const line = useJobs((s) => (root === null ? null : copyStateOf(s.jobs, lane, root, inspection)));
   if (!manifest) return null;
-  const at = videoMoment(manifest, issue, line);
+  const at = videoMoment(manifest, issue, line, excludedLayers);
   if (!at) return null;
   if (at.state === 'nomoment')
     // the export did not say when the video started: the flight's video opens at its start

@@ -430,24 +430,24 @@ export function photoSrc(m: ProjectManifest, layer: string, photo: string): stri
  * the first photo it is marked on.
  */
 export function bestPhoto(m: ProjectManifest, issue: Issue): PhotoPick | null {
-  let best: PhotoPick | null = null;
-  let bestArea = -1;
+  return photoCandidates(m, issue)[0] ?? null;
+}
+
+/** Ranked in the original sighting order on ties. A missing or corrupt file need not leave the report blank. */
+export function photoCandidates(m: ProjectManifest, issue: Issue): PhotoPick[] {
+  const picks: PhotoPick[] = [];
   for (const s of issue.sightings) {
     if (s.on !== 'image') continue;
-    const box = imageBox(s.geom);
-    const area = box ? Math.max(1, box[2] * box[3]) : 0;
-    if (area > bestArea) {
-      bestArea = area;
-      best = {
-        layer: s.layer,
-        photo: s.photo,
-        thermal: isThermalPhoto(m, s.layer, s.photo),
-        src: photoSrc(m, s.layer, s.photo),
-        box,
-      };
-    }
+    picks.push({
+      layer: s.layer,
+      photo: s.photo,
+      thermal: isThermalPhoto(m, s.layer, s.photo),
+      src: photoSrc(m, s.layer, s.photo),
+      box: imageBox(s.geom),
+    });
   }
-  return best;
+  const area = (p: PhotoPick) => (p.box ? Math.max(1, p.box[2] * p.box[3]) : 0);
+  return picks.sort((a, b) => area(b) - area(a));
 }
 
 /** Shoelace area of a polygon in pixels. */

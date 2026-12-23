@@ -121,9 +121,11 @@ export function templateNarrative(
   opts: { todo: boolean },
 ): Record<NarrativeSectionId, string> {
   const i = f.issues;
-  const graded = i.bySeverity.filter((s) => s.count > 0);
+  const rated = i.total - i.uncertain;
   const issues = t('house.n.issues', { count: i.total, n: num(i.total) });
-  const bySeverity = listOf(graded.map((s) => `${num(s.count)} ${s.label.toLowerCase()}`));
+  const bySeverity = listOf(
+    i.bySeverity.filter((s) => s.count > 0).map((s) => `${num(s.count)} ${s.label.toLowerCase()}`),
+  );
   const worst = i.worst.map((w) => `${w.code} (${w.title.toLowerCase()})`);
   const v = f.volumes;
   const r = f.road;
@@ -131,14 +133,18 @@ export function templateNarrative(
 
   const summary = [
     sentences(
-      f.captures.length === 0
+      f.hasLocal
         ? f.site
-          ? t('narr.summary.introSiteNoDate', { project: f.project, site: f.site })
-          : t('narr.summary.introNoDate', { project: f.project })
-        : f.site
-          ? t('narr.summary.introSite', { project: f.project, site: f.site, dates: dates(f) })
-          : t('narr.summary.intro', { project: f.project, dates: dates(f) }),
-      data && t('narr.summary.data', { data }),
+          ? t('narr.summary.inspectionSite', { project: f.project, site: f.site })
+          : t('narr.summary.inspection', { project: f.project })
+        : f.captures.length === 0
+          ? f.site
+            ? t('narr.summary.introSiteNoDate', { project: f.project, site: f.site })
+            : t('narr.summary.introNoDate', { project: f.project })
+          : f.site
+            ? t('narr.summary.introSite', { project: f.project, site: f.site, dates: dates(f) })
+            : t('narr.summary.intro', { project: f.project, dates: dates(f) }),
+      data && t(f.hasLocal ? 'narr.summary.projectData' : 'narr.summary.data', { data }),
       i.total > 0
         ? t('narr.summary.issues', { issues, bySeverity })
         : f.kind === 'inspection'
@@ -169,13 +175,18 @@ export function templateNarrative(
     opts.todo ? t('narr.summary.todo') : '',
   ];
 
-  const scale = f.severityScale.map((s) => s.label.toLowerCase());
   const method = [
     sentences(
-      data && f.captures.length > 0 && t('narr.method.capture', { dates: dates(f), data }),
+      !f.hasLocal &&
+        data &&
+        f.captures.length > 0 &&
+        t('narr.method.capture', { dates: dates(f), data }),
+      i.total === 1
+        ? t(rated ? 'narr.method.singleRated' : 'narr.method.singleUnrated')
+        : i.total > 0 &&
+            t('narr.method.rated', { count: rated, rated: num(rated), total: num(i.total) }),
       i.total > 0 &&
-        t('narr.method.review', {
-          levels: listOf(scale),
+        t('narr.method.placed', {
           placed: num(i.placed),
           total: num(i.total),
         }),
@@ -209,7 +220,7 @@ export function templateNarrative(
               list: listOf(i.byZone.slice(0, 6).map((z) => `${z.zone} ${num(z.count)}`)),
             }),
         ),
-    i.uncertain > 0 ? t('narr.findings.uncertain', { n: num(i.uncertain) }) : '',
+    i.uncertain > 0 ? t('narr.findings.uncertain') : '',
     opts.todo ? t('narr.findings.todo') : '',
   ];
 

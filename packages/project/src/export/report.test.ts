@@ -29,6 +29,14 @@ const model = (
 ): ReturnType<typeof reportModel> => reportModel({ manifest, issues }, { branding, now });
 
 describe('the place of a finding in a local frame', () => {
+  it('preserves location confidence and ranked alternatives for both reports', () => {
+    const [first] = spacesIssues();
+    if (!first?.external) throw new Error('fixture');
+    const row = model().rows.find((r) => r.id === first.id);
+    expect(row?.location?.locationCheck).toBe(first.external.locationCheck);
+    expect(row?.photoCandidates?.[0]).toEqual(row?.photo);
+    expect(row?.photoCandidates?.length).toBeGreaterThan(1);
+  });
   it('has no easting, northing, latitude or longitude', () => {
     const m = spacesManifest();
     for (const issue of spacesIssues()) expect(issueLocation(m, issue)).toBeNull();

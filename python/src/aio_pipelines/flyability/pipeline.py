@@ -49,6 +49,7 @@ import json
 import math
 import re
 import shutil
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -833,7 +834,6 @@ class FlyabilityImport:
             }
             sel = selection(ctx, export)
             cat = _catalogue(copy.deepcopy(manifest), params["catalogueId"], model_id)
-            _, class_of = category_classes([p for _, insp, _ in sel for p in insp.pois], cat, model_id)
             located = ctx.outputs("locate")["spaces"]
             now = now_iso()
             imported: list[dict[str, Any]] = []
@@ -841,6 +841,8 @@ class FlyabilityImport:
             skipped = int(ctx.outputs("read").get("skipped") or 0)
             planned = ctx.outputs("videos")["spaces"]
             for sp, insp, _ in sel:
+                # Snapshot tags can differ between inspections of the same asset POI.
+                _, class_of = category_classes(insp.pois, cat, model_id)
                 loc = located.get(insp.id, {})
                 offsets = {f.id: f.video_offset_us for f in insp.flights}
                 films = {
@@ -849,6 +851,7 @@ class FlyabilityImport:
                     if i["kind"] == "main" and offsets.get(i["flight"]) is not None
                 }
                 fctx = FindingContext(
+                    inspection_id=insp.id,
                     hit_layer=dict(loc.get("hit_layer") or {}),
                     hit_m={k: (math.nan if v is None else v) for k, v in (loc.get("hit_m") or {}).items()},
                     scene_point=dict(loc.get("scene_point") or {}),
@@ -901,7 +904,7 @@ class FlyabilityImport:
         # ------------------------------------------------------------------------------ register
         def register(ctx: StepContext) -> dict[str, Any]:
             from . import video as fv
-            from .findings import category_classes, merge_issues
+            from .findings import category_classes, keep_location, merge_issues
 
             export = _export(params)
             root = Path(params["src"])
@@ -1028,53 +1031,75 @@ class FlyabilityImport:
                 # where the export is, kept inside the project: a project moved, copied or restored
                 # from backup still finds it for Prepare the videos (2 Dec 2026)
                 exported = fv.source_record(root, (i.id for i in export.inspections))
-                for sid, plan in planned.items():
-                    items = fv.carry_done(plan["items"], fv.read_plan(ctx.project, sid))
-                    states: dict[str, str] = {}
-                    for item in items:
-                        if fv.copy_done(ctx.project, root, item):
-                            states[item["layer"]] = "ready"
-                            put(fv.video_layer(sid, item))
-                        else:
-                            item.pop("done", None)
-                            drop_video_layer(item["layer"])
-                    fv.write_plan(ctx.project, sid, items, exported)
-                    video_summary[sid] = fv.summary_videos(items, states, plan["flights"], plan["withMain"])
-                # a space whose videos this import left out keeps the copies an earlier import made
-                # that still stand, with their layers; the summary says so (``videos.leftOut``).
-                # The rest of that plan goes: what was waiting is not made now, and a copy whose
-                # original changed is deleted with its layer.
                 kept_videos: set[str] = set()
+                unlocated: set[tuple[str, str]] = set()
+                summary_flights: dict[str, list[Any]] = {}
                 for sp in spaces:
                     sid = sp["id"]
-                    if sid in planned or sid in video_summary:
-                        continue
+                    insp = _inspection(export, sp["inspection"])
+                    space = next(s for s in listed if isinstance(s, dict) and s.get("id") == sid)
+                    previous = (space.get("source") or {}).get("summary") or {}
+                    wanted = set(sp["flights"])
+                    order = {f.id: n for n, f in enumerate(insp.flights)}
+                    unselected = order.keys() - wanted
+                    if insp.merged_cloud is None:
+                        unlocated.update((sid, fid) for fid in unselected)
+                    plan = planned.get(sid)
                     earlier = fv.read_plan(ctx.project, sid)
-                    if not earlier:
+                    # The summary also supplies flight names for findings and the register.
+                    # Keep previously imported flights in export order, even those without video.
+                    known = wanted | {f["id"] for f in previous.get("flights") or []}
+                    known.update(i["flight"] for i in earlier)
+                    summary_flights[sid] = [f for f in insp.flights if f.id in known]
+                    if plan is None and not earlier:
                         continue
-                    kept = [i for i in earlier if fv.copy_done(ctx.project, root, i)]
-                    for item in earlier:
-                        if item in kept:
+                    # A partial import has no new evidence about the other flights. Keep their
+                    # plans, layers and copy states, even if the selected flight has no video.
+                    kept = [i for i in earlier if i["flight"] in unselected]
+                    kept_layers = {i["layer"] for i in kept}
+                    kept_videos.update(kept_layers)
+                    states = {
+                        c["layer"]: c["state"]
+                        for c in (previous.get("videos") or {}).get("copies") or []
+                        if c["layer"] in kept_layers
+                    }
+                    for lid in kept_layers:
+                        if states.get(lid) == "ready" and lid not in index:
+                            states[lid] = "waiting"
+
+                    old = [i for i in earlier if i["flight"] not in unselected]
+                    # With videos left out, only finished copies that still stand are kept
+                    # for the selected flights. Otherwise replace their plan, including when
+                    # an original disappeared and the new plan has no item for its layer.
+                    fresh_items = fv.carry_done(plan["items"], old) if plan is not None else old
+                    items = list(kept)
+                    for item in fresh_items:
+                        lid = item["layer"]
+                        if fv.copy_done(ctx.project, root, item):
+                            states[lid] = "ready"
                             put(fv.video_layer(sid, item))
-                            kept_videos.add(item["layer"])
-                            continue
-                        drop_video_layer(item["layer"])
-                        if "done" in item:  # a copy of an original that changed
+                            if plan is None:
+                                kept_videos.add(lid)
+                            items.append(item)
+                        elif plan is not None:
+                            item.pop("done", None)
+                            items.append(item)
+                        elif "done" in item:
                             with contextlib.suppress(OSError, JobError):
                                 safe_project_path(ctx.project, item["rel"]).unlink(missing_ok=True)
-                    fv.write_plan(ctx.project, sid, kept, exported)
-                    if kept:
-                        insp = _inspection(export, sp["inspection"])
-                        wanted = [f for f in insp.flights if f.id in set(sp["flights"])]
-                        video_summary[sid] = {
-                            **fv.summary_videos(
-                                kept,
-                                dict.fromkeys((i["layer"] for i in kept), "ready"),
-                                len(wanted),
-                                sum(1 for f in wanted if f.main_videos),
-                            ),
-                            "leftOut": True,
-                        }
+                    for lid in {i["layer"] for i in old + fresh_items}:
+                        if states.get(lid) != "ready":
+                            drop_video_layer(lid)
+                    items.sort(key=lambda i: order.get(i["flight"], len(order)))
+                    fv.write_plan(ctx.project, sid, items, exported)
+                    if plan is not None or items:
+                        flights = summary_flights[sid]
+                        main = {i["flight"] for i in items if i["kind"] == "main"}
+                        with_main = sum(1 for f in flights if f.main_videos or f.id in main)
+                        summary = fv.summary_videos(items, states, len(flights), with_main)
+                        if plan is None and all(c["state"] == "ready" for c in summary["copies"]):
+                            summary["leftOut"] = True
+                        video_summary[sid] = summary
                 # severity model and class catalogue
                 models = manifest.setdefault("severityModels", [])
                 if not any(isinstance(m, dict) and m.get("id") == model_id for m in models):
@@ -1102,26 +1127,44 @@ class FlyabilityImport:
                 ipath, current, doc = _read_issues(ctx.project, with_doc=True)
                 staged = json.loads(ctx.stage("issues-imported.json").read_text("utf-8"))
                 imported = staged["issues"]
-                fresh_ids = {i["id"]: i.get("space") for i in imported}  # the space of each
-                _settle_codes(current, imported)
-                prior = {
-                    i["id"]: dict(i["external"]["video"])
-                    for i in current
-                    if isinstance(i.get("external"), dict) and isinstance(i["external"].get("video"), dict)
+                layer_space = {
+                    layer.get("id"): space_of_layer(layer, manifest)
+                    for layer in manifest["layers"]
+                    if isinstance(layer, dict)
                 }
+                owners = {
+                    s["id"]: (s.get("source") or {}).get("inspectionId")
+                    for s in listed
+                    if isinstance(s, dict) and "id" in s
+                }
+                owners.update({sp["id"]: sp["inspection"] for sp in spaces})
+                _reconcile_finding_ids(current, imported, export, owners, layer_space)
+                fresh_ids = {i["id"] for i in imported}
+                _settle_codes(current, imported)
+                prior = {i["id"]: i for i in current if _is_finding(i)}
+                for i in imported:
+                    saved = prior.get(i["id"])
+                    flight = i["external"].get("flight")
+                    if (
+                        saved is not None
+                        and (i["space"], flight) in unlocated
+                        and saved["external"].get("flight") == flight
+                        and not any(s["on"] == "pointcloud" for s in i["sightings"])
+                    ):
+                        keep_location(saved, i)
                 issues, counts = merge_issues(current, imported, set(staged.get("thermal") or []))
                 # a finding a person edited is kept as saved: it still learns its video moment, and
                 # loses one the export no longer gives (it no longer says when the video started).
-                # With the videos left out, a moment in a copy that stands is kept.
+                # A moment in an unselected flight or a standing copy left out this time stays.
                 moments = {i["id"]: i["external"]["video"] for i in imported if "video" in i["external"]}
                 for i in issues:
                     ext = i.get("external")
                     if i.get("id") not in fresh_ids or not isinstance(ext, dict):
                         continue
-                    was = prior.get(i["id"]) or {}
+                    was = prior.get(i["id"], {}).get("external", {}).get("video") or {}
                     if i["id"] in moments:
                         ext["video"] = moments[i["id"]]
-                    elif fresh_ids[i["id"]] not in planned and was.get("layer") in kept_videos:
+                    elif was.get("layer") in kept_videos:
                         ext["video"] = was
                     else:
                         ext.pop("video", None)
@@ -1131,14 +1174,8 @@ class FlyabilityImport:
                     for layer in manifest["layers"]
                     if isinstance(layer, dict) and layer.get("space") in made
                 }
-                fresh = {i["id"] for i in imported}
-                counts["kept_missing"] = sum(1 for i in issues if i["id"] not in fresh and _ours(i, mine))
+                counts["kept_missing"] = sum(1 for i in issues if i["id"] not in fresh_ids and _ours(i, mine))
                 # what this import brought and left out, kept on each space with its description
-                layer_space = {
-                    layer.get("id"): space_of_layer(layer, manifest)
-                    for layer in manifest["layers"]
-                    if isinstance(layer, dict)
-                }
                 summaries: dict[str, dict[str, Any]] = {}
                 for sp in spaces:
                     sid = sp["id"]
@@ -1148,10 +1185,9 @@ class FlyabilityImport:
                     held = [i for i in issues if _is_finding(i) and _issue_space(i, layer_space, have) == sid]
                     for i in held:
                         i["space"] = sid  # also on a finding kept from a build that did not record it
-                    wanted = set(sp["flights"])
                     summaries[sid] = _summary(
                         insp,
-                        [f for f in insp.flights if f.id in wanted],
+                        summary_flights[sid],
                         [c for c in cloud_out if c["space"] == sid],
                         sum(1 for p in path_out if p["space"] == sid),
                         next((ph for ph in photo_out if ph["space"] == sid), {}),
@@ -1243,6 +1279,57 @@ class FlyabilityImport:
         ]
 
 
+def _reconcile_finding_ids(
+    current: list[dict[str, Any]],
+    imported: list[dict[str, Any]],
+    export,
+    owners: dict[str, Any],
+    layer_space: dict[Any, str],
+) -> None:
+    """Choose ids under the manifest lock, before merging edits or settling codes.
+
+    A POI belongs to the asset. Count every inspection, even those outside this job, so
+    selecting them separately or in reverse order gives the same ids. Only an old finding's
+    own inspection can reuse its unqualified id. An earlier combined import could even write
+    that id twice: keep the first link and give the other record its own id before the merge
+    indexes them, so neither person's edits are lost.
+    """
+    from .findings import _next_code, finding_id
+
+    occurrences = Counter(p.id for insp in export.inspections for p in insp.pois)
+    flight_owner = {f.id: insp.id for insp in export.inspections for f in insp.flights}
+    listed = set(owners)
+    legacy_owner: dict[str, str] = {}
+    occupied = {i["id"] for i in current if isinstance(i.get("id"), str)}
+    codes = Counter(i["code"] for i in current if isinstance(i.get("code"), str))
+    for issue in current:
+        if not _is_finding(issue) or not isinstance(issue.get("code"), str):
+            continue
+        ext = issue["external"]
+        poi = ext.get("poi")
+        if not isinstance(poi, str) or issue["id"] != finding_id(poi):
+            continue
+        sid = _issue_space(issue, layer_space, listed)
+        owner = owners.get(sid) or flight_owner.get(ext.get("flight"))
+        if not owner or legacy_owner.setdefault(poi, owner) == owner:
+            continue
+        issue["id"] = finding_id(poi, owner)
+        occupied.add(issue["id"])
+        if codes[issue["code"]] > 1:
+            codes[issue["code"]] -= 1
+            issue["code"] = _next_code(codes)
+            codes[issue["code"]] += 1
+
+    for issue in imported:
+        poi = issue["external"]["poi"]
+        owner = owners[issue["space"]]
+        legacy, scoped = finding_id(poi), finding_id(poi, owner)
+        use_legacy = legacy_owner.get(poi) == owner or (
+            occurrences[poi] == 1 and legacy not in occupied and scoped not in occupied
+        )
+        issue["id"] = legacy if use_legacy else scoped
+
+
 def _settle_codes(current: list[dict[str, Any]], imported: list[dict[str, Any]]) -> None:
     """Codes against ``issues.json`` as it is now (read under the manifest lock): an issue already
     there keeps its code, and a new one whose code another issue took meanwhile gets the next free
@@ -1258,7 +1345,7 @@ def _settle_codes(current: list[dict[str, Any]], imported: list[dict[str, Any]])
             i["code"] = now[i["id"]]
             continue
         if any(code == i["code"] and iid != i["id"] for iid, code in pool.items()):
-            i["code"] = _next_code(pool)
+            i["code"] = _next_code(pool.values())
             pool[i["id"]] = i["code"]
 
 

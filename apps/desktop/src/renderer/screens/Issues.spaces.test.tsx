@@ -1,24 +1,23 @@
 // @vitest-environment jsdom
+import { setIssueView } from '@aio/annotate';
 import { Issue, ProjectManifest } from '@aio/schema';
+import { t } from '@aio/ui';
 import { workspace } from '@aio/workspace';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { setActiveSpace } from '../spaces/activeSpace';
+import { IssuesScreen } from './Issues';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-// the register itself is covered in @aio/annotate: here only the filter the screen hands it
-const seen = vi.hoisted(() => ({ filter: undefined as ((i: Issue) => boolean) | undefined }));
-vi.mock('@aio/annotate', async (load) => ({
-  ...(await load<object>()),
-  IssueRegister: ({ issueFilter }: { issueFilter?: (i: Issue) => boolean }) => {
-    seen.filter = issueFilter;
-    return <div data-testid="issue-register" />;
-  },
-}));
-
-const { IssuesScreen } = await import('./Issues');
-const { setActiveSpace } = await import('../spaces/activeSpace');
+const noop = () => undefined;
+globalThis.ResizeObserver = class {
+  observe = noop;
+  unobserve = noop;
+  disconnect = noop;
+};
+Element.prototype.scrollTo = noop;
 
 const photos = (id: string, space?: string) => ({
   kind: 'photos' as const,
@@ -61,9 +60,19 @@ const issue = (id: string, layer: string): Issue =>
   });
 
 let root: Root | undefined;
-const render = (m: ProjectManifest) => {
+const rows = () =>
+  [...document.querySelectorAll('.ann-row')].map((row) => row.getAttribute('data-id'));
+const card = () => document.querySelector('[data-testid="issue-card"]')?.getAttribute('data-issue');
+const click = (selector: string) => {
+  const item = document.querySelector<HTMLElement>(selector);
+  if (!item) throw new Error(`Missing ${selector}`);
   act(() => {
-    workspace.getState().openProject({ id: 'p1', root: 'r', manifest: m });
+    item.click();
+  });
+};
+const render = (m: ProjectManifest, issues: Issue[]) => {
+  act(() => {
+    workspace.getState().openProject({ id: 'p1', root: 'r', manifest: m }, issues);
   });
   const host = document.body.appendChild(document.createElement('div'));
   root = createRoot(host);
@@ -76,7 +85,6 @@ afterEach(() => {
     root?.unmount();
   });
   root = undefined;
-  seen.filter = undefined;
   document.body.innerHTML = '';
   workspace.getState().closeProject();
 });
@@ -91,10 +99,9 @@ describe('Issues screen and spaces', () => {
         layers: [photos('la', 's-a')],
         spaces: [space('s-a')],
       }),
+      [issue('i1', 'la'), issue('i2', 'gone')],
     );
-    const f = seen.filter;
-    expect(f).toBeDefined();
-    expect([issue('i1', 'la'), issue('i2', 'gone')].filter((i) => f?.(i))).toHaveLength(2);
+    expect(rows()).toEqual(['i1', 'i2']);
   });
 
   it('with two spaces the filter keeps the active space only', () => {
@@ -104,15 +111,73 @@ describe('Issues screen and spaces', () => {
         layers: [photos('lm'), photos('la', 's-a')],
         spaces: [space('s-a')],
       }),
+      [issue('i-main', 'lm'), issue('i-in', 'la'), issue('i-none', 'gone')],
     );
     act(() => {
       setActiveSpace('p1', 's-a');
     });
-    const all = [issue('i-main', 'lm'), issue('i-in', 'la'), issue('i-none', 'gone')];
-    expect(all.filter((i) => seen.filter?.(i)).map((i) => i.id)).toEqual(['i-in']);
+    expect(rows()).toEqual(['i-in']);
     act(() => {
       setActiveSpace('p1', 'main');
     });
-    expect(all.filter((i) => seen.filter?.(i)).map((i) => i.id)).toEqual(['i-main', 'i-none']);
+    expect(rows()).toEqual(['i-main', 'i-none']);
+  });
+
+  it('steps only through expanded rows in register order and hides a filtered or off-space card', () => {
+    setActiveSpace('p1', 's-a');
+    render(
+      ProjectManifest.parse({
+        ...base,
+        layers: [photos('la', 's-a'), photos('lb', 's-b')],
+        spaces: [space('s-a'), space('s-b')],
+      }),
+      [
+        issue('north-1', 'la'),
+        { ...issue('south', 'lb'), code: 'F02' },
+        { ...issue('north-3', 'la'), code: 'F03' },
+        { ...issue('north-4', 'la'), code: 'F04', status: 'reviewed' },
+        { ...issue('north-5', 'la'), code: 'F05' },
+      ],
+    );
+    act(() => {
+      setIssueView({ text: 'north', status: 'draft', dir: 'desc' });
+    });
+    expect(rows()).toEqual(['north-5', 'north-3', 'north-1']);
+    click('[data-id="north-3"]');
+    expect(document.querySelector('[data-testid="issue-card-pos"]')?.textContent).toBe(
+      t('card.position', { index: 2, total: 3 }),
+    );
+    click(`[aria-label="${t('card.next')}"]`);
+    expect(card()).toBe('north-1');
+    click(`[aria-label="${t('card.prev')}"]`);
+    expect(card()).toBe('north-3');
+    act(() => {
+      setIssueView({ text: 'north-1' });
+    });
+    expect(card()).toBeUndefined();
+    click('[data-id="north-1"]');
+    expect(
+      document.querySelector<HTMLButtonElement>(`[aria-label="${t('card.next')}"]`)?.disabled,
+    ).toBe(true);
+    act(() => {
+      setIssueView({ text: '', status: '', groupBy: 'status' });
+    });
+    expect(rows()).toEqual(['north-5', 'north-3', 'north-1', 'north-4']);
+    click(`[aria-label="${t('card.next')}"]`);
+    expect(card()).toBe('north-4');
+    click('.ann-group');
+    expect(rows()).toEqual(['north-4']);
+    expect(document.querySelector('[data-testid="issue-card-pos"]')?.textContent).toBe(
+      t('card.position', { index: 1, total: 1 }),
+    );
+    act(() => {
+      setActiveSpace('p1', 's-b');
+    });
+    expect(rows()).toEqual(['south']);
+    expect(card()).toBeUndefined();
+    act(() => {
+      workspace.getState().select({ kind: 'issue', id: 'north-5' });
+    });
+    expect(card()).toBeUndefined();
   });
 });

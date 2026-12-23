@@ -1,6 +1,7 @@
 import {
   err,
   ok,
+  spaceOfIssue,
   type FieldValue,
   type Issue,
   type IssueStatus,
@@ -169,6 +170,13 @@ export function createIssueEditor(opts: IssueEditorOptions): IssueEditor {
   };
 
   const get = (id: string): Issue | undefined => store.getState().issues.find((i) => i.id === id);
+
+  function sameSpace(target: Issue, sources: readonly Issue[]): boolean {
+    const manifest = store.getState().project?.manifest;
+    if (!manifest) return false;
+    const space = spaceOfIssue(manifest, target);
+    return sources.every((source) => spaceOfIssue(manifest, source) === space);
+  }
 
   function fail<T>(error: string): Result<T> {
     lastError = error;
@@ -379,6 +387,7 @@ export function createIssueEditor(opts: IssueEditorOptions): IssueEditor {
       const source = get(sourceId);
       if (!target || !source) return fail('Both issues must exist to merge');
       if (targetId === sourceId) return fail('An issue cannot be merged into itself');
+      if (!sameSpace(target, [source])) return fail('Only issues in the same space can be merged.');
       const merged = mergeIssues(target, source, clock());
       const c = commit(`Merge ${source.code} into ${target.code}`, {
         [targetId]: merged,
@@ -417,6 +426,7 @@ export function createIssueEditor(opts: IssueEditorOptions): IssueEditor {
         (a, b) => rankOf(b) - rankOf(a) || compareCodes(a.code, b.code),
       );
       if (!target) return fail('Select at least two issues to merge');
+      if (!sameSpace(target, sources)) return fail('Only issues in the same space can be merged.');
       const now = clock();
       const merged = sources.reduce((acc, src) => mergeIssues(acc, src, now), target);
       const sel = store.getState().selection;

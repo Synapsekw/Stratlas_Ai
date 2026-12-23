@@ -1692,7 +1692,16 @@ export const ipc = {
    * events with the same `jobId`. `path` is null when the person cancels the dialog or the job.
    */
   'package:export': {
-    request: z.object({ jobId: z.string().min(1), options: PackageExportOptions }).strict(),
+    request: z
+      .object({
+        jobId: z.string().min(1),
+        options: PackageExportOptions,
+        issueRevision: z
+          .string()
+          .regex(/^[a-f0-9]{64}$/)
+          .optional(),
+      })
+      .strict(),
     response: z.discriminatedUnion('ok', [
       z.object({ ok: z.literal(true), path: z.string().nullable(), bytes: z.number().optional() }),
       z.object({ ok: z.literal(false), error: z.string() }),
@@ -1726,6 +1735,11 @@ export const ipc = {
         jobId: z.string().min(1).max(64),
         projectId: z.string().min(1),
         format: ExportFormat,
+        /** The open editor's saved issue list, checked again when reading the file. */
+        issueRevision: z
+          .string()
+          .regex(/^[a-f0-9]{64}$/)
+          .optional(),
         /** Only these issues (the register's current filter); all issues when absent. */
         issueIds: z.array(z.string().min(1)).optional(),
       })

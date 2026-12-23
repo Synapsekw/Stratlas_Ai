@@ -107,6 +107,29 @@ describe('components render', () => {
     expect(html).toContain('aio://project/hcl/photos/F01.jpg');
   });
 
+  it('only offers merge targets in the issue’s own space', () => {
+    const scoped: ProjectManifest = {
+      ...manifest,
+      spaces: ['north', 'south'].map((id) => ({
+        id,
+        name: id,
+        crs: { local: 'room' },
+        origin: [0, 0, 0],
+      })),
+      layers: [],
+    };
+    workspace
+      .getState()
+      .openProject({ id: 'hcl', root: 'r', manifest: scoped }, [
+        makeIssue({ id: 'a', space: 'north' }),
+        makeIssue({ id: 'b', code: 'F02', space: 'south' }),
+        makeIssue({ id: 'c', code: 'F03', space: 'north' }),
+      ]);
+    const html = renderToString(<IssueDetail issueId="a" />);
+    expect(html).toContain('F03');
+    expect(html).not.toContain('F02');
+  });
+
   it('renders the photo viewer, video annotator and 3D toolbar', () => {
     workspace.getState().openProject({ id: 'hcl', root: 'r', manifest }, []);
     expect(renderToString(<PhotoViewer layerId="photos" photoId="F01" />)).toContain(

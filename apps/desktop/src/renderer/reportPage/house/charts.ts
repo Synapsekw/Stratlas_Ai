@@ -99,18 +99,19 @@ function ordered(points: readonly PlanPoint[], rank: ReadonlyMap<string, number>
   return [...points].sort((p, q) => (rank.get(p.color) ?? 0) - (rank.get(q.color) ?? 0));
 }
 
-/** The findings map seen from above: x east to the right, north (-z) up. */
+/** In a local frame, the second axis points up on the page without implying north. */
 export function planMap(
   points: readonly PlanPoint[],
   rank: ReadonlyMap<string, number>,
   label: string,
   size = { width: 340, height: 260 },
+  local = false,
 ): string {
   return scatter(
     ordered(points, rank),
     (p) => p.x,
     (p) => -p.z,
-    { ...size, north: true, label },
+    { ...size, north: !local, label },
   );
 }
 

@@ -158,6 +158,7 @@ export function IssueRegister({
   headingLevel = 3,
   actions,
   issueFilter,
+  onOrderChange,
 }: {
   className?: string;
   heading?: string;
@@ -166,10 +167,16 @@ export function IssueRegister({
   actions?: ReactNode;
   /** Leaves out the issues it returns false for, before the filters and the view apply. */
   issueFilter?: (issue: Issue) => boolean;
+  /** The expanded rows in navigation order, including those beyond the scroll window. */
+  onOrderChange?: (ids: readonly string[]) => void;
 }) {
   const Title = headingLevel === 2 ? 'h2' : 'h3';
   useUndoHotkeys();
-  const issues = useWorkspace((s) => s.issues);
+  const allIssues = useWorkspace((s) => s.issues);
+  const issues = useMemo(
+    () => (issueFilter ? allIssues.filter(issueFilter) : allIssues),
+    [allIssues, issueFilter],
+  );
   const selection = useWorkspace((s) => s.selection);
   const { classById, modelById, classes } = useTaxonomy();
   const editor = useIssueEditorState();
@@ -204,7 +211,7 @@ export function IssueRegister({
   }, []);
   const [notice, setNotice] = useState<string | null>(null);
   const { create, disabledReason } = useNewClass();
-  const [newClassOpen, setNewClassOpen] = useState(false);
+  const [newClassFor, setNewClassFor] = useState<ReadonlySet<string> | null>(null);
   const [moreFilters, setMoreFilters] = useState(false);
   const moreId = useId();
   const listRef = useRef<HTMLDivElement>(null);
@@ -230,24 +237,19 @@ export function IssueRegister({
     () =>
       sortIssues(
         search(
-          filterInView(
-            (mine ? issues.filter((i) => mine.has(i.id)) : issues).filter(
-              issueFilter ?? (() => true),
-            ),
-            {
-              sev,
-              classId,
-              status,
-              dataset,
-              scope,
-            },
-          ),
+          filterInView(mine ? issues.filter((i) => mine.has(i.id)) : issues, {
+            sev,
+            classId,
+            status,
+            dataset,
+            scope,
+          }),
           query,
         ),
         sort,
         dir,
       ),
-    [issues, mine, issueFilter, search, query, sev, classId, status, dataset, sort, dir, scope],
+    [issues, mine, search, query, sev, classId, status, dataset, sort, dir, scope],
   );
   const groups = useMemo(
     () => groupIssues(shown, groupBy, (id) => classById.get(id)?.label ?? id),
@@ -261,14 +263,33 @@ export function IssueRegister({
     headH: HEAD_H,
   });
 
-  // checked issues that are gone (merged, deleted) no longer count
+  // The same rows drive the grid, range selection, bulk actions and the host's card.
+  const visible = useMemo(() => rows.flatMap((r) => (r.kind === 'issue' ? [r.issue] : [])), [rows]);
+  const shownIds = useMemo(() => visible.map((i) => i.id), [visible]);
+  const visibleIds = useMemo(() => new Set(shownIds), [shownIds]);
+  useLayoutEffect(() => {
+    onOrderChange?.(shownIds);
+  }, [onOrderChange, shownIds]);
+
+  // Forget hidden checks, even if a filter is later cleared or a deleted issue is restored.
   const live = useMemo(() => {
-    if (readOnly) return new Set<string>();
     if (!checked.size) return checked;
-    const ids = new Set(issues.map((i) => i.id));
-    const next = new Set([...checked].filter((id) => ids.has(id)));
+    if (readOnly) return new Set<string>();
+    const next = new Set([...checked].filter((id) => visibleIds.has(id)));
     return next.size === checked.size ? checked : next;
-  }, [checked, issues, readOnly]);
+  }, [checked, visibleIds, readOnly]);
+  if (checked !== live) setChecked(live);
+  if (anchor && (readOnly || !visibleIds.has(anchor))) setAnchor(null);
+  if (menu && (readOnly || menu.ids.some((id) => !visibleIds.has(id)))) setMenu(null);
+  if (newClassFor && newClassFor !== live) setNewClassFor(null);
+  // A pending class creation may finish after the selection changed or the register closed.
+  const classTarget = useRef<ReadonlySet<string> | null>(null);
+  useLayoutEffect(() => {
+    classTarget.current = newClassFor;
+    return () => {
+      classTarget.current = null;
+    };
+  }, [newClassFor]);
 
   // keep the selected issue in view
   useEffect(() => {
@@ -285,7 +306,6 @@ export function IssueRegister({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId]);
 
-  const shownIds = useMemo(() => shown.map((i) => i.id), [shown]);
   const allChecked = shownIds.length > 0 && shownIds.every((id) => live.has(id));
 
   const toggle = (id: string, e: Pick<MouseEvent, 'shiftKey'>) => {
@@ -320,15 +340,15 @@ export function IssueRegister({
   };
 
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (!shown.length) return;
-    const i = shown.findIndex((x) => x.id === selectedId);
+    if (!visible.length) return;
+    const i = selectedId ? shownIds.indexOf(selectedId) : -1;
     let next: Issue | undefined;
-    if (e.key === 'ArrowDown' || e.key === 'j') next = shown[Math.min(shown.length - 1, i + 1)];
-    else if (e.key === 'ArrowUp' || e.key === 'k') next = shown[Math.max(0, i - 1)];
-    else if (e.key === 'Home') next = shown[0];
-    else if (e.key === 'End') next = shown[shown.length - 1];
-    else if (e.key === 'Enter' && i >= 0) next = shown[i];
-    else if (e.key === ' ' && selectedId && !readOnly) {
+    if (e.key === 'ArrowDown' || e.key === 'j') next = visible[Math.min(visible.length - 1, i + 1)];
+    else if (e.key === 'ArrowUp' || e.key === 'k') next = visible[Math.max(0, i - 1)];
+    else if (e.key === 'Home') next = visible[0];
+    else if (e.key === 'End') next = visible[visible.length - 1];
+    else if (e.key === 'Enter' && i >= 0) next = visible[i];
+    else if (e.key === ' ' && selectedId && i >= 0 && !readOnly) {
       e.preventDefault();
       toggle(selectedId, e);
       return;
@@ -669,6 +689,7 @@ export function IssueRegister({
             disabled={!shownIds.length}
             onChange={() => {
               setChecked(allChecked ? new Set() : new Set(shownIds));
+              setAnchor(null);
               setNotice(null);
             }}
           />
@@ -700,7 +721,7 @@ export function IssueRegister({
                   const to = e.target.value;
                   if (!to) return;
                   if (to === NEW_CLASS_OPTION) {
-                    setNewClassOpen(true);
+                    setNewClassFor(live);
                     return;
                   }
                   report(`Set to ${label(to)}:`, issueEditor.setClassMany([...live], to));
@@ -714,17 +735,18 @@ export function IssueRegister({
                 ))}
                 {create && <option value={NEW_CLASS_OPTION}>+ New class...</option>}
               </select>
-              {newClassOpen && create && (
+              {newClassFor && create && (
                 <NewClassRow
                   startOpen
                   onCreate={create}
                   disabledReason={disabledReason}
                   testId="register-new-class"
                   onCancel={() => {
-                    setNewClassOpen(false);
+                    setNewClassFor(null);
                   }}
                   onCreated={(cls) => {
-                    setNewClassOpen(false);
+                    if (classTarget.current !== live) return;
+                    setNewClassFor(null);
                     report(`Set to ${cls.label}:`, issueEditor.setClassMany([...live], cls.id));
                   }}
                 />
@@ -739,6 +761,7 @@ export function IssueRegister({
                   const r = issueEditor.mergeMany([...live]);
                   if (r.ok) {
                     setChecked(new Set([r.value.id]));
+                    setAnchor(null);
                     setNotice(
                       `Merged into ${r.value.code}. ${shortcutHint('issues.undo')} undoes.`,
                     );
@@ -752,6 +775,7 @@ export function IssueRegister({
                 className="ann-btn ghost"
                 onClick={() => {
                   setChecked(new Set());
+                  setAnchor(null);
                   setNotice(null);
                 }}
               >

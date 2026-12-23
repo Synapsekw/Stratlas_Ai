@@ -173,10 +173,13 @@ function IssueRegister({
     <section className="sblock" data-testid="register-report">
       <h2>
         {t('issues.register')}{' '}
-        <span className="sub">{t('fly.report.issues', { count: issues.length })}</span>
+        <span className="sub">
+          {t('fly.report.issues', { count: scope?.count ?? issues.length })}
+        </span>
       </h2>
       <p className="muted rep-note">{t('reports.register.text')}</p>
       <p className="faint small rep-note">{t('reports.brandingHint')}</p>
+      {allowed && scope && <p className="muted rep-note">{t('reports.scopeNote')}</p>}
       {allowed && scope && (
         <label className="rep-pages">
           <span className="caps">{t('fly.report.scope')}</span>
@@ -453,7 +456,9 @@ export function ReportsScreen() {
             </div>
           </section>
           {models.map((m) => {
-            const graded = issues.filter((i) => i.severityModelId === m.id);
+            const assigned = issues.filter((i) => i.severityModelId === m.id);
+            const graded = assigned.filter((i) => i.severity !== 'uncertain');
+            const unrated = assigned.length - graded.length;
             const max = Math.max(
               1,
               ...m.levels.map((l) => graded.filter((i) => i.severity === l.value).length),
@@ -462,7 +467,10 @@ export function ReportsScreen() {
               <section key={m.id} className="sblock">
                 <h2>
                   {m.name}{' '}
-                  <span className="sub">{t('reports.graded', { count: graded.length })}</span>
+                  <span className="sub">
+                    {t('reports.graded', { count: graded.length })}
+                    {unrated > 0 && ' · ' + t('fly.report.reviewUnrated', { number: unrated })}
+                  </span>
                 </h2>
                 <div className="sev-dist">
                   {[...m.levels].reverse().map((l) => {

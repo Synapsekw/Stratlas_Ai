@@ -11,6 +11,7 @@ import {
 } from '@aio/project/export';
 import { DEFAULT_SPACE_ID, type NarrativeSectionId, type ReportSectionId } from '@aio/schema';
 import { t } from '@aio/ui';
+import { flightLine, locationNote } from '../../issueCard/flightLine';
 import { listOf, longDate, num, num1 } from '../../report/narrativeTemplate';
 import { barChart, esc, logoUrl, spaceGroups } from '../layout';
 import { isFlat, planMap, sideView } from './charts';
@@ -241,6 +242,19 @@ export function tiles(
 
 /* ---------------------------------------------------------------------------------- summary */
 
+/** Imported inspections and dated survey captures are separate records. */
+function captureTiles(h: HouseModel) {
+  const items = [];
+  if (h.inspections.length > 0)
+    items.push({ value: num(h.inspections.length), label: tk('house.kpi.inspections') });
+  if (h.captures.length > 0 || !h.hasLocal)
+    items.push({
+      value: num(h.captures.length),
+      label: tk(h.hasLocal ? 'house.kpi.captures' : 'house.kpi.surveys'),
+    });
+  return items;
+}
+
 export function layoutSummary(p: Pager, ctx: HouseContext, n: string): void {
   const { h } = ctx;
   heading(p, `${n} · ${kickerOf(h)}`, tk('house.sec.summary'));
@@ -267,7 +281,7 @@ export function layoutSummary(p: Pager, ctx: HouseContext, n: string): void {
   }
   if (h.totals.photos > 0)
     items.push({ value: num(h.totals.photos), label: tk('house.kpi.photos') });
-  items.push({ value: num(h.captures.length), label: tk('house.kpi.surveys') });
+  items.push(...captureTiles(h));
   p.add(tiles(items.slice(0, 6)));
   const worst = h.base.rows.filter((r) => r.severity !== 'uncertain').slice(0, 8);
   if (worst.length > 0) {
@@ -288,6 +302,8 @@ export function layoutSummary(p: Pager, ctx: HouseContext, n: string): void {
         ]),
       ),
     );
+  } else if (h.base.total > 0) {
+    p.add(el(`<p class="empty">${txt(tk('house.noRatings'))}</p>`));
   } else if (h.kind === 'inspection') {
     p.add(el(`<p class="empty">${txt(tk('house.noIssues'))}</p>`));
   }
@@ -336,7 +352,7 @@ export function layoutScope(p: Pager, ctx: HouseContext, n: string): void {
     el(`<div class="limits">
   <div><b>01</b><h3>${txt(tk('house.limit.visual'))}</h3><p>${txt(tk(`house.limit.visual.${h.kind}`))}</p></div>
   <div><b>02</b><h3>${txt(tk('house.limit.draft'))}</h3><p>${txt(tk('house.limit.draftText'))}</p></div>
-  <div><b>03</b><h3>${txt(tk('house.limit.positions'))}</h3><p>${txt(tk('house.limit.positionsText'))}</p></div>
+  <div><b>03</b><h3>${txt(tk('house.limit.positions'))}</h3><p>${txt(tk(h.hasLocal ? 'house.limit.localPositions' : 'house.limit.positionsText'))}</p></div>
 </div>`),
   );
   for (const s of h.scale) {
@@ -385,22 +401,26 @@ function colourRank(h: HouseModel): Map<string, number> {
  */
 export function coverageBlocks(h: HouseModel): string[] {
   const rank = colourRank(h);
-  const maps = (points: readonly PlanPoint[]) => {
+  const maps = (points: readonly PlanPoint[], local: boolean, name?: string) => {
+    const top = local
+      ? [name, tk('house.coverage.localPlan')].filter(Boolean).join(' · ')
+      : tk('house.coverage.plan');
+    const side = tk(local ? 'house.coverage.localSide' : 'house.coverage.side');
     const plan = (w: number, ht: number) =>
-      `<figure>${planMap(points, rank, tk('house.coverage.plan'), { width: w, height: ht })}<figcaption>${txt(tk('house.coverage.plan'))}</figcaption></figure>`;
+      `<figure>${planMap(points, rank, top, { width: w, height: ht }, local)}<figcaption>${txt(top)}</figcaption></figure>`;
     return isFlat(points)
       ? `<div class="maps one">${plan(FULL, 330)}</div>`
-      : `<div class="maps">${plan(340, 260)}<figure>${sideView(points, rank, tk('house.coverage.side'))}<figcaption>${txt(tk('house.coverage.side'))}</figcaption></figure></div>`;
+      : `<div class="maps">${plan(340, 260)}<figure>${sideView(points, rank, side)}<figcaption>${txt(side)}</figcaption></figure></div>`;
   };
   const plans = h.plans ?? [];
-  if (plans.length < 2) return [maps(h.plan)];
+  if (plans.length < 2) return [maps(h.plan, plans[0]?.local ?? h.hasLocal, plans[0]?.name)];
   return plans.flatMap((s) => [
     `<p class="caption" data-space="${esc(s.space)}"><b>${txt(
       s.space === DEFAULT_SPACE_ID
         ? tk('fly.space.main')
         : tk('fly.report.group', { name: s.name }),
     )}</b></p>`,
-    maps(s.points),
+    maps(s.points, s.local),
   ]);
 }
 
@@ -409,7 +429,7 @@ export function layoutSite(p: Pager, ctx: HouseContext, n: string): void {
   heading(p, `${n} · ${kickerOf(h)}`, tk('house.sec.site'));
   const data = h.totals;
   const items = [
-    { value: num(h.captures.length), label: tk('house.kpi.surveys') },
+    ...captureTiles(h),
     { value: num(h.layers.length), label: tk('house.kpi.layers') },
   ];
   if (data.photos > 0) items.push({ value: num(data.photos), label: tk('house.layer.photos') });
@@ -421,18 +441,32 @@ export function layoutSite(p: Pager, ctx: HouseContext, n: string): void {
     items.push({ value: num(data.walkMinutes), label: tk('house.kpi.walkmin') });
   }
   p.add(tiles(items));
-  subheading(p, tk('house.captures'));
-  p.table(
-    tableMaker('grid', [tk('house.col.date'), tk('house.col.survey')]),
-    h.captures.map((c) => row([esc(longDate(c.date)), txt(c.label)])),
-  );
+  if (h.inspections.length > 0) {
+    subheading(p, tk('house.kpi.inspections'));
+    p.table(
+      tableMaker('grid', [tk('house.col.inspection'), tk('house.col.flights')]),
+      h.inspections.map((s) => row([txt(s.name), txt(listOf(s.flights))])),
+    );
+  }
+  if (h.captures.length > 0) {
+    subheading(p, tk(h.hasLocal ? 'house.kpi.captures' : 'house.captures'));
+    p.table(
+      tableMaker('grid', [
+        tk('house.col.date'),
+        tk(h.hasLocal ? 'house.col.capture' : 'house.col.survey'),
+      ]),
+      h.captures.map((c) => row([esc(longDate(c.date)), txt(c.label)])),
+    );
+  }
   const figs: string[] = [];
   if (ctx.images.thumbnail)
     figs.push(
       `<figure><img src="${esc(ctx.images.thumbnail)}" alt=""><figcaption>${txt(tk('house.picture'))}</figcaption></figure>`,
     );
   ctx.images.overview.forEach((src, i) => {
-    const caption = tk(i === 0 ? 'house.overview.sw' : 'house.overview.ne');
+    const caption = h.hasLocal
+      ? tk('house.overview')
+      : tk(i === 0 ? 'house.overview.sw' : 'house.overview.ne');
     figs.push(
       `<figure><img src="${esc(src)}" alt=""><figcaption>${txt(caption)}</figcaption></figure>`,
     );
@@ -458,7 +492,11 @@ export function layoutSite(p: Pager, ctx: HouseContext, n: string): void {
       for (const block of coverageBlocks(h)) p.add(el(block));
       p.add(el(`<p class="caption">${txt(tk('house.coverage.caption'))}</p>`));
     } else {
-      p.add(el(`<p class="empty">${txt(tk('house.coverage.none'))}</p>`));
+      p.add(
+        el(
+          `<p class="empty">${txt(tk(h.hasLocal ? 'house.coverage.noPosition' : 'house.coverage.none'))}</p>`,
+        ),
+      );
     }
   }
   subheading(p, tk('house.data'));
@@ -632,7 +670,7 @@ export function layoutRegister(p: Pager, ctx: HouseContext, n: string): Map<stri
   const b = h.base;
   p.add(
     el(
-      `<div class="kicker">${txt(`${n} · ${tk('house.register.kicker', { n: num(b.total) })}`)}</div>`,
+      `<div class="kicker">${txt(`${n} · ${tk('house.n.issues', { count: b.total, n: num(b.total) })}`)}</div>`,
     ),
     true,
   );
@@ -651,7 +689,7 @@ export function layoutRegister(p: Pager, ctx: HouseContext, n: string): Map<stri
         txt(r.classLabel),
         txt(r.title),
         txt(r.zone),
-        num(r.sightings),
+        num(r.photoCount ?? (r.photo ? 1 : 0)),
         txt(tk('house.col.listed')),
       ],
       'reg',
@@ -751,20 +789,25 @@ export interface IssueExtra {
 }
 
 export function issuePageHtml(r: ReportRow, img: IssueImages, extra: IssueExtra): string {
-  const seen = tk('house.n.seen', { count: r.sightings, n: num(r.sightings) });
-  const kicker = tk('house.issue.kicker', { code: r.code, seen, zone: r.zone });
-  const height = r.position ? metres(r.position[1]) : '';
+  const count = r.photoCount ?? (r.photo ? 1 : 0);
+  const seen = count ? tk('house.n.seen', { count, n: num(count) }) : tk('house.issue.noImages');
+  const kicker = tk('house.issue.kicker', { code: r.code, seen, zone: r.spaceName ?? r.zone });
+  const height = r.local ? metres(r.local.xyz[2]) : r.position ? metres(r.position[1]) : '';
+  const heightLabel = tk(r.local ? 'house.issue.localHeight' : 'house.issue.height');
+  const flight = flightLine(r.flight);
+  const check = locationNote(r);
   const meta: [string, string][] = [
-    [tk('house.issue.severity'), r.severityLabel],
+    ...(flight ? ([[tk('house.issue.flight'), flight]] as [string, string][]) : []),
     [tk('house.issue.class'), r.classLabel],
     [tk('house.issue.status'), statusLabel(r.status)],
     [tk('house.issue.zone'), r.zone],
     [tk('house.issue.position'), r.coords || tk('house.issue.notPlaced')],
+    ...(check ? ([[tk('house.issue.locationCheck'), check]] as [string, string][]) : []),
     ...(r.wgs84 ? ([[tk('house.issue.wgs84'), r.wgs84]] as [string, string][]) : []),
     ...(extra.photoName
       ? ([[tk('house.issue.photo'), extra.photoName]] as [string, string][])
       : []),
-    ...(extra.captured
+    ...(extra.captured && !r.flight?.capturedAt
       ? ([[tk('house.issue.captured'), extra.captured]] as [string, string][])
       : []),
     ...r.fields.map((f): [string, string] => [f.label, formatFieldValue(f, fieldWords())]),
@@ -776,14 +819,19 @@ export function issuePageHtml(r: ReportRow, img: IssueImages, extra: IssueExtra)
       ? `<div class="ip-loc">${img.locator}</div><figcaption>${txt(tk('house.issue.locator'))}</figcaption>`
       : `<div class="noimg">${txt(r.position ? tk('house.issue.noView') : tk('house.issue.noPosition'))}</div>`;
   // the thermal picture of an imported finding says so, as its card does
-  const source = r.photo?.thermal
-    ? `${tk('fly.card.thermal')}. ${tk('house.issue.source')}`
-    : tk('house.issue.source');
+  const source = [
+    r.photoFallback ? tk('reports.photoFallback') : '',
+    r.photo?.thermal ? `${tk('fly.card.thermal')}.` : '',
+    tk('house.issue.source'),
+    img.closeup ? tk('house.issue.framed') : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
   const photo = img.photo
     ? `<div class="ip-photo"><img src="${esc(img.photo)}" alt=""></div><p class="caption">${txt(source)}</p>`
-    : `<div class="ip-photo"><div class="noimg">${txt(tk('house.issue.noPhoto'))}</div></div>`;
+    : `<div class="ip-photo"><div class="noimg">${txt(tk(count ? 'reports.photoUnavailable' : 'house.issue.noPhoto'))}</div></div>`;
   const note = r.note.trim();
-  return `<div class="ip-head"><div class="ip-tl"><div class="kicker">${txt(kicker)}</div><h2>${txt(r.title)}</h2></div><div class="ip-sev"><span class="lbl">${txt(tk('house.issue.severity'))}</span>${chip(r.severityColor, r.severityLabel)}</div>${height ? `<div class="ip-ht"><span class="lbl">${txt(tk('house.issue.height'))}</span><b>${esc(height)}</b></div>` : ''}</div>
+  return `<div class="ip-head"><div class="ip-tl"><div class="kicker">${txt(kicker)}</div><h2>${txt(r.title)}</h2></div><div class="ip-sev"><span class="lbl">${txt(tk('house.issue.severity'))}</span>${chip(r.severityColor, r.severityLabel)}</div>${height ? `<div class="ip-ht"><span class="lbl">${txt(heightLabel)}</span><b>${esc(height)}</b></div>` : ''}</div>
 <div class="ip-top"><figure class="ip-view">${view}</figure><dl class="ip-meta">${meta.map(([k, v]) => `<dt>${txt(k)}</dt><dd>${txt(v)}</dd>`).join('')}</dl></div>
 ${photo}
 <div class="ip-bottom${img.closeup ? '' : ' wide'}">${img.closeup ? `<figure class="ip-close"><img src="${esc(img.closeup)}" alt=""><figcaption>${txt(tk('house.issue.closeup'))}</figcaption></figure>` : ''}<div class="ip-note"><h3>${txt(tk('house.issue.note'))}</h3><p class="note${extra.action ? '' : ' long'}">${note ? txt(note) : `<span class="faint">${txt(tk('house.issue.noNote'))}</span>`}</p>${extra.action ? `<h3>${txt(tk(extra.actionIsCriteria ? 'house.issue.criteria' : 'house.issue.action'))}</h3><p class="action">${txt(extra.action)}</p>` : ''}<p class="faint small">${txt(extra.disclaimer)}</p></div></div>`;
@@ -807,12 +855,7 @@ export function layoutAppendices(
   };
   if (h.uncertain.length > 0) {
     next(tk('house.app.uncertain'));
-    p.add(
-      el(
-        `<p class="caption">${txt(tk('house.app.uncertain.intro', { n: num(h.uncertain.length) }))}</p>`,
-      ),
-      true,
-    );
+    p.add(el(`<p class="caption">${txt(tk('house.app.uncertain.intro'))}</p>`), true);
     p.table(
       tableMaker('grid uncertain', [
         tk('house.col.code'),
@@ -829,9 +872,14 @@ export function layoutAppendices(
   p.add(el(`<p class="caption">${txt(tk('house.app.data.intro'))}</p>`), true);
   layerTable(p, h);
   next(tk('house.app.conventions'));
+  const grids = new Set(
+    (h.base.groups ?? []).filter((g) => !g.local && g.rows.some((r) => r.coords)).map((g) => g.crs),
+  );
+  if (!h.hasLocal && grids.size === 0) grids.add(h.base.crs);
   for (const s of [
-    tk('house.conv.crs', { crs: h.base.crs }),
-    tk('house.conv.positions'),
+    ...(h.hasLocal ? [tk('house.conv.local')] : []),
+    ...[...grids].map((crs) => tk('house.conv.crs', { crs })),
+    ...(!h.hasLocal ? [tk('house.conv.positions')] : []),
     tk('house.conv.codes'),
     h.base.branding.name
       ? tk('house.conv.generatedFor', { date: longDate(h.base.date) })

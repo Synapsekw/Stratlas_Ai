@@ -1,5 +1,5 @@
 import { IssueCollab } from '@aio/collab/ui';
-import type { Issue, Layer, Sighting } from '@aio/schema';
+import { spaceOfIssue, type Issue, type Layer, type Sighting } from '@aio/schema';
 import { assetUrl, useWorkspace, workspace } from '@aio/workspace';
 import { useState } from 'react';
 import { nextStatus, previousStatus } from '../model/ops';
@@ -90,7 +90,11 @@ export function IssueDetail({
   const cls = classById.get(issue.classId);
   const next = nextStatus(issue.status);
   const prev = previousStatus(issue.status);
-  const others = issues.filter((i) => i.id !== issue.id);
+  const space = project && spaceOfIssue(project.manifest, issue);
+  const others = issues.filter(
+    (i) => i.id !== issue.id && project && spaceOfIssue(project.manifest, i) === space,
+  );
+  const canMerge = others.some((i) => i.id === linkTarget);
   const severities: Issue['severity'][] = [
     ...(model?.levels.map((l) => l.value) ?? []),
     ...(model?.uncertain ? (['uncertain'] as const) : []),
@@ -293,7 +297,7 @@ export function IssueDetail({
               <select
                 className="ann-select"
                 aria-label="Other issue"
-                value={linkTarget}
+                value={canMerge ? linkTarget : ''}
                 onChange={(e) => {
                   setLinkTarget(e.target.value);
                 }}
@@ -308,7 +312,7 @@ export function IssueDetail({
               <button
                 type="button"
                 className="ann-btn"
-                disabled={!linkTarget}
+                disabled={!canMerge}
                 title="Move every sighting of the picked issue into this one and delete it"
                 onClick={() => {
                   issueEditor.merge(issue.id, linkTarget);

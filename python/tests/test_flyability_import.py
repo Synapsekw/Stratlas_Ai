@@ -489,6 +489,99 @@ def test_new_codes_do_not_clash_with_an_issue_added_meanwhile(tmp_path, exports,
     assert next(i for i in issues if i["id"] == "manual-1")["code"] == "F01"
 
 
+def _shared_poi_export(tmp_path: Path) -> fs.SynthExport:
+    """Two inspections of an asset share POI-2, with different pictures, tags and ratings."""
+    syn = fs.make_export(tmp_path / "shared", points=POINTS)
+    second = syn.root / "inspections" / "second"
+    second.mkdir()
+    (second / "inspection.json").write_text(json.dumps({"id": "second", "name": "Return"}), "utf-8")
+
+    def update(path: Path, **fields):
+        path.write_text(json.dumps({**json.loads(path.read_text("utf-8")), **fields}), "utf-8")
+
+    update(syn.root / "flights" / syn.flight_ids[1] / "flight.json", inspection_id="second")
+    update(syn.root / "pois" / syn.poi_ids[1] / "poi.json", tags=[])
+    update(syn.root / "snapshots" / syn.snapshot_ids[0] / "snapshot.json", poi_id=syn.poi_ids[1])
+    update(syn.root / "snapshots" / syn.snapshot_ids[1] / "snapshot.json", tags=["crack"])
+    return syn
+
+
+def test_shared_poi_has_one_stable_finding_per_inspection_in_every_import_order(tmp_path):
+    syn = _shared_poi_export(tmp_path)
+    first, second = {"id": syn.inspection_id}, {"id": "second"}
+    ids = None
+    for n, jobs in enumerate(
+        [[[first, second]], [[second, first]], [[first], [second]], [[second], [first]]]
+    ):
+        folder = tmp_path / str(n)
+        folder.mkdir()
+        root = _project(folder)
+        for j, inspections in enumerate(jobs):
+            _run(root, _params(syn, inspections=inspections), job_id=f"j{j}")
+        issues = _issues(root)
+        assert len(issues) == len({i["id"] for i in issues}) == len({i["code"] for i in issues}) == 3
+        shared = {i["space"]: i for i in issues if i["external"]["poi"] == syn.poi_ids[1]}
+        first_id = f"fly-{syn.inspection_id[:8]}"
+        assert set(shared) == {first_id, "fly-second"}
+        assert [shared[s]["classId"] for s in (first_id, "fly-second")] == ["crack", "corrosion"]
+        assert [shared[s]["severity"] for s in (first_id, "fly-second")] == [4, 3]
+        assert shared[first_id]["external"]["snapshots"] == syn.snapshot_ids[1:3]
+        assert shared["fly-second"]["external"]["snapshots"] == syn.snapshot_ids[:1]
+        by_space = {s: i["id"] for s, i in shared.items()}
+        if ids is None:
+            ids = by_space
+        assert by_space == ids
+        manifest = _manifest(root)
+        layers = {layer["id"]: layer for layer in manifest["layers"]}
+        for issue in issues:
+            for sighting in issue["sightings"]:
+                layer = layers[sighting["layer"]]
+                assert layer["space"] == issue["space"]
+                if "photo" in sighting:
+                    assert sighting["photo"] in {p["id"] for p in layer["items"]}
+        counts = {s["id"]: s["source"]["summary"]["findings"]["total"] for s in manifest["spaces"]}
+        assert counts == {first_id: 2, "fly-second": 1}
+        out = _run(root, _params(syn, inspections=[second, first]), job_id="again")
+        assert out["findings"]["refreshed"] == 3 and out["findings"]["added"] == 0
+        assert {i["id"]: i["code"] for i in _issues(root)} == {i["id"]: i["code"] for i in issues}
+
+
+@pytest.mark.parametrize("other_code", [None, "F20", "F42"])
+def test_shared_legacy_poi_keeps_its_id_edits_and_pin_in_its_own_space(tmp_path, other_code):
+    syn = _shared_poi_export(tmp_path)
+    root = _project(tmp_path)
+    first, second = {"id": syn.inspection_id}, {"id": "second"}
+    duplicate = other_code is not None
+    _run(root, _params(syn, inspections=[first, second] if duplicate else [first]))
+    path = root / "issues.json"
+    doc = json.loads(path.read_text("utf-8"))
+    legacy = f"fly-{syn.poi_ids[1]}"
+    # Older builds keyed both findings by POI alone and sometimes saved no space.
+    for i in doc["issues"]:
+        if i["external"]["poi"] == syn.poi_ids[1]:
+            i["id"], i["code"] = legacy, other_code if i["space"] == "fly-second" else "F20"
+            i["updatedAt"] = "2027-01-01T00:00:00Z"
+            i["note"] = f"Reviewed {i.pop('space')}"
+            i["external"]["locationCheck"] = "moved"
+            if i["sightings"][0]["on"] == "pointcloud":
+                i["sightings"][0]["geom"]["p"] = [1, 2, 3]
+    path.write_text(json.dumps(doc), "utf-8")
+    _run(root, _params(syn, inspections=[second]), "j2")
+    out = _run(root, _params(syn, inspections=[second, first]), "j3")
+    issues = _issues(root)
+    assert len(issues) == len({i["id"] for i in issues}) == len({i["code"] for i in issues}) == 3
+    original = next(i for i in issues if i["id"] == legacy)
+    assert original["space"] == f"fly-{syn.inspection_id[:8]}"
+    assert original["note"] == f"Reviewed {original['space']}" and original["code"] == "F20"
+    assert original["external"]["locationCheck"] == "moved"
+    assert original["sightings"][0]["geom"]["p"] == [1, 2, 3]
+    other = next(i for i in issues if i["space"] == "fly-second")
+    assert (other["note"] == "Reviewed fly-second") is duplicate
+    if other_code == "F42":
+        assert other["code"] == other_code
+    assert out["findings"]["kept_edited"] == (2 if duplicate else 1)
+
+
 def test_an_inspection_listed_twice_is_refused(tmp_path, exports):
     syn = exports()
     params = _params(syn)
@@ -570,6 +663,20 @@ def test_selected_flights_only(tmp_path, exports):
     fa, fb = (f[:8] for f in syn.flight_ids)
     assert {f"{sid}-{fa}-cloud", f"{sid}-{fa}-path"} <= ids
     assert not ({f"{sid}-{fb}-cloud", f"{sid}-{fb}-path"} & ids)
+
+
+def test_partial_import_without_merged_cloud_keeps_the_other_flights_pin_and_distances(tmp_path, exports):
+    syn = exports(merged=False)
+    root = _project(tmp_path)
+    _run(root, _params(syn))
+    before = next(i for i in _issues(root) if i["external"]["poi"] == syn.poi_ids[1])
+    assert before["sightings"][0]["on"] == "pointcloud"
+    assert before["external"]["hitDistanceM"] is not None
+    params = _params(syn, inspections=[{"id": syn.inspection_id, "flights": syn.flight_ids[1:]}])
+    _run(root, params, "j2")
+    after = next(i for i in _issues(root) if i["id"] == before["id"])
+    assert after["sightings"] == before["sightings"]
+    assert after["external"] == before["external"]
 
 
 def test_an_unknown_inspection_is_refused(tmp_path, exports):
@@ -1034,7 +1141,9 @@ def test_a_later_import_replaces_the_summary_and_keeps_the_count_of_edited_findi
     (space,) = _manifest(root)["spaces"]
     summary = space["source"]["summary"]
     assert summary["clouds"] == {"flights": 1, "merged": 1} and summary["flightLines"] == 1
-    assert [f["id"] for f in summary["flights"]] == [syn.flight_ids[0]]
+    # The layer counts describe this job. Both flights are still linked to findings and need
+    # their recorded names for the card and the report (not the line name "Flight #2 path").
+    assert [f["id"] for f in summary["flights"]] == syn.flight_ids
     assert summary["findings"] == {"total": 3, "unrated": 0, "unplaced": 1, "differ": 1}
     kept = next(i for i in _issues(root) if i["id"] == edited["id"])
     assert kept["severity"] == 2 and kept["updatedAt"] == "2027-01-01T00:00:00Z"

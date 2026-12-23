@@ -2,6 +2,7 @@
 // UI thread; also called directly by unit tests.
 import { imageSize } from '@aio/project/image';
 import {
+  verifiedIssues,
   issuesCoco,
   issuesCsv,
   issuesGeoJson,
@@ -29,6 +30,7 @@ export interface ExportJob {
   format: ExportFormat;
   outPath: string;
   issueIds?: string[] | undefined;
+  issueRevision?: string | undefined;
 }
 
 export interface ExportProgress {
@@ -148,7 +150,7 @@ async function load(job: ExportJob): Promise<ExportContext> {
   const m = manifest.value;
   return {
     manifest: m,
-    issues: wanted ? issues.value.filter((i) => wanted.has(i.id)) : issues.value,
+    issues: await verifiedIssues(issues.value, wanted, job.issueRevision),
     // issue exports write the lined-up frame, where the app draws each sighting
     shiftOf: (layerId) => dateShiftOf(m, layerId),
   };

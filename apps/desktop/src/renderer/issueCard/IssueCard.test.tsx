@@ -18,6 +18,7 @@ import {
   spacesManifest,
 } from '../../../../../packages/project/src/export/spaceFixtures';
 import { IssueCard } from './IssueCard';
+import { setActiveSpace } from '../spaces/activeSpace';
 import { clearIssueEditing } from './state';
 
 vi.mock('@aio/annotate', async (importOriginal) => ({
@@ -30,6 +31,7 @@ vi.mock('@aio/annotate', async (importOriginal) => ({
 let host: HTMLDivElement;
 let root: Root | undefined;
 beforeEach(() => {
+  setActiveSpace('p', 'tank-a');
   host = document.createElement('div');
   document.body.append(host);
   Element.prototype.scrollTo = () => undefined;
@@ -55,6 +57,22 @@ const show = (manifest: object, issues: readonly { id: string }[], issueId: stri
 const q = (testId: string) => host.querySelector(`[data-testid="${testId}"]`);
 
 describe('the card of a finding in a space', () => {
+  it('walks the scene’s active space in code order and drops a card left behind', () => {
+    workspace
+      .getState()
+      .openProject({ id: 'p', root: '/p', manifest: spacesManifest() }, spacesIssues());
+    root = createRoot(host);
+    act(() => root?.render(<IssueCard issueId="fly-1" place="scene" />));
+    const next = host.querySelector<HTMLButtonElement>(`[aria-label="${t('card.next')}"]`);
+    act(() => next?.click());
+    expect(workspace.getState().selection).toEqual({ kind: 'issue', id: 'fly-3' });
+    expect(q('issue-card-pos')?.textContent).toBe(t('card.position', { index: 1, total: 2 }));
+    act(() => {
+      setActiveSpace('p', 'tank-b');
+    });
+    expect(q('issue-card')).toBeNull();
+  });
+
   it('names the space', () => {
     show(spacesManifest(), spacesIssues(), 'fly-1');
     const space = q('issue-card-space');
@@ -63,6 +81,7 @@ describe('the card of a finding in a space', () => {
   });
 
   it('gives the place in the local frame of the space, never a grid position', () => {
+    setActiveSpace('p', 'tank-b');
     show(spacesManifest(), spacesIssues(), 'fly-2');
     const place = q('issue-card-place');
     expect(place?.querySelector('dt')?.textContent).toBe(

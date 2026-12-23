@@ -1,4 +1,4 @@
-import { isAnnotateReadOnly, issueSaver } from '@aio/annotate';
+import { saveOpenIssues } from './exports/savedIssues';
 import type { AioBridge, IpcChannel, IpcRequest, IpcResponse } from '@aio/schema';
 import { t } from '@aio/ui';
 import { workspace } from '@aio/workspace';
@@ -21,14 +21,8 @@ export const bridge = createBridge(window.aio);
  * holds no job back.
  */
 beforeJobStart(async () => {
-  if (issueSaver.status.state === 'error') {
-    const ws = workspace.getState();
-    if (!ws.project || isAnnotateReadOnly()) return null;
-    issueSaver.schedule(ws.project.id, ws.issues);
-  }
-  await issueSaver.flush();
-  const { state, error } = issueSaver.status;
-  return state === 'error' ? t('jobs.unsaved.issues', { error: error ?? '' }).trim() : null;
+  const error = await saveOpenIssues();
+  return error === null ? null : t('jobs.unsaved.issues', { error }).trim();
 });
 
 /** The app shell store: screen, settings, library, palette and stage layout. */

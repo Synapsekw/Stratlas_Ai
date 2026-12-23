@@ -9,7 +9,7 @@ import {
   type Vec3,
 } from '@aio/schema';
 import {
-  bestPhoto,
+  photoCandidates,
   classInfo,
   compareCodes,
   issueFrame,
@@ -54,7 +54,15 @@ export interface ReportRow {
   author: string;
   updatedAt: string;
   sightings: number;
+  /** Distinct images referenced by the issue, independent of its spatial and video marks. */
+  photoCount?: number;
   photo: PhotoPick | null;
+  photoCandidates?: PhotoPick[];
+  photoFallback?: boolean;
+  location?: Pick<
+    NonNullable<Issue['external']>,
+    'locationCheck' | 'wallDistanceM' | 'hitDistanceM'
+  >;
   /** Local frame position for the 3D snapshot. */
   position: Vec3 | null;
   /** Mesh normal at the position when the sighting has one, to look at the surface. */
@@ -63,6 +71,8 @@ export interface ReportRow {
   fields: FieldValue[];
   /** The id of the issue's space (`spaceOfIssue`). */
   space?: string;
+  /** The space is still known when a local finding has no 3D position. */
+  spaceName?: string;
   /** The place in a local frame, in metres of the space; null with map coordinates or no place. */
   local?: LocalPlace | null;
   /** The flight an imported finding was taken on, and when; null for any other issue. */
@@ -265,6 +275,7 @@ export function reportModel(
   }));
 
   const rows: ReportRow[] = issues.map((issue) => {
+    const photos = photoCandidates(m, issue);
     const sev = severityInfo(m, issue);
     const cls = classInfo(m, issue.classId);
     // a finding of a local frame has no grid coordinates and no latitude and longitude
@@ -298,11 +309,25 @@ export function reportModel(
       author: noDashes(issue.author),
       updatedAt: issue.updatedAt.slice(0, 10),
       sightings: issue.sightings.length,
-      photo: bestPhoto(m, issue),
+      photoCount: new Set(photos.map((p) => JSON.stringify([p.layer, p.photo]))).size,
+      photo: photos[0] ?? null,
+      photoCandidates: photos,
+      ...(issue.external
+        ? {
+            location: {
+              locationCheck: issue.external.locationCheck,
+              wallDistanceM: issue.external.wallDistanceM,
+              hitDistanceM: issue.external.hitDistanceM,
+            },
+          }
+        : {}),
       position: issuePosition(issue, ctx.shiftOf),
       normal: normalOf(issue),
       fields: issue.fields ?? [],
       space: frame.space,
+      ...(frame.local || frame.space !== DEFAULT_SPACE_ID
+        ? { spaceName: noDashes(frame.name) }
+        : {}),
       local,
       flight: issueFlight(m, issue),
       imported: issue.external !== undefined,

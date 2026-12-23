@@ -8,6 +8,7 @@ import { setIssueView, issueView } from '../model/view';
 import { issueEditor, setAnnotateReadOnly, setIssueListActions } from '../runtime';
 import { catalogue, makeIssue, strictModel, tankModel } from '../testing';
 import { hiddenFilterCount, IssueRegister } from './IssueRegister';
+import { NEW_CLASS_OPTION, registerClassCreator } from './NewClassRow';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const noop = () => undefined;
@@ -51,6 +52,11 @@ function mount(ui: ReactElement = <IssueRegister />) {
   return {
     el,
     q,
+    render: (next: ReactElement) => {
+      act(() => {
+        root.render(next);
+      });
+    },
     rows: () => el.querySelectorAll('.ann-row').length,
     change: (label: string, value: string) => {
       const s = q(`select[aria-label="${label}"]`);
@@ -123,6 +129,144 @@ describe('IssueRegister at scale', () => {
     });
     expect(status('i2')).toBe('draft');
     ui.unmount();
+  });
+
+  it('forgets checks and the range anchor when a different space is shown', () => {
+    workspace.getState().openProject({ id: 'big', root: 'r', manifest }, many(5));
+    const north = <IssueRegister issueFilter={(i) => i.id !== 'i4'} />;
+    const ui = mount(north);
+    try {
+      ui.click('[data-tick="D0000"]');
+      ui.click('[aria-label="Select all shown"]');
+      expect(ui.el.textContent).toContain('4 selected');
+      ui.render(<IssueRegister issueFilter={(i) => i.id === 'i4'} />);
+      expect(ui.q('[aria-label="Set status"]')).toBeNull();
+      ui.click('[data-tick="D0004"]');
+      ui.change('Set status', 'approved');
+      expect(workspace.getState().issues.map((i) => i.status)).toEqual([
+        'draft',
+        'draft',
+        'draft',
+        'draft',
+        'approved',
+      ]);
+      ui.render(north);
+      ui.click('[data-tick="D0003"]', { shiftKey: true });
+      expect(ui.el.textContent).toContain('1 selected');
+    } finally {
+      ui.unmount();
+    }
+  });
+
+  it('uses the space as the denominator and for severity counts before user filters', () => {
+    workspace.getState().openProject({ id: 'big', root: 'r', manifest }, many(7));
+    const ui = mount(<IssueRegister issueFilter={(i) => ['i0', 'i1', 'i5'].includes(i.id)} />);
+    try {
+      expect(ui.q('.ann-h .sub')?.textContent).toBe('3');
+      expect(ui.q('[title="Severity 1"]')?.textContent).toBe('2');
+      expect(ui.q('[title="Severity 2"]')?.textContent).toBe('1');
+      expect(ui.q('[title="Severity 5"]')).toBeNull();
+      ui.click('[title="Severity 1"]');
+      expect(ui.q('.ann-h .sub')?.textContent).toBe('2 of 3');
+      expect(ui.q('[title="Severity 2"]')?.textContent).toBe('1');
+    } finally {
+      ui.unmount();
+    }
+  });
+
+  it('prunes checks and the shift anchor permanently when rows are filtered out', () => {
+    workspace.getState().openProject({ id: 'big', root: 'r', manifest }, many(5));
+    const ui = mount();
+    try {
+      ui.click('[data-tick="D0001"]');
+      ui.click('[data-tick="D0000"]');
+      ui.change('Class', 'crack');
+      ui.change('Set status', 'approved');
+      expect(workspace.getState().issues.map((i) => i.status)).toEqual([
+        'draft',
+        'approved',
+        'draft',
+        'draft',
+        'draft',
+      ]);
+      ui.change('Class', '');
+      ui.click('[data-tick="D0004"]', { shiftKey: true });
+      expect(ui.el.textContent).toContain('2 selected');
+    } finally {
+      ui.unmount();
+    }
+  });
+
+  it('does not apply an asynchronous class creation to a selection left behind', async () => {
+    workspace.getState().openProject({ id: 'big', root: 'r', manifest }, many(2));
+    let finish: () => void = noop;
+    const pending = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const create = vi.fn(async () => {
+      await pending;
+      return { id: 'crack', label: 'Crack', severityModel: tankModel.id, color: '#e5484d' };
+    });
+    const off = registerClassCreator(create);
+    const ui = mount(<IssueRegister issueFilter={(i) => i.id === 'i0'} />);
+    try {
+      ui.click('[aria-label="Select all shown"]');
+      ui.change('Set class', NEW_CLASS_OPTION);
+      const field = ui.q('[aria-label="New class name"]');
+      if (!(field instanceof HTMLInputElement)) throw new Error('no name field');
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(
+          field,
+          'Crack',
+        );
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      act(() => {
+        field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      });
+      expect(create).toHaveBeenCalledOnce();
+      ui.render(<IssueRegister issueFilter={(i) => i.id === 'i1'} />);
+      await act(async () => {
+        finish();
+        await pending;
+      });
+      expect(workspace.getState().issues[0]?.classId).toBe('blister');
+    } finally {
+      ui.unmount();
+      off();
+    }
+  });
+
+  it('walks grouped rows in display order and never selects collapsed issues', () => {
+    workspace.getState().openProject({ id: 'big', root: 'r', manifest }, many(5));
+    const ui = mount();
+    try {
+      ui.change('Group', 'severity');
+      ui.click('[data-id="i4"]');
+      ui.click('.ann-group');
+      const press = (key: string) => {
+        act(() => {
+          ui.q('[data-issue-list]')?.dispatchEvent(
+            new KeyboardEvent('keydown', { key, bubbles: true }),
+          );
+        });
+      };
+      press(' ');
+      expect(ui.q('[aria-label="Set status"]')).toBeNull();
+      press('Home');
+      expect(workspace.getState().selection).toEqual({ kind: 'issue', id: 'i3' });
+      ui.click('[aria-label="Select all shown"]');
+      ui.change('Set status', 'approved');
+      expect(workspace.getState().issues.map((i) => i.status)).toEqual([
+        'approved',
+        'approved',
+        'approved',
+        'approved',
+        'draft',
+      ]);
+    } finally {
+      ui.unmount();
+    }
   });
 
   it('selects every shown issue and merges duplicates', () => {

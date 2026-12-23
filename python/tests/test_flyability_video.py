@@ -709,6 +709,88 @@ def _moments(root: Path) -> dict[str, dict | None]:
     return {i["id"]: i["external"].get("video") for i in _issues(root)}
 
 
+@pytest.mark.parametrize("state", ["ready", "waiting", "failed", "gone", "space"])
+@pytest.mark.parametrize("videos", [True, False])
+def test_importing_only_an_unfilmed_flight_preserves_the_other_flights_evidence(
+    tmp_path, unfilmed, monkeypatch, state, videos
+):
+    root = _project(tmp_path)
+    sid = _import(root, unfilmed)["register"]["spaces"][0]["id"]
+    if state == "ready":
+        _fake_copies(monkeypatch, root)
+        assert _copies(root, unfilmed)[0]["status"] == "done"
+    elif state != "waiting":
+        assert fv.set_state(root, sid, fv.read_plan(root, sid)[0], state, layer=False)
+    plan = fv.read_plan(root, sid)
+    layers = _video_layers(root)
+    moments = _moments(root)
+    assert [m["t"] for m in moments.values() if m] == [39.0, 49.0]
+    path = root / "issues.json"
+    doc = json.loads(path.read_text("utf-8"))
+    edited = next(i for i in doc["issues"] if i["external"].get("video"))
+    edited["note"], edited["updatedAt"] = "Reviewed", "2027-01-01T00:00:00Z"
+    path.write_text(json.dumps(doc), "utf-8")
+    selection = {"id": unfilmed.inspection_id, "flights": unfilmed.flight_ids[1:], "videos": videos}
+    out = _import(root, unfilmed, "j2", inspections=[selection])
+    assert _moments(root) == moments
+    assert next(i for i in _issues(root) if i["id"] == edited["id"])["note"] == "Reviewed"
+    assert fv.read_plan(root, sid) == plan and _video_layers(root) == layers
+    summary = _space(root)["source"]["summary"]
+    assert out["register"]["spaces"][0]["summary"] == summary
+    assert [f["name"] for f in summary["flights"]] == ["Flight #1", "Flight #2"]
+    assert summary["videos"]["copies"] == [
+        {"flight": unfilmed.flight_ids[0], "kind": "main", "layer": plan[0]["layer"], "state": state}
+    ]
+    assert summary["videos"]["missing"] == 1
+    assert summary["videos"].get("leftOut", False) == (not videos and state == "ready")
+
+
+def test_partial_import_refreshes_only_selected_video_then_full_import_removes_missing_original(
+    tmp_path, unfilmed, tmp_path_factory, monkeypatch
+):
+    syn = _changeable(unfilmed, tmp_path_factory)
+    second = syn.root / "flights" / syn.flight_ids[1] / "recording.MOV"
+    second.write_bytes(b"new")
+    root = _project(tmp_path)
+    sid = _import(root, syn)["register"]["spaces"][0]["id"]
+    made = _fake_copies(monkeypatch, root)
+    assert _copies(root, syn)[0]["status"] == "done"
+    first_item, second_item = fv.read_plan(root, sid)
+    moments = _moments(root)
+    assert all(moments.values())
+    second.write_bytes(b"changed")
+    _import(root, syn, "j2", inspections=[{"id": syn.inspection_id, "flights": syn.flight_ids[1:]}])
+    plan = fv.read_plan(root, sid)
+    assert plan[0] == first_item and "done" not in plan[1]
+    assert _moments(root) == moments
+    assert [layer["id"] for layer in _video_layers(root)] == [first_item["layer"]]
+    videos = _space(root)["source"]["summary"]["videos"]
+    assert (videos["main"], videos["missing"], videos["bytes"]) == (2, 0, len(b"changed"))
+    assert [c["state"] for c in videos["copies"]] == ["ready", "waiting"]
+    assert _copies(root, syn, "v2")[0]["status"] == "done"
+    assert made == [first_item["layer"], second_item["layer"], second_item["layer"]]
+    second.unlink()
+    _import(root, syn, "j3")
+    assert fv.read_plan(root, sid) == [first_item]
+    assert [v["id"] for v in _video_layers(root)] == [first_item["layer"]]
+    assert _space(root)["source"]["summary"]["videos"]["missing"] == 1
+    assert _moments(root) == {
+        iid: m if m and m["layer"] == first_item["layer"] else None for iid, m in moments.items()
+    }
+
+
+def test_reimport_does_not_leave_an_old_layer_ready_when_its_plan_was_lost(tmp_path, unfilmed, monkeypatch):
+    root = _project(tmp_path)
+    sid = _import(root, unfilmed)["register"]["spaces"][0]["id"]
+    _fake_copies(monkeypatch, root)
+    assert _copies(root, unfilmed)[0]["status"] == "done"
+    # A partial import in an older build could erase the plan while keeping the layer.
+    fv.write_plan(root, sid, [])
+    _import(root, unfilmed, "j2")
+    assert _states(root) == {"main": "waiting"}
+    assert _video_layers(root) == []
+
+
 def test_a_copy_whose_original_changed_loses_its_layer_on_the_import_again(
     tmp_path, unfilmed, monkeypatch, tmp_path_factory
 ):

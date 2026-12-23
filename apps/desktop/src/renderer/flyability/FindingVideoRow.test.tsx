@@ -12,6 +12,7 @@ type Answer =
   | { ok: false; error: string };
 const h = vi.hoisted(() => {
   const state = {
+    pkg: null as { header: { excludedLayers: string[] } } | null,
     jobs: [] as unknown[],
     openVideoAt: vi.fn<(layer: unknown, t: number) => boolean>(() => true),
     start: vi.fn<(req: unknown) => Promise<string | null>>(() => Promise.resolve(null)),
@@ -22,6 +23,7 @@ const h = vi.hoisted(() => {
   return state;
 });
 vi.mock('../shell', () => ({
+  useShell: (pick: (s: typeof h) => unknown) => pick(h),
   useJobs: (pick: (s: { jobs: unknown[] }) => unknown) => pick({ jobs: h.jobs }),
   jobs: { getState: () => ({ jobs: h.jobs, start: h.start }) },
   bridge: { call: h.call },
@@ -144,6 +146,7 @@ afterEach(() => {
   });
   host?.remove();
   h.jobs = [];
+  h.pkg = null;
   h.answer = { ok: true, state: 'started' };
   noteVideoLane(ROOT, { waiting: [], running: [] });
   clearToasts();
@@ -152,6 +155,34 @@ afterEach(() => {
 });
 
 describe('the flight video on a finding card', () => {
+  it('distinguishes a layer left out of a package from one that cannot be played', () => {
+    h.pkg = { header: { excludedLayers: [LAYER] } };
+    show('ready', false);
+    expect(row()?.getAttribute('data-state')).toBe('omitted');
+    expect(row()?.textContent).toBe('This flight video was left out of the package.');
+    expect(row()?.querySelector('button')).toBeNull();
+  });
+
+  it.each(['ready', 'waiting', 'failed', 'gone', 'space'] as const)(
+    'does not send the recipient to prepare an unavailable %s copy',
+    (state) => {
+      h.pkg = { header: { excludedLayers: [] } };
+      show(state, false);
+      expect(row()?.getAttribute('data-state')).toBe('unavailable');
+      expect(row()?.textContent).toBe('This flight video is unavailable in the package.');
+      expect(row()?.querySelector('button')).toBeNull();
+    },
+  );
+
+  it('keeps the moment playable in a package that includes the video', () => {
+    h.pkg = { header: { excludedLayers: ['other-video'] } };
+    show('ready', true);
+    act(() => {
+      row()?.querySelector('button')?.click();
+    });
+    expect(h.openVideoAt).toHaveBeenCalledWith(expect.objectContaining({ id: LAYER }), 99.4);
+  });
+
   it('offers Open in video with the moment once the copy is made, and opens it there', () => {
     show('ready', true);
     const button = document.querySelector<HTMLElement>('[data-testid="fly-video-open"]');

@@ -39,6 +39,8 @@ import { FindingVideoRow } from '../flyability/FindingVideoRow';
 import { LocationCheckRow } from '../flyability/LocationCheckRow';
 import { FieldsList } from '../inspect/FieldsForm';
 import { shell } from '../shell';
+import { useActiveSpace } from '../spaces/activeSpace';
+import { inSpace as issueInSpace } from '../spaces/spaceModel';
 import { setEvidenceEnabled, useEvidence } from './evidence';
 import { flightLine } from './flightLine';
 import { Mark } from './Marks';
@@ -371,11 +373,23 @@ export function IssueCard({
   const project = useWorkspace((s) => s.project);
   const readOnly = useAnnotateReadOnly();
   const [edit, setEdit] = useState(false);
-  const ownOrder = useMemo(() => order ?? issueOrder(issues), [order, issues]);
+  const { spaceId, spaces } = useActiveSpace();
+  const belongs = useMemo(
+    () => (project && spaces.length > 1 ? issueInSpace(project.manifest, spaceId) : null),
+    [project, spaces.length, spaceId],
+  );
+  const offSpace = !!(issue && belongs && !belongs(issue));
+  const ownOrder = useMemo(() => {
+    if (!belongs) return order ?? issueOrder(issues);
+    const scoped = issues.filter(belongs);
+    if (!order) return issueOrder(scoped);
+    const ids = new Set(scoped.map((i) => i.id));
+    return order.filter((id) => ids.has(id));
+  }, [order, issues, belongs]);
   const body = useRef<HTMLDivElement>(null);
   const instance = useId();
   // report the open edit form so the workbench never takes the front from an issue being edited
-  const editing = edit && !readOnly && issue !== undefined;
+  const editing = edit && !readOnly && issue !== undefined && !offSpace;
   useEffect(() => {
     if (!editing) return;
     return beginIssueEdit(`${instance}:${issueId}`);
@@ -385,7 +399,7 @@ export function IssueCard({
     body.current?.scrollTo({ top: 0 });
   }, [issueId]);
 
-  if (!project) return null;
+  if (!project || offSpace) return null;
   if (!issue) {
     return (
       <section className={`ic ${className ?? ''}`} data-testid="issue-card">

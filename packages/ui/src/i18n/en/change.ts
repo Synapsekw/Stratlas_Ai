@@ -6,8 +6,11 @@ export const enChange = {
   // Narrative template (cloud AI off): facts filled in, judgement left to the author in brackets
   'narr.summary.intro': '{project} was surveyed on {dates}.',
   'narr.summary.introSite': '{project} at {site} was surveyed on {dates}.',
+  'narr.summary.inspection': 'This report covers the inspection of {project}.',
+  'narr.summary.inspectionSite': 'This report covers the inspection of {project} at {site}.',
+  'narr.summary.projectData': 'The project contains {data}.',
   'narr.summary.data': 'The survey produced {data}.',
-  'narr.summary.issues': 'The review recorded {issues}: {bySeverity}.',
+  'narr.summary.issues': 'The project records {issues} ({bySeverity}).',
   'narr.summary.noIssues': 'The review recorded no issues.',
   'narr.summary.worst': 'The most severe are {list}.',
   'narr.summary.volumes':
@@ -47,15 +50,18 @@ export const enChange = {
   'narr.method.noQa': 'The surveys have not been quality checked in the app.',
   'narr.summary.todo': '[Add the purpose of the survey and the main conclusion for the client.]',
   'narr.method.capture': 'Data was captured on {dates}: {data}.',
-  'narr.method.review':
-    'Each issue was marked on the imagery and graded on the project severity scale ({levels}). {placed} of the {total} issues are placed on the 3D model or the map.',
+  'narr.method.rated_one': '{rated} of {total} issues has a severity rating.',
+  'narr.method.rated_other': '{rated} of {total} issues have a severity rating.',
+  'narr.method.singleRated': 'The issue has a severity rating.',
+  'narr.method.singleUnrated': 'The issue has no severity rating.',
+  'narr.method.placed': 'Positions are recorded for {placed} of {total}.',
   'narr.method.limits':
     'This is a visual assessment of what the imagery shows. Positions are approximate, and findings should be confirmed on site before work is planned.',
   'narr.method.todo': '[Describe the flight plan, the sensors and the review team.]',
   'narr.findings.class': 'By class: {list}.',
   'narr.findings.zone': 'By zone: {list}.',
   'narr.findings.uncertain':
-    '{n} further areas could not be graded with confidence and are listed in the appendix.',
+    'Unrated findings are included in the issue total and excluded from severity rankings.',
   'narr.findings.none': 'No issues were recorded.',
   'narr.findings.todo': '[Describe the pattern of the findings and what should be done first.]',
 

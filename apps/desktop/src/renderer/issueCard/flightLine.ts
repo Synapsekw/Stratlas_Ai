@@ -2,7 +2,17 @@
  * The line that says which flight an imported finding was taken on and when: "Flight 3, 1 Nov
  * 2026, 08:15:30 UTC". The issue card and the issue register report print the same line.
  */
+import type { ReportRow } from '@aio/project/export';
+import { locationLine } from '../flyability/locationCheck';
 import { formatClock, formatDate, t } from '@aio/ui';
+
+/** Keep uncertainty and manual placement visible on both kinds of printed page. */
+export function locationNote(row: Pick<ReportRow, 'location'>): string | null {
+  if (!row.location || row.location.locationCheck === 'agrees') return null;
+  const line = locationLine(row.location, (m) => `${m.toFixed(2)} m`);
+  if (line.note === 'fly.check.differs') return t('reports.locationUnverified');
+  return t(line.note ?? line.text, line.vars);
+}
 
 /** The day and the UTC clock of an ISO time: "1 Nov 2026, 08:15:30 UTC". */
 export function captureTime(iso: string): string {

@@ -444,6 +444,19 @@ describe('package export jobs', () => {
     for (const name of locks) expect(archive?.entries.has(`jobs/${name}`)).toBe(false);
   });
 
+  it('rejects a package if findings changed while the save dialog was open', async () => {
+    const out = join(base, 'outdated.aio');
+    const { jobs, id } = await setup(out);
+    const result = await jobs.export({
+      jobId: 'old',
+      options: options(id),
+      issueRevision: 'a'.repeat(64),
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toContain('saved findings changed');
+    expect(existsSync(out)).toBe(false);
+  });
+
   it('writes the package where the person chose, adding the .aio extension', async () => {
     const { jobs, id } = await setup(join(base, 'out', 'delivery'));
     await mkdir(join(base, 'out'));

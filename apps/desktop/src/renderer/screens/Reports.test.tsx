@@ -18,12 +18,17 @@ import { ReportsScreen } from './Reports';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const manifest = {
+const manifest: ProjectManifest = {
+  schema: 'aio.project/1',
+  id: 'tank',
   name: 'Tank farm',
+  crs: { epsg: 32639 },
+  origin: [0, 0, 0],
   captures: [],
   layers: [],
   severityModels: [],
-} as unknown as ProjectManifest;
+  classCatalogues: [],
+};
 
 const REPLIES: Record<string, unknown> = {
   'report:list': { files: [] },
@@ -205,6 +210,18 @@ describe('the issue register on the Reports screen', () => {
     expect(runs()).toHaveLength(1);
     expect(runs()[0]?.format).toBe('report-pdf');
     expect(Object.keys(runs()[0] ?? {})).not.toContain('issueIds');
+  });
+
+  it('does not count ungraded findings as graded in the summary', async () => {
+    await tanks('tank-a');
+    act(() => {
+      workspace.setState({
+        issues: spacesIssues().map((i) => ({ ...i, severity: 'uncertain' as const })),
+      });
+    });
+    expect(host.textContent).toContain('0 graded');
+    expect(host.textContent).toContain('3 unrated');
+    expect(host.textContent).not.toContain('3 graded');
   });
 
   it('offers the space on screen and all spaces, and starts on all spaces', async () => {

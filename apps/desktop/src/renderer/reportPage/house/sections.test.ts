@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import {
   houseReportModel,
+  narrativeFacts,
   resolveReportBranding,
   type PlanPoint,
   type ReportRow,
@@ -14,6 +15,11 @@ import {
   spacesIssues,
   spacesManifest,
 } from '../../../../../../packages/project/src/export/spaceFixtures';
+import {
+  sampleIssues,
+  sampleManifest,
+} from '../../../../../../packages/project/src/export/fixtures';
+import { templateNarrative } from '../../report/narrativeTemplate';
 import { isFlat, locatorMap, niceStep } from './charts';
 import {
   auditFooter,
@@ -21,7 +27,11 @@ import {
   coverHtml,
   frameHtml,
   issuePageHtml,
+  layoutAppendices,
   layoutRegister,
+  layoutScope,
+  layoutSite,
+  layoutSummary,
   layerAmount,
   layerKindLabel,
   metres,
@@ -93,6 +103,147 @@ function ctx(company?: string): HouseContext {
     product: 'Quadrion AI',
   };
 }
+
+describe('local inspection report', () => {
+  const branding = resolveReportBranding(undefined, 'Quadrion AI');
+  const report = (manifest = spacesManifest(), issues = spacesIssues()) => {
+    const h = houseReportModel({ manifest, issues, branding });
+    const c = { ...ctx(), h, text: templateNarrative(narrativeFacts(h), { todo: false }) };
+    const root = document.createElement('div');
+    const p = new Pager({
+      root,
+      frame: () => {
+        const page = document.createElement('div');
+        root.appendChild(page);
+        return { page, body: page };
+      },
+      overflows: () => false,
+    });
+    layoutSummary(p, c, '1');
+    layoutScope(p, c, '2');
+    layoutSite(p, c, '3');
+    layoutRegister(p, c, '4');
+    layoutAppendices(p, c, () => p.start('appendices'));
+    return { root, h, text: c.text };
+  };
+
+  it('distinguishes unrated findings from an empty inspection throughout the report', () => {
+    const issues = spacesIssues().filter((i) => i.severity === 'uncertain');
+    const { root, text } = report(spacesManifest(), issues);
+    expect(root.textContent).toContain('2 issues');
+    expect(root.textContent).not.toMatch(/no issues|not counted as issues|no page of their own/i);
+    expect(root.textContent).toMatch(/unrated/i);
+    expect(root.querySelector('table.worst')).toBeNull();
+    expect(text.method).toMatch(/0 of 2 issues (have|are)/);
+    expect(text.findings).not.toContain('further areas');
+    const empty = report(spacesManifest(), []);
+    expect(empty.root.textContent).toContain('No issues were recorded');
+    expect(empty.root.textContent).not.toMatch(/Site survey report|survey dates/i);
+  });
+
+  it('reports inspection names and actual project data without invented surveys or geographic directions', () => {
+    const { root, text } = report();
+    expect(root.textContent).toMatch(/2Inspections/);
+    expect(root.textContent).toContain('Flight line');
+    expect(root.textContent).toContain('Flight 1');
+    expect(root.textContent).toMatch(/local frame/i);
+    expect(root.textContent).not.toMatch(
+      /house\.|GPS|WGS84|easting|north up|from the south|surveys|photos reviewed/i,
+    );
+    expect(root.querySelector('g.north')).toBeNull();
+    expect(text.summary).not.toMatch(/survey/i);
+    expect(text.method).toMatch(/1 of 3 issues has a severity rating/);
+    expect(text.method).not.toMatch(/each issue was marked|or the map/i);
+  });
+
+  it('keeps a north arrow and a map convention only for the mapped frame in a mixed project', () => {
+    const local = spacesManifest();
+    const mapped = sampleManifest();
+    const { root } = report(
+      {
+        ...local,
+        layers: [...local.layers, ...mapped.layers],
+        severityModels: [...local.severityModels, ...mapped.severityModels],
+        captures: mapped.captures,
+      },
+      [...spacesIssues(), ...sampleIssues()],
+    );
+    expect(root.querySelectorAll('g.north')).toHaveLength(1);
+    expect(root.textContent).toContain('EPSG:32639');
+    expect(root.textContent).toMatch(/local frame/i);
+    expect(root.textContent).toContain('Survey');
+  });
+
+  it('names the local frame on a single plan and labels a side view without a compass direction', () => {
+    const [first] = spacesIssues();
+    if (!first) throw new Error('fixture');
+    const other = {
+      ...first,
+      code: 'F04',
+      id: 'other',
+      sightings: [
+        {
+          on: 'pointcloud' as const,
+          layer: 'cloud-a',
+          geom: { type: 'point3' as const, p: [0, 12, 0] as [number, number, number] },
+        },
+      ],
+    };
+    const { h } = report(spacesManifest(), [first, other]);
+    const plan = coverageBlocks(h).join('');
+    expect(plan).toContain('Tank A');
+    expect(plan).toContain('Z up');
+    expect(plan).not.toMatch(/north|south/i);
+  });
+
+  it('counts distinct image sightings in both the register and the issue page', () => {
+    const issues = spacesIssues().map((i) => ({
+      ...i,
+      sightings: [...i.sightings, ...i.sightings],
+    }));
+    const { root, h } = report(spacesManifest(), issues);
+    const cells = [...root.querySelectorAll('tr.reg td:nth-child(6)')];
+    expect(cells.map((e) => e.textContent)).toEqual(['3', '1', '0']);
+    const first = h.base.rows[0];
+    if (!first) throw new Error('fixture');
+    expect(first.sightings).toBe(8);
+    const html = issuePageHtml(first, {}, extra);
+    expect(html).toContain('seen in 3 photos');
+    expect(html).not.toContain('No photo marks');
+    expect(html).toMatch(/photo.*unavailable/i);
+    expect(html).toContain('Flight 1');
+    expect(html).toContain('08:15:30 UTC');
+  });
+
+  it('uses the local Z value for height and names the space even without a position', () => {
+    const { h } = report();
+    const [, placed, unplaced] = h.base.rows;
+    if (!placed || !unplaced) throw new Error('fixture');
+    const html = issuePageHtml(placed, {}, extra);
+    expect(html).toContain('Local height');
+    expect(html).toContain('7 m');
+    expect(html).not.toContain('seen in 0 photos');
+    expect(issuePageHtml(unplaced, {}, extra)).toContain('Tank A');
+  });
+
+  it('shows location caveats and identifies a substitute image on the detail page', () => {
+    const { h } = report();
+    const [first] = h.base.rows;
+    if (!first) throw new Error('fixture');
+    const moved = { locationCheck: 'moved' as const, hitDistanceM: null, wallDistanceM: null };
+    const page = issuePageHtml(
+      { ...first, location: moved, photoFallback: true },
+      { photo: 'blob:p' },
+      extra,
+    );
+    expect(page).toContain(t('fly.check.moved'));
+    expect(page).toContain(t('reports.photoFallback'));
+    const conflict = { locationCheck: 'disagrees' as const, hitDistanceM: 1, wallDistanceM: 2 };
+    expect(issuePageHtml({ ...first, location: conflict }, {}, extra)).toContain(
+      t('fly.check.disagrees'),
+    );
+  });
+});
 
 describe('issue page', () => {
   it('prints an issue without photo, 3D position or note', () => {

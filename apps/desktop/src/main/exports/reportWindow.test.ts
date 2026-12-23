@@ -96,6 +96,11 @@ describe('pageQuery', () => {
     expect(pageQuery({ projectId: 'p', kind: 'stockpile-csv' }, full)).toMatchObject({
       only: 'stockpile-csv',
     });
+    for (const kind of ['house', 'register'] as const) {
+      expect(
+        pageQuery({ projectId: 'p', issueRevision: 'e'.repeat(64), kind }, full),
+      ).toMatchObject({ revision: 'e'.repeat(64) });
+    }
     expect(pageQuery({ projectId: 'p', issueIds: ['a', 'b'] }, full)).toEqual({
       project: 'p',
       ids: 'a,b',

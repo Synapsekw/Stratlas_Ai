@@ -30,7 +30,14 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, extname, join } from 'node:path';
 import { embedSummary, planEmbed, writeEmbed } from './packs/embed';
 import { chooseRasterEmbeds, planRasterEmbeds, writeRasterEmbeds } from './packs/rasterEmbed';
-import { readManifest, type PackageSource, type ProjectRegistry } from './project';
+import { verifiedIssues } from '@aio/project/export';
+import {
+  ISSUES_SCHEMA,
+  readIssues,
+  readManifest,
+  type PackageSource,
+  type ProjectRegistry,
+} from './project';
 
 const EXPORT_LABEL: Record<string, string> = {
   'issues-csv': 'issue CSV',
@@ -277,6 +284,7 @@ export function createPackageJobs(deps: PackageJobDeps) {
     async export({
       jobId,
       options,
+      issueRevision,
     }: IpcRequest<'package:export'>): Promise<IpcResponse<'package:export'>> {
       const m = await manifestOf(options.projectId);
       if (!m.ok) return m;
@@ -315,6 +323,17 @@ export function createPackageJobs(deps: PackageJobDeps) {
           });
         }
         const extraMembers = [...(embed?.members ?? []), ...(rasterEmbed?.members ?? [])];
+        // Pin the checked bytes. A later edit during a large archive must not replace the reviewed list.
+        const issueMembers = [];
+        if (issueRevision) {
+          const saved = await readIssues(m.root);
+          if (!saved.ok) throw new Error(saved.error);
+          const issues = await verifiedIssues(saved.value, null, issueRevision);
+          issueMembers.push({
+            name: 'issues.json',
+            data: Buffer.from(JSON.stringify({ schema: ISSUES_SCHEMA, issues })),
+          });
+        }
         const r = await exportPackage({
           root: m.root,
           out,
@@ -333,7 +352,7 @@ export function createPackageJobs(deps: PackageJobDeps) {
           onProgress: (p) => {
             deps.progress({ jobId, ...p });
           },
-          ...(extraMembers.length > 0 ? { extra: extraMembers } : {}),
+          extra: [...extraMembers, ...issueMembers],
         });
         return { ok: true, path: out, bytes: r.bytes };
       } catch (e) {

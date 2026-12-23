@@ -21,7 +21,10 @@ export interface LocationLine {
  * imported before that rule may still say `disagrees` with the cloud farther away; it reads the
  * same plain way.
  */
-export function locationLine(ext: ExternalFinding, length: (m: number) => string): LocationLine {
+export function locationLine(
+  ext: Pick<ExternalFinding, 'locationCheck' | 'hitDistanceM' | 'wallDistanceM'>,
+  length: (m: number) => string,
+): LocationLine {
   const wall = ext.wallDistanceM;
   const hit = ext.hitDistanceM;
   if (ext.locationCheck === 'no-hit') return { text: 'fly.check.noHit', vars: {}, tone: 'warn' };

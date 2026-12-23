@@ -1,7 +1,7 @@
 import type { Layer, Space } from '@aio/schema';
-import { useMemo } from 'react';
 import { Button, Dialog, Icon, useT } from '@aio/ui';
 import { useWorkspace } from '@aio/workspace';
+import { useShell } from '../shell';
 import { showArrived } from './summaryGo';
 import {
   countsList,
@@ -52,7 +52,7 @@ function Row({ row, onShow }: { row: ArrivedRow; onShow: (kind: ArrivedKind) => 
         ))}
       </th>
       <td className="fly-arrived-go">
-        {row.count > 0 && (
+        {row.count > 0 && row.where !== null && (
           <Button
             size="sm"
             aria-label={`${t('fly.summary.show')}: ${row.label}`}
@@ -83,6 +83,7 @@ export function ImportSummary({
   percent = 0,
   named = false,
   layers,
+  excludedLayers,
   onShow,
   onRetry,
 }: {
@@ -93,12 +94,19 @@ export function ImportSummary({
   percent?: number;
   named?: boolean;
   layers?: ReadonlySet<string>;
+  excludedLayers?: readonly string[];
   onShow: (kind: ArrivedKind) => void;
   onRetry?: () => void;
 }) {
   const t = useT();
   const GroupHeading = named ? 'h4' : 'h3';
-  const v = summaryView(space, t, { copying, queued, percent, ...(layers ? { layers } : {}) });
+  const v = summaryView(space, t, {
+    copying,
+    queued,
+    percent,
+    ...(layers ? { layers } : {}),
+    ...(excludedLayers ? { excludedLayers } : {}),
+  });
   return (
     <section className="fly-arrived" data-testid="import-summary-space" data-space={space.id}>
       {named && (
@@ -186,10 +194,7 @@ export function ImportSummaryHost() {
   const projectId = useWorkspace((s) => s.project?.id ?? null);
   const spaces = useWorkspace((s) => s.project?.manifest.spaces ?? NO_SPACES);
   const layerList = useWorkspace((s) => s.project?.manifest.layers ?? NO_LAYERS);
-  const videos = useMemo(
-    () => new Set(layerList.flatMap((l) => (l.kind === 'video' ? [l.id] : []))),
-    [layerList],
-  );
+  const pkg = useShell((s) => s.pkg);
   // where each space's own copies stand (review C5: another space's job is not this one's)
   const copiesOf = useVideoCopying();
   if (!open) return null;
@@ -216,11 +221,21 @@ export function ImportSummaryHost() {
             key={space.id}
             space={space}
             named={shown.length > 1}
-            layers={videos}
-            {...copiesOf(space.source?.inspectionId)}
-            onRetry={() => {
-              void retryVideos(space);
-            }}
+            layers={
+              new Set(
+                layerList.flatMap((l) =>
+                  l.kind === 'video' && (!pkg || l.space === space.id) ? [l.id] : [],
+                ),
+              )
+            }
+            {...(pkg
+              ? { excludedLayers: pkg.header.excludedLayers }
+              : {
+                  ...copiesOf(space.source?.inspectionId),
+                  onRetry: () => {
+                    void retryVideos(space);
+                  },
+                })}
             onShow={(kind) => {
               if (showArrived(kind, space.id)) closeImportSummary();
             }}

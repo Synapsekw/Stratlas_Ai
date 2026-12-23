@@ -1,4 +1,4 @@
-import { issueSaver } from '@aio/annotate';
+import { prepareIssueExport } from './savedIssues';
 import { getActiveStage, type EngineStage } from '@aio/engine';
 import type { ExportFormat } from '@aio/schema';
 import { workspace } from '@aio/workspace';
@@ -50,16 +50,20 @@ export async function exportIssues(
   const project = workspace.getState().project;
   if (!project) return 'error';
   listenExportProgress();
-  // The export reads issues.json: write any pending edit first.
-  await issueSaver.flush();
   const id = jobId();
   const t = toasts.getState();
   t.start(id, actionLabel(format));
+  const saved = await prepareIssueExport(project.id, scope.issueIds);
+  if (!saved.ok) {
+    t.finish(id, 'error', saved.error);
+    return 'error';
+  }
   t.progress(id, 'Choose where to save', 0, 0);
   const r = await bridge.call('export:run', {
     jobId: id,
     projectId: project.id,
     format,
+    issueRevision: saved.value,
     ...(scope.issueIds ? { issueIds: [...scope.issueIds] } : {}),
   });
   if (!r.ok) {

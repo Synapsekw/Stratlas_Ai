@@ -30,6 +30,13 @@ function answer(channel: string, payload: unknown): unknown {
   return { ok: false, error: 'none' };
 }
 
+const prepare = vi.hoisted(() =>
+  vi.fn(() =>
+    Promise.resolve({ ok: true, value: '9'.repeat(64) } as
+      { ok: true; value: string } | { ok: false; error: string }),
+  ),
+);
+vi.mock('../exports/savedIssues', () => ({ prepareIssueExport: prepare }));
 vi.mock('@aio/workspace', () => {
   const state = () => ({ project: { id: 'p1', manifest: { name: 'Quarry' } } });
   return {
@@ -111,6 +118,17 @@ it('updates the size report for working and customer packages', async () => {
   expect(planCalls().at(-1)?.payload).toMatchObject({ readOnly: true });
 });
 
+it('keeps a failed save out of the archive and displays the reason', async () => {
+  prepare.mockResolvedValueOnce({ ok: false, error: 'Could not save the latest edits.' });
+  await open();
+  await act(async () => {
+    document.querySelector<HTMLButtonElement>('[data-testid="pkg-export"]')?.click();
+    await Promise.resolve();
+  });
+  expect(app.sent.some((s) => s.channel === 'package:export')).toBe(false);
+  expect(document.body.textContent).toContain('Could not save the latest edits.');
+});
+
 describe('PackageExport imagery and terrain', () => {
   it('lists a customer pack unticked with the licence reminder, and a refused pack without a checkbox', async () => {
     app.rasterPacks = [IMAGERY, TERRAIN];
@@ -146,6 +164,7 @@ describe('PackageExport imagery and terrain', () => {
     });
     const exp = app.sent.find((s) => s.channel === 'package:export');
     expect(exp?.payload).toMatchObject({
+      issueRevision: '9'.repeat(64),
       options: { rasterPacks: [{ kind: 'imagery', id: 'ortho-a' }] },
     });
   });

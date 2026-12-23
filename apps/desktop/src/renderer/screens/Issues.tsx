@@ -1,7 +1,7 @@
 import { IssueRegister } from '@aio/annotate';
 import { Icon, ResizableSplit, useT } from '@aio/ui';
 import { useWorkspace } from '@aio/workspace';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { ExportMenu } from '../exports/ExportMenu';
 import { FocusZone } from '../FocusZone';
 import { IssueCard } from '../issueCard/IssueCard';
@@ -22,6 +22,8 @@ export function IssuesScreen() {
     [manifest, spaceId, spaces.length],
   );
   const issueId = useWorkspace((s) => (s.selection?.kind === 'issue' ? s.selection.id : null));
+  const openSeq = useWorkspace((s) => s.openSeq);
+  const [order, setOrder] = useState<readonly string[]>([]);
   if (!hasProject)
     return (
       <>
@@ -48,18 +50,20 @@ export function IssuesScreen() {
           <div className="iss-main">
             {/* one header row: the register's title, count, save state, undo and redo, and Export */}
             <IssueRegister
+              key={`${openSeq}:${spaceId}`}
               className="fill-col"
               heading={t('issues.register')}
               headingLevel={2}
               actions={<ExportMenu />}
               issueFilter={issueFilter}
+              onOrderChange={setOrder}
             />
           </div>
         }
         end={
           <aside className="iss-side" aria-label={t('card.title')}>
-            {issueId ? (
-              <IssueCard issueId={issueId} place="issues" className="fill-col" />
+            {issueId && order.includes(issueId) ? (
+              <IssueCard issueId={issueId} place="issues" order={order} className="fill-col" />
             ) : (
               <div className="side-empty">
                 <Icon name="issues" size={20} />

@@ -113,6 +113,16 @@ describe('runExport', () => {
     expect(await readdir(dir)).not.toContain('out.csv.part');
   });
 
+  it('refuses stale or missing findings before writing even a partial CSV', async () => {
+    const root = await project();
+    const job = { root, format: 'csv' as const, outPath: join(dir, 'stale.csv') };
+    await expect(runExport({ ...job, issueRevision: 'a'.repeat(64) })).rejects.toThrow(
+      /saved findings changed/,
+    );
+    await expect(runExport({ ...job, issueIds: ['b', 'gone'] })).rejects.toThrow(/selection/);
+    expect((await readdir(dir)).filter((name) => name.startsWith('stale.csv'))).toEqual([]);
+  });
+
   it('exports only the chosen issues', async () => {
     const root = await project();
     const out = join(dir, 'one.geojson');

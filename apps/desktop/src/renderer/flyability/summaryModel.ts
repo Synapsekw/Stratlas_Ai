@@ -58,7 +58,16 @@ export interface SummaryView {
 
 /** One state of the video copies, said in a line; `warn`: the person has to act on it. */
 export interface VideoLine {
-  state: 'preparing' | 'queued' | 'stopped' | 'failed' | 'gone' | 'space' | 'leftOut';
+  state:
+    | 'preparing'
+    | 'queued'
+    | 'stopped'
+    | 'failed'
+    | 'gone'
+    | 'space'
+    | 'leftOut'
+    | 'omitted'
+    | 'unavailable';
   text: string;
   warn: boolean;
 }
@@ -137,6 +146,36 @@ const picturesOf = (s: InspectorImportSummary) =>
   s.pictures.original + s.pictures.annotated + s.pictures.thermal;
 const videosOf = (s: InspectorImportSummary) => (s.videos ? s.videos.main + s.videos.thermal : 0);
 
+/** The import counts describe the source project. A package may carry only some of those videos. */
+function packageVideos(
+  s: InspectorImportSummary,
+  t: T,
+  layers: ReadonlySet<string>,
+  excluded: readonly string[],
+) {
+  const copies = s.videos?.copies ?? [];
+  const omitted = copies.filter((c) => !layers.has(c.layer) && excluded.includes(c.layer)).length;
+  // Older imports recorded only counts. With no layer ids, an omission cannot be proven.
+  const available = copies.length
+    ? copies.filter((c) => c.state === 'ready' && layers.has(c.layer)).length
+    : Math.min(videosOf(s), layers.size);
+  const unavailable = Math.max(copies.length, videosOf(s)) - available - omitted;
+  const lines: VideoLine[] = [];
+  if (omitted > 0)
+    lines.push({
+      state: 'omitted',
+      warn: false,
+      text: t('fly.summary.videosOmitted', { count: omitted }),
+    });
+  if (unavailable > 0)
+    lines.push({
+      state: 'unavailable',
+      warn: true,
+      text: t('fly.summary.videosUnavailable', { count: unavailable }),
+    });
+  return { available, lines };
+}
+
 function flightLine(f: NonNullable<InspectorImportSummary['flights']>[number], t: T): string {
   // the start with its clock, and the duration said as one: "6:23" alone reads as a time of day
   const date = f.startedAt === undefined ? null : captureTime(f.startedAt);
@@ -184,6 +223,8 @@ export function summaryView(
     queued?: boolean;
     percent?: number;
     layers?: ReadonlySet<string>;
+    /** Present only for a package. Its video layers are scoped to this space. */
+    excludedLayers?: readonly string[];
   } = {},
 ): SummaryView {
   const s = space.source?.summary;
@@ -205,6 +246,9 @@ export function summaryView(
     key: 'fly.summary.unrated' | 'fly.summary.unplaced' | 'fly.summary.differ',
     count: number,
   ) => (count > 0 ? [t(key, { count })] : []);
+  const packaged = opts.excludedLayers
+    ? packageVideos(s, t, opts.layers ?? new Set(), opts.excludedLayers)
+    : null;
   const rows: ArrivedRow[] = [
     {
       kind: 'clouds',
@@ -255,14 +299,14 @@ export function summaryView(
               thermal: s.videos.thermal,
               size: formatBytes(s.videos.bytes),
             }),
-            where: t('fly.summary.where.videos'),
+            where: packaged?.available === 0 ? null : t('fly.summary.where.videos'),
             notes: [],
           },
         ]
       : []),
   ];
   const leftOut = leftOutLines(s, t);
-  const lines = videoLines(s, t, opts);
+  const lines = packaged?.lines ?? videoLines(s, t, opts);
   return {
     known: true,
     pending: false,
@@ -276,7 +320,10 @@ export function summaryView(
     // nothing to prepare while the space's copies are made or wait, or when the only line says
     // the videos were left out
     videosRetry:
-      opts.copying !== true && opts.queued !== true && lines.some((l) => l.state !== 'leftOut'),
+      !packaged &&
+      opts.copying !== true &&
+      opts.queued !== true &&
+      lines.some((l) => l.state !== 'leftOut'),
   };
 }
 

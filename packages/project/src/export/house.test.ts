@@ -133,6 +133,16 @@ describe('houseReportModel', () => {
     expect(h.plan).toEqual([]);
   });
 
+  it('counts an issue with a linked source even when the preferred image record is missing', () => {
+    const manifest = sampleManifest();
+    const photos = manifest.layers.find((l) => l.kind === 'photos');
+    if (!photos) throw new Error('fixture');
+    photos.items = photos.items.filter((p) => p.id !== 'p1');
+    const h = houseReportModel({ manifest, issues: sampleIssues(), branding });
+    // D002 still has p2. D001 has only the missing p1, and D010 has only a map mark.
+    expect(h.withPhoto).toBe(1);
+  });
+
   it('gives the action of the severity level as the recommendation', () => {
     const m = ProjectManifest.parse({
       ...sampleManifest(),
@@ -349,6 +359,54 @@ describe('houseReportModel', () => {
 });
 
 describe('the findings plan of a project with spaces', () => {
+  it('counts imported inspections separately from captures and skips pending imports', () => {
+    const m = spacesManifest();
+    const pending = m.spaces?.find((s) => s.id === 'tank-b');
+    if (!pending?.source) throw new Error('fixture');
+    pending.source.pending = true;
+    const manifest = { ...m, layers: m.layers.filter((l) => l.space !== pending.id) };
+    const h = houseReportModel({ manifest, issues: [], branding });
+    expect(h.inspections).toEqual([{ name: 'Tank A', flights: ['Flight 1'] }]);
+    expect(h.captures).toEqual([]);
+    expect(h.kind).toBe('inspection');
+  });
+
+  it('does not describe a mapped project as a local inspection while an import is pending', () => {
+    const local = spacesManifest().spaces?.[0];
+    if (!local?.source) throw new Error('fixture');
+    local.source.pending = true;
+    const manifest = { ...sampleManifest(), spaces: [local] };
+    const h = houseReportModel({ manifest, issues: sampleIssues(), branding });
+    expect(h.hasLocal).toBe(false);
+    expect(h.inspections).toEqual([]);
+  });
+
+  it('retains ungraded local findings without adding ungraded site issues to the issue pages', () => {
+    const local = spacesManifest();
+    const mapped = sampleManifest();
+    const manifest = {
+      ...local,
+      layers: [...local.layers, ...mapped.layers],
+      severityModels: [...local.severityModels, ...mapped.severityModels],
+    };
+    const issues = [...spacesIssues(), ...sampleIssues()];
+    const input = { manifest, issues, branding };
+    const h = houseReportModel(input);
+    expect(h.issuePages.map((r) => r.code)).toEqual(['D002', 'F01', 'D010', 'F02', 'F03']);
+    expect(h.uncertain.map((r) => r.code)).toEqual(['D001', 'F02', 'F03']);
+    const graded = houseReportModel({ ...input, contents: { issuePages: 'above-lowest' } });
+    expect(graded.issuePages.map((r) => r.code)).toEqual(['D002', 'F01']);
+    expect(houseReportModel({ ...input, contents: { issuePages: 'none' } }).issuePages).toEqual([]);
+  });
+
+  it('keeps the detail section when all local findings are unrated, including unplaced ones', () => {
+    const issues = spacesIssues().filter((i) => i.severity === 'uncertain');
+    const h = houseReportModel({ manifest: spacesManifest(), issues, branding });
+    expect(h.sections).toContain('issues');
+    expect(h.issuePages.map((r) => r.code)).toEqual(['F02', 'F03']);
+    expect(narrativeFacts(h).issues.worst).toEqual([]);
+  });
+
   it('draws one plan per space, never the points of two spaces in one', () => {
     const h = houseReportModel({
       manifest: spacesManifest(),

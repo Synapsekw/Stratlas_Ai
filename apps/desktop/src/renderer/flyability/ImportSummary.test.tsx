@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({
   shell: {
+    pkg: null as { header: { excludedLayers: string[] } } | null,
     screen: 'issues',
     folded: true,
     go: vi.fn((screen: string) => {
@@ -30,7 +31,10 @@ vi.mock('./videoRetry', () => ({
       : { copying: false, queued: false, percent: 0 },
   retryVideos: h.retryVideos,
 }));
-vi.mock('../shell', () => ({ shell: { getState: () => h.shell } }));
+vi.mock('../shell', () => ({
+  shell: { getState: () => h.shell },
+  useShell: (pick: (s: typeof h.shell) => unknown) => pick(h.shell),
+}));
 vi.mock('../store', () => ({ isSidebarFolded: () => h.shell.folded }));
 vi.mock('../layout/useApplyPreset', () => ({ chooseStrip: h.chooseStrip }));
 
@@ -99,8 +103,10 @@ const click = (id: string) => {
   });
 };
 const open = (spaces: unknown[], ids: string | string[], layers: unknown[] = []) => {
-  workspace.getState().openProject({ id: 'p1', root: 'E:/p', manifest: manifest(spaces, layers) });
   act(() => {
+    workspace
+      .getState()
+      .openProject({ id: 'p1', root: 'E:/p', manifest: manifest(spaces, layers) });
     openImportSummary(ids);
   });
 };
@@ -111,6 +117,7 @@ beforeEach(() => {
   root = createRoot(host);
   h.shell.screen = 'issues';
   h.shell.folded = true;
+  h.shell.pkg = null;
   vi.clearAllMocks();
   act(() => {
     root.render(<ImportSummaryHost />);
@@ -181,6 +188,42 @@ describe('What arrived', () => {
 
   /** The video layers of the copies that were made (a ready copy has its layer in the project). */
   const made = (...ns: number[]) => ns.map((n) => videoLayer(`s-a-f${String(n)}-video`, 's-a'));
+
+  it('shows package omissions separately from unavailable copies, without repair or empty footage actions', () => {
+    h.shell.pkg = { header: { excludedLayers: ['s-a-f0-video'] } };
+    open(withCopies('ready', 'gone', 'waiting', 'ready'), 's-a', [videoLayer('other', 's-b')]);
+    expect(byId('import-summary-videos-omitted')?.textContent).toBe(
+      '1 video was left out of the package.',
+    );
+    expect(byId('import-summary-videos-unavailable')?.textContent).toBe(
+      '3 videos are unavailable in the package.',
+    );
+    expect(byId('import-summary-videos-retry')).toBeNull();
+    expect(byId('import-summary-show-videos')).toBeNull();
+    expect(byId('import-summary')?.textContent).not.toMatch(/prepare|footage strip/i);
+  });
+
+  it('keeps Show for an included copy in a package without offering to prepare the rest', () => {
+    h.shell.pkg = { header: { excludedLayers: ['s-a-f1-video'] } };
+    open(withCopies('ready', 'ready'), 's-a', made(0));
+    expect(byId('import-summary-videos-retry')).toBeNull();
+    expect(byId('import-summary-videos-omitted')?.textContent).toBe(
+      '1 video was left out of the package.',
+    );
+    click('import-summary-show-videos');
+    expect(h.chooseStrip).toHaveBeenCalledWith('footage');
+  });
+
+  it('uses only this space’s videos when an older import recorded counts without layer ids', () => {
+    h.shell.pkg = { header: { excludedLayers: ['unknown-layer'] } };
+    open(two, 's-a', [videoLayer('other', 's-b')]);
+    expect(byId('import-summary-videos-unavailable')?.textContent).toBe(
+      '3 videos are unavailable in the package.',
+    );
+    expect(byId('import-summary-videos-omitted')).toBeNull();
+    expect(byId('import-summary-show-videos')).toBeNull();
+    expect(byId('import-summary-videos-retry')).toBeNull();
+  });
 
   it('says how far the videos are while their copies are being made, and offers no second start', () => {
     h.copying = { copying: true, queued: false, percent: 0.5 };

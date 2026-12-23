@@ -85,6 +85,7 @@ export interface ExportDeps {
       root: string;
       outPath: string;
       issueIds?: string[] | undefined;
+      issueRevision?: string | undefined;
       kind: ReportKind;
     },
     progress: (p: ExportProgress) => void,
@@ -202,6 +203,7 @@ export function createExportJobs(deps: ExportDeps): ExportJobs {
                 root,
                 outPath,
                 issueIds: req.issueIds,
+                issueRevision: req.issueRevision,
                 kind:
                   survey ??
                   (req.format === 'house-pdf'
@@ -214,7 +216,13 @@ export function createExportJobs(deps: ExportDeps): ExportJobs {
               ac.signal,
             )
           : await deps.runFile(
-              { root, format: req.format, outPath, issueIds: req.issueIds },
+              {
+                root,
+                format: req.format,
+                outPath,
+                issueIds: req.issueIds,
+                issueRevision: req.issueRevision,
+              },
               progress,
               ac.signal,
             );

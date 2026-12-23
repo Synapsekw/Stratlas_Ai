@@ -31,9 +31,21 @@ export type VideoMoment =
    * wait in the app's line for another space's), `stopped` (the copy is not made and nothing is
    * making it), `failed`, `gone` (the original is no longer where the export was), `space` (the
    * drive had too little free room), `none` (the flight has no video in the import, or the videos
-   * were left out).
+   * were left out). A package distinguishes an explicitly omitted layer from another
+   * unavailable copy; the recipient cannot prepare either one.
    */
-  | { state: 'preparing' | 'queued' | 'stopped' | 'failed' | 'gone' | 'space' | 'none' };
+  | {
+      state:
+        | 'preparing'
+        | 'queued'
+        | 'stopped'
+        | 'failed'
+        | 'gone'
+        | 'space'
+        | 'none'
+        | 'omitted'
+        | 'unavailable';
+    };
 
 /** Where the copies of a space stand in the app's line (`videoLane.ts`). */
 export type CopyLine = 'running' | 'queued' | null;
@@ -140,16 +152,19 @@ export function videoMoment(
   m: ProjectManifest,
   issue: Pick<Issue, 'external'>,
   line: CopyLine | boolean,
+  /** Present only for an opened package, even when the sender excluded no layers. */
+  excludedLayers?: readonly string[],
 ): VideoMoment | null {
   const ext = issue.external;
   if (ext?.source !== 'flyability' || ext.flight === undefined) return null;
   const at: CopyLine = line === true ? 'running' : line === false ? null : line;
-  const copy = copyOfFinding(copiesOf(m), ext);
+  const copies = copiesOf(m);
+  const copy = copyOfFinding(copies, ext);
   const made = (id: string | undefined): VideoLayer | null => {
     const layer = id === undefined ? undefined : m.layers.find((l) => l.id === id);
     if (layer?.kind !== 'video') return null;
     // a copy the summary lists must read as made; one it does not list stands on its layer
-    const row = copiesOf(m).find((c) => c.layer === id);
+    const row = copies.find((c) => c.layer === id);
     return row === undefined || row.state === 'ready' ? layer : null;
   };
   if (ext.video) {
@@ -159,6 +174,9 @@ export function videoMoment(
     const layer = made(copy.layer);
     if (layer) return { state: 'nomoment', layer };
   }
+  const layerId = ext.video?.layer ?? copy?.layer;
+  if (excludedLayers && layerId)
+    return { state: excludedLayers.includes(layerId) ? 'omitted' : 'unavailable' };
   // the flight has no planned copy, or the videos were left out
   if (!copy || copy.state === 'ready') return { state: 'none' };
   if (copy.state === 'waiting')

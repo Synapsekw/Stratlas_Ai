@@ -1,0 +1,119 @@
+import { mkdir, readdir, rmdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { test, expect, DEMO_FOLDER } from './fixtures';
+import {
+  answerSaveDialogs,
+  hasChamber,
+  NO_CHAMBER,
+  openChamber,
+  nav,
+  issuesOf,
+  issueRegister,
+  issueRowIn,
+  manifestOf,
+  spaceNamed,
+  NORTH,
+  showSpace,
+  SOUTH,
+} from './confinedSpace';
+import { pdfText } from './pdf';
+
+test.describe('Confined space review integrity', () => {
+  test.skip(!hasChamber(), NO_CHAMBER);
+  test.use({ appEnv: { QUADRION_DEMO: DEMO_FOLDER, QUADRION_E2E_AUTOFOLD: '1' } });
+  test('card navigation wraps in the room and checks cannot carry into another room', async ({
+    win,
+  }) => {
+    const root = await openChamber(win);
+    const m = await manifestOf(root);
+    const south = spaceNamed(m, SOUTH);
+    const reg = await issueRegister(win);
+    const issues = await issuesOf(root);
+    const card = win.getByTestId('issue-card');
+    await issueRowIn(reg, 'F03').click();
+    await expect(card.getByTestId('issue-card-pos')).toHaveText('3 of 3');
+    await card.getByRole('button', { name: 'Next issue' }).click();
+    await expect(card).toHaveAttribute(
+      'data-issue',
+      issues.find((i) => i.code === 'F01')?.id ?? 'missing',
+    );
+    await reg.getByLabel('Select all shown').check();
+    await showSpace(win, south);
+    await expect(issueRowIn(reg, 'F04')).toBeVisible();
+    await expect(reg.getByLabel('Set status')).toBeHidden();
+    await reg.getByLabel('Select all shown').check();
+    await reg.getByLabel('Set status').selectOption('approved');
+    await expect
+      .poll(async () => (await issuesOf(root)).map((i) => [i.id, i.status]))
+      .toEqual(issues.map((i) => [i.id, i.space === south.id ? 'approved' : i.status]));
+    await reg.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect
+      .poll(async () => (await issuesOf(root)).map((i) => i.status))
+      .toEqual(issues.map((i) => i.status));
+  });
+
+  test('a failed backup stops both PDFs, CSV and packages, then the same edits can be saved and printed', async ({
+    app,
+    win,
+    dataRoot,
+  }) => {
+    test.setTimeout(180000);
+    const root = await openChamber(win);
+    const north = spaceNamed(await manifestOf(root), NORTH);
+    const reg = await issueRegister(win);
+    const out = join(dataRoot.base, 'exports');
+    await mkdir(out);
+    await answerSaveDialogs(app, out);
+    // On the disposable demo copy only, make the first backup unwritable.
+    const backup = join(root, 'issues.json.bak');
+    await mkdir(backup);
+    await reg.getByLabel('Select all shown').check();
+    await reg.getByLabel('Set status').selectOption('approved');
+    await expect(reg.locator('.ann-save')).toHaveText('Not saved', { timeout: 20000 });
+    const failed = async () => {
+      await expect(win.getByTestId('export-toast-message').last()).toContainText('Export stopped', {
+        timeout: 20000,
+      });
+      await win.getByRole('button', { name: 'Dismiss' }).last().click();
+      await expect(win.getByTestId('export-toast-message')).toHaveCount(0);
+    };
+    await win.getByRole('button', { name: 'Export', exact: true }).click();
+    await win.getByRole('menuitem', { name: /Issues CSV/ }).click();
+    await failed();
+    await nav(win, 'Reports').click();
+    const report = win.getByTestId('register-report');
+    await report.getByTestId('register-scope').selectOption(north.id);
+    const registerPdf = report.getByRole('button', { name: 'Export issue register PDF' });
+    await registerPdf.click();
+    await failed();
+    await win.getByRole('button', { name: 'Export project report PDF' }).click();
+    await failed();
+    await win.getByTestId('export-package').click();
+    const dialog = win.getByTestId('package-export');
+    await dialog.getByTestId('pkg-export').click();
+    await expect(dialog.getByRole('alert').filter({ hasText: 'Export stopped' })).toBeVisible({
+      timeout: 20000,
+    });
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+    expect(await readdir(out)).toEqual([]);
+    expect((await issuesOf(root)).every((i) => i.status === 'draft')).toBe(true);
+    await rmdir(backup);
+    await registerPdf.click();
+    await expect(win.getByTestId('export-toast-message').last()).toContainText(
+      '3 issues saved to',
+      { timeout: 120000 },
+    );
+    const updated = await issuesOf(root);
+    expect(
+      updated
+        .filter((i) => i.status === 'approved')
+        .map((i) => i.code)
+        .sort(),
+    ).toEqual(['F01', 'F02', 'F03']);
+    const pdf = await pdfText(join(out, 'Demo-chamber-issue-register.pdf'), [4, 5, 6, 7]);
+    const details = [...pdf.text.values()].join('').replace(/\s+/g, '').toLowerCase();
+    expect(details).toContain('statusapproved');
+    expect(details).not.toContain('statusdraft');
+    expect(details).not.toContain('f04');
+  });
+});

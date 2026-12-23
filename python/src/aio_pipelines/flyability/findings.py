@@ -56,6 +56,7 @@ class FindingContext:
     flight_datetime: dict[str, int] = field(default_factory=dict)
     phase_start_us: dict[str, int] = field(default_factory=dict)
     video: dict[str, tuple[str, int]] = field(default_factory=dict)
+    inspection_id: str | None = None
 
 
 def worst(snapshots: list[Snapshot]) -> int | Literal["uncertain"]:
@@ -111,9 +112,9 @@ def category_classes(
     return catalogue, by_poi
 
 
-def _next_code(used: dict[str, str]) -> str:
+def _next_code(used: Collection[str]) -> str:
     top = 0
-    for code in used.values():
+    for code in used:
         m = re.fullmatch(r"F(\d+)", code)
         if m:
             top = max(top, int(m.group(1)))
@@ -144,6 +145,16 @@ def _iso(seconds: float) -> str:
 
 def _finite(v: float | None) -> float | None:
     return v if v is not None and math.isfinite(v) else None
+
+
+def finding_id(poi_id: str, inspection_id: str | None = None) -> str:
+    """Scope a POI to its inspection. The length separates ids that themselves contain hyphens.
+
+    The original short form is still used for unshared POIs and for existing project links.
+    """
+    if inspection_id is None:
+        return cap_id(f"fly-{poi_id}")
+    return cap_id(f"fly-{len(inspection_id)}-{inspection_id}-{poi_id}")
 
 
 def build_issue(poi: Poi, ctx: FindingContext) -> dict[str, Any] | None:
@@ -201,10 +212,10 @@ def build_issue(poi: Poi, ctx: FindingContext) -> dict[str, Any] | None:
     if not sightings:
         return None
 
-    issue_id = cap_id(f"fly-{poi.id}")
+    issue_id = finding_id(poi.id, ctx.inspection_id)
     code = ctx.existing_codes.get(issue_id)
     if code is None:
-        code = _next_code(ctx.existing_codes)
+        code = _next_code(ctx.existing_codes.values())
         ctx.existing_codes[issue_id] = code
 
     external: dict[str, Any] = {"source": "flyability", "poi": poi.id, "snapshots": [s.id for s in snaps]}
@@ -286,6 +297,14 @@ def _untouched(i: dict[str, Any]) -> bool:
 
 #: What the location check records on a finding; a finding a person moved keeps its own.
 _CHECK_KEYS = ("wallDistanceM", "hitDistanceM", "locationCheck")
+
+
+def keep_location(saved: dict, fresh: dict) -> None:
+    """A partial import with no cloud for this flight cannot replace its pin or measurements."""
+    pins = [s for s in saved.get("sightings") or [] if isinstance(s, dict) and s.get("on") == "pointcloud"]
+    fresh["sightings"] = [*pins, *(s for s in fresh["sightings"] if s["on"] != "pointcloud")]
+    ext = saved["external"]
+    fresh["external"].update({k: ext[k] for k in _CHECK_KEYS if k in ext})
 
 
 def _refresh_edited(saved: dict, fresh: dict, thermal: Collection[str]) -> dict:

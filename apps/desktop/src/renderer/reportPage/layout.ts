@@ -20,7 +20,7 @@ import {
   type Vec3,
 } from '@aio/schema';
 import { t } from '@aio/ui';
-import { flightLine } from '../issueCard/flightLine';
+import { flightLine, locationNote } from '../issueCard/flightLine';
 import { viewLayers } from './cloudView';
 
 export function esc(s: string): string {
@@ -400,12 +400,14 @@ function issuePage(r: ReportRow, img: IssueImages | undefined, space: string | n
   const fig = (src: string | undefined, caption: string, empty: string) =>
     `<figure>${src ? `<img src="${esc(src)}" alt="">` : `<div class="noimg">${esc(empty)}</div>`}<figcaption>${esc(caption)}</figcaption></figure>`;
   const flight = flightLine(r.flight);
+  const caveat = locationNote(r);
   const meta: [string, string][] = [
     ...(space === null ? [] : ([[t('fly.space.menu'), space]] as [string, string][])),
     ['Class', r.classLabel],
     ['Status', r.status],
     ['Zone', r.zone],
     ['Position', positionText(r)],
+    ...(caveat ? [['Location check', caveat] as [string, string]] : []),
     ...(r.wgs84 ? ([['WGS84', r.wgs84]] as [string, string][]) : []),
     ...r.fields.map((f): [string, string] => [f.label, fieldText(f)]),
     ['Sightings', String(r.sightings)],
@@ -415,7 +417,7 @@ function issuePage(r: ReportRow, img: IssueImages | undefined, space: string | n
   return `<section class="issue-page">
   <header class="ih"><span class="code">${esc(r.code)}</span><h3>${txt(r.title)}</h3>${chip(r.severityColor, r.severityLabel)}</header>${flight ? `<p class="small flight" style="margin:-2mm 0 3mm">${txt(flight)}</p>` : ''}
   <div class="figs">
-    ${fig(img?.photo, photoCaption(r), 'No photo')}
+    ${fig(img?.photo, r.photoFallback ? photoCaption(r) + ' · ' + t('reports.photoFallback') : photoCaption(r), r.photo ? t('reports.photoUnavailable') : 'No photo')}
     ${fig(
       img?.view,
       img?.view && img.cloud ? t('fly.report.viewCloud') : '3D view',

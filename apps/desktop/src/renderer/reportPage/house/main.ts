@@ -18,6 +18,7 @@ import {
   type AuditSummary,
   type HouseModel,
   type ProcessingSummary,
+  verifiedIssues,
 } from '@aio/project/export';
 import {
   AccuracyReport,
@@ -241,7 +242,7 @@ async function run(): Promise<void> {
     .object({ issues: z.array(Issue) })
     .parse(await json(assetUrl(projectId, { path: 'issues.json' })));
   const wanted = wantedIds(params);
-  const issues = wanted ? file.issues.filter((i) => wanted.has(i.id)) : file.issues;
+  const issues = await verifiedIssues(file.issues, wanted, params.get('revision'));
   const [narrativeRaw, roadRaw, qaRaw] = await Promise.all([
     optional(projectId, 'report/narrative.json'),
     optional(projectId, 'road.json'),

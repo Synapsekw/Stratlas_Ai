@@ -92,12 +92,13 @@ export interface ReportWindowOptions {
  * alone reads as "no list given", which is every issue of the project.
  */
 export function reportQuery(
-  args: { projectId: string; issueIds?: string[] | undefined },
+  args: { projectId: string; issueIds?: string[] | undefined; issueRevision?: string | undefined },
   branding: ReportBrandingSettings | undefined,
   contents?: ReportContentsSettings,
   audit?: AuditSummary | null,
 ): Record<string, string> {
   const query: Record<string, string> = { project: args.projectId };
+  if (args.issueRevision) query.revision = args.issueRevision;
   if (args.issueIds) {
     query.ids = args.issueIds.join(',');
     if (args.issueIds.length === 0) query.none = '1';
@@ -121,6 +122,7 @@ export function pageQuery(
   args: {
     projectId: string;
     issueIds?: string[] | undefined;
+    issueRevision?: string | undefined;
     kind?: ReportKind | undefined;
     compareWith?: string | undefined;
   },
@@ -243,6 +245,7 @@ export async function printReport(
     projectId: string;
     outPath: string;
     issueIds?: string[] | undefined;
+    issueRevision?: string | undefined;
     /** `processing`: the house page with the processing section alone (`photo-report-pdf`). */
     kind?: ReportKind;
   },

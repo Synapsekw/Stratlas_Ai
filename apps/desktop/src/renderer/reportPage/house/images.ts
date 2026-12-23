@@ -2,6 +2,7 @@
 // the close-up frame, and the close-up itself. Drawn at print size and kept as JPEG blobs.
 import type { ReportRow } from '@aio/project/export';
 import type { Issue } from '@aio/schema';
+import { loadPhoto } from '../photoSource';
 import { cropRect } from '../layout';
 
 /** Source photo width in pixels (about 140 dpi over the page width). */
@@ -84,10 +85,9 @@ export async function issuePhotos(
   issue: Issue | undefined,
   row: ReportRow,
 ): Promise<PhotoBlobs> {
+  const img = await loadPhoto(row, (path) => bitmap(fetch, path));
   const pick = row.photo;
-  if (!pick?.src) return {};
-  const img = await bitmap(fetch, pick.src);
-  if (!img) return {};
+  if (!img || !pick) return {};
   try {
     const color = /^#[0-9a-f]{6}$/i.test(row.severityColor) ? row.severityColor : '#ff7a2d';
     const W = Math.min(PHOTO_W, img.width);

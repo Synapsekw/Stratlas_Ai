@@ -2,7 +2,10 @@
 // type, ready to lay out. Pure and renderer safe; wording lives in the report page (i18n).
 import {
   DEFAULT_SPACE_ID,
+  isLocalCrs,
+  isLocalSpace,
   reportSectionOn,
+  spacesOf,
   type Issue,
   type IssuePagesRule,
   type Layer,
@@ -223,6 +226,7 @@ export interface PlanPoint {
 export interface SpacePlan {
   space: string;
   name: string;
+  local: boolean;
   points: PlanPoint[];
 }
 
@@ -236,6 +240,9 @@ export interface HouseModel {
   issuePages: ReportRow[];
   uncertain: ReportRow[];
   captures: { label: string; date: string }[];
+  /** Completed Inspector imports. These are separate from dated survey captures. */
+  inspections: { name: string; flights: string[] }[];
+  hasLocal: boolean;
   layers: DataRow[];
   totals: DataTotals;
   /** Issues with a 3D (or map) position, and with a photo. */
@@ -259,6 +266,10 @@ export interface HouseModel {
   qa: { label: string; date: string; status: QaStatus; checkpoints: boolean }[];
 }
 
+/** A wizard placeholder for an import still in progress is not inspection data. */
+const hasLocalSpaces = (m: ProjectManifest) =>
+  spacesOf(m).some((s) => !s.source?.pending && isLocalCrs(s.crs));
+
 /** What kind of report to print: the builder type, else what the project holds. */
 export function houseKind(
   m: ProjectManifest,
@@ -278,7 +289,7 @@ export function houseKind(
   }
   if (extra.volumes) return 'volumetric';
   if (extra.road) return 'road';
-  return issues.length > 0 ? 'inspection' : 'fusion';
+  return issues.length > 0 || hasLocalSpaces(m) ? 'inspection' : 'fusion';
 }
 
 /**
@@ -302,7 +313,7 @@ function lowestLevels(m: ProjectManifest): Map<string, number> {
   return out;
 }
 
-/** The rows that get an issue page under `rule`; uncertain issues are listed in an appendix. */
+/** Local inspection findings can arrive without a grade. Keep their evidence under "all". */
 export function issuePageRows(
   m: ProjectManifest,
   issues: readonly Issue[],
@@ -310,8 +321,11 @@ export function issuePageRows(
   rule: IssuePagesRule,
 ): ReportRow[] {
   if (rule === 'none') return [];
+  if (rule === 'all')
+    return rows.filter(
+      (r) => r.severity !== 'uncertain' || isLocalSpace(m, r.space ?? DEFAULT_SPACE_ID),
+    );
   const graded = rows.filter((r) => r.severity !== 'uncertain');
-  if (rule === 'all') return graded;
   const lowest = lowestLevels(m);
   const modelOf = new Map(issues.map((i) => [i.id, i.severityModelId]));
   return graded.filter((r) => {
@@ -536,6 +550,7 @@ export function houseReportModel(input: HouseInput): HouseModel {
     .map((g) => ({
       space: g.space,
       name: g.name,
+      local: g.local,
       points: plan.filter((p) => p.space === g.space),
     }))
     .filter((p) => p.points.length > 0);
@@ -546,13 +561,25 @@ export function houseReportModel(input: HouseInput): HouseModel {
     issuePagesRule: rule,
     issuePages,
     uncertain: base.rows.filter((r) => r.severity === 'uncertain'),
+    hasLocal: hasLocalSpaces(m) || Boolean(base.groups?.some((g) => g.local)),
+    inspections: (m.spaces ?? [])
+      .filter((s) => s.source?.kind === 'flyability' && !s.source.pending)
+      .map((s) => ({
+        name: noDashes(s.name),
+        flights: (
+          s.source?.summary?.flights?.map((f) => f.name.trim()) ??
+          m.layers.filter((l) => l.kind === 'flightline' && l.space === s.id).map((l) => l.name)
+        )
+          .filter(Boolean)
+          .map(noDashes),
+      })),
     captures: [...m.captures]
       .sort((a, b) => a.date.localeCompare(b.date))
       .map((c) => ({ label: noDashes(c.label), date: c.date })),
     layers,
     totals,
     placed: base.rows.filter((r) => r.position !== null || r.coords !== '').length,
-    withPhoto: base.rows.filter((r) => r.photo?.src).length,
+    withPhoto: base.rows.filter((r) => r.photoCandidates?.some((p) => p.src)).length,
     scale: scaleRows(m, input.issues),
     volumes: input.volumes ?? null,
     road: input.road ? roadSummary(input.road) : null,
@@ -588,6 +615,8 @@ export interface NarrativeFacts {
   customer: string;
   site: string;
   kind: HouseKind;
+  /** Local inspections can coexist with dated survey captures. */
+  hasLocal?: boolean;
   captures: { label: string; date: string }[];
   data: DataTotals;
   issues: {
@@ -664,6 +693,7 @@ export function narrativeFacts(h: HouseModel): NarrativeFacts {
     customer: b.customer,
     site: b.site,
     kind: h.kind,
+    ...(h.hasLocal ? { hasLocal: true } : {}),
     captures: h.captures,
     data: h.totals,
     issues: {

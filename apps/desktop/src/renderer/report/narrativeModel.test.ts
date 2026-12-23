@@ -134,7 +134,8 @@ describe('narrative template', () => {
     expect(t.summary).toContain('D002');
     expect(hasPlaceholders(t.summary)).toBe(true);
     expect(hasPlaceholders(t.method)).toBe(true);
-    expect(t.findings).toContain('listed in the appendix');
+    expect(t.findings).toContain('included in the issue total');
+    expect(t.method).toContain('2 of 3 issues have a severity rating');
     const plain = templateNarrative(facts, { todo: false });
     expect(hasPlaceholders(`${plain.summary}${plain.method}${plain.findings}`)).toBe(false);
     expect(`${t.summary}${t.method}${t.findings}`).not.toMatch(/[â€“â€”]/);

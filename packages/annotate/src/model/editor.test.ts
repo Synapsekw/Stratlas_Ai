@@ -343,4 +343,40 @@ describe('IssueEditor bulk actions', () => {
     const { editor } = setup(three());
     expect(editor.mergeMany(['a']).ok).toBe(false);
   });
+
+  it.each(['merge', 'mergeMany'] as const)(
+    'refuses %s across spaces before saving or recording undo',
+    (method) => {
+      const north = makeIssue({ id: 'a', space: 'south', sightings: [photoSighting] });
+      const south = makeIssue({ id: 'b', code: 'F02', space: 'south' });
+      const { store, editor, calls } = setup([north, south]);
+      // A surviving sighting layer takes priority over the recorded space. The second
+      // issue has lost its layer, so it still belongs to its recorded space.
+      store.getState().replaceManifest({
+        ...manifest,
+        spaces: ['north', 'south'].map((id) => ({
+          id,
+          name: id,
+          crs: { local: 'room' },
+          origin: [0, 0, 0],
+        })),
+        layers: [
+          {
+            id: 'photos',
+            kind: 'photos',
+            name: 'Photos',
+            space: 'north',
+            visible: true,
+            items: [],
+          },
+        ],
+      });
+      const result = method === 'merge' ? editor.merge('a', 'b') : editor.mergeMany(['a', 'b']);
+      expect(result.ok).toBe(false);
+      expect(!result.ok && result.error).toMatch(/space/i);
+      expect(store.getState().issues).toEqual([north, south]);
+      expect(calls).toHaveLength(0);
+      expect(editor.state.canUndo).toBe(false);
+    },
+  );
 });
