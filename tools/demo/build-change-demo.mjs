@@ -1414,8 +1414,8 @@ export async function buildChangeDemo({ out, seed = 20261005, quick = false, log
     };
     await writeFile(join(root, 'truth.json'), json(truth));
 
-    // empty folders the wizard made and nothing filled stay out of the bundle
-    for (const dir of ['panoramas', 'report'])
+    // Keep the project's local lock files and unused wizard folders out of the bundle.
+    for (const dir of ['jobs', 'panoramas', 'report'])
       await rm(join(root, dir), { recursive: true, force: true });
     for (const f of await readdir(root)) if (f.endsWith('.bak')) await rm(join(root, f));
 

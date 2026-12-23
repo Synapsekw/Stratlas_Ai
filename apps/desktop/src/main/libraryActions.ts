@@ -247,17 +247,13 @@ export async function renameProject(
     const parsed = parseManifest(raw);
     if (!parsed.ok) return fail(`${file}: ${parsed.error}`);
     if (parsed.value.name === next) return { ok: true, name: next };
-    try {
-      await writeJsonAtomic(
-        file,
-        { ...(raw as Record<string, unknown>), name: next },
-        { backup: true },
-      );
-    } catch (e) {
-      return fail(`Could not save ${file}: ${errorText(e)}`);
-    }
+    await writeJsonAtomic(
+      file,
+      { ...(raw as Record<string, unknown>), name: next },
+      { backup: true },
+    );
     return { ok: true, name: next };
-  });
+  }).catch((e: unknown) => fail(`Could not save ${file}: ${errorText(e)}`));
 }
 
 export interface DeleteDeps {

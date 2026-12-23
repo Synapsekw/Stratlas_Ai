@@ -317,6 +317,14 @@ describe('renameProject', () => {
     expect(fs.existsSync(join(root, 'manifest.json.bak'))).toBe(false);
   });
 
+  it('reports a refused manifest lock and leaves the name alone', async () => {
+    const root = await yard();
+    await writeFile(join(root, 'jobs'), 'not a folder');
+    const r = await renameProject(root, 'Renamed');
+    expect(errorOf(r)).toContain('Could not save');
+    expect((await manifestOf(root)).name).toBe('North yard');
+  });
+
   it('refuses an empty name, a broken manifest and one from a newer version, untouched', async () => {
     const root = await yard();
     expect(errorOf(await renameProject(root, '   '))).toContain('needs a name');

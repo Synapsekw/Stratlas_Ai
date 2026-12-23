@@ -292,6 +292,40 @@ def test_a_project_reached_through_a_link_still_works(tmp_path):
     assert safe_project_path(linked, "photos") == linked / "photos"
 
 
+def test_manifest_lock_refuses_a_redirected_jobs_directory(tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    _link_out(project / "jobs", outside, "junction" if os.name == "nt" else "symlink")
+    with pytest.raises(JobError), runtime.manifest_lock(project):
+        pytest.fail("A redirected jobs folder must not receive lock files")
+    assert list(outside.iterdir()) == []
+
+
+@pytest.mark.parametrize("name", [".manifest.lock", ".manifest.sqlite"])
+def test_manifest_lock_rejects_a_hard_link(tmp_path, name):
+    jobs = tmp_path / "jobs"
+    jobs.mkdir()
+    unrelated = tmp_path / "unrelated"
+    unrelated.touch()
+    path = jobs / name
+    path.hardlink_to(unrelated)
+    with pytest.raises(JobError), runtime.manifest_lock(tmp_path):
+        pytest.fail("A different file must never serve as the project's lock")
+    path.unlink()
+    with runtime.manifest_lock(tmp_path, timeout_s=0.1):
+        pass
+
+
+def test_manifest_lock_frees_both_reservations_when_the_writer_raises(tmp_path):
+    with pytest.raises(RuntimeError, match="failed"), runtime.manifest_lock(tmp_path):
+        raise RuntimeError("failed")
+    with runtime.manifest_lock(tmp_path, timeout_s=0.1):
+        pass
+    assert (tmp_path / "jobs" / ".manifest.sqlite").stat().st_size == 0
+
+
 def test_invalid_job_ids_are_refused(tmp_path):
     with pytest.raises(JobError):
         Job("../evil", TwoSteps(), tmp_path, {"text": "x"}, Recorder(), threading.Event())

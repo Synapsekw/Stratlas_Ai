@@ -24,11 +24,13 @@ import inspect
 import json
 import os
 import re
+import sqlite3
+import stat
 import threading
 import time
 import traceback
 from collections.abc import Callable, Iterable, Iterator
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
@@ -178,6 +180,7 @@ def atomic_write_json(path: Path, data: Any, indent: int | None = 1) -> None:
 #: The lock file jobs take around a read-modify-write of ``manifest.json`` (beside the job
 #: folders, which the app reads as directories only).
 MANIFEST_LOCK = "jobs/.manifest.lock"
+MANIFEST_WRITER = "jobs/.manifest.sqlite"
 MANIFEST_LOCK_TIMEOUT_S = 60.0
 
 
@@ -211,26 +214,45 @@ def _unlock(fd: int) -> None:
 
 @contextmanager
 def manifest_lock(project: Path, timeout_s: float = MANIFEST_LOCK_TIMEOUT_S) -> Iterator[None]:
-    """Hold the project's manifest lock: one job at a time reads, changes and writes the manifest.
+    """Serialize manifest read, change and commit with other jobs and the desktop.
 
-    Two jobs of one project committing at once (an area's imagery and volume runs) each read the
-    manifest, add their layer and write it back: without the lock the later write drops the
-    earlier job's layer. An operating system lock on ``jobs/.manifest.lock``, so it holds across
-    processes and threads (each holder opens the file anew) and goes with a process that dies.
+    Keep the original byte lock for jobs running an older pack. The desktop's manifestFile.ts
+    takes the same SQLite writer reservation below. No data is written to the empty lock file.
+    Both locks go away on process exit, and both waits share one timeout.
     """
-    path = Path(project) / MANIFEST_LOCK
+    path = project / MANIFEST_LOCK
+    writer = project / MANIFEST_WRITER
     path.parent.mkdir(parents=True, exist_ok=True)
+    # Check the stable directory and inspect both leaf entries without following links.
+    # On Windows resolving the whole path while another process creates it can give the
+    # extended spelling of just one side of an otherwise valid containment check.
+    if not really_inside(project, path.parent):
+        raise JobError("The jobs folder must stay inside the project folder.")
+    for lock_file in (path, writer):
+        try:
+            info = lock_file.lstat()
+        except FileNotFoundError:
+            continue
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or (lock_file == writer and info.st_size):
+            raise JobError("Invalid project manifest lock file.")
+    busy = "The project manifest has been busy for too long. Start this job again."
     fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)
     try:
         deadline = time.monotonic() + timeout_s
         while not _try_lock(fd):
             if time.monotonic() >= deadline:
-                raise JobError(
-                    "Another job kept the project manifest busy for too long; start this job again."
-                )
+                raise JobError(busy)
             time.sleep(0.02)
         try:
-            yield
+            remaining = max(0.0, deadline - time.monotonic())
+            with closing(sqlite3.connect(writer, timeout=remaining)) as db:
+                try:
+                    db.execute("BEGIN IMMEDIATE")
+                except sqlite3.OperationalError as e:
+                    if e.sqlite_errorcode == sqlite3.SQLITE_BUSY:
+                        raise JobError(busy) from e
+                    raise
+                yield
         finally:
             _unlock(fd)
     finally:

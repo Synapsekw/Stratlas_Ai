@@ -6,8 +6,10 @@
  * `updateManifestFile` for every writer that reads, changes and writes back.
  */
 import { keepUnknownLayers, parseManifest, type ProjectManifest } from '@aio/schema';
-import { copyFile, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { copyFile, lstat, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { setTimeout as delay } from 'node:timers/promises';
 
 async function exists(p: string): Promise<boolean> {
   try {
@@ -60,6 +62,49 @@ const keyOf = (root: string) => {
 const turns = new Map<string, Promise<void>>();
 
 /**
+ * The same writer reservation as aio_pipelines.runtime.manifest_lock. SQLite is built into
+ * both runtimes. No tables or data are written: the empty file stays put and the operating
+ * system releases the lock on close or process exit. Never remove or replace a live lock file.
+ */
+async function locked<T>(root: string, task: () => Promise<T>, timeoutMs: number): Promise<T> {
+  const jobs = join(root, 'jobs');
+  try {
+    await mkdir(jobs);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'EEXIST' || !(await lstat(jobs)).isDirectory())
+      throw e;
+  }
+  const file = join(jobs, '.manifest.sqlite');
+  try {
+    const entry = await lstat(file);
+    if (!entry.isFile() || entry.size !== 0 || entry.nlink !== 1)
+      throw new Error(`Invalid project manifest lock file: ${file}`);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
+  }
+  const db = new DatabaseSync(file, { timeout: 0 });
+  try {
+    // Only retry SQLITE_BUSY. Waiting synchronously here would block Electron's main thread.
+    const deadline = performance.now() + timeoutMs;
+    for (;;) {
+      try {
+        db.exec('BEGIN IMMEDIATE');
+        break;
+      } catch (e) {
+        if ((e as { errcode?: number }).errcode !== 5) throw e;
+        const remaining = deadline - performance.now();
+        if (remaining <= 0)
+          throw new Error('The project manifest is busy. Try saving again.', { cause: e });
+        await delay(Math.min(20, remaining));
+      }
+    }
+    return await task();
+  } finally {
+    db.close();
+  }
+}
+
+/**
  * Run `task` when every task for this project's `manifest.json` called before it has finished (or
  * failed), in the order of the calls. Two saves of one manifest that overlapped each read the same
  * old file, and the later write replaced the earlier one's change (a survey date added while a
@@ -68,12 +113,16 @@ const turns = new Map<string, Promise<void>>();
  * A task must not save the same project through `writeManifestFile` or `updateManifestFile`: it
  * would wait for itself. Keep a task short, since every other save of the project waits for it.
  *
- * The queue is this process's own. The processing tools write `manifest.json` from another
- * process (the Python pipelines) and take no turn here.
+ * The queue orders this process's calls. Each turn takes the shared lock before reading,
+ * so other desktop processes and pipeline jobs cannot commit over the same snapshot.
  */
-export function withManifest<T>(root: string, task: () => Promise<T>): Promise<T> {
+export function withManifest<T>(
+  root: string,
+  task: () => Promise<T>,
+  timeoutMs = 60_000,
+): Promise<T> {
   const key = keyOf(root);
-  const run = (turns.get(key) ?? Promise.resolve()).then(task);
+  const run = (turns.get(key) ?? Promise.resolve()).then(() => locked(root, task, timeoutMs));
   const done = run.then(
     () => undefined,
     () => undefined,

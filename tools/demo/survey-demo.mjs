@@ -244,6 +244,7 @@ export async function buildSurveyDemo({ out, site, quick = false, python, log = 
         '',
       ].join('\n'),
     );
+    await rm(join(root, 'jobs'), { recursive: true, force: true });
     for (const f of await readdir(root)) if (f.endsWith('.bak')) await rm(join(root, f));
     await removeEmptyDirs(root);
 

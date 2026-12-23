@@ -393,10 +393,8 @@ const layerIdTaken = (m: ProjectManifest) => (id: string) => m.layers.some((l) =
  * was filed, nothing is saved and it is the project as it is by then (as it was at the start
  * when it cannot be read at that moment: an import that saves nothing does not fail for it).
  *
- * What is left (docs/KNOWN-LIMITS.md, Builder): the processing tools write the manifest from
- * their own process and take no turn, so a job that is filing its results when this save is made
- * can replace it, or be replaced. For an OPF project and for maps from photos the filing takes
- * as long as their files take to move, and the job's write then replaces all this import added.
+ * The matching processing pack takes the same lock around its final manifest update.
+ * File copying and conversion stay outside that lock.
  */
 interface PlannedInspectorJob {
   root: string;

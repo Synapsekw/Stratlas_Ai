@@ -401,6 +401,7 @@ export async function buildTowerDemo({ out, python, log = () => undefined, write
         '',
       ].join('\n'),
     );
+    await rm(join(root, 'jobs'), { recursive: true, force: true });
     for (const f of await readdir(root)) if (f.endsWith('.bak')) await rm(join(root, f));
     // no antenna list yet: Detect antennas makes it
     await rm(join(root, 'telecom', 'antennas.json'), { force: true });

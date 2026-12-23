@@ -413,6 +413,7 @@ export async function buildPhotoDemo({ out, log, python, cache, set, photoSet: a
     await cp(join(setDir, 'truth.json'), join(root, 'truth.json'));
 
     // tidy: backups and the empty folders the wizard made
+    await rm(join(root, 'jobs'), { recursive: true, force: true });
     for (const f of await readdir(root)) if (f.endsWith('.bak')) await rm(join(root, f));
     await removeEmptyDirs(root);
 
