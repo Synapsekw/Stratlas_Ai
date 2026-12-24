@@ -2375,8 +2375,9 @@
           "where": "The register from the step before",
           "do": ["Look at the 3D view of each placed finding."],
           "expect": [
-            "Each shows its room, captioned {{fly.report.viewCloud}}.",
-            "The finding's point is marked, with its surface in view."
+            "The room overview labels the finding and shows its flight path in blue when available.",
+            "The close-up identifies the saved view, inspection angle or fallback cutaway. An unplaced finding has no pin or close-up.",
+            "The location check reports any available distances and distinguishes a moved pin from the original reading."
           ],
           "needs": [
             {
@@ -2561,7 +2562,7 @@
           "do": ["Open the menu and read **GeoJSON**.", "Save the **Issues CSV** and open it."],
           "expect": [
             "**GeoJSON** is greyed, with the line {{fly.local.noMapTools}}",
-            "Each finding row ends with `local_x`, `local_y`, `local_z`: the X, Y and Z of its card.",
+            "Each row gives the card's X, Y and Z in `local_x`, `local_y` and `local_z`. Inspection details follow, including the location check, flight and number of linked photos.",
             "Its coordinate system reads \"Local frame of [space]\".",
             "Easting, northing, latitude and longitude are empty."
           ],
@@ -2584,7 +2585,7 @@
             {
               "type": "e2e",
               "spec": "confined-space-finalize.spec.ts",
-              "test": "Issues, Export in a space greys GeoJSON with \"Needs map coordinates\" as text, and the Issues CSV ends each finding with its X, Y and Z in the frame of its space"
+              "test": "Issues, Export in a space greys GeoJSON with \"Needs map coordinates\" as text, and the Issues CSV gives each finding its X, Y and Z in the frame of its space"
             },
             {
               "type": "unit",
