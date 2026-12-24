@@ -674,8 +674,11 @@ test.describe('Confined spaces, finalized', () => {
       const report = await pdfText(join(out, 'Demo-chamber-report.pdf'), everyPage);
       const page = [...report.text.values()]
         .map(flat)
-        .find((t) => t.includes(head(NORTH)) && t.includes(head(SOUTH)));
-      if (page === undefined) throw new Error('no page of the project report heads both spaces');
+        // The findings map also names both rooms. Check their rows on the register page.
+        .find(
+          (t) => /findingsregister/i.test(t) && t.includes(head(NORTH)) && t.includes(head(SOUTH)),
+        );
+      if (page === undefined) throw new Error('no register page heads both spaces');
       const at = (text: string) => page.indexOf(text);
       expect(at(head(NORTH))).toBeLessThan(at(head(SOUTH)));
       for (const c of codes(north.id)) {
