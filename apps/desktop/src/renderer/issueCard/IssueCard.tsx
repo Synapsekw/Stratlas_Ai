@@ -30,6 +30,7 @@ import { assetUrl, dateShiftOf, useWorkspace, workspace } from '@aio/workspace';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { frameImage, type FrameImage } from '../detections/prepare';
 import { InspectionEvidence } from './InspectionEvidence';
+import { InspectionLocator } from './InspectionLocator';
 import { ReviewDecision } from '../inspectionReview/ReviewDecision';
 import { FindingVideoRow } from '../flyability/FindingVideoRow';
 import { LocationCheckRow } from '../flyability/LocationCheckRow';
@@ -525,10 +526,18 @@ export function IssueCard({
         ) : (
           <Evidence issue={issue} color={color} />
         )}
+        {issue.external && (
+          <InspectionLocator
+            key={'locator-' + issue.id}
+            issue={issue}
+            readOnly={readOnly}
+            inScene={place === 'scene'}
+          />
+        )}
         {place === 'scene' && <SplitSwitch />}
 
         <dl className="kv ic-kv">
-          {facts.zone && (
+          {facts.zone && facts.zone !== issue.inspectionReview?.locator?.component?.trim() && (
             <div className="kv-row">
               <dt>{t('card.zone')}</dt>
               <dd>{facts.zone}</dd>

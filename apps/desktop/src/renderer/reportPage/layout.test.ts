@@ -215,6 +215,33 @@ describe('the register of a project with spaces', () => {
   };
   const page = (code: string) => `class="ih"><span class="code">${code}`;
 
+  it('counts flights in the included spaces and separates available photos from review status', () => {
+    const manifest = spacesManifest();
+    const source = manifest.spaces?.find((s) => s.id === 'tank-a')?.source;
+    if (!source) throw new Error('missing space');
+    source.summary = {
+      at: '2026-11-01T12:00:00Z',
+      clouds: { flights: 1, merged: 0 },
+      flightLines: 1,
+      findings: { total: 1, unrated: 0, unplaced: 0, differ: 0 },
+      pictures: { original: 1, annotated: 1, thermal: 1 },
+      leftOut: {
+        poisWithoutSnapshot: 0,
+        adjustedPictures: 0,
+        cameraFrames: 0,
+        thumbnails: 0,
+        invalidPoses: 0,
+      },
+      flights: [{ id: 'flight-a1', name: 'Flight 1', startedAt: '2026-11-01T08:15:30Z' }],
+    };
+    const m = tanks(spacesIssues().slice(0, 1), manifest);
+    expect(m.inspection?.flights).toBe(1);
+    if (m.inspection) m.inspection.availablePhotos = 2;
+    const cover = part(html(m), 'class="cover"', 'class="summary"');
+    expect(cover).toContain('1 inspection · 1 flight · 2 available photos');
+    expect(cover).toContain('2026-11-01');
+  });
+
   it('has one group per space, each under its name, with its own findings', () => {
     const out = html(tanks());
     const a = part(out, 'data-space="tank-a"', 'data-space="tank-b"');
@@ -269,13 +296,10 @@ describe('the register of a project with spaces', () => {
     expect(t('fly.report.unrated', { count: 1, label: 'Not rated' })).toBe(
       '1 finding is shown as Not rated: the inspection export gave it no rating.',
     );
-    expect(t('fly.report.unplaced', { count: 1 })).toBe(
-      '1 finding has no point on the point cloud, so it has no position and no 3D view.',
-    );
     expect(a).toContain(t('fly.report.unrated', { count: 1, label: 'Not rated' }));
-    expect(a).toContain(t('fly.report.unplaced', { count: 1 }));
+    expect(a).toContain('1 finding has no 3D position, so it has no pin or close-up.');
     expect(b).toContain(t('fly.report.unrated', { count: 1, label: 'Not rated' }));
-    expect(b).not.toContain('no point on the point cloud');
+    expect(b).not.toContain('no pin or close-up');
     const f3 = part(out, page('F03'), page('F02'));
     expect(f3).toContain(`<dt>Position</dt><dd>${t('fly.report.noPoint')}</dd>`);
     expect(f3).toContain(`${t('fly.report.noPoint')}</div>`);
@@ -291,9 +315,7 @@ describe('the register of a project with spaces', () => {
     expect(a).toContain(
       '2 findings are shown as Not rated: the inspection export gave them no rating.',
     );
-    expect(a).toContain(
-      '2 findings have no point on the point cloud, so they have no position and no 3D view.',
-    );
+    expect(a).toContain('2 findings have no 3D position, so they have no pin or close-up.');
   });
 
   it('captions the thermal picture of a finding Thermal, any other by its name', () => {
@@ -398,6 +420,16 @@ describe('the 3D views of a report with spaces', () => {
     expect(pageGroups(m)).toEqual([{ space: null, rows: m.rows }]);
     const manifest = spacesManifest();
     expect(spaceManifest(manifest, null)).toBe(manifest);
+  });
+
+  it('keeps an unplaced page in its own room and skips rooms outside the project page selection', () => {
+    const m = reportModel({ manifest: spacesManifest(), issues: spacesIssues() }, { branding });
+    const pages = m.rows.filter((r) => r.code === 'F03');
+    expect(pageGroups(m, pages).map((g) => [g.space, g.rows.map((r) => r.code)])).toEqual([
+      ['tank-a', ['F03']],
+    ]);
+    expect(pageGroups(m, [])).toEqual([]);
+    expect(m.rows.map((r) => r.code)).toEqual(['F01', 'F02', 'F03']);
   });
 
   it('are asked for row by row by the project report, each in the space of its issue', () => {

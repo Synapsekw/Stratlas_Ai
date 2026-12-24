@@ -1,9 +1,49 @@
 // Images of an issue page: the source photo with the marked area (box, kit overlay or mask) and
 // the close-up frame, and the close-up itself. Drawn at print size and kept as JPEG blobs.
-import type { ReportRow } from '@aio/project/export';
-import type { Issue } from '@aio/schema';
+import type { HouseModel, ReportRow } from '@aio/project/export';
+import { DEFAULT_SPACE_ID, type Issue } from '@aio/schema';
 import { loadPhoto } from '../photoSource';
-import { cropRect } from '../layout';
+import { cropRect, pageGroups } from '../layout';
+
+/** Site, coverage and issue pages share one scene per space. Keep only image URLs
+ * between spaces, so interleaved finding codes never require several live clouds. */
+export async function renderReportScenes<Scene extends { dispose(): void }>(
+  h: HouseModel,
+  open: (space: string) => Promise<Scene | null>,
+  draw: (batch: {
+    space: string;
+    scene: Scene | null;
+    rows: ReportRow[];
+    site: boolean;
+    room: boolean;
+  }) => Promise<void>,
+) {
+  const groups = new Map<string, ReportRow[]>();
+  const rooms = new Set<string>();
+  if (h.sections.includes('site')) {
+    groups.set(DEFAULT_SPACE_ID, []);
+    for (const plan of h.plans ?? []) {
+      if (!plan.local) continue;
+      groups.set(plan.space, []);
+      rooms.add(plan.space);
+    }
+  }
+  if (h.sections.includes('issues')) {
+    for (const group of pageGroups(h.base, h.issuePages))
+      groups.set(group.space ?? DEFAULT_SPACE_ID, group.rows);
+  }
+  for (const [space, rows] of groups) {
+    const site = space === DEFAULT_SPACE_ID && h.sections.includes('site');
+    const room = rooms.has(space);
+    const needsView = site || room || rows.some((r) => r.position ?? r.inspectionPhotos);
+    const scene = needsView ? await open(space) : null;
+    try {
+      await draw({ space, scene, rows, site, room });
+    } finally {
+      scene?.dispose();
+    }
+  }
+}
 
 /** Source photo width in pixels (about 140 dpi over the page width). */
 export const PHOTO_W = 1000;

@@ -36,6 +36,8 @@ export async function probeInspectionVideo(
 }
 
 interface Files {
+  /** Distinct, readable pictures linked to the selected inspection findings. */
+  availablePhotos: number;
   missingUrls: ReadonlySet<string>;
   missingPhotos: ReadonlySet<string>;
   unavailableVideos: ReadonlySet<string>;
@@ -106,6 +108,9 @@ async function check(links: Link[], active: () => boolean): Promise<Files> {
     if (!link.video || !found.has(link.video)) unavailableVideos.add(link.id);
   }
   return {
+    availablePhotos: new Set(
+      links.flatMap((link) => link.photos.filter((url) => url && found.has(url))),
+    ).size,
     missingPhotos,
     unavailableVideos,
     missingUrls: new Set(urls.filter((url) => !found.has(url))),
@@ -119,6 +124,7 @@ export const inspectionFiles = (
 ) => check(linksFor(projectId, manifest, issues), () => true);
 
 const empty: Files = {
+  availablePhotos: 0,
   missingUrls: new Set(),
   missingPhotos: new Set(),
   unavailableVideos: new Set(),

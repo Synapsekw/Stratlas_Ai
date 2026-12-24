@@ -1100,8 +1100,10 @@ export async function buildSurveyData(
     const surface = await presampled((h) => {
       allRows(drawn, { surface: h });
     }, sample);
-    const rows = measurementReadout(drawn, surface ? { surface } : {}, tpl?.items);
-    cards.set(m.id, cardModel(drawn, { ...cardCtx, ...(surface ? { surface } : {}) }));
+    const localAxes = isLocalSpace(manifest, spaceOfMeasurement(m, manifest));
+    const readout = { localAxes, ...(surface ? { surface } : {}) };
+    const rows = measurementReadout(drawn, readout, tpl?.items);
+    cards.set(m.id, cardModel(drawn, { ...cardCtx, ...readout }));
     const values: SurveyValue[] = rows.map((r) => ({
       key: r.key,
       label: r.label,
@@ -1130,7 +1132,7 @@ export async function buildSurveyData(
       })),
       outline: drawn.points.map((p) => [p[0], p[1]]),
       // made in a space with its own frame: its rows name that frame, not the project's CRS
-      ...(isLocalSpace(manifest, spaceOfMeasurement(m, manifest))
+      ...(localAxes
         ? {
             frame: localFrameName(
               spacesOf(manifest).find((s) => s.id === spaceOfMeasurement(m, manifest))?.name ??

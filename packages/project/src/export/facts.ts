@@ -94,6 +94,8 @@ export function classInfo(m: ProjectManifest, classId: string): { label: string;
  * "Area: <zone>." line, a "Zone <zone>." line, or the road chainage kilometre.
  */
 export function issueZone(issue: Issue): string {
+  const component = issue.inspectionReview?.locator?.component?.trim();
+  if (component) return component;
   // kit: "Location: <h> m above datum, <side> side, <zone>." (the zone may hold commas)
   const sided = /Location:[^,\n]*,[^,\n]*\bside,\s*([^\n]+?)\.?\s*$/m.exec(issue.note);
   if (sided?.[1]) return sided[1].trim();

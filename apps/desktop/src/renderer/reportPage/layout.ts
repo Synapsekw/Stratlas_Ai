@@ -22,7 +22,7 @@ import {
 import { t } from '@aio/ui';
 import { flightLine, locationNote } from '../issueCard/flightLine';
 import { viewLayers } from './cloudView';
-import type { InspectionPrint } from './reviewPrint';
+import type { InspectionPrint, InspectionViews } from './reviewPrint';
 
 export function esc(s: string): string {
   return s
@@ -228,20 +228,29 @@ function frames(m: ReportModel): string {
 }
 
 /**
- * The rows in the order their pages are printed: space by space when the report names spaces.
- * The page (`main.ts`) draws the pictures in this order, one space after the other.
+ * Draw one room at a time, including room-only views for unplaced findings. A project
+ * report can request fewer detail pages than the register and still print in its own order.
  */
-export function pageGroups(m: ReportModel): { space: string | null; rows: ReportRow[] }[] {
+export function pageGroups(
+  m: ReportModel,
+  pages?: readonly ReportRow[],
+): { space: string | null; rows: ReportRow[] }[] {
   const groups = spaceGroups(m);
-  if (groups.length > 0) return groups.map((g) => ({ space: g.space, rows: g.rows }));
-  return [{ space: m.groups?.[0]?.space ?? null, rows: m.rows }];
+  const all =
+    groups.length > 0
+      ? groups.map((g) => ({ space: g.space, rows: g.rows }))
+      : [{ space: m.groups?.[0]?.space ?? null, rows: m.rows }];
+  if (!pages) return all;
+  const wanted = new Set(pages.map((r) => r.id));
+  return all
+    .map(({ space, rows }) => ({ space, rows: rows.filter((r) => wanted.has(r.id)) }))
+    .filter((group) => group.rows.length > 0);
 }
 
 /**
  * The space whose layers and frame the 3D view and the locator of an issue are drawn from: the
  * issue's own (`main` is the whole project in a project without spaces), `null` for a row that
- * names none. The project report prints its issue pages in register order, not space by space, so
- * it asks per row where the register report walks `pageGroups`.
+ * names none. Use this same frame when collecting neighbouring marks.
  */
 export function viewSpace(r: ReportRow): string | null {
   return r.space ?? null;
@@ -262,7 +271,27 @@ export function spaceManifest(m: ProjectManifest, space: string | null): Project
   };
 }
 
+/** Common to the register and the project report. Dates stay in UTC, like the flight line. */
+export function inspectionLines(m: ReportModel) {
+  const summary = m.inspection;
+  if (!summary) return { counts: '', dates: '' };
+  const { inspections, flights, availablePhotos, dates } = summary;
+  return {
+    counts: [
+      t('house.n.inspection', { count: inspections, n: String(inspections) }),
+      t('house.n.flight', { count: flights, n: String(flights) }),
+      availablePhotos !== undefined
+        ? t('house.n.available', { count: availablePhotos, n: String(availablePhotos) })
+        : '',
+    ]
+      .filter(Boolean)
+      .join(' · '),
+    dates: dates.length > 2 ? [dates[0], dates.at(-1)].join(' to ') : dates.join(', '),
+  };
+}
+
 function cover(m: ReportModel): string {
+  const inspection = inspectionLines(m);
   const worst = m.bySeverity
     .filter((s) => s.count > 0)
     .map((s) => `${chip(s.color, s.label)}<b>${String(s.count)}</b>`)
@@ -279,6 +308,8 @@ function cover(m: ReportModel): string {
   </div>
   <dl class="cover-meta">
     <dt>Report date</dt><dd>${esc(m.date)}</dd>
+    ${inspection.counts ? `<dt>${txt(t('house.coverage.inspection'))}</dt><dd>${txt(inspection.counts)}</dd>` : ''}
+    ${inspection.dates ? `<dt>${txt(t('house.flightDates'))}</dt><dd>${txt(inspection.dates)}</dd>` : ''}
     ${m.captureLabel ? `<dt>Capture</dt><dd>${txt(m.captureLabel)}</dd>` : ''}
     ${scope ? `<dt>${txt(t('fly.report.scope'))}</dt><dd>${txt(scope)}</dd>` : ''}<dt>Coordinates</dt><dd>${frames(m)}</dd>
   </dl>
@@ -333,7 +364,7 @@ function importNotes(rows: readonly ReportRow[]): string {
   const label = unrated[0]?.severityLabel;
   if (label !== undefined) notes.push(t('fly.report.unrated', { count: unrated.length, label }));
   const unplaced = rows.filter(noPoint).length;
-  if (unplaced > 0) notes.push(t('fly.report.unplaced', { count: unplaced }));
+  if (unplaced > 0) notes.push(t('inspectionPrint.noPins', { count: unplaced }));
   return notes.map((n) => `<p class="small">${txt(n)}</p>`).join('');
 }
 
@@ -398,6 +429,60 @@ export function photoCaption(r: ReportRow): string {
   return r.photo.thermal ? t('fly.card.thermal') : `Photo ${r.photo.photo}`;
 }
 
+/** Both location views print at the same size. Only the close-up has a camera choice. */
+export function inspectionLocation(
+  r: ReportRow,
+  views: InspectionViews,
+  meta: [string, string][],
+): string {
+  const { overview, detail, mode, path, unavailable } = views;
+  const figure = (src: string, label: string, caption: string) =>
+    `<figure><img src="${esc(src)}" alt=""><figcaption><strong>${txt(label)}</strong> · ${txt(caption)}</figcaption></figure>`;
+  const missing = (line: string) => `<p class="review-missing">${txt(line)}</p>`;
+  const room = overview
+    ? figure(
+        overview,
+        t('inspectionPrint.overview'),
+        t(path ? 'inspectionPrint.path' : 'inspectionPrint.noPath'),
+      )
+    : missing(t('inspectionPrint.noOverview'));
+  const close =
+    r.position && detail && mode !== 'none'
+      ? figure(detail, t('inspectionPrint.detail'), t(`inspectionPrint.${mode}`))
+      : missing(t(r.position ? 'inspectionPrint.noDetail' : 'inspectionPrint.unplaced'));
+  const pictures =
+    overview || (r.position && detail)
+      ? `<div class="review-views">${room}${close}</div>`
+      : missing(
+          [
+            unavailable ?? t('inspectionPrint.noViews'),
+            r.position ? '' : t('inspectionPrint.unplaced'),
+          ]
+            .filter(Boolean)
+            .join(' '),
+        );
+
+  const reference = (['component', 'landmark', 'station'] as const)
+    .map((key) => {
+      const value = r.locator?.[key]?.trim().replace(/\s+/g, ' ');
+      return value
+        ? `<div><dt>${txt(t(`inspectionPrint.${key}`))}</dt><dd>${txt(value)}</dd></div>`
+        : '';
+    })
+    .join('');
+  const facts: string[] = [];
+  for (let i = 0; i < meta.length; i += 2) {
+    const cells = meta
+      .slice(i, i + 2)
+      .map(([label, value]) => `<dt>${txt(label)}</dt><dd>${txt(value)}</dd>`)
+      .join('');
+    facts.push(`<dl class="review-facts">${cells}</dl>`);
+  }
+  return (
+    pictures + (reference ? `<dl class="review-reference">${reference}</dl>` : '') + facts.join('')
+  );
+}
+
 /** The lead and the two related views fit together. Further pairs can break onto another page. */
 export function inspectionGallery(inspection: InspectionPrint): string {
   const figure = (p: InspectionPrint['photos'][number]) =>
@@ -439,12 +524,18 @@ function issuePage(r: ReportRow, img: IssueImages | undefined, space: string | n
     ...(space === null ? [] : ([[t('fly.space.menu'), space]] as [string, string][])),
     ['Class', r.classLabel],
     ['Status', r.status],
-    ['Zone', r.zone],
+    ...(img?.inspection?.views && r.locator?.component?.trim()
+      ? []
+      : [['Zone', r.zone] as [string, string]]),
     ['Position', positionText(r)],
     ...(caveat ? [['Location check', caveat] as [string, string]] : []),
     ...(r.wgs84 ? ([['WGS84', r.wgs84]] as [string, string][]) : []),
-    ...r.fields.map((f): [string, string] => [f.label, fieldText(f)]),
-    ['Sightings', String(r.sightings)],
+    ...(img?.inspection?.views
+      ? []
+      : r.fields.map((f): [string, string] => [f.label, fieldText(f)])),
+    img?.inspection && r.photoCount !== undefined
+      ? [t('house.coverage.linkedPhotos'), String(r.photoCount)]
+      : ['Sightings', String(r.sightings)],
     ['Author', r.author],
     ['Updated', r.updatedAt],
   ];
@@ -460,12 +551,18 @@ function issuePage(r: ReportRow, img: IssueImages | undefined, space: string | n
   const facts = `<dl class="meta">${meta.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${txt(v)}</dd>`).join('')}</dl>`;
   const header = `<header class="ih"><span class="code">${esc(r.code)}</span><h3>${txt(r.title)}</h3>${chip(r.severityColor, r.severityLabel)}</header>${flight ? `<p class="small flight" style="margin:-2mm 0 3mm">${img?.inspection ? txt(t('house.issue.flight')) + ' · ' : ''}${txt(flight)}</p>` : ''}`;
   if (img?.inspection) {
+    const location = img.inspection.views
+      ? inspectionLocation(r, img.inspection.views, meta)
+      : `<div class="figs review-overview">${view}${facts}</div>`;
+    const fields = img.inspection.views
+      ? r.fields.map((f): [string, string] => [f.label, fieldText(f)])
+      : [];
     // Chromium repeats a table header on continuation sheets, including a long assessment.
     return `<section class="issue-page" data-inspection>
       <table class="review-pages" role="presentation"><thead><tr><td>${header}</td></tr></thead><tbody><tr><td>
-      <div class="figs review-overview">${view}${facts}</div>
+      ${location}
       ${inspectionGallery(img.inspection)}
-      ${inspectionText([...img.inspection.details, [t('house.issue.note'), r.note], [t('house.issue.action'), r.inspectionAction ?? '']])}
+      ${inspectionText([...img.inspection.details, ...fields, [t('house.issue.note'), r.note], [t('house.issue.action'), r.inspectionAction ?? '']])}
       </td></tr></tbody></table>
     </section>`;
   }

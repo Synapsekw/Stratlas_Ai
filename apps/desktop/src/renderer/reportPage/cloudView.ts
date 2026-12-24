@@ -3,6 +3,7 @@
 // are coloured. No WebGL here: `snapshots.ts` draws what this file works out.
 import { nodeBounds, type Decoder } from '@aio/pointcloud';
 import type { Layer, ProjectManifest, Vec3 } from '@aio/schema';
+import { Box3, Frustum, Vector3, type Camera } from 'three';
 
 export type MeshLayer = Extract<Layer, { kind: 'mesh' }>;
 export type CloudLayer = Extract<Layer, { kind: 'pointcloud' }>;
@@ -21,14 +22,18 @@ export function viewLayers(manifest: Pick<ProjectManifest, 'layers'>): {
   clouds: CloudLayer[];
 } {
   const meshes = manifest.layers.filter((l): l is MeshLayer => l.kind === 'mesh' && l.visible);
-  if (meshes.length > 0) return { meshes, clouds: [] };
+  return { meshes, clouds: meshes.length > 0 ? [] : cloudLayers(manifest) };
+}
+
+/** A room's scan remains available to the inspection plates beside a visible model. */
+export function cloudLayers(manifest: Pick<ProjectManifest, 'layers'>): CloudLayer[] {
   const all = manifest.layers.filter(
     (l): l is CloudLayer => l.kind === 'pointcloud' && l.format === 'copc',
   );
   const shown = all.filter((l) => l.visible);
-  if (shown.length > 0) return { meshes, clouds: shown };
+  if (shown.length > 0) return shown;
   const largest = [...all].sort((a, b) => (b.pointCount ?? 0) - (a.pointCount ?? 0))[0];
-  return { meshes, clouds: largest ? [largest] : [] };
+  return largest ? [largest] : [];
 }
 
 const depthOf = (key: string) => Number(key.split('-')[0]);
@@ -70,6 +75,58 @@ export interface CloudChunk {
   intensity?: Uint8Array;
 }
 
+/** An unopened node in the same hierarchy, available for a closer crop. */
+export interface DetailNode {
+  box: Box3;
+  count: number;
+  read: (decoder: Decoder) => Promise<CloudChunk | null>;
+}
+
+/** Keep only nearby, in-frame nodes for detail. A small LRU lets adjacent findings
+ * share decoded scans without retaining the entire project in the report window. */
+export function detailCache(
+  nodes: readonly DetailNode[],
+  make: () => Decoder,
+  budget = CLOUD_BUDGET,
+) {
+  const cache = new Map<DetailNode, Promise<CloudChunk | null>>();
+  let decoder: Decoder | undefined;
+  let retained = 0;
+  return {
+    async read(camera: Camera, pin: Vec3) {
+      const frustum = new Frustum().setFromProjectionMatrix(
+        camera.projectionMatrix.clone().multiply(camera.matrixWorldInverse),
+      );
+      const point = new Vector3(...pin);
+      const candidates = nodes
+        .filter((n) => frustum.intersectsBox(n.box))
+        .sort((a, b) => a.box.distanceToPoint(point) - b.box.distanceToPoint(point));
+      const pending: Promise<CloudChunk | null>[] = [];
+      let used = 0;
+      for (const node of candidates) {
+        if (used + node.count > budget) continue;
+        used += node.count;
+        const cached = cache.get(node);
+        const read = cached ?? node.read((decoder ??= make())).catch(() => null);
+        if (!cached) retained += node.count;
+        cache.delete(node);
+        cache.set(node, read);
+        pending.push(read);
+      }
+      for (const old of cache.keys()) {
+        if (retained <= 3 * budget) break;
+        retained -= old.count;
+        cache.delete(old);
+      }
+      return (await Promise.all(pending)).filter((c): c is CloudChunk => c !== null);
+    },
+    dispose() {
+      decoder?.dispose();
+      cache.clear();
+    },
+  };
+}
+
 /**
  * Read the coarse levels of one COPC cloud. `origin` is where its file coordinates are taken from
  * ([E, N, H]: `cloudFrameOrigin` of its space's origin).
@@ -79,30 +136,41 @@ export async function loadCloud(
   url: string,
   origin: Vec3,
   budget: number,
+  reserve?: DetailNode[],
 ): Promise<CloudChunk[]> {
   if (!decoder.copcSource || !decoder.copcPage)
     throw new Error('This decoder reads no COPC point cloud.');
   const src = await decoder.copcSource(url);
   const hier = await decoder.copcPage(url, src.rootPage);
-  const chunks = await Promise.all(
-    pickNodes(hier.nodes, budget).map(async (key): Promise<CloudChunk | null> => {
-      const node = hier.nodes[key];
-      if (!node) return null;
-      const d = await decoder.decode({
-        kind: 'copc',
-        url,
-        node,
-        layout: src.layout,
-        origin,
-        box: nodeBounds(key, src.cube, origin),
+  const read = async (worker: Decoder, key: string): Promise<CloudChunk | null> => {
+    const node = hier.nodes[key];
+    if (!node) return null;
+    const d = await worker.decode({
+      kind: 'copc',
+      url,
+      node,
+      layout: src.layout,
+      origin,
+      box: nodeBounds(key, src.cube, origin),
+    });
+    if (d.count === 0 || !(d.position instanceof Uint16Array) || !d.quant) return null;
+    const chunk: CloudChunk = { count: d.count, position: d.position, quant: d.quant };
+    if (d.rgb) chunk.rgb = d.rgb;
+    if (d.intensity) chunk.intensity = d.intensity;
+    return chunk;
+  };
+  const selected = new Set(pickNodes(hier.nodes, budget));
+  const chunks = await Promise.all([...selected].map((key) => read(decoder, key)));
+  if (reserve)
+    for (const [key, node] of Object.entries(hier.nodes)) {
+      if (!node || node.pointCount <= 0 || selected.has(key)) continue;
+      const b = nodeBounds(key, src.cube, origin);
+      reserve.push({
+        box: new Box3(new Vector3(...b.min), new Vector3(...b.max)),
+        count: node.pointCount,
+        read: (worker) => read(worker, key),
       });
-      if (d.count === 0 || !(d.position instanceof Uint16Array) || !d.quant) return null;
-      const chunk: CloudChunk = { count: d.count, position: d.position, quant: d.quant };
-      if (d.rgb) chunk.rgb = d.rgb;
-      if (d.intensity) chunk.intensity = d.intensity;
-      return chunk;
-    }),
-  );
+    }
   return chunks.filter((c): c is CloudChunk => c !== null);
 }
 
@@ -193,6 +261,34 @@ export function chunkColours(chunks: readonly CloudChunk[]): Uint8Array[] {
 export function pointSize(points: number, width: number, height: number): number {
   if (points <= 0) return 2;
   return Math.min(4, Math.max(2, Math.round(Math.sqrt((width * height * 0.5) / points))));
+}
+
+/** Estimate the density inside the camera, not over the entire multistorey scan. */
+export function locatorPointSize(
+  chunks: readonly CloudChunk[],
+  camera: Camera,
+  width: number,
+  height: number,
+): number {
+  const total = chunks.reduce((n, c) => n + c.count, 0);
+  const step = Math.max(1, Math.floor(total / 60_000));
+  const projection = camera.projectionMatrix.clone().multiply(camera.matrixWorldInverse);
+  const point = new Vector3();
+  let visible = 0;
+  for (const { position, quant, count } of chunks) {
+    const offset = new Vector3(...quant.offset);
+    const scale = new Vector3(...quant.scale);
+    for (let i = 0; i < count; i += step) {
+      point
+        .fromArray(position, i * 3)
+        .multiply(scale)
+        .add(offset)
+        .applyMatrix4(projection);
+      if (Math.max(Math.abs(point.x), Math.abs(point.y), Math.abs(point.z)) <= 1) visible += step;
+    }
+  }
+  if (visible < 32) return 0;
+  return Math.min(14, Math.max(2, Math.sqrt((width * height * 3.3) / visible)));
 }
 
 const norm = (v: Vec3): Vec3 => {

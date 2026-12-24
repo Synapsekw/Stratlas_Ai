@@ -13,7 +13,16 @@ import { DEFAULT_SPACE_ID, type NarrativeSectionId, type ReportSectionId } from 
 import { t } from '@aio/ui';
 import { flightLine, locationNote } from '../../issueCard/flightLine';
 import { listOf, longDate, num, num1 } from '../../report/narrativeTemplate';
-import { barChart, esc, inspectionGallery, inspectionText, logoUrl, spaceGroups } from '../layout';
+import {
+  barChart,
+  esc,
+  inspectionLines,
+  inspectionGallery,
+  inspectionLocation,
+  inspectionText,
+  logoUrl,
+  spaceGroups,
+} from '../layout';
 import type { InspectionPrint } from '../reviewPrint';
 import { isFlat, planMap, sideView } from './charts';
 import type { Pager } from './pager';
@@ -50,6 +59,7 @@ export function el(html: string): HTMLElement {
 }
 
 export interface HouseImages {
+  rooms?: ReadonlyMap<string, string>;
   /** Project picture (`thumbnail.jpg`). */
   thumbnail?: string;
   /** Overview renders of the 3D model. */
@@ -120,6 +130,7 @@ export function auditFooter(h: HouseModel): string {
 export function coverHtml(ctx: HouseContext): string {
   const { h } = ctx;
   const b = h.base.branding;
+  const inspection = inspectionLines(h.base);
   const first = h.captures[0];
   const last = h.captures.at(-1);
   const captured =
@@ -135,9 +146,10 @@ export function coverHtml(ctx: HouseContext): string {
           h.base.total > 0 || h.kind === 'inspection'
             ? tk('house.n.issues', { count: h.base.total, n: num(h.base.total) })
             : '',
-          h.totals.photos > 0
-            ? tk('house.n.photos', { count: h.totals.photos, n: num(h.totals.photos) })
-            : '',
+          inspection.counts ||
+            (h.totals.photos > 0
+              ? tk('house.n.photos', { count: h.totals.photos, n: num(h.totals.photos) })
+              : ''),
         ]
   ).filter(Boolean);
   const mark = b.logo
@@ -158,6 +170,7 @@ export function coverHtml(ctx: HouseContext): string {
   <div class="cv-sub">${txt(reportKicker(ctx))}</div>
   ${who ? `<div class="cv-line">${who}</div>` : ''}
   <div class="cv-line">${[captured ? txt(tk('house.cover.captured', { date: captured })) : '', txt(tk('house.cover.issued', { date: longDate(h.base.date) }))].filter(Boolean).join(' · ')}</div>
+  ${!ctx.only && inspection.dates ? `<div class="cv-line">${txt(tk('house.flightDates'))} · ${txt(inspection.dates)}</div>` : ''}
   ${counts.length ? `<div class="cv-line">${txt(counts.join(' · '))}</div>` : ''}
 </div></div><div class="cv-foot">${bottom}</div>`;
 }
@@ -248,6 +261,8 @@ function captureTiles(h: HouseModel) {
   const items = [];
   if (h.inspections.length > 0)
     items.push({ value: num(h.inspections.length), label: tk('house.kpi.inspections') });
+  if (h.base.inspection)
+    items.push({ value: num(h.base.inspection.flights), label: tk('house.col.flights') });
   if (h.captures.length > 0 || !h.hasLocal)
     items.push({
       value: num(h.captures.length),
@@ -280,10 +295,22 @@ export function layoutSummary(p: Pager, ctx: HouseContext, n: string): void {
       items.push({ value: num1(h.road.networkPci), label: tk('house.kpi.pci') });
     items.push({ value: num1(h.road.lengthKm), label: tk('house.kpi.length') });
   }
-  if (h.totals.photos > 0)
+  const available = h.base.inspection?.availablePhotos;
+  if (available !== undefined)
+    items.push({ value: num(available), label: tk('house.coverage.availablePhotos') });
+  else if (h.totals.photos > 0)
     items.push({ value: num(h.totals.photos), label: tk('house.kpi.photos') });
   items.push(...captureTiles(h));
-  p.add(tiles(items.slice(0, 6)));
+  if (h.base.inspection) {
+    for (let i = 0; i < items.length; i += 6) p.add(tiles(items.slice(i, i + 6)));
+    p.add(
+      el(
+        `<p class="caption">${h.base.byStatus.map((s) => `${txt(tk('house.status.' + s.status))} ${num(s.count)}`).join(' · ')}</p>`,
+      ),
+    );
+    if (available !== undefined)
+      p.add(el(`<p class="caption">${txt(tk('house.coverage.available'))}</p>`));
+  } else p.add(tiles(items.slice(0, 6)));
   const worst = h.base.rows.filter((r) => r.severity !== 'uncertain').slice(0, 8);
   if (worst.length > 0) {
     subheading(p, tk('house.worst'));
@@ -400,29 +427,40 @@ function colourRank(h: HouseModel): Map<string, number> {
  * placed issues. Every space has its own frame, so a project with issues in several spaces gets
  * one plan per space under the space's name, never the points of two spaces in one drawing.
  */
-export function coverageBlocks(h: HouseModel): string[] {
+export function coverageBlocks(h: HouseModel, rooms?: ReadonlyMap<string, string>): string[] {
   const rank = colourRank(h);
-  const maps = (points: readonly PlanPoint[], local: boolean, name?: string) => {
+  const maps = (points: readonly PlanPoint[], local: boolean, name?: string, room?: string) => {
     const top = local
       ? [name, tk('house.coverage.localPlan')].filter(Boolean).join(' · ')
       : tk('house.coverage.plan');
     const side = tk(local ? 'house.coverage.localSide' : 'house.coverage.side');
     const plan = (w: number, ht: number) =>
       `<figure>${planMap(points, rank, top, { width: w, height: ht }, local)}<figcaption>${txt(top)}</figcaption></figure>`;
+    if (local && room)
+      return `<div class="maps">${plan(340, 260)}<figure><img style="width:100%;max-height:68mm;object-fit:contain" src="${esc(room)}" alt=""><figcaption>${txt(tk('house.coverage.room'))}</figcaption></figure></div>`;
     return isFlat(points)
       ? `<div class="maps one">${plan(FULL, 330)}</div>`
       : `<div class="maps">${plan(340, 260)}<figure>${sideView(points, rank, side)}<figcaption>${txt(side)}</figcaption></figure></div>`;
   };
   const plans = h.plans ?? [];
-  if (plans.length < 2) return [maps(h.plan, plans[0]?.local ?? h.hasLocal, plans[0]?.name)];
-  return plans.flatMap((s) => [
-    `<p class="caption" data-space="${esc(s.space)}"><b>${txt(
+  if (plans.length < 2)
+    return [
+      maps(
+        h.plan,
+        plans[0]?.local ?? h.hasLocal,
+        plans[0]?.name,
+        plans[0] ? rooms?.get(plans[0].space) : undefined,
+      ),
+    ];
+  return plans.map((s) => {
+    const label = `<p class="caption" data-space="${esc(s.space)}"><b>${txt(
       s.space === DEFAULT_SPACE_ID
         ? tk('fly.space.main')
         : tk('fly.report.group', { name: s.name }),
-    )}</b></p>`,
-    maps(s.points, s.local),
-  ]);
+    )}</b></p>`;
+    const plan = maps(s.points, s.local, undefined, rooms?.get(s.space));
+    return `<div>${label}${plan}</div>`;
+  });
 }
 
 export function layoutSite(p: Pager, ctx: HouseContext, n: string): void {
@@ -490,7 +528,7 @@ export function layoutSite(p: Pager, ctx: HouseContext, n: string): void {
   if (!piles || h.plan.length > 0) {
     subheading(p, tk('house.coverage'));
     if (h.plan.length > 0) {
-      for (const block of coverageBlocks(h)) p.add(el(block));
+      for (const block of coverageBlocks(h, ctx.images.rooms)) p.add(el(block));
       p.add(el(`<p class="caption">${txt(tk('house.coverage.caption'))}</p>`));
     } else {
       p.add(
@@ -802,7 +840,9 @@ export function issuePageHtml(r: ReportRow, img: IssueImages, extra: IssueExtra)
     ...(flight ? ([[tk('house.issue.flight'), flight]] as [string, string][]) : []),
     [tk('house.issue.class'), r.classLabel],
     [tk('house.issue.status'), statusLabel(r.status)],
-    [tk('house.issue.zone'), r.zone],
+    ...(img.inspection?.views && r.locator?.component?.trim()
+      ? []
+      : [[tk('house.issue.zone'), r.zone] as [string, string]]),
     [tk('house.issue.position'), r.coords || tk('house.issue.notPlaced')],
     ...(check ? ([[tk('house.issue.locationCheck'), check]] as [string, string][]) : []),
     ...(r.wgs84 ? ([[tk('house.issue.wgs84'), r.wgs84]] as [string, string][]) : []),
@@ -822,8 +862,11 @@ export function issuePageHtml(r: ReportRow, img: IssueImages, extra: IssueExtra)
     : img.locator
       ? `<div class="ip-loc">${img.locator}</div><figcaption>${txt(tk('house.issue.locator'))}</figcaption>`
       : `<div class="noimg">${txt(r.position ? tk('house.issue.noView') : tk('house.issue.noPosition'))}</div>`;
+  const location = img.inspection?.views
+    ? inspectionLocation(r, img.inspection.views, meta)
+    : `<div class="ip-top"><figure class="ip-view">${view}</figure><dl class="ip-meta">${meta.map(([k, v]) => `<dt>${txt(k)}</dt><dd>${txt(v)}</dd>`).join('')}</dl></div>`;
   const heading = `<div class="ip-head"><div class="ip-tl"><div class="kicker">${txt(kicker)}</div><h2>${txt(r.title)}</h2></div><div class="ip-sev"><span class="lbl">${txt(tk('house.issue.severity'))}</span>${chip(r.severityColor, r.severityLabel)}</div>${height ? `<div class="ip-ht"><span class="lbl">${txt(heightLabel)}</span><b>${esc(height)}</b></div>` : ''}</div>
-<div class="ip-top"><figure class="ip-view">${view}</figure><dl class="ip-meta">${meta.map(([k, v]) => `<dt>${txt(k)}</dt><dd>${txt(v)}</dd>`).join('')}</dl></div>`;
+${location}`;
   const note = r.note.trim();
   if (img.inspection) {
     const text = inspectionText([
@@ -1145,6 +1188,9 @@ export const SECTION_LAYOUTS: Partial<
 };
 
 /** Section titles for the contents. */
-export const sectionTitle = (id: ReportSectionId): string => tk(`house.sec.${id}`);
+export const sectionTitle = (id: ReportSectionId, survey?: ReportSurveyData | null): string =>
+  id === 'measurements' && survey?.measurements.some((m) => m.frame)
+    ? tk('house.local.measurements')
+    : tk(`house.sec.${id}`);
 
 export { listOf };

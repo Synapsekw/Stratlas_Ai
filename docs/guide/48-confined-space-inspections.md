@@ -297,18 +297,24 @@ In the report:
 - Each group is headed **Space: ...**. Issues outside every space come under **Outside the spaces**.
 - A finding prints its pictures (the thermal one captioned **Thermal**), its severity and note, its flight and the time it was taken.
 - Its position reads "X ..., Y ..., Z ... in the local frame of ...". No latitude, longitude, easting or northing is printed for a finding of a space.
-- Under a space's group, a note says how many findings carry no rating because the export gave none, and how many have no point on the point cloud and so no position and no 3D view.
+- Under a space's group, a note says how many findings carry no rating because the export gave none, and how many have no position or close-up.
 
 ### The 3D view of a finding
 
-A space holds point clouds and no model, so the report draws each finding's 3D view from the point cloud: the cloud is cut open in front of the finding so that you look in at the surface it lies on, with the finding marked and the other findings of the space drawn small. The caption reads "3D view from the point cloud, cut open in front of the finding".
+On the finding card, **Location reference** lets you enter a component or zone, a reference landmark and a height or station. Include the units and datum when relevant. The component also appears in the register's Zone column.
 
-It is a cutaway of scanned points, not a model: surfaces are as dense as the scan, and thin parts can show gaps. A finding without a point on the point cloud has none ("No point on the point cloud"), and a space without a point cloud says "No 3D view: ... has no point cloud to draw it from".
+1. Choose **Show in the scene** and frame the pin in the 3D view.
+2. Choose **Save view** to use that close-up in both PDFs. **Show view** returns to that camera. **Update view** replaces it.
+3. **Reset** clears the saved camera and keeps the written references. Moving the pin invalidates the old framing. The report uses an automatic view until you save a new one.
+
+The room overview shows the recorded flight path in blue when available. The close-up uses the saved view, the inspection angle or a cutaway, as labelled. An unplaced finding can show the room without a pin or close-up. Sparse scans can leave gaps. The location check describes the evidence for the pin. A matching distance alone cannot establish which surface the camera saw.
+
+The cover counts flights in the included inspections and distinct, available photos linked to their findings. A picture and its marked and thermal variants can be three files. A point on the scan adds no photo. The inventory counts project records, including missing files. Review status belongs to the finding.
 
 ### Other reports and files
 
 - **Project report (PDF)** draws its views and its plan of findings per space.
-- **Issues CSV** writes a finding of a space with its X, Y and Z in three columns at the end, `local_x`, `local_y` and `local_z`, and names the frame "Local frame of ..." in the coordinate system column. Its easting, northing, latitude and longitude stay empty.
+- **Issues CSV** writes a finding of a space with its X, Y and Z in three columns, `local_x`, `local_y` and `local_z`, and names the frame "Local frame of ..." in the coordinate system column. Its easting, northing, latitude and longitude stay empty. Inspection exports append the physical references, location check and sensor and hit distances in metres, flight and capture time, video offset in seconds, linked picture count, inspector action and measurement ID.
 - **GeoJSON** is greyed while any of the chosen issues lies in a space with its own frame. A file is never written with part of the issues missing.
 
 See [Reports and exports](10-reports-and-exports.md#issue-register) for branding and the other exports.
@@ -345,7 +351,7 @@ Use it to switch spaces, read a location line, open a finding in its video, move
 ## Known limitations
 
 - The location check cannot confirm a place. The drone's distance sensor reaches about 4 m and reads the nearest thing in a wide cone.
-- The report's 3D view is a cutaway of the point cloud, not a model.
+- Location views use the scanned points. Thin or hidden parts can have gaps.
 - The videos in the project are smaller copies without sound. The originals stay in the export.
 - A video is not drawn on the point cloud, and the 3D camera does not follow the flight line while a video plays.
 - A flight line can be shown and selected; clicking it does not open the video at that place.

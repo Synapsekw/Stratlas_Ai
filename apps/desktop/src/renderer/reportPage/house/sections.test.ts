@@ -141,6 +141,24 @@ describe('local inspection report', () => {
     expect(empty.root.textContent).not.toMatch(/Site survey report|survey dates/i);
   });
 
+  it('pairs each plan with its own room, keeping the old view if its model is unavailable', () => {
+    const { h } = report();
+    const blocks = coverageBlocks(h, new Map([['tank-a', 'blob:room-a']]));
+    expect(blocks.join('')).toContain('blob:room-a');
+    expect(blocks.join('').split('data-space="tank-b"')[1]).not.toContain('blob:room-a');
+  });
+  it('omits the old automatic Survey placeholder only for inspection-only captures', () => {
+    const manifest = spacesManifest();
+    const capture = { id: 'capture-2026-11-01', date: '2026-11-01', label: 'Survey' };
+    manifest.captures = [capture];
+    manifest.layers = manifest.layers.map((l) => ({ ...l, capture: capture.id }));
+    const { h } = report(manifest);
+    expect(h.captures).toEqual([]);
+    expect(h.base.captureLabel).toBe('');
+    capture.label = 'Follow-up visit';
+    expect(report(manifest).h.captures).toHaveLength(1);
+  });
+
   it('reports inspection names and actual project data without invented surveys or geographic directions', () => {
     const { root, text } = report();
     expect(root.textContent).toMatch(/2Inspections/);
@@ -501,12 +519,12 @@ describe('the findings map of a project with spaces', () => {
   it('draws one plan per space under its name, never two spaces in one plan', () => {
     const h = houseReportModel({ manifest: spacesManifest(), issues: spacesIssues(), branding });
     const blocks = coverageBlocks(h);
-    expect(blocks).toHaveLength(4);
+    expect(blocks).toHaveLength(2);
     expect(blocks[0]).toContain(t('fly.report.group', { name: 'Tank A' }));
-    expect(blocks[2]).toContain(t('fly.report.group', { name: 'Tank B' }));
+    expect(blocks[1]).toContain(t('fly.report.group', { name: 'Tank B' }));
     // one placed finding in each space: each plan holds one dot
+    expect(dots(blocks[0] ?? '')).toBe(1);
     expect(dots(blocks[1] ?? '')).toBe(1);
-    expect(dots(blocks[3] ?? '')).toBe(1);
   });
 
   it('keeps the one plan of a project whose issues share a frame', () => {

@@ -9,10 +9,20 @@ import { t } from '@aio/ui';
 import { locationLine } from '../flyability/locationCheck';
 import { videoMoment } from '../flyability/videoAt';
 import { captureTime } from '../issueCard/flightLine';
+import type { LocatorImages } from './snapshots';
+
+export interface InspectionViews {
+  overview: string | null;
+  detail: string | null;
+  mode: LocatorImages['mode'];
+  path: boolean;
+  unavailable?: string;
+}
 
 export interface InspectionPrint {
   photos: { src: string | null; caption: string }[];
   details: [string, string][];
+  views?: InspectionViews;
 }
 
 export interface PrintSources {
@@ -22,13 +32,31 @@ export interface PrintSources {
   missingPhotos?: boolean;
 }
 
-/** The finding's recorded flight and moment stay separate from each picture's own clock. */
-function caption(manifest: ProjectManifest, pick: InspectionPhoto): string {
-  const layer = manifest.layers.find((l) => l.id === pick.layer);
-  const capture = pick.item && manifest.captures.find((c) => c.id === layer?.capture);
+/** A POI can span flights. The recorded flight belongs to the source snapshot alone. */
+function photoFlight(
+  manifest: ProjectManifest,
+  issue: Issue,
+  row: ReportRow,
+  pick: InspectionPhoto,
+) {
+  if (!pick.item) return;
+  const source = issue.external;
+  if (!source) {
+    const layer = manifest.layers.find((l) => l.id === pick.layer);
+    return manifest.captures.find((c) => c.id === layer?.capture)?.label;
+  }
+  if (pick.snapshot < 1 || pick.snapshot > source.snapshots.length) return;
+  const same =
+    source.capturedAt && pick.capturedUtcMs !== null
+      ? Date.parse(source.capturedAt) === pick.capturedUtcMs
+      : source.snapshots.length === 1;
+  return same ? row.flight?.name : undefined;
+}
+
+function caption(pick: InspectionPhoto, flight: string | undefined): string {
   const name = pick.src?.split(/[\\/]/).pop() ?? pick.photo;
   const kind = pick.kind === 'thermal' ? t('fly.card.thermal') : t(`reviewPrint.${pick.kind}`);
-  return [kind, name, capture?.label, pick.item?.takenAt ? captureTime(pick.item.takenAt) : '']
+  return [kind, name, flight, pick.item?.takenAt ? captureTime(pick.item.takenAt) : '']
     .filter(Boolean)
     .join(' · ');
 }
@@ -50,7 +78,7 @@ export async function prepareInspection(
     if (fallback && photos.some((p) => p.src)) break;
     const src = choice.item ? await sources.photo(choice).catch(() => null) : null;
     if (fallback && !src) continue;
-    photos.push({ src, caption: caption(manifest, choice) });
+    photos.push({ src, caption: caption(choice, photoFlight(manifest, issue, row, choice)) });
     represented.add(key(choice));
   }
   const lead = photos.findIndex((p) => p.src);

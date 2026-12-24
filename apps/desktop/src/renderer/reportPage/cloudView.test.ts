@@ -1,15 +1,20 @@
 import type { Decoder } from '@aio/pointcloud';
 import type { Layer, ProjectManifest } from '@aio/schema';
+import { Box3, OrthographicCamera, PerspectiveCamera, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import {
   chunkColours,
+  cloudLayers,
+  detailCache,
   cloudPose,
   loadCloud,
+  locatorPointSize,
   pickNodes,
   pointSize,
   robustBounds,
   viewLayers,
   type CloudChunk,
+  type DetailNode,
 } from './cloudView';
 
 const cloud = (id: string, visible: boolean, pointCount?: number): Layer => ({
@@ -41,6 +46,11 @@ describe('what the report views are drawn from', () => {
     const v = viewLayers(of(mesh('tank'), cloud('merged', true, 5000)));
     expect(v.meshes.map((l) => l.id)).toEqual(['tank']);
     expect(v.clouds).toEqual([]);
+    expect(
+      cloudLayers(of(mesh('tank'), cloud('merged', true, 500), cloud('hidden', false, 10))).map(
+        (l) => l.id,
+      ),
+    ).toEqual(['merged']);
   });
 
   it('has nothing to draw from a hidden model alone, or from a cloud that is not COPC', () => {
@@ -79,6 +89,38 @@ const chunk = (points: number[][], extra: Partial<CloudChunk> = {}): CloudChunk 
 });
 
 describe('loadCloud', () => {
+  it('prioritises nodes near the pin, evicts old detail and survives a damaged node', async () => {
+    const reads: number[] = [];
+    const nodes = [0, 1, 2, 3].map((x): DetailNode => ({
+      box: new Box3(new Vector3(x, 0, -2), new Vector3(x + 0.1, 1, -1)),
+      count: 1,
+      read: () => {
+        reads.push(x);
+        return x === 2
+          ? Promise.reject(new Error('missing node'))
+          : Promise.resolve(chunk([[x, 0, 0]]));
+      },
+    }));
+    let disposed = false;
+    const cache = detailCache(
+      nodes,
+      () => ({
+        decode: () => Promise.reject(new Error('unused')),
+        dispose: () => {
+          disposed = true;
+        },
+      }),
+      1,
+    );
+    const camera = new OrthographicCamera(-5, 5, 5, -5, 0.1, 10);
+    for (const x of [0, 1, 1, 2, 3, 0]) {
+      const detail = await cache.read(camera, [x, 0, -1.5]);
+      expect(detail).toHaveLength(x === 2 ? 0 : 1);
+    }
+    expect(reads).toEqual([0, 1, 2, 3, 0]);
+    cache.dispose();
+    expect(disposed).toBe(true);
+  });
   it('reads the picked nodes against the origin it is given and drops empty ones', async () => {
     const asked: { origin: readonly number[]; box: unknown }[] = [];
     const decoder: Decoder = {
@@ -122,6 +164,25 @@ describe('loadCloud', () => {
     ]);
     // the root node's box in the report's frame: x east, y up, z south of the origin
     expect(asked[0]?.box).toEqual({ min: [-1, -3, -6], max: [7, 5, 2] });
+
+    const reserve: DetailNode[] = [];
+    await loadCloud(decoder, 'aio://p/c.copc.laz', [1, 2, 3], 2, reserve);
+    expect(reserve).toHaveLength(1);
+    expect(asked).toHaveLength(3);
+    const cache = detailCache(reserve, () => decoder);
+    const detail = new PerspectiveCamera(40, 4 / 3, 0.1, 10);
+    detail.position.set(1, 0, -8);
+    detail.updateMatrixWorld();
+    // Behind this camera. Turning back reads only the deferred node, once, even if empty.
+    await cache.read(detail, [1, 0, 0]);
+    expect(asked).toHaveLength(3);
+    detail.lookAt(1, 0, 0);
+    detail.updateMatrixWorld();
+    await cache.read(detail, [1, 0, 0]);
+    await cache.read(detail, [1, 0, 0]);
+    expect(asked).toHaveLength(4);
+    expect(asked[3]?.box).toEqual({ min: [-1, -3, -2], max: [3, 1, 2] });
+    cache.dispose();
   });
 });
 
@@ -180,6 +241,32 @@ describe('pointSize', () => {
     expect(pointSize(60_000, 800, 600)).toBe(2);
     expect(pointSize(30_000, 800, 600)).toBe(3);
     expect(pointSize(0, 800, 600)).toBe(2);
+  });
+});
+
+describe('locator point density', () => {
+  const camera = new OrthographicCamera(-1, 1, 1, -1, 0.1, 10);
+  camera.position.z = 5;
+  camera.updateMatrixWorld();
+  const wall = chunk(
+    Array.from({ length: 20_000 }, (_, i) => [(i % 99) / 100, ((i * 7) % 100) / 100, 0]),
+  );
+  const elsewhere = {
+    ...wall,
+    quant: { ...wall.quant, offset: [15, 0, 0] as [number, number, number] },
+  };
+  it('keeps sparse details legible without counting the rest of the room', () => {
+    const sparse = locatorPointSize([wall, elsewhere, elsewhere, elsewhere], camera, 800, 600);
+    expect(sparse).toBeGreaterThan(3);
+    expect(locatorPointSize([wall, wall, wall, wall], camera, 800, 600)).toBeLessThan(sparse);
+    expect(locatorPointSize([elsewhere], camera, 800, 600)).toBe(0);
+  });
+  it('rejects a blank image when the camera points away and sees no scan', () => {
+    const away = new PerspectiveCamera(40, 4 / 3, 0.1, 30);
+    away.position.z = -5;
+    away.updateMatrixWorld();
+    expect(locatorPointSize([wall], away, 800, 600)).toBe(0);
+    expect(locatorPointSize([chunk([[0, 0, 0]])], camera, 800, 600)).toBe(0);
   });
 });
 

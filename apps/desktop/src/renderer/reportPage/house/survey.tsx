@@ -283,7 +283,11 @@ export function measurementPlan(
   items: readonly Pick<MeasurementReport, 'ref' | 'family' | 'outline'>[],
   label: string,
   size = { width: FULL, height: 340 },
-  site: { units: Pick<SurveyBasis['units'], 'distance'>; locale?: NumberLocale } = {
+  site: {
+    units: Pick<SurveyBasis['units'], 'distance'>;
+    locale?: NumberLocale;
+    local?: boolean;
+  } = {
     units: { distance: 'm' },
   },
 ): string {
@@ -332,7 +336,7 @@ export function measurementPlan(
   const sy = height - 6;
   const scale = `<g class="scale"><line x1="${ox.toFixed(1)}" y1="${String(sy)}" x2="${(ox + step * k).toFixed(1)}" y2="${String(sy)}"/><text x="${(ox + step * k + 4).toFixed(1)}" y="${String(sy + 3)}">${esc(stepText)}</text></g>`;
   const north = `<g class="north" transform="translate(${(width - 14).toFixed(1)},16)"><path d="M0,-10 L5,6 L0,3 L-5,6 Z"/><text y="18" text-anchor="middle">N</text></g>`;
-  return `<svg class="map" viewBox="0 0 ${String(width)} ${String(height)}" width="100%" role="img" aria-label="${esc(label)}">${shapes}${scale}${north}</svg>`;
+  return `<svg class="map" viewBox="0 0 ${String(width)} ${String(height)}" width="100%" role="img" aria-label="${esc(label)}">${shapes}${scale}${site.local ? '' : north}</svg>`;
 }
 
 /**
@@ -406,17 +410,47 @@ function readoutTable(p: Pager, m: MeasurementReport): void {
 export function layoutMeasurements(p: Pager, ctx: HouseContext, n: string): void {
   const data = ctx.survey;
   if (!data) return;
+  const local = data.measurements.some((m) => m.frame);
+  heading(
+    p,
+    `${n} · ${tk(local ? 'house.survey.list' : 'house.survey.kicker')}`,
+    tk(local ? 'house.local.measurements' : 'house.sec.measurements'),
+  );
+  // Coordinate systems cannot share a plan or volume totals. Keep the original row references.
+  const frames = new Map<string, MeasurementReport[]>();
+  for (const m of data.measurements) {
+    const key = m.frame ?? '';
+    const group = frames.get(key) ?? [];
+    group.push(m);
+    frames.set(key, group);
+  }
+  for (const [frame, measurements] of frames) {
+    const ids = new Set(measurements.map((m) => m.id));
+    const entries = data.entries.filter((e) => ids.has(e.m.id));
+    layoutMeasurementFrame(p, { ...data, measurements, entries }, frame);
+  }
+  const more = data.measurementCount - data.measurements.length;
+  if (more > 0 && !data.entries.length)
+    p.add(el(`<p class="caption">${txt(tk('house.survey.more', { n: String(more) }))}</p>`));
+}
+
+function layoutMeasurementFrame(p: Pager, data: ReportSurveyData, frame: string) {
   const f = formatsOf(data);
-  heading(p, `${n} · ${tk('house.survey.kicker')}`, tk('house.sec.measurements'));
-  basisBlock(p, data);
+  if (frame) subheading(p, frame);
+  else basisBlock(p, data);
   const plan = measurementPlan(data.measurements, tk('house.survey.plan'), undefined, {
+    local: !!frame,
     units: data.basis.units,
     locale: localeOfSite(data.basis, data.settings),
   });
   if (plan) {
     subheading(p, tk('house.survey.plan'));
     p.add(el(`<figure class="chartfig">${plan}</figure>`));
-    p.add(el(`<p class="caption">${txt(tk('house.survey.planCaption'))}</p>`));
+    p.add(
+      el(
+        `<p class="caption">${txt(tk(frame ? 'house.local.measurementPlan' : 'house.survey.planCaption'))}</p>`,
+      ),
+    );
   }
   subheading(p, tk('house.survey.list'));
   if (data.entries.length > 0) {
@@ -433,7 +467,7 @@ export function layoutMeasurements(p: Pager, ctx: HouseContext, n: string): void
         tk('house.survey.col.ref'),
         tk('house.survey.col.measurement'),
         tk('house.survey.col.tool'),
-        tk('house.survey.col.survey'),
+        tk(frame ? 'house.local.date' : 'house.survey.col.survey'),
         tk('house.survey.col.result'),
       ]),
       data.measurements.map((m) =>
@@ -450,9 +484,6 @@ export function layoutMeasurements(p: Pager, ctx: HouseContext, n: string): void
         ]),
       ),
     );
-    const more = data.measurementCount - data.measurements.length;
-    if (more > 0)
-      p.add(el(`<p class="caption">${txt(tk('house.survey.more', { n: String(more) }))}</p>`));
   }
   // the volumes of every comparison as stored, with a totals row of the current results
   const cmp = data.measurements.flatMap((m) => m.comparisons.map((c) => ({ m, c })));

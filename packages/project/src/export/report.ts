@@ -6,6 +6,7 @@ import {
   type Crs,
   type FieldValue,
   type Issue,
+  type InspectionLocator,
   type ProjectManifest,
   type ReportBrandingSettings,
   type Vec3,
@@ -58,6 +59,7 @@ export interface ReportRow {
   /** Latitude and longitude, or empty: always empty in a local frame, which has none. */
   wgs84: string;
   note: string;
+  locator?: InspectionLocator;
   author: string;
   updatedAt: string;
   sightings: number;
@@ -148,7 +150,56 @@ export function reportFooter(m: Pick<ReportModel, 'branding' | 'title' | 'date'>
     .join('  |  ');
 }
 
+/** Older wizards created an automatic Survey date even when only indoor flights used it.
+ * Keep named captures, unassigned captures and dates shared with other datasets. */
+export function reportCaptures(m: ProjectManifest): ProjectManifest['captures'] {
+  const imports = new Set(
+    m.spaces?.filter((s) => s.source?.kind === 'flyability' && !s.source.pending).map((s) => s.id),
+  );
+  if (!imports.size) return m.captures;
+  return m.captures.filter((c) => {
+    if (c.label !== 'Survey' || c.id !== 'capture-' + c.date) return true;
+    const layers = m.layers.filter((l) => l.capture === c.id);
+    return !layers.length || layers.some((l) => !imports.has(spaceOfLayer(l, m)));
+  });
+}
+
+export interface InspectionCoverage {
+  inspections: number;
+  flights: number;
+  dates: string[];
+  /** Filled in by the print process after checking the real files, never inferred from sightings. */
+  availablePhotos?: number;
+}
+
+/** Flights belong to a space, so two identically named flights in separate rooms both count. */
+export function inspectionCoverage(
+  m: ProjectManifest,
+  scope?: ReadonlySet<string>,
+): InspectionCoverage | undefined {
+  const rooms = m.spaces?.filter(
+    (s) => s.source?.kind === 'flyability' && !s.source.pending && (!scope || scope.has(s.id)),
+  );
+  if (!rooms?.length) return undefined;
+  const dates = new Set<string>();
+  let flights = 0;
+  for (const room of rooms) {
+    const summary = room.source?.summary?.flights;
+    if (summary?.length) {
+      flights += new Set(summary.map((f) => f.id)).size;
+      for (const flight of summary)
+        if (flight.startedAt) dates.add(new Date(flight.startedAt).toISOString().slice(0, 10));
+    } else {
+      flights += new Set(
+        m.layers.flatMap((l) => (l.kind === 'flightline' && l.space === room.id ? [l.flight] : [])),
+      ).size;
+    }
+  }
+  return { inspections: rooms.length, flights, dates: [...dates].sort() };
+}
+
 export interface ReportModel {
+  inspection?: InspectionCoverage;
   title: string;
   customer: string;
   site: string;
@@ -333,6 +384,7 @@ export function reportModel(
       coords,
       wgs84,
       note: noDashes(issue.note),
+      ...(issue.inspectionReview?.locator ? { locator: issue.inspectionReview.locator } : {}),
       author: noDashes(issue.author),
       updatedAt: issue.updatedAt.slice(0, 10),
       sightings: issue.sightings.length,
@@ -365,7 +417,9 @@ export function reportModel(
     };
   });
 
-  const capture = m.captures.at(-1);
+  const groups = groupsOf(m, ctx.issues, rows);
+  const inspection = inspectionCoverage(m, new Set(groups.map((g) => g.space)));
+  const capture = reportCaptures(m).at(-1);
   return {
     title: noDashes(m.name),
     customer: noDashes(m.customer ?? ''),
@@ -380,7 +434,8 @@ export function reportModel(
     byZone,
     byStatus,
     rows,
-    groups: groupsOf(m, ctx.issues, rows),
+    groups,
+    ...(inspection ? { inspection } : {}),
   };
 }
 

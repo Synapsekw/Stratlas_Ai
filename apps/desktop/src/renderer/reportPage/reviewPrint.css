@@ -1,5 +1,70 @@
 /* Inspection pages share the same frame sizes in the register and the house template.
    Fixed image boxes let the pager measure before the browser finishes decoding the JPEGs. */
+.review-views,
+.review-reference,
+.review-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 3mm;
+  break-inside: avoid;
+  overflow-wrap: anywhere;
+  margin: 0;
+  font-size: 8.5pt;
+  line-height: 1.3;
+}
+.review-views {
+  margin-bottom: 2mm;
+}
+.review-views figure,
+.review-reference dd,
+.review-facts dd {
+  margin: 0;
+}
+.review-views img {
+  display: block;
+  width: 100%;
+  height: 66mm;
+  object-fit: contain;
+  background: var(--band);
+}
+.review-views figcaption {
+  font-size: 8pt;
+  color: var(--ink-2);
+  margin-top: 1mm;
+}
+.review-views strong,
+.review-reference dd {
+  color: var(--ink);
+  font-weight: 600;
+}
+.review-missing {
+  display: grid;
+  align-items: center;
+  margin: 0 0 2mm;
+  padding: 3mm;
+  background: var(--band);
+  color: var(--ink-2);
+  font-size: 9pt;
+  overflow-wrap: anywhere;
+}
+.review-reference {
+  grid-template-columns: none;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  padding: 1.8mm 2mm;
+  background: var(--band);
+  border-top: 0.5mm solid var(--acc);
+}
+.review-reference dt,
+.review-facts dt {
+  color: var(--ink-2);
+  font-size: 8pt;
+}
+.review-facts {
+  grid-template-columns: 22mm minmax(0, 1fr) 22mm minmax(0, 1fr);
+  border-bottom: 0.2mm solid var(--rule);
+  padding: 0.85mm 0;
+}
 .review-gallery {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

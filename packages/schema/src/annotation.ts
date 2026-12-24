@@ -161,7 +161,30 @@ export const InspectionReviewDecision = z.object({
   subject: z.string().min(1).max(512),
   at: IsoTime,
 });
+/** Local maintenance references and optional scene view, tied to the pin it was saved for. */
+export const InspectionLocator = z.object({
+  component: z.string().trim().max(160).optional(),
+  landmark: z.string().trim().max(160).optional(),
+  station: z.string().trim().max(160).optional(),
+  view: z
+    .object({
+      eye: Vec3,
+      target: Vec3,
+      position: Vec3,
+      layer: Id,
+      fov: z.number().positive().lt(180).optional(),
+    })
+    .refine(
+      ({ eye, target }) =>
+        Math.hypot(eye[0] - target[0], eye[1] - target[1], eye[2] - target[2]) > 1e-6,
+      'The camera must face a target.',
+    )
+    .optional(),
+});
+export type InspectionLocator = z.infer<typeof InspectionLocator>;
+
 export const InspectionReview = z.object({
+  locator: InspectionLocator.optional(),
   /** Ordered, lead first. An absent list uses the source snapshot and its variants. */
   photos: z
     .array(z.object({ layer: Id, photo: Id }))

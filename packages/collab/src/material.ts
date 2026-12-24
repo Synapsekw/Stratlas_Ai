@@ -44,6 +44,7 @@ export function issueMaterial(
         break;
       case 'sightings':
         out.sightings = issue.sightings ?? [];
+        if (issue.inspectionReview?.locator) out.locator = issue.inspectionReview.locator;
         if (issue.inspectionReview?.photos) out.selectedPhotos = issue.inspectionReview.photos;
         break;
       case 'measurements':

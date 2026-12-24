@@ -56,6 +56,70 @@ const sources: PrintSources = {
 };
 
 describe('inspection report assets', () => {
+  it('uses the report coordinates, prepared file checks and the real source finding for the locator', async () => {
+    const { manifest, issue, row } = setup();
+    const files = {
+      availablePhotos: 0,
+      missingPhotos: new Set<string>(),
+      missingUrls: new Set<string>(),
+      unavailableVideos: new Set<string>(),
+    };
+    const requests: string[] = [];
+    vi.stubGlobal('fetch', (url: string) => {
+      requests.push(url);
+      return Promise.resolve(new Response(null, { status: 404 }));
+    });
+    vi.stubGlobal(
+      'URL',
+      class extends URL {
+        static override createObjectURL(blob: Blob) {
+          return 'blob:' + String(blob.size);
+        }
+      },
+    );
+    try {
+      const load = await inspectionLoader('test', manifest, [issue], [], files);
+      const scoped = {
+        ...row,
+        inspectionPhotos: [],
+        inspectionAlternates: [],
+        position: [2, 4, 0] as typeof row.position,
+      };
+      const info = await load(scoped, {
+        locate: (source, position, color) =>
+          Promise.resolve({
+            overview: source === issue ? new Blob(['room']) : null,
+            detail: position?.[0] === 2 && color === row.severityColor ? new Blob(['close']) : null,
+            mode: 'saved',
+            path: true,
+          }),
+      });
+      expect(info?.views).toEqual({
+        overview: 'blob:4',
+        detail: 'blob:5',
+        mode: 'saved',
+        path: true,
+      });
+      expect(requests).toEqual([]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+  it('retains the finding when a location snapshot fails and distinguishes missing cloud data', async () => {
+    const { manifest, issue, row } = setup();
+    manifest.layers = manifest.layers.filter((l) => l.kind !== 'pointcloud');
+    const load = await inspectionLoader('test', manifest, [issue], [], {
+      availablePhotos: 0,
+      missingPhotos: new Set(),
+      missingUrls: new Set(),
+      unavailableVideos: new Set(),
+    });
+    const scoped = { ...row, inspectionPhotos: [], inspectionAlternates: [] };
+    expect((await load(scoped, null))?.views?.unavailable).toContain('Tank A has no point cloud');
+    const info = await load(scoped, { locate: () => Promise.reject(new Error('no renderer')) });
+    expect(info?.views).toMatchObject({ overview: null, detail: null, mode: 'none', path: false });
+    expect(info?.details).toContainEqual(['Flight video', 'No linked video']);
+  });
   it('reads the linked measurement with units from the project and reports unavailable files', async () => {
     const { manifest, issue } = setup();
     issue.inspectionReview = { measurementId: 'm1' };
@@ -103,6 +167,35 @@ describe('inspection report assets', () => {
       vi.unstubAllGlobals();
     }
   });
+  it('labels only a matching Inspector snapshot with its flight, without generic survey names', async () => {
+    const { manifest, issue } = setup();
+    const layer = manifest.layers.find((l) => l.kind === 'photos');
+    if (layer?.kind !== 'photos' || !issue.external) throw new Error('fixture');
+    layer.capture = 'default';
+    manifest.captures.push({ id: 'default', label: 'Survey', date: '2026-11-01' });
+    issue.external.snapshots.push('other');
+    issue.sightings.push({
+      on: 'image',
+      layer: layer.id,
+      photo: 'other',
+      geom: { type: 'point', x: 1, y: 1 },
+    });
+    const first = layer.items.find((i) => i.id === 'snap-1');
+    if (!first) throw new Error('fixture');
+    first.takenAt = '2026-11-01T08:15:30Z';
+    layer.items.push({ id: 'other', src: { path: 'other.jpg' }, takenAt: '2026-11-01T10:15:30Z' });
+    issue.inspectionReview = {
+      photos: ['snap-1', 'other'].map((photo) => ({ layer: layer.id, photo })),
+    };
+    const row = reportModel({ manifest, issues: [issue] }, { branding }).rows[0];
+    if (!row) throw new Error('fixture');
+    const result = await prepareInspection(manifest, issue, row, sources);
+    expect(result.photos[0]?.caption).toContain('Flight 1');
+    expect(result.photos[1]?.caption).not.toContain('Flight 1');
+    expect(result.photos[1]?.caption).toContain('10:15:30 UTC');
+    expect(result.photos.map((p) => p.caption).join(' ')).not.toContain('Survey');
+  });
+
   it('keeps a failed lead visible, promotes a decodable choice and prints its own capture time', async () => {
     const { manifest, issue } = setup();
     const layer = manifest.layers.find((l) => l.kind === 'photos');
@@ -126,7 +219,8 @@ describe('inspection report assets', () => {
     });
     expect(info.photos.map((p) => p.src)).toEqual(['photos/snap-1-thermal.jpg', null, null]);
     expect(info.photos[0]?.caption).toContain('Thermal');
-    expect(info.photos[0]?.caption).toContain('Second visit');
+    expect(info.photos[0]?.caption).not.toContain('Second visit');
+    expect(info.photos[0]?.caption).not.toContain('Flight 1');
     expect(info.photos[0]?.caption).toContain('13:22:11 UTC');
     expect(info.photos[0]?.caption).not.toContain('08:15:30 UTC');
     expect(info.photos[2]?.caption).toContain('gone');
@@ -232,15 +326,104 @@ it('points to the first house page and retains all twelve photos and the end of 
 });
 
 describe.each(['register', 'house'])('%s inspection pages', (kind) => {
-  function render(row: ReportRow, model: ReturnType<typeof reportModel>) {
+  function render(row: ReportRow, model: ReturnType<typeof reportModel>, evidence = inspection) {
     const root = document.createElement('div');
-    const images = { inspection, view: 'blob:cloud', cloud: true };
+    const images = { inspection: evidence, view: 'blob:cloud', cloud: true };
     root.innerHTML =
       kind === 'house'
         ? issuePageHtml(row, images, extra)
         : reportHtml(model, new Map([[row.id, images]]));
     return root;
   }
+  it.each([
+    ['saved', 'Saved view'],
+    ['inspection', 'Inspection angle'],
+    ['cutaway', 'Fallback cutaway'],
+  ] as const)(
+    'pairs the room and %s close-up with the recorded location and evidence',
+    (mode, source) => {
+      const { row, model } = setup();
+      row.locator = {
+        component: 'Plate <B>',
+        landmark: 'Hatch & seam',
+        station: '2.3 m above rib',
+      };
+      const page = render(row, model, {
+        ...inspection,
+        views: { overview: 'blob:room', detail: 'blob:detail', mode, path: true },
+      });
+      const captions = [...page.querySelectorAll('figure:has(img) figcaption')].map(
+        (e) => e.textContent,
+      );
+      expect(captions[0]).toMatch(/Room overview.*Flight path/);
+      expect(captions[1]).toContain('Close-up');
+      expect(captions[1]).toContain(source);
+      expect([...page.querySelectorAll('img')].map((e) => e.src)).toEqual([
+        'blob:room',
+        'blob:detail',
+        'blob:hot',
+        'blob:marked',
+      ]);
+      for (const text of [
+        'Component / zone',
+        'Plate <B>',
+        'Reference landmark',
+        'Hatch & seam',
+        'Height / station',
+        '2.3 m above rib',
+        'Test <wall> & isolate',
+        'Checked <against> seam',
+        '1:04 · Unavailable',
+        'Wall clearance 2.75 m',
+        '08:15:30 UTC',
+      ])
+        expect(page.textContent).toContain(text);
+      expect(page.innerHTML).toContain('Plate &lt;B&gt;');
+      expect(
+        [...page.querySelectorAll('.review-facts dt')].map((e) => e.textContent),
+      ).not.toContain('Zone');
+    },
+  );
+  it('keeps an unplaced finding unmarked and prints a partial physical reference', () => {
+    const issue = spacesIssues().find((i) => i.code === 'F03');
+    if (!issue) throw new Error('fixture');
+    const model = reportModel({ manifest: spacesManifest(), issues: [issue] }, { branding });
+    const row = model.rows[0];
+    if (!row) throw new Error('fixture');
+    row.locator = { landmark: 'Lower entry' };
+    const page = render(row, model, {
+      ...inspection,
+      views: { overview: 'blob:room', detail: null, mode: 'none', path: false },
+    });
+    expect(page.querySelector('figure:has(img) figcaption')?.textContent).toMatch(
+      /Room overview.*Flight path unavailable/,
+    );
+    expect(page.textContent).toContain('Unplaced finding');
+    expect(page.textContent).toContain('No pin or close-up');
+    expect(page.textContent).toContain('Lower entry');
+    expect(page.textContent).not.toContain('Height / station');
+    expect(page.querySelector('img[src="blob:cloud"]')).toBeNull();
+    expect(page.textContent).not.toContain('no position and no 3D view');
+  });
+  it('keeps the warning and evidence when neither location image is available', () => {
+    const { row, model } = setup();
+    row.location = { locationCheck: 'moved', hitDistanceM: null, wallDistanceM: null };
+    const page = render(row, model, {
+      ...inspection,
+      views: {
+        overview: null,
+        detail: null,
+        mode: 'none',
+        path: false,
+        unavailable: 'No point cloud for Tank A',
+      },
+    });
+    expect(page.textContent).toContain('No point cloud for Tank A');
+    expect(page.textContent).toContain('Location check');
+    expect(page.textContent).toContain('Thermal · infrared.jpg');
+    expect(page.textContent).not.toContain('Saved view');
+    expect(page.querySelector('img[src="blob:cloud"]')).toBeNull();
+  });
   it('shows only the chosen photos in order with the unavailable reference and 3D view', () => {
     const { row, model } = setup();
     const page = render(row, model);

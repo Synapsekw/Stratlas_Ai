@@ -720,7 +720,7 @@ test.describe('Confined spaces, finalized', () => {
       }
     });
 
-    test('Issues, Export in a space greys GeoJSON with "Needs map coordinates" as text, and the Issues CSV ends each finding with its X, Y and Z in the frame of its space', async ({
+    test('Issues, Export in a space greys GeoJSON with "Needs map coordinates" as text, and the Issues CSV gives each finding its X, Y and Z in the frame of its space', async ({
       dataRoot,
       app,
       win,
@@ -778,7 +778,14 @@ test.describe('Confined spaces, finalized', () => {
       expect((await readdir(out)).filter((f) => f.endsWith('.geojson'))).toEqual([]);
       const [head, ...rows] = csvRows(await readFile(join(out, files[0] ?? ''), 'utf8'));
       if (!head) throw new Error('the CSV is empty');
-      expect(head.slice(-3)).toEqual(['local_x', 'local_y', 'local_z']);
+      expect(head.slice(head.indexOf('local_x'), head.indexOf('local_x') + 3)).toEqual([
+        'local_x',
+        'local_y',
+        'local_z',
+      ]);
+      expect(head).toEqual(
+        expect.arrayContaining(['component', 'landmark', 'station', 'location_check']),
+      );
       const col = (name: string) => head.indexOf(name);
       expect(rows).toHaveLength(findings.length);
       for (const i of findings) {
@@ -788,7 +795,7 @@ test.describe('Confined spaces, finalized', () => {
         expect(row[col('crs')]).toBe(`Local frame of ${nameOf(i.space)}`);
         for (const c of ['easting', 'northing', 'height', 'lon', 'lat'])
           expect(row[col(c)], `${i.code} ${c}`).toBe('');
-        const local = row.slice(-3);
+        const local = ['local_x', 'local_y', 'local_z'].map((key) => row[col(key)]);
         const place = shown.get(i.code);
         if (place) {
           // three decimals in the file; the card prints the same X, Y and Z to two decimals

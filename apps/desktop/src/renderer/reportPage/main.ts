@@ -5,6 +5,7 @@ import { loadPhoto } from './photoSource';
 import '@aio/ui/fonts.css';
 import './report.css';
 import './reviewPrint.css';
+import { inspectionFiles } from '../inspectionReview/availability';
 import { inspectionLoader } from './inspectionAssets';
 import { brand } from '@aio/brand';
 import {
@@ -146,7 +147,9 @@ async function run(): Promise<void> {
 
   set({ phase: 'Loading the 3D model', total: model.rows.length });
   const images = new Map<string, IssueImages>();
-  const inspection = await inspectionLoader(projectId, manifest, issues);
+  const checked = await inspectionFiles(projectId, manifest, issues);
+  if (model.inspection) model.inspection.availablePhotos = checked.availablePhotos;
+  const inspection = await inspectionLoader(projectId, manifest, issues, undefined, checked);
   let done = 0;
   // one space after the other: each has its own frame, so each gets its own 3D views
   for (const group of pageGroups(model)) {
@@ -161,7 +164,7 @@ async function run(): Promise<void> {
     for (const row of group.rows) {
       const entry: IssueImages = {};
       if (noView) entry.noView = noView;
-      const evidence = await inspection(row);
+      const evidence = await inspection(row, snap);
       if (evidence) entry.inspection = evidence;
       else {
         try {
@@ -171,7 +174,7 @@ async function run(): Promise<void> {
           console.warn(`Report: photo of ${row.code}`, e);
         }
       }
-      if (snap && row.position) {
+      if (snap && row.position && !evidence?.views) {
         const view = blobUrl(await snap.shoot(row.position, row.normal, row.severityColor));
         if (view) entry.view = view;
         if (view && snap.kind === 'cloud') entry.cloud = true;

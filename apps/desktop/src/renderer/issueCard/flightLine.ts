@@ -8,10 +8,34 @@ import { formatClock, formatDate, t } from '@aio/ui';
 
 /** Keep uncertainty and manual placement visible on both kinds of printed page. */
 export function locationNote(row: Pick<ReportRow, 'location'>): string | null {
-  if (!row.location || row.location.locationCheck === 'agrees') return null;
-  const line = locationLine(row.location, (m) => `${m.toFixed(2)} m`);
-  if (line.note === 'fly.check.differs') return t('reports.locationUnverified');
-  return t(line.note ?? line.text, line.vars);
+  if (!row.location) return null;
+  const { wallDistanceM: wall, hitDistanceM: hit, locationCheck } = row.location;
+  const length = (m: number) => `${m.toFixed(2)} m`;
+  const line = locationLine(row.location, length);
+  const reading =
+    wall !== null && hit !== null
+      ? t('fly.check.distances', { wall: length(wall), hit: length(hit) })
+      : wall !== null
+        ? t('inspectionPrint.sensor', { distance: length(wall) })
+        : hit !== null
+          ? t('inspectionPrint.hit', { distance: length(hit) })
+          : '';
+  if (line.text !== 'fly.check.distances') {
+    const note = t(line.text, line.vars);
+    if (!reading) return note;
+    // A manual placement keeps the source measurements. They never describe the new pin.
+    return [
+      note,
+      locationCheck === 'moved' ? t('inspectionPrint.original', { reading }) : reading,
+    ].join(' ');
+  }
+  const explanation =
+    line.note === 'fly.check.differs'
+      ? t('reports.locationUnverified')
+      : line.note
+        ? t(line.note)
+        : t('inspectionPrint.agree');
+  return `${reading}. ${explanation}`;
 }
 
 /** The day and the UTC clock of an ISO time: "1 Nov 2026, 08:15:30 UTC". */

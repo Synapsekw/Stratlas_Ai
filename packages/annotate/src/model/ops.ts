@@ -241,6 +241,15 @@ export function updateIssue(
       if (!issue.sightings.some((s) => s.on === 'image' && matches(s)) && !prior.some(matches))
         return err('The selected photo does not belong to this finding.');
     }
+    const view = patch.inspectionReview.locator?.view;
+    if (
+      view &&
+      JSON.stringify(view) !== JSON.stringify(issue.inspectionReview?.locator?.view) &&
+      !issue.sightings.some(
+        (s) => s.on === 'pointcloud' && s.geom.type === 'point3' && s.layer === view.layer,
+      )
+    )
+      return err('A saved view needs a pin on this finding’s point cloud.');
     next.inspectionReview = patch.inspectionReview;
   }
   return validateIssue(next, ctx);

@@ -91,4 +91,13 @@ describe('the cutaway views from a point cloud', () => {
     expect(make).toHaveBeenCalledTimes(1);
     expect(dispose).toHaveBeenCalledTimes(1);
   });
+
+  it('never decodes another room even if the input manifest has not been filtered', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { make } = spyDecoder();
+    const decoder = make();
+    const source = vi.spyOn(decoder, 'copcSource');
+    await createSnapshotter('p', spacesManifest(), 'tank-b', { decoder: () => decoder });
+    expect(source).toHaveBeenCalledExactlyOnceWith('aio://project/p/clouds/cloud-b.copc.laz');
+  });
 });

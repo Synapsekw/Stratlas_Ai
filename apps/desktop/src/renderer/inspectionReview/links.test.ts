@@ -49,6 +49,7 @@ describe('inspection links', () => {
     vi.stubGlobal('fetch', request);
     const files = await inspectionFiles('test', manifest, spacesIssues());
     expect(request).toHaveBeenCalledTimes(3);
+    expect(files.availablePhotos).toBe(2);
     expect(files.missingPhotos).toEqual(new Set([a.id, b.id]));
     expect(files.unavailableVideos.size).toBe(3);
     request.mockImplementation(() => Promise.resolve(new Response(null)));

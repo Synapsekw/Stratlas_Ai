@@ -4,6 +4,7 @@ import '../../zodJitless';
 import '@aio/ui/fonts.css';
 import './house.css';
 import '../reviewPrint.css';
+import { inspectionFiles } from '../../inspectionReview/availability';
 import { inspectionLoader } from '../inspectionAssets';
 import { brand } from '@aio/brand';
 import {
@@ -20,12 +21,14 @@ import {
   type AuditSummary,
   type HouseModel,
   type ProcessingSummary,
+  type ReportRow,
   verifiedIssues,
 } from '@aio/project/export';
 import {
   AccuracyReport,
   currentNarrative,
   DEFAULT_SPACE_ID,
+  isLocalSpace,
   reportSectionOn,
   Issue,
   NarrativeFile,
@@ -49,7 +52,7 @@ import { longDate, templateNarrative } from '../../report/narrativeTemplate';
 import { brandingFromQuery, spaceManifest, viewSpace, wantedIds } from '../layout';
 import { createSnapshotter, type Snapshotter } from '../snapshots';
 import { locatorMap } from './charts';
-import { issuePhotos } from './images';
+import { issuePhotos, renderReportScenes } from './images';
 import { Pager } from './pager';
 import {
   backHtml,
@@ -399,6 +402,11 @@ async function run(): Promise<void> {
     surveySections,
     qa,
   });
+  const checked =
+    !only && !surveyOnly && h.base.inspection
+      ? await inspectionFiles(projectId, manifest, issues)
+      : undefined;
+  if (checked && h.base.inspection) h.base.inspection.availablePhotos = checked.availablePhotos;
   document.title = only
     ? `${h.base.title} accuracy report`
     : surveyOnly
@@ -423,23 +431,16 @@ async function run(): Promise<void> {
 
   const t1 = performance.now();
   set({ phase: 'Loading the 3D model', done: 0, total: h.issuePages.length });
-  // One 3D scene per space, made when its first view is asked for: an issue's position is in the
-  // frame of its space, so the models of another space would stand in the wrong place (as in the
-  // issue register, `reportPage/main.ts`). `main` is the whole project in a project without
-  // spaces. `createSnapshotter` gets the space's manifest and decides what it can draw: its models,
-  // or its point clouds when it holds no model and has its own frame (a view from a cloud also
-  // shows the other issues of the space at their places).
-  const views = new Map<string, Snapshotter | null>();
+  // Scene and marks must be in the same frame as the issue positions.
   const snapOf = async (space: string): Promise<Snapshotter | null> => {
     // the accuracy and survey reports draw no 3D view
     if (only || surveyOnly) return null;
-    const had = views.get(space);
-    if (had !== undefined) return had;
     let made: Snapshotter | null = null;
     try {
       made = await createSnapshotter(projectId, spaceManifest(manifest, space), space, {
-        width: 760,
-        height: 560,
+        ...(isLocalSpace(manifest, space)
+          ? { width: 800, height: 600 }
+          : { width: 760, height: 560 }),
         quality: 0.78,
       });
     } catch (e) {
@@ -452,11 +453,8 @@ async function run(): Promise<void> {
           : [],
       ),
     );
-    views.set(space, made);
     return made;
   };
-  // the site overview shows the project's own frame, never the models of two frames in one picture
-  const snap = await snapOf(DEFAULT_SPACE_ID);
   const fetchBlob = async (path: string): Promise<Blob | null> => {
     try {
       const r = await fetch(assetUrl(projectId, { path }));
@@ -465,21 +463,101 @@ async function run(): Promise<void> {
       return null;
     }
   };
-  const overview: string[] = [];
-  if (snap && h.sections.includes('site')) {
-    for (const [az, el] of [
-      [225, 28],
-      [45, 28],
-    ] as const) {
-      const u = blobUrl(await snap.overview(az, el));
-      if (u) overview.push(u);
+  const byId = new Map(issues.map((i) => [i.id, i]));
+  const planById = new Map(h.plan.map((p) => [p.id, p]));
+  const rank = new Map<string, number>();
+  [...h.base.bySeverity].reverse().forEach((s, i) => rank.set(s.color, i));
+
+  let done = 0;
+  let photoMs = 0;
+  let viewMs = 0;
+  const inspection = h.sections.includes('issues')
+    ? await inspectionLoader(
+        projectId,
+        manifest,
+        h.issuePages.flatMap((row) => byId.get(row.id) ?? []),
+        surveyFiles?.measurements,
+        checked,
+      )
+    : null;
+  const draw = async (row: ReportRow, views3d: Snapshotter | null) => {
+    const images: IssueImages = {};
+    const a = performance.now();
+    const evidence = await inspection?.(row, views3d);
+    if (evidence) images.inspection = evidence;
+    else {
+      try {
+        const p = await issuePhotos(fetchBlob, byId.get(row.id), row);
+        const photo = blobUrl(p.photo);
+        const closeup = blobUrl(p.closeup);
+        if (photo) images.photo = photo;
+        if (closeup) images.closeup = closeup;
+      } catch (e) {
+        console.warn(`Report: photo of ${row.code}`, e);
+      }
     }
+    const b = performance.now();
+    photoMs += b - a;
+    const spot = row.position ? undefined : planById.get(row.id);
+    // among the neighbours of its own space: two spaces share no frame and no map
+    if (spot)
+      images.locator = locatorMap(
+        h.plan.filter((p) => p.space === spot.space),
+        spot,
+        rank,
+        row.code,
+      );
+    if (views3d && row.position && !evidence?.views) {
+      try {
+        const view = blobUrl(await views3d.shoot(row.position, row.normal, row.severityColor));
+        if (view) images.view = view;
+        if (view && views3d.kind === 'cloud') images.cloud = true;
+      } catch (e) {
+        console.warn(`Report: 3D view of ${row.code}`, e);
+      }
+    }
+    viewMs += performance.now() - b;
+    return images;
+  };
+  const rooms = new Map<string, string>();
+  const overview: string[] = [];
+  const prepared = new Map<string, IssueImages>();
+  await renderReportScenes(h, snapOf, async ({ space, scene, rows, site, room }) => {
+    if (site && scene) {
+      for (const [az, el] of [
+        [225, 28],
+        [45, 28],
+      ] as const) {
+        const u = blobUrl(await scene.overview(az, el));
+        if (u) overview.push(u);
+      }
+    }
+    if (room && scene?.room) {
+      try {
+        const url = blobUrl(await scene.room());
+        if (url) rooms.set(space, url);
+      } catch (error) {
+        console.warn('Report: using the plan without a room overview', error);
+      }
+    }
+    for (const row of rows) {
+      prepared.set(row.id, await draw(row, scene));
+      done++;
+      if (done % 5 === 0 || done === h.issuePages.length) {
+        set({ phase: 'Drawing issue pages', done, total: h.issuePages.length });
+        await tick();
+      }
+    }
+  });
+  if (inspection) {
+    timings.issuePhotos = Math.round(photoMs / 100) / 10;
+    timings.issueViews = Math.round(viewMs / 100) / 10;
   }
   const thumbnail = blobUrl(await fetchBlob('thumbnail.jpg'));
   const ctx: HouseContext = {
     h,
     text,
-    images: { overview, ...(thumbnail ? { thumbnail } : {}) },
+    images: { overview, rooms, ...(thumbnail ? { thumbnail } : {}) },
     product: brand.productName,
     ...(only ? { only: { kicker: t('house.proc.cover') } } : {}),
     ...(surveyOnly ? { only: { kicker: t('house.survey.cover') } } : {}),
@@ -526,16 +604,11 @@ async function run(): Promise<void> {
   const numbered = (id: ReportSectionId) => {
     num++;
     const n = two(num);
-    entries.push({ label: sectionTitle(id), page: pager.pages.length + 1, num: n });
+    entries.push({ label: sectionTitle(id, survey), page: pager.pages.length + 1, num: n });
     return n;
   };
   let registerCells = new Map<string, HTMLElement>();
   const issuePageOf = new Map<string, number>();
-  const byId = new Map(issues.map((i) => [i.id, i]));
-  const planById = new Map(h.plan.map((p) => [p.id, p]));
-  const rank = new Map<string, number>();
-  [...h.base.bySeverity].reverse().forEach((s, i) => rank.set(s.color, i));
-
   for (const id of h.sections) {
     switch (id) {
       case 'contents':
@@ -574,57 +647,12 @@ async function run(): Promise<void> {
       case 'issues': {
         numbered(id);
         const t3 = performance.now();
-        let done = 0;
-        let photoMs = 0;
-        let viewMs = 0;
-        const inspection = await inspectionLoader(
-          projectId,
-          manifest,
-          h.issuePages.flatMap((row) => byId.get(row.id) ?? []),
-          surveyFiles?.measurements,
-        );
         for (const row of h.issuePages) {
-          const images: IssueImages = {};
-          const a = performance.now();
-          const evidence = await inspection(row);
-          if (evidence) images.inspection = evidence;
-          else {
-            try {
-              const p = await issuePhotos(fetchBlob, byId.get(row.id), row);
-              const photo = blobUrl(p.photo);
-              const closeup = blobUrl(p.closeup);
-              if (photo) images.photo = photo;
-              if (closeup) images.closeup = closeup;
-            } catch (e) {
-              console.warn(`Report: photo of ${row.code}`, e);
-            }
-          }
-          const b = performance.now();
-          photoMs += b - a;
-          const spot = row.position ? undefined : planById.get(row.id);
-          // among the neighbours of its own space: two spaces share no frame and no map
-          if (spot)
-            images.locator = locatorMap(
-              h.plan.filter((p) => p.space === spot.space),
-              spot,
-              rank,
-              row.code,
-            );
-          const views3d = row.position ? await snapOf(viewSpace(row) ?? DEFAULT_SPACE_ID) : null;
-          if (views3d && row.position) {
-            try {
-              const view = blobUrl(
-                await views3d.shoot(row.position, row.normal, row.severityColor),
-              );
-              if (view) images.view = view;
-              if (view && views3d.kind === 'cloud') images.cloud = true;
-            } catch (e) {
-              console.warn(`Report: 3D view of ${row.code}`, e);
-            }
-          }
-          viewMs += performance.now() - b;
+          const images = prepared.get(row.id) ?? {};
           const pf =
-            row.photo && !evidence ? photoFacts(manifest, row.photo.layer, row.photo.photo) : null;
+            row.photo && !images.inspection
+              ? photoFacts(manifest, row.photo.layer, row.photo.photo)
+              : null;
           const issue = byId.get(row.id);
           const first = layoutIssuePage(pager, row, images, {
             photoName: pf?.name ?? '',
@@ -634,14 +662,7 @@ async function run(): Promise<void> {
             disclaimer: disclaimerOf(h),
           });
           issuePageOf.set(row.id, first);
-          done++;
-          if (done % 5 === 0 || done === h.issuePages.length) {
-            set({ phase: 'Drawing issue pages', done, total: h.issuePages.length });
-            await tick();
-          }
         }
-        timings.issuePhotos = Math.round(photoMs / 100) / 10;
-        timings.issueViews = Math.round(viewMs / 100) / 10;
         lap('issues', t3);
         break;
       }
@@ -667,7 +688,7 @@ async function run(): Promise<void> {
       case 'appendices': {
         num++;
         const first = pager.pages.length + 1;
-        entries.push({ label: sectionTitle(id), page: first, num: two(num) });
+        entries.push({ label: sectionTitle(id, survey), page: first, num: two(num) });
         layoutAppendices(pager, ctx, (title, letter) => {
           entries.push({ label: title, page: pager.start('appendix'), num: letter, sub: true });
         });
@@ -683,7 +704,6 @@ async function run(): Promise<void> {
       }
     }
   }
-  for (const made of views.values()) made?.dispose();
   pager.fixed('back', backHtml(ctx));
 
   // Page numbers, the contents and the register's page column.

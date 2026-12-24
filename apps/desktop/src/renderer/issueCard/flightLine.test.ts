@@ -5,6 +5,19 @@ describe('flightLine', () => {
   it('carries the card location check into print, respecting older sensor readings', () => {
     const location = { locationCheck: 'disagrees', hitDistanceM: 2, wallDistanceM: 3 } as const;
     expect(locationNote({ location })).toContain('does not match');
+    expect(locationNote({ location })).toContain('Wall distance 3.00 m, point cloud 2.00 m away');
+    expect(
+      locationNote({ location: { ...location, locationCheck: 'agrees', hitDistanceM: 3.01 } }),
+    ).toMatch(/3\.00 m.*3\.01 m.*distances agree/i);
+    expect(
+      locationNote({ location: { ...location, locationCheck: 'unchecked', hitDistanceM: 6 } }),
+    ).toMatch(/3\.00 m.*6\.00 m.*unverified/i);
+    expect(locationNote({ location: { ...location, locationCheck: 'moved' } })).toMatch(
+      /Moved by hand.*Original.*3\.00 m/,
+    );
+    expect(
+      locationNote({ location: { ...location, locationCheck: 'no-hit', hitDistanceM: null } }),
+    ).toMatch(/No point cloud.*3\.00 m/);
     expect(locationNote({ location: { ...location, hitDistanceM: 6 } })).not.toContain(
       'does not match',
     );

@@ -1,4 +1,4 @@
-import { Issue, type Sighting } from '@aio/schema';
+import { Issue, type InspectionLocator, type Sighting } from '@aio/schema';
 import { describe, expect, it } from 'vitest';
 import { LATER, NOW, ctx, makeIssue, meshSighting, photoSighting, videoSighting } from '../testing';
 import {
@@ -29,12 +29,37 @@ describe('inspection review', () => {
       photos,
       measurementId: 'm1',
       action: 'Inspect seam',
+      locator: { component: 'Inlet', landmark: 'Hatch', station: '1 m above floor' },
       decisions: [decision],
     };
     const result = updateIssue(issue, { inspectionReview }, LATER, ctx);
     expect(result.ok && Issue.parse(result.value).inspectionReview).toEqual(inspectionReview);
     expect(result.ok && result.value.updatedAt).toBe(LATER);
     expect(issue.inspectionReview).toBeUndefined();
+  });
+  it('requires a matching pin layer for a new camera but keeps an older view editable', () => {
+    const locator: InspectionLocator = {
+      view: { eye: [0, 1, 2], target: [1, 2, 3], position: [1, 2, 3], layer: 'scan', fov: 40 },
+    };
+    const patch = { inspectionReview: { locator } };
+    expect(updateIssue(issue, patch, LATER, ctx).ok).toBe(false);
+    const placed = makeIssue({
+      sightings: [
+        photoSighting,
+        { on: 'pointcloud', layer: 'scan', geom: { type: 'point3', p: [1, 2, 3] } },
+      ],
+    });
+    const saved = updateIssue(placed, patch, LATER, ctx);
+    expect(saved.ok && Issue.parse(saved.value).inspectionReview?.locator).toEqual(locator);
+    const removed = { ...issue, ...patch };
+    expect(
+      updateIssue(
+        removed,
+        { inspectionReview: { locator: { ...locator, landmark: 'South hatch' } } },
+        LATER,
+        ctx,
+      ).ok,
+    ).toBe(true);
   });
   it('rejects another finding’s photos, duplicate selections and incomplete decisions', () => {
     expect(
@@ -48,6 +73,8 @@ describe('inspection review', () => {
     for (const inspectionReview of [
       { photos: [...photos, ...photos] },
       { photos: [] },
+      { locator: { component: 'X'.repeat(161) } },
+      { locator: { view: { eye: [1, 2, 3], target: [1, 2, 3], position: [1, 2, 3], layer: 'l' } } },
       { decisions: [decision, decision] },
       { decisions: [{ ...decision, reason: ' ' }] },
     ]) {

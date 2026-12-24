@@ -1,4 +1,5 @@
 import { csvText } from '@aio/schema';
+import { issueFlight } from './report';
 import {
   classInfo,
   issueFrame,
@@ -48,7 +49,25 @@ export const CSV_COLUMNS = [
  */
 export const LOCAL_CSV_COLUMNS = ['local_x', 'local_y', 'local_z'] as const;
 
-type Column = (typeof CSV_COLUMNS)[number] | (typeof LOCAL_CSV_COLUMNS)[number];
+/** Only appended for inspections. Photo count covers linked images, including missing files. */
+export const INSPECTION_CSV_COLUMNS = [
+  'component',
+  'landmark',
+  'station',
+  'location_check',
+  'wall_distance_m',
+  'hit_distance_m',
+  'flight',
+  'captured_at',
+  'video_offset_s',
+  'photo_count',
+  'inspector_action',
+  'measurement_id',
+] as const;
+type Column =
+  | (typeof CSV_COLUMNS)[number]
+  | (typeof LOCAL_CSV_COLUMNS)[number]
+  | (typeof INSPECTION_CSV_COLUMNS)[number];
 
 const BOM = String.fromCharCode(0xfeff);
 
@@ -62,6 +81,10 @@ const NUMERIC: ReadonlySet<Column> = new Set<Column>([
   'lon',
   'lat',
   ...LOCAL_CSV_COLUMNS,
+  'wall_distance_m',
+  'hit_distance_m',
+  'video_offset_s',
+  'photo_count',
 ]);
 
 /** The `crs` cell of an issue: the frame its position is written in. */
@@ -82,9 +105,10 @@ export function issuesCsv(ctx: ExportContext): string {
   const m = ctx.manifest;
   const frames = new Map(ctx.issues.map((i) => [i.id, issueFrame(m, i)]));
   // the local columns only where an issue needs them: any other file stays as it always was
-  const columns: readonly Column[] = [...frames.values()].some((f) => f.local)
-    ? [...CSV_COLUMNS, ...LOCAL_CSV_COLUMNS]
-    : CSV_COLUMNS;
+  const columns: Column[] = [...CSV_COLUMNS];
+  if ([...frames.values()].some((f) => f.local)) columns.push(...LOCAL_CSV_COLUMNS);
+  if (ctx.issues.some((i) => i.external ?? i.inspectionReview))
+    columns.push(...INSPECTION_CSV_COLUMNS);
   const lines = [columns.join(',')];
   for (const issue of sortByCode(ctx.issues)) {
     const sev = severityInfo(m, issue);
@@ -96,6 +120,9 @@ export function issuesCsv(ctx: ExportContext): string {
       ...new Set(issue.sightings.flatMap((s) => (s.on === 'image' ? [s.photo] : []))),
     ];
     const datasets = [...new Set(issue.sightings.map((s) => s.on))];
+    const review = issue.inspectionReview;
+    const ext = issue.external;
+    const flight = issueFlight(m, issue);
     const row: Record<Column, string> = {
       code: issue.code,
       id: issue.id,
@@ -124,6 +151,24 @@ export function issuesCsv(ctx: ExportContext): string {
       local_x: fixed(local?.xyz[0], 3),
       local_y: fixed(local?.xyz[1], 3),
       local_z: fixed(local?.xyz[2], 3),
+      component: review?.locator?.component ?? '',
+      landmark: review?.locator?.landmark ?? '',
+      station: review?.locator?.station ?? '',
+      location_check: ext?.locationCheck ?? '',
+      wall_distance_m: fixed(ext?.wallDistanceM, 3),
+      hit_distance_m: fixed(ext?.hitDistanceM, 3),
+      flight: flight?.name ?? '',
+      captured_at: flight?.capturedAt ?? '',
+      video_offset_s: fixed(ext?.video?.t, 3),
+      photo_count: String(
+        new Set(
+          issue.sightings.flatMap((s) =>
+            s.on === 'image' ? [JSON.stringify([s.layer, s.photo])] : [],
+          ),
+        ).size,
+      ),
+      inspector_action: review?.action ?? '',
+      measurement_id: review?.measurementId ?? '',
     };
     lines.push(columns.map((c) => cell(NUMERIC.has(c) ? row[c] : csvText(row[c]))).join(','));
   }

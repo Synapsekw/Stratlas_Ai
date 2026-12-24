@@ -6,6 +6,8 @@ import {
   drawnTransform,
   isLocalSpace,
   layerFrame,
+  layersOfSpace,
+  type Issue,
   type Layer,
   type Mat4,
   type ProjectManifest,
@@ -26,6 +28,7 @@ import {
   Matrix4,
   Mesh,
   MeshBasicMaterial,
+  OrthographicCamera,
   PerspectiveCamera,
   Points,
   PointsMaterial,
@@ -41,15 +44,20 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import {
   CLOUD_BUDGET,
   chunkColours,
+  cloudLayers,
   cloudPose,
+  detailCache,
   loadCloud,
+  locatorPointSize,
   pointSize,
   robustBounds,
   viewLayers,
   type CloudChunk,
   type CloudLayer,
+  type DetailNode,
 } from './cloudView';
 import { exteriorPose, snapshotPose } from './layout';
+import { createLocator } from './locatorViews';
 
 /** Another issue of the same space, drawn small in a view so the reader sees where the rest lie. */
 export interface ViewMark {
@@ -57,7 +65,18 @@ export interface ViewMark {
   color: string;
 }
 
+export interface LocatorImages {
+  overview: Blob | null;
+  detail: Blob | null;
+  mode: 'saved' | 'inspection' | 'cutaway' | 'none';
+  path: boolean;
+}
+
 export interface Snapshotter {
+  /** Room coverage, with all its flight lines and the supplied marks. */
+  room?(): Promise<Blob | null>;
+  /** Two printed views of an imported finding in its own local frame. */
+  locate?(issue: Issue, position: Vec3 | null, color: string): Promise<LocatorImages>;
   /** What the views show: the project's models, or a point cloud cut open at each finding. */
   kind: 'model' | 'cloud';
   /** JPEG blob of the view at an issue, marked with its severity colour. */
@@ -110,16 +129,24 @@ export async function createSnapshotter(
   const width = opts.width ?? VIEW_W;
   const height = opts.height ?? VIEW_H;
   const quality = opts.quality ?? 0.8;
-  const { meshes, clouds } = viewLayers(manifest);
-  if (meshes.length === 0) {
-    if (clouds.length === 0 || space === null || !isLocalSpace(manifest, space)) return null;
-    return cloudSnapshotter(projectId, manifest, clouds, {
+  const scoped =
+    space === null ? manifest : { ...manifest, layers: layersOfSpace(manifest, space) };
+  const { meshes, clouds } = viewLayers(scoped);
+  const local = space !== null && isLocalSpace(scoped, space);
+  const scans = meshes.length > 0 && local ? cloudLayers(scoped) : clouds;
+  let cloud: Promise<Snapshotter | null> | undefined;
+  let marks: readonly ViewMark[] = [];
+  const scan = async () => {
+    if (scans.length === 0 || !local) return null;
+    cloud ??= cloudSnapshotter(projectId, scoped, space, scans, {
       width,
       height,
       quality,
       decoder: opts.decoder ?? (() => createWorkerPool(2)),
     });
-  }
+    return cloud;
+  };
+  if (meshes.length === 0) return scan();
   const loader = new GLTFLoader();
   loader.setMeshoptDecoder(MeshoptDecoder);
   const scene = new Scene();
@@ -148,7 +175,7 @@ export async function createSnapshotter(
   }
   content.updateMatrixWorld(true);
   const box = new Box3().setFromObject(content);
-  if (box.isEmpty()) return null;
+  if (box.isEmpty()) return scan();
   const center = box.getCenter(new Vector3());
   const radius = box.getSize(new Vector3()).length() / 2;
 
@@ -181,6 +208,29 @@ export async function createSnapshotter(
   const c = [center.x, center.y, center.z] as Vec3;
   return {
     kind: 'model',
+    ...(local && scans.length
+      ? {
+          marks(list: readonly ViewMark[]) {
+            marks = list;
+          },
+          async room() {
+            const snap = await scan();
+            snap?.marks?.(marks);
+            return snap?.room?.() ?? null;
+          },
+          async locate(issue: Issue, position: Vec3 | null, color: string) {
+            const snap = await scan();
+            return (
+              snap?.locate?.(issue, position, color) ?? {
+                overview: null,
+                detail: null,
+                mode: 'none' as const,
+                path: false,
+              }
+            );
+          },
+        }
+      : {}),
     async shoot(position, normal, color) {
       // A finding inside a hollow asset (a tank) is seen from outside, through the walls.
       let pose = snapshotPose(position, normal, c, radius);
@@ -243,6 +293,11 @@ export async function createSnapshotter(
       });
     },
     dispose() {
+      if (cloud)
+        void cloud.then(
+          (snap) => snap?.dispose(),
+          () => undefined,
+        );
       renderer.dispose();
     },
   };
@@ -271,17 +326,21 @@ const GROUND = '#dfe5ec';
 async function cloudSnapshotter(
   projectId: string,
   manifest: ProjectManifest,
+  space: string,
   clouds: readonly CloudLayer[],
   opts: Required<SnapshotOptions>,
 ): Promise<Snapshotter | null> {
   const decoder = opts.decoder();
   const chunks: CloudChunk[] = [];
+  const reserve: DetailNode[] = [];
   try {
     const share = Math.floor(CLOUD_BUDGET / clouds.length);
     for (const layer of clouds) {
       try {
         const url = assetUrl(projectId, layer.src);
-        chunks.push(...(await loadCloud(decoder, url, cloudOriginOf(manifest, layer), share)));
+        chunks.push(
+          ...(await loadCloud(decoder, url, cloudOriginOf(manifest, layer), share, reserve)),
+        );
       } catch (e) {
         console.warn(`Report: point cloud "${layer.name}" could not be read`, e);
       }
@@ -309,20 +368,21 @@ async function cloudSnapshotter(
     vertexColors: true,
     fog: true,
   });
-  const geometries: BufferGeometry[] = [];
-  chunkColours(chunks).forEach((colours, i) => {
-    const chunk = chunks[i];
-    if (!chunk) return;
-    const g = new BufferGeometry();
-    g.setAttribute('position', new BufferAttribute(chunk.position, 3));
-    g.setAttribute('color', new BufferAttribute(colours, 3, true));
-    const pts = new Points(g, material);
-    pts.position.set(...chunk.quant.offset);
-    pts.scale.set(...chunk.quant.scale);
-    pts.frustumCulled = false;
-    geometries.push(g);
-    scene.add(pts);
-  });
+  function addPoints(data: readonly CloudChunk[]) {
+    const colours = chunkColours(data);
+    return data.map((chunk, i) => {
+      const g = new BufferGeometry();
+      g.setAttribute('position', new BufferAttribute(chunk.position, 3));
+      g.setAttribute('color', new BufferAttribute(colours[i] ?? new Uint8Array(), 3, true));
+      const pts = new Points(g, material);
+      pts.position.set(...chunk.quant.offset);
+      pts.scale.set(...chunk.quant.scale);
+      scene.add(pts);
+      return pts;
+    });
+  }
+  const base = addPoints(chunks);
+  const detail = detailCache(reserve, opts.decoder);
 
   const canvas = document.createElement('canvas');
   canvas.width = opts.width;
@@ -350,10 +410,48 @@ async function cloudSnapshotter(
   scene.add(others);
   const otherMats: MeshBasicMaterial[] = [];
 
+  // Render the scan once for the room overview and once per close-up. Labels and
+  // routes are drawn on the print canvas, never occluded by the surrounding shell.
+  const normalSize = material.size;
+  let marks: readonly ViewMark[] = [];
+  const locator = createLocator(projectId, manifest, space, box, opts, async (view, point) => {
+    if (!(view instanceof OrthographicCamera || view instanceof PerspectiveCamera)) return null;
+    const refined = point ? await detail.read(view, point) : [];
+    const size = locatorPointSize([...chunks, ...refined], view, opts.width, opts.height);
+    if (!size) return null;
+    const extra = addPoints(refined);
+    material.size = size;
+    material.color.set('#c0d0df');
+    pin.visible = others.visible = false;
+    if (point && view instanceof PerspectiveCamera) {
+      const depth = -new Vector3(...point).applyMatrix4(view.matrixWorldInverse).z;
+      const frameHeight = 2 * depth * Math.tan((view.fov * Math.PI) / 360);
+      fog.near = depth - frameHeight * 0.45;
+      fog.far = depth + frameHeight * 0.95;
+    } else {
+      fog.near = view.near;
+      fog.far = view.far + (view.far - view.near) * 0.25;
+    }
+    try {
+      renderer.render(scene, view);
+      return canvas;
+    } finally {
+      for (const pts of extra) {
+        scene.remove(pts);
+        pts.geometry.dispose();
+      }
+      material.size = normalSize;
+      material.color.set('#ffffff');
+      pin.visible = others.visible = true;
+    }
+  });
   const c = [center.x, center.y, center.z] as Vec3;
   return {
     kind: 'cloud',
+    locate: locator.locate,
+    room: () => locator.room(marks),
     marks(list) {
+      marks = list;
       others.clear();
       for (const m of otherMats.splice(0)) m.dispose();
       for (const o of list) {
@@ -397,7 +495,8 @@ async function cloudSnapshotter(
     // the site overview is a picture of the model; a point cloud alone gives none
     overview: () => Promise.resolve(null),
     dispose() {
-      for (const g of geometries) g.dispose();
+      detail.dispose();
+      for (const pts of base) pts.geometry.dispose();
       for (const m of [material, dotMat, ringMat, haloMat, ...otherMats]) m.dispose();
       renderer.dispose();
     },

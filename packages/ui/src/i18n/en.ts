@@ -39,6 +39,8 @@ import { enFacts } from './en/facts';
 import { enMcp } from './en/mcp';
 import { reviewPrint } from './en/reviewPrint';
 import { enReviewEvidence } from './en/reviewEvidence';
+import { enInspectionLocator } from './en/inspectionLocator';
+import { enInspectionPrint } from './en/inspectionPrint';
 import { enReviewQueue } from './en/reviewQueue';
 import { enSiteRegions } from './en/siteRegions';
 
@@ -133,6 +135,8 @@ export const en = {
   ...enSiteRegions,
   ...enReviewQueue,
   ...enReviewEvidence,
+  ...enInspectionLocator,
+  ...enInspectionPrint,
   ...reviewPrint,
 } as const satisfies Record<string, string>;
 

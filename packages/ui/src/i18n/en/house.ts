@@ -3,6 +3,19 @@
  * Part of the `en` catalogue (see `../en.ts`). No em or en dashes.
  */
 export const enHouse = {
+  'house.n.inspection_one': '{n} inspection',
+  'house.n.inspection_other': '{n} inspections',
+  'house.n.flight_one': '{n} flight',
+  'house.n.flight_other': '{n} flights',
+  'house.n.available_one': '{n} available photo',
+  'house.n.available_other': '{n} available photos',
+  'house.flightDates': 'Flight dates (UTC)',
+  'house.coverage.room': 'Room overview · local frame',
+  'house.coverage.available':
+    'Available photos are distinct image files linked to the inspection findings in this report. The inventory counts all project records.',
+  'house.coverage.inspection': 'Inspection coverage',
+  'house.coverage.availablePhotos': 'Available photos',
+  'house.coverage.linkedPhotos': 'Linked photos',
   // House-format report (BLD-8), printed from the report window
   'house.kicker.inspection': 'Visual inspection report',
   'house.kicker.volumetric': 'Stockpile volume survey',
@@ -268,6 +281,10 @@ export const enHouse = {
   'house.proc.na': 'not known',
   // M11 G9: the survey sections of the house report and the survey report PDF
   'house.sec.measurements': 'Survey measurements',
+  'house.local.measurements': 'Measurements by frame',
+  'house.local.date': 'Date',
+  'house.local.measurementPlan':
+    'Local plan with X to the right and Y up. Z is the height above the local origin. Labels refer to the table below.',
   'house.sec.earthworks': 'Earthworks to design',
   'house.sec.stockpiles': 'Stockpile inventory',
   'house.sec.landfill': 'Landfill airspace and compaction',

@@ -1,0 +1,37 @@
+.ic-locator {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: var(--sp-2);
+  font-size: var(--t-12);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  color: var(--fg-1);
+}
+.ic-locator-field {
+  display: grid;
+  grid-template-columns: minmax(0, 44%) minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--sp-2);
+}
+.ic-locator-field > span:first-child,
+.ic-locator-hint {
+  color: var(--fg-2);
+}
+.ic-locator .input {
+  min-width: 0;
+  width: 100%;
+  font-size: inherit;
+}
+.ic-locator-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+.ic-locator-actions .btn {
+  min-height: var(--sp-7);
+  height: auto;
+  white-space: normal;
+  padding-inline: var(--sp-2);
+}

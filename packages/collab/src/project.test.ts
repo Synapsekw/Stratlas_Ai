@@ -144,6 +144,7 @@ describe('approvals and material content (decision 6)', () => {
     expect(material({})).toBe(hash(issue));
     expect(material({ photos: [{ layer: 'l', photo: 'p' }] })).not.toBe(hash(issue));
     expect(material({ measurementId: 'length' })).not.toBe(hash(issue));
+    expect(material({ locator: { landmark: 'Access ladder' } })).not.toBe(hash(issue));
     expect(material({ action: 'Inspect seam' })).toBe(hash(issue));
     expect(
       issueMaterial({ ...issue, inspectionReview: { action: 'Inspect seam' } }, ['note']),

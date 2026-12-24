@@ -18,7 +18,14 @@ import {
 import { issueFrame, issueLocation, noDashes, severityModelOf, type ExportContext } from './facts';
 import type { ProcessingSummary } from './processing';
 import { RUN_SECTIONS, SURVEY_SECTIONS } from './surveyCsv';
-import { reportModel, type ReportBranding, type ReportModel, type ReportRow } from './report';
+import {
+  inspectionCoverage,
+  reportCaptures,
+  reportModel,
+  type ReportBranding,
+  type ReportModel,
+  type ReportRow,
+} from './report';
 
 export type HouseKind = 'inspection' | 'volumetric' | 'road' | 'fusion';
 
@@ -294,7 +301,7 @@ export function houseKind(
 
 /**
  * The issue page rule when the person has not chosen one: a road survey prints pages only above
- * the lowest level (a full Ring Road report with a page per defect runs to thousands of pages),
+ * the lowest level (a full road report with a page per defect runs to thousands of pages),
  * every other kind a page per issue.
  */
 export function defaultIssuePages(kind: HouseKind): IssuePagesRule {
@@ -510,10 +517,12 @@ export const HOUSE_SECTIONS = [
 
 export function houseReportModel(input: HouseInput): HouseModel {
   const m = input.manifest;
+  const inspection = inspectionCoverage(m);
   const base = reportModel(input, {
     branding: input.branding,
     ...(input.now ? { now: input.now } : {}),
   });
+  if (inspection) base.inspection = inspection;
   const kind = houseKind(m, input.issues, { volumes: input.volumes, road: input.road });
   const rule = input.contents?.issuePages ?? defaultIssuePages(kind);
   const issuePages = issuePageRows(m, input.issues, base.rows, rule);
@@ -573,7 +582,7 @@ export function houseReportModel(input: HouseInput): HouseModel {
           .filter(Boolean)
           .map(noDashes),
       })),
-    captures: [...m.captures]
+    captures: [...reportCaptures(m)]
       .sort((a, b) => a.date.localeCompare(b.date))
       .map((c) => ({ label: noDashes(c.label), date: c.date })),
     layers,

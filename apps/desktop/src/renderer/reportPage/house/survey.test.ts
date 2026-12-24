@@ -789,6 +789,39 @@ describe('the survey sections', () => {
     expect(none.sections.filter((s) => ['measurements', 'stockpiles'].includes(s))).toEqual([]);
   });
 
+  it('keeps local measurements in their own room plans without geographic labels', () => {
+    const line = data.measurements.find((m) => m.id === 'm-line');
+    if (!line) throw new Error('missing line');
+    const rooms = ['A', 'B'].map((room, k) => ({
+      ...line,
+      id: room,
+      ref: 'R' + String(k + 1),
+      frame: 'Local frame of Room ' + room,
+    }));
+    const local = layout(['measurements'], {
+      ...data,
+      measurements: rooms,
+      entries: [],
+      measurementCount: 2,
+    });
+    expect(local.querySelectorAll('svg.map')).toHaveLength(2);
+    expect(local.querySelectorAll('g.north')).toHaveLength(0);
+    expect(text(local)).toContain('Local frame of Room A');
+    expect(text(local)).toContain('Local frame of Room B');
+    expect(text(local)).not.toMatch(
+      /EPSG|survey|geoid|datum|grid distances|north up|prepared surfaces/i,
+    );
+    const mixed = layout(['measurements'], {
+      ...data,
+      measurements: [line, ...rooms],
+      entries: [],
+      measurementCount: 3,
+    });
+    expect(mixed.querySelectorAll('svg.map')).toHaveLength(3);
+    expect(mixed.querySelectorAll('g.north')).toHaveLength(1);
+    expect(text(mixed)).toContain('EPSG:32639');
+  });
+
   it('lists the measurements with references, a plan and a totals row', () => {
     const root = layout(['measurements']);
     const t = text(root);

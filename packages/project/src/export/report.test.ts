@@ -14,6 +14,7 @@ import {
   issuesGeoJson,
   issuesKitAssessment,
   LOCAL_CSV_COLUMNS,
+  INSPECTION_CSV_COLUMNS,
   localPlaceText,
   parseCsv,
   reportModel,
@@ -309,11 +310,33 @@ describe('the issues CSV of a project with local frames', () => {
     return rows.map((r) => Object.fromEntries(head.map((h, i) => [h, r[i] ?? ''])));
   };
 
+  it('carries the same physical reference and original distance check in print and the CSV', () => {
+    const [first] = spacesIssues();
+    if (!first) throw new Error('missing inspection finding');
+    const locator = { component: 'Inlet pipe', landmark: '=ladder', station: 'Top, 4 m' };
+    const issues = [{ ...first, inspectionReview: { locator, action: 'Recheck seal' } }];
+    const manifest = spacesManifest();
+    expect(model(manifest, issues).rows[0]).toMatchObject({ zone: locator.component, locator });
+    expect(cells({ manifest, issues })[0]).toMatchObject({
+      component: locator.component,
+      zone: locator.component,
+      landmark: "'=ladder",
+      station: 'Top, 4 m',
+      flight: 'Flight 1',
+      captured_at: '2026-11-01T08:15:30Z',
+      location_check: 'agrees',
+      wall_distance_m: '0.800',
+      hit_distance_m: '0.820',
+      inspector_action: 'Recheck seal',
+      photo_count: '3',
+    });
+  });
+
   it('writes X, Y, Z of a local finding under its own columns, named by its frame', () => {
     const ctx = { manifest: spacesManifest(), issues: spacesIssues() };
     const [head] = parseCsv(issuesCsv(ctx));
     // the columns every issues CSV has, then the local ones (new columns are only appended)
-    expect(head).toEqual([...CSV_COLUMNS, ...LOCAL_CSV_COLUMNS]);
+    expect(head).toEqual([...CSV_COLUMNS, ...LOCAL_CSV_COLUMNS, ...INSPECTION_CSV_COLUMNS]);
     expect(LOCAL_CSV_COLUMNS).toEqual(['local_x', 'local_y', 'local_z']);
     const by = new Map(cells(ctx).map((r) => [r.code, r]));
     expect(by.get('F01')).toMatchObject({
