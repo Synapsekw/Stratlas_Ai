@@ -1,9 +1,9 @@
 // The report's 3D view of a space that holds point clouds and no model (a confined space): which
 // layers it is drawn from, how much of a cloud is read, where the camera stands and how the points
 // are coloured. No WebGL here: `snapshots.ts` draws what this file works out.
-import { nodeBounds, type Decoder } from '@aio/pointcloud';
-import type { Layer, ProjectManifest, Vec3 } from '@aio/schema';
-import { Box3, Frustum, Vector3, type Camera } from 'three';
+import { elevationColour, nodeBounds, type Decoder } from '@aio/pointcloud';
+import { spaceOfLayer, type Layer, type ProjectManifest, type Vec3 } from '@aio/schema';
+import { Box3, Color, Frustum, SRGBColorSpace, Vector3, type Camera } from 'three';
 
 export type MeshLayer = Extract<Layer, { kind: 'mesh' }>;
 export type CloudLayer = Extract<Layer, { kind: 'pointcloud' }>;
@@ -13,9 +13,8 @@ export const CLOUD_BUDGET = 1_500_000;
 
 /**
  * What the 3D views of a space are drawn from: its shown models, as always; with no model its
- * point clouds. Of the clouds the shown ones are taken (after an import that is the merged cloud
- * of the space); when a person has hidden every one, the largest stands in, so a report is never
- * without its views because of what happens to be shown on screen.
+ * point clouds. These are the defaults for a generic space. Inspector has its own ordered
+ * sources below, independent of which flight the user happens to have on screen.
  */
 export function viewLayers(manifest: Pick<ProjectManifest, 'layers'>): {
   meshes: MeshLayer[];
@@ -34,6 +33,30 @@ export function cloudLayers(manifest: Pick<ProjectManifest, 'layers'>): CloudLay
   if (shown.length > 0) return shown;
   const largest = [...all].sort((a, b) => (b.pointCount ?? 0) - (a.pointCount ?? 0))[0];
   return largest ? [largest] : [];
+}
+
+/**
+ * The Inspector importer registers each flight into the same local frame. Prefer its
+ * combined scan alone. If missing or unreadable, draw the registered flights together.
+ * Use the importer's stable IDs (pipeline.py, clouds), never editable labels or point counts.
+ */
+export function inspectionCloudSets(
+  manifest: ProjectManifest,
+  space: string,
+): (readonly CloudLayer[])[] {
+  const source = manifest.spaces?.find((s) => s.id === space)?.source;
+  if (source?.kind !== 'flyability') return [];
+  const scans = manifest.layers.filter(
+    (l): l is CloudLayer =>
+      l.kind === 'pointcloud' && l.format === 'copc' && spaceOfLayer(l, manifest) === space,
+  );
+  const prefix = space + '-';
+  const merged = scans.find((l) => l.id === prefix + 'merged');
+  const flights = scans.filter((l) => l.id.startsWith(prefix) && l.id.endsWith('-cloud'));
+  const groups: (readonly CloudLayer[])[] = [];
+  if (merged) groups.push([merged]);
+  if (flights.length) groups.push(flights);
+  return groups;
 }
 
 const depthOf = (key: string) => Number(key.split('-')[0]);
@@ -71,7 +94,6 @@ export interface CloudChunk {
   /** Stored integers; a point is `offset + stored * scale`. */
   position: Uint16Array;
   quant: { offset: Vec3; scale: Vec3 };
-  rgb?: Uint8Array;
   intensity?: Uint8Array;
 }
 
@@ -155,7 +177,6 @@ export async function loadCloud(
     });
     if (d.count === 0 || !(d.position instanceof Uint16Array) || !d.quant) return null;
     const chunk: CloudChunk = { count: d.count, position: d.position, quant: d.quant };
-    if (d.rgb) chunk.rgb = d.rgb;
     if (d.intensity) chunk.intensity = d.intensity;
     return chunk;
   };
@@ -209,46 +230,63 @@ export function robustBounds(
   };
 }
 
-/** Ink on the report's pale ground: a weak return is dark, a strong one light. */
-const INK_DARK: Vec3 = [34, 44, 56];
-const INK_LIGHT: Vec3 = [158, 170, 184];
+// The stage ramp is in display RGB. Three's normalised vertex colours are linear.
+// Tabulate once so a close-up needs only one lookup per point, including finer nodes.
+const ramp = new Uint8Array(257 * 3);
+for (let i = 0; i <= 256; i++) {
+  const c = new Color().setRGB(...elevationColour(i / 256), SRGBColorSpace);
+  ramp[3 * i] = Math.round(255 * c.r);
+  ramp[3 * i + 1] = Math.round(255 * c.g);
+  ramp[3 * i + 2] = Math.round(255 * c.b);
+}
 
-/**
- * The colour of every point, three bytes each, per chunk. A cloud with photo colour keeps it. A
- * lidar cloud is drawn in ink by its intensity, stretched between the 2nd and 98th percentile of
- * the whole cloud so a scan whose returns sit in a narrow band still shows its surfaces.
- */
-export function chunkColours(chunks: readonly CloudChunk[]): Uint8Array[] {
-  const coloured = chunks.length > 0 && chunks.every((c) => c.rgb?.some((v) => v > 0) === true);
-  if (coloured) return chunks.map((c) => c.rgb ?? new Uint8Array(c.count * 3));
+/** Use the middle 96% of the room's laser returns to shade, never to change the hue.
+ * Use the same table in every crop, including detailed nodes decoded later. */
+export function returnShading(chunks: readonly CloudChunk[]): Float32Array | undefined {
   const hist = new Uint32Array(256);
   let total = 0;
-  for (const c of chunks) {
-    if (!c.intensity) continue;
-    for (let k = 0; k < c.count; k++)
-      hist[c.intensity[k] ?? 0] = (hist[c.intensity[k] ?? 0] ?? 0) + 1;
-    total += c.count;
+  for (const { intensity } of chunks) {
+    if (!intensity) continue;
+    for (const v of intensity) hist[v] = (hist[v] ?? 0) + 1;
+    total += intensity.length;
   }
+  if (!total) return undefined;
   const percentile = (p: number) => {
     let seen = 0;
-    for (let v = 0; v < 256; v++) {
-      seen += hist[v] ?? 0;
-      if (seen >= p * total) return v;
+    for (let i = 0; i < 256; i++) {
+      seen += hist[i] ?? 0;
+      if (seen >= p * total) return i;
     }
     return 255;
   };
-  const lo = total > 0 ? percentile(0.02) : 0;
-  const hi = total > 0 ? percentile(0.98) : 0;
-  return chunks.map((c) => {
-    const out = new Uint8Array(c.count * 3);
-    for (let k = 0; k < c.count; k++) {
-      const raw = c.intensity?.[k];
-      const t =
-        raw === undefined || hi <= lo ? 0.45 : Math.min(1, Math.max(0, (raw - lo) / (hi - lo)));
-      for (let a = 0; a < 3; a++)
-        out[3 * k + a] = Math.round(
-          (INK_DARK[a] ?? 0) + ((INK_LIGHT[a] ?? 0) - (INK_DARK[a] ?? 0)) * t,
-        );
+  const low = percentile(0.02);
+  const high = percentile(0.98);
+  if (high <= low) return undefined;
+  return Float32Array.from(
+    hist,
+    (_, i) => 0.28 + 0.72 * Math.min(1, Math.max(0, (i - low) / (high - low))),
+  );
+}
+
+/** Share the room's robust vertical range across all cameras and levels of detail. */
+export function chunkColours(
+  chunks: readonly CloudChunk[],
+  low: number,
+  high: number,
+  shade?: Float32Array,
+): Uint8Array[] {
+  const scale = high > low ? 256 / (high - low) : 0;
+  return chunks.map(({ position, quant, count, intensity }) => {
+    const out = new Uint8Array(count * 3);
+    const base = scale ? (quant.offset[1] - low) * scale : 128;
+    const step = quant.scale[1] * scale;
+    for (let i = 0; i < out.length; i += 3) {
+      const index =
+        3 * Math.min(256, Math.max(0, Math.round(base + (position[i + 1] ?? 0) * step)));
+      const light = shade && intensity ? (shade[intensity[i / 3] ?? 0] ?? 1) : 1;
+      out[i] = Math.round((ramp[index] ?? 0) * light);
+      out[i + 1] = Math.round((ramp[index + 1] ?? 0) * light);
+      out[i + 2] = Math.round((ramp[index + 2] ?? 0) * light);
     }
     return out;
   });

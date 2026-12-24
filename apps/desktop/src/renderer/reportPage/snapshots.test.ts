@@ -92,6 +92,27 @@ describe('the cutaway views from a point cloud', () => {
     expect(dispose).toHaveBeenCalledTimes(1);
   });
 
+  it('falls back to every flight in the same room if the combined file cannot be read', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { make } = spyDecoder();
+    const decoder = make();
+    const read = vi.spyOn(decoder, 'copcSource');
+    const m = spacesManifest();
+    m.layers = ['12345678-cloud', 'merged', '23456789-cloud'].map((suffix, i) => ({
+      ...surveyCloud,
+      space: 'tank-a',
+      visible: i === 0,
+      id: 'tank-a-' + suffix,
+      src: { path: 'clouds/' + suffix + '.copc.laz' },
+    }));
+    await createSnapshotter('p', m, 'tank-a', { decoder: () => decoder });
+    expect(read.mock.calls.map(([url]) => url)).toEqual([
+      'aio://project/p/clouds/merged.copc.laz',
+      'aio://project/p/clouds/12345678-cloud.copc.laz',
+      'aio://project/p/clouds/23456789-cloud.copc.laz',
+    ]);
+  });
+
   it('never decodes another room even if the input manifest has not been filtered', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const { make } = spyDecoder();

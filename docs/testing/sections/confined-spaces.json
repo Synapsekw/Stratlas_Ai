@@ -2373,9 +2373,13 @@
           "title": "The report's 3D views come from the cloud",
           "kind": "eye",
           "where": "The register from the step before",
-          "do": ["Look at the 3D view of each placed finding."],
+          "do": [
+            "Look at the 3D views of two placed findings at different heights.",
+            "If there is a merged scan, show only one flight in Datasets and export again."
+          ],
           "expect": [
             "The room overview labels the finding and shows its flight path in blue when available.",
+            "The overview and close-up use the same elevation scale and keep the merged geometry even with only one flight shown. The pin height matches the local Z.",
             "The close-up identifies the saved view, inspection angle or fallback cutaway. An unplaced finding has no pin or close-up.",
             "The location check reports any available distances and distinguishes a moved pin from the original reading."
           ],

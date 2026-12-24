@@ -5,7 +5,13 @@ import {
   spacesIssues,
   spacesManifest,
 } from '../../../../../packages/project/src/export/spaceFixtures';
-import { detailCamera, inspectionPin, roomCamera, savedViewFits } from './locatorPose';
+import {
+  detailCamera,
+  inspectionPin,
+  roomCamera,
+  ROOM_FRACTION,
+  savedViewFits,
+} from './locatorPose';
 
 const p: Vec3 = [4, 2, 0];
 const eye: Vec3 = [0, 2, 0];
@@ -103,6 +109,8 @@ describe('printed location cameras', () => {
           for (const z of [bounds.min.z, bounds.max.z]) {
             const point = new Vector3(x, y, z).project(camera);
             expect(Math.max(Math.abs(point.x), Math.abs(point.y))).toBeLessThanOrEqual(0.89);
+            // The target ring must also clear the height scale under the scan.
+            expect((1 - point.y) * 300 + 25).toBeLessThan(ROOM_FRACTION * 600);
           }
     }
     expect(roomCamera(new Box3(), aspect)).toBeNull();

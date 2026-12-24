@@ -47,6 +47,8 @@ import {
   cloudLayers,
   cloudPose,
   detailCache,
+  inspectionCloudSets,
+  returnShading,
   loadCloud,
   locatorPointSize,
   pointSize,
@@ -334,16 +336,31 @@ async function cloudSnapshotter(
   const chunks: CloudChunk[] = [];
   const reserve: DetailNode[] = [];
   try {
-    const share = Math.floor(CLOUD_BUDGET / clouds.length);
-    for (const layer of clouds) {
-      try {
-        const url = assetUrl(projectId, layer.src);
-        chunks.push(
-          ...(await loadCloud(decoder, url, cloudOriginOf(manifest, layer), share, reserve)),
-        );
-      } catch (e) {
-        console.warn(`Report: point cloud "${layer.name}" could not be read`, e);
+    const groups = inspectionCloudSets(manifest, space);
+    if (!groups.length) groups.push(clouds);
+    for (const layers of groups) {
+      const share = Math.floor(CLOUD_BUDGET / layers.length);
+      for (const layer of layers) {
+        try {
+          const url = assetUrl(projectId, layer.src);
+          const nodes: DetailNode[] = [];
+          const loaded = await loadCloud(
+            decoder,
+            url,
+            cloudOriginOf(manifest, layer),
+            share,
+            nodes,
+          );
+          if (loaded.length) {
+            chunks.push(...loaded);
+            reserve.push(...nodes);
+          }
+        } catch (e) {
+          console.warn(`Report: point cloud "${layer.name}" could not be read`, e);
+        }
       }
+      // Never overlay duplicate returns from the component flights on the merged scan.
+      if (chunks.length) break;
     }
   } finally {
     decoder.dispose();
@@ -368,8 +385,9 @@ async function cloudSnapshotter(
     vertexColors: true,
     fog: true,
   });
+  const shade = returnShading(chunks);
   function addPoints(data: readonly CloudChunk[]) {
-    const colours = chunkColours(data);
+    const colours = chunkColours(data, box.min.y, box.max.y, shade);
     return data.map((chunk, i) => {
       const g = new BufferGeometry();
       g.setAttribute('position', new BufferAttribute(chunk.position, 3));
@@ -421,16 +439,15 @@ async function cloudSnapshotter(
     if (!size) return null;
     const extra = addPoints(refined);
     material.size = size;
-    material.color.set('#c0d0df');
     pin.visible = others.visible = false;
     if (point && view instanceof PerspectiveCamera) {
       const depth = -new Vector3(...point).applyMatrix4(view.matrixWorldInverse).z;
       const frameHeight = 2 * depth * Math.tan((view.fov * Math.PI) / 360);
-      fog.near = depth - frameHeight * 0.45;
+      fog.near = depth - frameHeight * 0.15;
       fog.far = depth + frameHeight * 0.95;
     } else {
       fog.near = view.near;
-      fog.far = view.far + (view.far - view.near) * 0.25;
+      fog.far = view.far + (view.far - view.near);
     }
     try {
       renderer.render(scene, view);
@@ -441,7 +458,6 @@ async function cloudSnapshotter(
         pts.geometry.dispose();
       }
       material.size = normalSize;
-      material.color.set('#ffffff');
       pin.visible = others.visible = true;
     }
   });

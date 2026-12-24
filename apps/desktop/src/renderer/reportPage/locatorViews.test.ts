@@ -20,8 +20,10 @@ const flight = {
   ],
 };
 
-function setup(poses: unknown = flight, photo = false, failDetail = false) {
+function setup(poses: unknown = flight, photo = false, failDetail = false, originZ = 0) {
   const manifest = spacesManifest();
+  const roomA = manifest.spaces?.find((space) => space.id === 'tank-a');
+  if (roomA?.origin) roomA.origin = [0, 0, originZ];
   const photos = manifest.layers.find((l) => l.kind === 'photos');
   const otherLine = manifest.layers.find((l) => l.kind === 'flightline');
   if (!photos || !otherLine) throw new Error('fixture');
@@ -39,11 +41,13 @@ function setup(poses: unknown = flight, photo = false, failDetail = false) {
   const fetch = vi.fn(() => Promise.resolve(Response.json(poses)));
   vi.stubGlobal('fetch', fetch);
   const labels: string[] = [];
+  const legend: string[] = [];
   const rendered: Camera[] = [];
   // Only canvas encoding and the WebGL draw are stand-ins. Exercise room and frame
   // selection, flight file validation, overlay geometry and the claims made for print.
   const ctx = {
-    fillText: (code: string) => labels.push(code),
+    fillText: (text: string) => (/^F\d+$/.test(text) ? labels : legend).push(text),
+    createLinearGradient: () => ({ addColorStop: vi.fn() }),
     measureText: (code: string) => ({ width: code.length * 18 }),
     fillRect: vi.fn(),
     strokeRect: vi.fn(),
@@ -52,7 +56,7 @@ function setup(poses: unknown = flight, photo = false, failDetail = false) {
     lineTo: vi.fn(),
     beginPath: vi.fn(),
     stroke: vi.fn(),
-    arc: vi.fn(),
+    arc: vi.fn<(x: number, y: number, radius: number, start: number, end: number) => void>(),
     fill: vi.fn(),
     save: vi.fn(),
     restore: vi.fn(),
@@ -84,7 +88,7 @@ function setup(poses: unknown = flight, photo = false, failDetail = false) {
   );
   const [placed, other, unplaced] = spacesIssues();
   if (!placed || !other || !unplaced) throw new Error('fixture');
-  return { fetch, labels, rendered, ctx, locate, room, placed, other, unplaced };
+  return { fetch, labels, legend, rendered, ctx, locate, room, placed, other, unplaced };
 }
 
 afterEach(() => vi.unstubAllGlobals());
@@ -111,6 +115,42 @@ describe('printed room and finding', () => {
     await locate(placed, pin, '#bb0011');
     expect(fetch).toHaveBeenCalledExactlyOnceWith('aio://project/project/flights/line-a1.json');
     expect(rendered).toHaveLength(2);
+  });
+
+  it('moves the overview target between findings, centres the automatic details and prints each height', async () => {
+    const { locate, placed, ctx, legend, rendered } = setup();
+    const next: Vec3 = [-2, 1, -1];
+    const second: Issue = {
+      ...placed,
+      code: 'F24',
+      sightings: [{ on: 'pointcloud', layer: 'cloud-a', geom: { type: 'point3', p: next } }],
+    };
+    await locate(placed, pin, '#cc0011');
+    await locate(second, next, '#cc0011');
+    const main = rendered[0];
+    if (!main) throw new Error('missing room');
+    for (const [index, position] of [pin, next].entries()) {
+      const p = new Vector3(...position).project(main);
+      expect(ctx.arc.mock.calls[4 * index]?.slice(0, 2)).toEqual([
+        (1 + p.x) * 400,
+        (1 - p.y) * 300,
+      ]);
+      const [x, y] = ctx.arc.mock.calls[4 * index + 2] ?? [];
+      expect(x).toBeCloseTo(400);
+      expect(y).toBeCloseTo(300);
+    }
+    expect(legend).toContain('Z 4.00 m');
+    expect(legend).toContain('Z 1.00 m');
+    expect(legend.filter((label) => label === '6.0 m')).toHaveLength(2);
+  });
+
+  it('uses the local room datum for the scale, with no height cursor for missing positions', async () => {
+    const { locate, placed, unplaced, legend, ctx } = setup(flight, false, false, -42);
+    await locate(unplaced, null, '#cc0011');
+    expect(legend).toEqual(['Z (m)', '-42.0 m', '-36.0 m']);
+    expect(ctx.fillRect).toHaveBeenCalledTimes(2);
+    await locate(placed, pin, '#cc0011');
+    expect(legend.slice(3)).toEqual(['Z -38.00 m', '-42.0 m', '-36.0 m']);
   });
 
   it('does not put an unrelated or stale position on the room image', async () => {

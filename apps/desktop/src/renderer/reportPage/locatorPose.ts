@@ -73,6 +73,9 @@ export function savedViewFits(view: View, aspect = 4 / 3): boolean {
   return Math.max(Math.abs(screen.x), Math.abs(screen.y)) <= 0.88;
 }
 
+/** Reserve the bottom of the overview for the elevation key, outside the scan. */
+export const ROOM_FRACTION = 0.9;
+
 /**
  * An oblique section with the long side across the page. Fit projected corners, not the
  * bounding sphere, so a narrow room fills the same frame on every finding page.
@@ -88,11 +91,11 @@ export function roomCamera(box: Box3, aspect: number): OrthographicCamera | null
   camera.lookAt(centre);
   camera.updateMatrixWorld();
   const projected = box.clone().applyMatrix4(camera.matrixWorldInverse).getSize(new Vector3());
-  const half = Math.max(projected.x / aspect, projected.y) / (2 * 0.86);
+  const half = Math.max(projected.x / aspect, projected.y / ROOM_FRACTION) / (2 * 0.86);
   camera.left = -half * aspect;
   camera.right = half * aspect;
-  camera.top = half;
-  camera.bottom = -half;
+  camera.top = half * ROOM_FRACTION;
+  camera.bottom = camera.top - 2 * half;
   // Open the near wall. The path and pin are projected separately, including the cut side.
   camera.near = 2 * span - projected.z * 0.13;
   camera.far = 2 * span + projected.z * 0.55;

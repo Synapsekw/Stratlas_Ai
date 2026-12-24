@@ -1,7 +1,9 @@
+import { elevationColour } from '@aio/pointcloud';
 import { inspectionPhotoOptions } from '@aio/project/export';
 import {
   spaceOfIssue,
   spaceOfLayer,
+  spaceFrame,
   type Issue,
   type ProjectManifest,
   type Vec3,
@@ -10,7 +12,13 @@ import { interpolatePose, parseFlight, type Flight } from '@aio/video';
 import { assetUrl } from '@aio/workspace';
 import { Vector3, type Box3, type Camera } from 'three';
 import { flightlinePoints, type FlightlineLayer } from '../flyability/flightlineModel';
-import { detailCamera, inspectionPin, roomCamera, type InspectionEye } from './locatorPose';
+import {
+  detailCamera,
+  inspectionPin,
+  roomCamera,
+  ROOM_FRACTION,
+  type InspectionEye,
+} from './locatorPose';
 import type { Snapshotter, ViewMark } from './snapshots';
 
 interface Track {
@@ -166,6 +174,55 @@ function mark(
   g.fillText(code, start + w / 2, mid);
 }
 
+/** Local Z uses the same datum as the position printed below the two views. */
+function elevationKey(
+  g: CanvasRenderingContext2D,
+  size: Size,
+  bounds: Box3,
+  origin: number,
+  pin?: Vec3,
+) {
+  const { width: w, height: h } = size;
+  const y = h * ROOM_FRACTION;
+  const mid = (y + h) / 2;
+  const low = bounds.min.y;
+  const high = bounds.max.y;
+  const unit = h / 600;
+  g.save();
+  g.fillStyle = paper;
+  g.fillRect(0, y, w, h - y);
+  g.fillStyle = ink;
+  g.textBaseline = 'middle';
+  g.textAlign = 'left';
+  g.font = '600 ' + String(27 * unit) + 'px "IBM Plex Sans", sans-serif';
+  g.fillText(pin ? 'Z ' + (origin + pin[1]).toFixed(2) + ' m' : 'Z (m)', 14 * unit, mid, w * 0.27);
+  const flat = high <= low;
+  const start = w * 0.48;
+  const end = w * 0.82;
+  g.font = '500 ' + String(25 * unit) + 'px "IBM Plex Sans", sans-serif';
+  g.textAlign = 'right';
+  g.fillText((low + origin).toFixed(1) + ' m', start - 10 * unit, mid, w * 0.17);
+  if (!flat) {
+    g.textAlign = 'left';
+    g.fillText((high + origin).toFixed(1) + ' m', end + 10 * unit, mid, w * 0.15);
+  }
+  const gradient = g.createLinearGradient(start, mid, end, mid);
+  for (let i = 0; i <= 16; i++) {
+    const rgb = elevationColour(flat ? 0.5 : i / 16).map((c) => Math.round(c * 255));
+    gradient.addColorStop(i / 16, 'rgb(' + rgb.join(',') + ')');
+  }
+  g.fillStyle = gradient;
+  g.fillRect(start, mid - 10 * unit, end - start, 20 * unit);
+  if (pin && !flat && pin[1] >= low && pin[1] <= high) {
+    const x = start + ((pin[1] - low) / (high - low)) * (end - start);
+    g.fillStyle = paper;
+    g.fillRect(x - 5 * unit, mid - 20 * unit, 10 * unit, 40 * unit);
+    g.fillStyle = ink;
+    g.fillRect(x - 3 * unit, mid - 18 * unit, 6 * unit, 36 * unit);
+  }
+  g.restore();
+}
+
 function encode(image: HTMLCanvasElement, quality: number) {
   return new Promise<Blob | null>((resolve) => {
     image.toBlob(resolve, 'image/jpeg', Math.max(quality, 0.9));
@@ -194,6 +251,7 @@ export function createLocator(
   }
   const aspect = size.width / size.height;
   const overview = roomCamera(box, aspect);
+  const origin = spaceFrame(manifest, space)?.origin[2] ?? 0;
   let background: HTMLCanvasElement | null = null;
   async function baseImage(camera: Camera) {
     if (camera !== overview) {
@@ -226,6 +284,7 @@ export function createLocator(
       stroke(g, ink, 4 * unit);
       stroke(g, paper, 2 * unit);
     }
+    elevationKey(g, size, box, origin);
     return encode(image.image, size.quality);
   }
   const locate: NonNullable<Snapshotter['locate']> = async (issue, position, color) => {
@@ -240,7 +299,11 @@ export function createLocator(
     // to an edge or move it to the room centre.
     const projected = pin && new Vector3(...pin).project(overview);
     const camera =
-      pin && projected && Math.max(Math.abs(projected.x), Math.abs(projected.y)) > 0.9
+      pin &&
+      projected &&
+      (Math.abs(projected.x) > 0.9 ||
+        projected.y > 0.9 ||
+        projected.y < 1 - 2 * ROOM_FRACTION + 0.1)
         ? roomCamera(box.clone().expandByPoint(new Vector3(...pin)), aspect)
         : overview;
     if (!camera) return empty;
@@ -251,6 +314,7 @@ export function createLocator(
       drawTrack(overviewImage.g, camera, size, track.points)
     );
     if (pin && overviewImage) mark(overviewImage.g, camera, size, pin, issue.code, color);
+    if (overviewImage) elevationKey(overviewImage.g, size, box, origin, pin);
     const wide = overviewImage && (await encode(overviewImage.image, size.quality));
     const result = { ...empty, overview: wide, path: !!wide && path };
     if (!pin) return result;

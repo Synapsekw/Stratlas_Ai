@@ -358,6 +358,7 @@ describe.each(['register', 'house'])('%s inspection pages', (kind) => {
       expect(captions[0]).toMatch(/Room overview.*Flight path/);
       expect(captions[1]).toContain('Close-up');
       expect(captions[1]).toContain(source);
+      expect(captions[1]?.includes('centred on pin')).toBe(mode !== 'saved');
       expect([...page.querySelectorAll('img')].map((e) => e.src)).toEqual([
         'blob:room',
         'blob:detail',

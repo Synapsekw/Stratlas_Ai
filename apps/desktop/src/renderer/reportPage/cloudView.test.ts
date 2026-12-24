@@ -1,10 +1,11 @@
-import type { Decoder } from '@aio/pointcloud';
+import { elevationColour, type Decoder } from '@aio/pointcloud';
 import type { Layer, ProjectManifest } from '@aio/schema';
-import { Box3, OrthographicCamera, PerspectiveCamera, Vector3 } from 'three';
+import { Box3, Color, SRGBColorSpace, OrthographicCamera, PerspectiveCamera, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import {
   chunkColours,
   cloudLayers,
+  inspectionCloudSets,
   detailCache,
   cloudPose,
   loadCloud,
@@ -12,6 +13,7 @@ import {
   pickNodes,
   pointSize,
   robustBounds,
+  returnShading,
   viewLayers,
   type CloudChunk,
   type DetailNode,
@@ -40,6 +42,33 @@ describe('what the report views are drawn from', () => {
   it('takes the largest cloud when a person has hidden every one', () => {
     const v = viewLayers(of(cloud('flight-1', false, 900), cloud('merged', false, 5000)));
     expect(v.clouds.map((l) => l.id)).toEqual(['merged']);
+  });
+
+  it('uses the combined Inspector scan even if only a larger single flight is visible', () => {
+    const room = 'fly-room';
+    const imported = (id: string, visible: boolean, space = room) => ({
+      ...cloud(space + '-' + id, visible, visible ? 9000 : 5000),
+      space,
+      name: 'Renamed scan',
+    });
+    const flightA = imported('12345678-cloud', true);
+    const flightB = imported('87654321-cloud', false);
+    const merged = imported('merged', false);
+    const layers = [
+      flightA,
+      imported('merged', true, 'other'),
+      merged,
+      flightB,
+      imported('extra', true),
+    ];
+    const manifest = {
+      ...of(...layers),
+      spaces: [{ id: room, source: { kind: 'flyability' } }],
+    } as ProjectManifest;
+    expect(inspectionCloudSets(manifest, room)).toEqual([[merged], [flightA, flightB]]);
+    manifest.layers = layers.filter((l) => l !== merged);
+    expect(inspectionCloudSets(manifest, room)).toEqual([[flightA, flightB]]);
+    expect(inspectionCloudSets({ ...manifest, spaces: [] }, room)).toEqual([]);
   });
 
   it('keeps to the models when the space has one, as before', () => {
@@ -158,6 +187,7 @@ describe('loadCloud', () => {
     const chunks = await loadCloud(decoder, 'aio://p/c.copc.laz', [1, 2, 3], 100);
     expect(chunks).toHaveLength(1);
     expect(chunks[0]?.count).toBe(2);
+    expect(chunks[0]?.intensity).toHaveLength(2);
     expect(asked.map((a) => a.origin)).toEqual([
       [1, 2, 3],
       [1, 2, 3],
@@ -203,34 +233,79 @@ describe('robustBounds', () => {
 });
 
 describe('chunkColours', () => {
-  const two = [
-    [0, 0, 0],
-    [1, 1, 1],
-  ];
-
-  it('keeps the photo colour of a coloured cloud', () => {
-    const rgb = Uint8Array.from([10, 20, 30, 40, 50, 60]);
-    const [out] = chunkColours([chunk(two, { rgb })]);
-    expect([...(out ?? [])]).toEqual([10, 20, 30, 40, 50, 60]);
+  it('maps the decoded scene height to the blue, green and red ends of the room scale', () => {
+    const points = chunk(
+      [
+        [0, 0, 0],
+        [3, 5, 2],
+        [1, 10, 3],
+      ],
+      { quant: { offset: [2, -70, 5], scale: [0.001, 0.002, 0.001] } },
+    );
+    const [rgb] = chunkColours([points], -70, -50);
+    const expected = [0, 0.5, 1].flatMap((t) =>
+      new Color()
+        .setRGB(...elevationColour(t), SRGBColorSpace)
+        .toArray()
+        .map((c) => Math.round(255 * c)),
+    );
+    expect(rgb).toEqual(Uint8Array.from(expected));
   });
 
-  it('draws a lidar cloud in ink by intensity, stretched over the returns it has', () => {
-    const points = Array.from({ length: 100 }, (_, i) => [i * 0.01, 0, 0]);
-    // every return between 100 and 120: a narrow band
-    const intensity = Uint8Array.from(points.map((_, i) => 100 + (i % 21)));
-    const [out] = chunkColours([chunk(points, { intensity })]);
-    const tone = (k: number) => out?.[3 * k] ?? 0;
-    expect(tone(0)).toBeLessThan(60);
-    expect(tone(20)).toBeGreaterThan(140);
-    // a cloud whose colour channel is all zero is not a coloured cloud
-    const [dark] = chunkColours([chunk(points, { intensity, rgb: new Uint8Array(300) })]);
-    expect(dark?.[0]).toBe(out?.[0]);
+  it('keeps the same height colour across coarse and refined nodes, clipping outliers', () => {
+    const [room] = chunkColours(
+      [
+        chunk([
+          [0, 1, 0],
+          [0, 2, 0],
+          [0, 3, 0],
+        ]),
+      ],
+      1,
+      3,
+    );
+    const [detail] = chunkColours(
+      [
+        chunk([
+          [2, 0, 1],
+          [5, 2, 0],
+          [1, 8, 2],
+        ]),
+      ],
+      1,
+      3,
+    );
+    expect(detail).toEqual(room);
+    expect(room?.slice(0, 3)).not.toEqual(room?.slice(3, 6));
   });
 
-  it('gives a cloud without intensity one even tone', () => {
-    const [out] = chunkColours([chunk(two)]);
-    expect(out?.[0]).toBe(out?.[3]);
-    expect(out?.[0]).toBeGreaterThan(34);
+  it('retains wall texture at the same height without rescaling the brightness in close-ups', () => {
+    const room = chunk(
+      [
+        [0, 1, 0],
+        [1, 1, 0],
+        [2, 1, 0],
+      ],
+      { intensity: Uint8Array.of(90, 100, 110) },
+    );
+    const shade = returnShading([room]);
+    const [rgb] = chunkColours([room], 0, 2, shade);
+    const detail = chunk([[1, 1, 0]], { intensity: Uint8Array.of(100) });
+    const [sample] = chunkColours([detail], 0, 2, shade);
+    expect(sample).toEqual(rgb?.slice(3, 6));
+    expect(rgb?.[1]).toBeLessThan(rgb?.[4] ?? 0);
+    expect(rgb?.[4]).toBeLessThan(rgb?.[7] ?? 0);
+    expect(rgb?.[1]).toBeGreaterThan(40);
+    expect(returnShading([detail])).toBeUndefined();
+    expect(returnShading([chunk([[0, 0, 0]])])).toBeUndefined();
+  });
+
+  it('gives a level scan a single mid-scale colour', () => {
+    const level = chunk([
+      [0, 1, 0],
+      [2, 1, 3],
+    ]);
+    expect(chunkColours([level], 1, 1)).toEqual(chunkColours([level], 0, 2));
   });
 });
 

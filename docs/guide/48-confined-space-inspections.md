@@ -307,7 +307,11 @@ On the finding card, **Location reference** lets you enter a component or zone, 
 2. Choose **Save view** to use that close-up in both PDFs. **Show view** returns to that camera. **Update view** replaces it.
 3. **Reset** clears the saved camera and keeps the written references. Moving the pin invalidates the old framing. The report uses an automatic view until you save a new one.
 
-The room overview shows the recorded flight path in blue when available. The close-up uses the saved view, the inspection angle or a cutaway, as labelled. An unplaced finding can show the room without a pin or close-up. Sparse scans can leave gaps. The location check describes the evidence for the pin. A matching distance alone cannot establish which surface the camera saw.
+The room overview and close-up use the merged scan even if you only show one flight in Datasets. If the merged scan is missing or unreadable, the report uses the available registered flight clouds together. The blue line traces the finding's flight when available.
+
+The colours show local elevation, from blue at the bottom of the scale to red at the top. One scale applies throughout the room. The marker below the overview gives the finding's local Z in metres. Shade varies with the strength of the laser return. The scale excludes extreme points and the Z reading retains the actual height.
+
+The close-up keeps a saved view or centres the pin using the inspection angle or a cutaway, as labelled. Two locations can overlap in the room overview. Compare their X, Y and Z values to tell them apart. An unplaced finding can show the room without a pin or close-up. Sparse scans can leave gaps. The location check describes the evidence for the pin. A matching distance alone cannot establish which surface the camera saw.
 
 The cover counts flights in the included inspections and distinct, available photos linked to their findings. A picture and its marked and thermal variants can be three files. A point on the scan adds no photo. The inventory counts project records, including missing files. Review status belongs to the finding.
 
