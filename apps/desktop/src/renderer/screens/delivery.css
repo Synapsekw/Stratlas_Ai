@@ -1,4 +1,8 @@
 /* The existing dialog provides focus, chrome, a scrolling body and a fixed action row. */
+.q-dialog.dv-dialog {
+  /* The scrim already reserves top and bottom padding, including the 10vh offset. */
+  max-height: 100%;
+}
 .dv-dialog .q-dialog-body {
   display: block;
 }

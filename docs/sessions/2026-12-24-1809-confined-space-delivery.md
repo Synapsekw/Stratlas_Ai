@@ -26,7 +26,9 @@ A recipient needs a reproducible copy of what was reviewed. Rebuilding each atta
 
 ## Verification
 
-A fresh import and a separate installed-project copy each contained two spaces and 192 findings. The import produced 24 video copies. Timed playback was checked across 12 flights. A reverse-order reimport retained the test edits. An issued single-space package matched its file preview and reopened with the saved camera, pictures, measurement and recording. A second copy required a passphrase and identified the omitted flight media. A fresh two-space selection produced a separate package. All approval names and decisions used for these checks were for testing on isolated copies.
+A fresh import and a separate installed-project copy each contained two spaces and 192 findings. The import produced 24 video copies. All 192 video links were opened and checked against the recorded times across 12 flights. The 221-page draft project report and 200-page draft register each contained all 192 finding codes. A reverse-order reimport retained the test edits. An issued single-space package matched its file preview and reopened with the saved camera, pictures, measurement and recording. A second copy required a passphrase and identified the omitted flight media. A fresh two-space selection produced a separate package. Each selected finding opened in its own space at the correct recording time. Restoring an attachment and a photo on the isolated copy cleared the missing-file and stale-revision checks. All approval names and decisions used for these checks were for testing on isolated copies.
+
+The real-project dialog originally clipped the bottom of its controls. It now fits inside the available screen area. Issue, Preview and Export were fully visible at 1100 by 720 and 1440 by 900.
 
 ## Open threads
 

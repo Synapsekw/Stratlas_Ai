@@ -45,6 +45,7 @@ test.describe('Confined space delivery', () => {
     await prepare.click();
     await expect(finding('F01')).toBeDisabled();
     await expect(issue).toBeDisabled();
+    await expect(issue).toBeInViewport({ ratio: 1 });
     await win
       .getByTestId('delivery-panel')
       .getByRole('button', { name: 'Close', exact: true })
@@ -101,6 +102,7 @@ test.describe('Confined space delivery', () => {
     await expect(deliver).toBeDisabled();
     await preview.click();
     await expect(deliver).toBeEnabled({ timeout: 30_000 });
+    await expect(deliver).toBeInViewport({ ratio: 1 });
     await deliver.click();
     await expect(status.or(error)).toContainText('.aio', { timeout: 60_000 });
     const archive = (await readdir(out)).find((name) => name.endsWith('.aio'));
