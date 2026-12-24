@@ -91,6 +91,10 @@ dl {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.revision-value {
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
 .pg-s {
   color: var(--acc);
   font-weight: 600;

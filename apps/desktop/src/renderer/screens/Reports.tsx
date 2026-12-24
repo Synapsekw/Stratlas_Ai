@@ -1,3 +1,4 @@
+import { useAnnotateReadOnly } from '@aio/annotate';
 import { SignOff } from '@aio/collab/ui';
 import { defaultIssuePages, houseKind } from '@aio/project/export';
 import {
@@ -6,11 +7,12 @@ import {
   type IssuePagesRule,
   type IssueStatus,
   type ReportContentsSettings,
+  type PackageHeader,
   type ReportFile,
   type ReportSectionId,
   type SurveyMeasurement,
 } from '@aio/schema';
-import { Button, formatBytes, Icon, SevChip, t } from '@aio/ui';
+import { Button, formatBytes, formatDate, Icon, SevChip, t } from '@aio/ui';
 import { assetUrl, useWorkspace } from '@aio/workspace';
 import { useRef, useState } from 'react';
 import { useStore } from 'zustand';
@@ -39,7 +41,9 @@ import {
 import { VolumetricEditor } from '../report/volumetric/VolumetricEditor';
 import { TemplateNote } from '../report/TemplateNote';
 import { ExtractPackage } from '../shell/ExtractPackage';
-import { shell, useCall, useShell } from '../shell';
+import { bridge, shell, useCall, useShell } from '../shell';
+import { DeliveryDialog } from './DeliveryDialog';
+import { deliveryRooms } from './DeliveryScope';
 import { NoProject } from './NoProject';
 import { offeredSections, sectionsWithData } from './reportSections';
 import { useRoad } from '../road/store';
@@ -161,12 +165,14 @@ function IssueRegister({
   scope,
   setChosen,
   selectRef,
+  delivery,
 }: {
   allowed: boolean;
   scopes: ReturnType<typeof useReportScopes>;
   scope: ReturnType<typeof scopeChoice>;
   setChosen: (id: string) => void;
   selectRef: React.RefObject<HTMLSelectElement | null>;
+  delivery: boolean;
 }) {
   const issues = useWorkspace((s) => s.issues);
   const empty = scopeUnavailable({ count: scope?.count ?? issues.length });
@@ -180,7 +186,9 @@ function IssueRegister({
       </h2>
       <p className="muted rep-note">{t('reports.register.text')}</p>
       <p className="faint small rep-note">{t('reports.brandingHint')}</p>
-      {allowed && scope && <p className="muted rep-note">{t('reports.scopeNote')}</p>}
+      {allowed && scope && (
+        <p className="muted rep-note">{t(delivery ? 'delivery.scopeNote' : 'reports.scopeNote')}</p>
+      )}
       {allowed && scope && (
         <label className="rep-pages">
           <span className="caps">{t('fly.report.scope')}</span>
@@ -309,6 +317,91 @@ function useSurveyData(projectId: string | null): {
   return { sections, measurements: list };
 }
 
+function DeliveredInspection({
+  projectId,
+  delivery,
+}: {
+  projectId: string;
+  delivery: NonNullable<PackageHeader['delivery']>;
+}) {
+  const attachments = useCall('delivery:attachments', { projectId }, projectId);
+  const [saving, setSaving] = useState(false);
+  const [status, setStatus] = useState('');
+  const [error, setError] = useState('');
+  const result = attachments?.ok ? attachments.value : attachments;
+  const save = async (file: string) => {
+    setSaving(true);
+    setStatus('');
+    setError('');
+    const response = await bridge.call('delivery:save', {
+      projectId,
+      key: '00000000-0000-4000-8000-000000000000',
+      file,
+    });
+    setSaving(false);
+    if (!response.ok) setError(response.error);
+    else if (!response.value.ok) setError(response.value.error);
+    else
+      setStatus(
+        response.value.canceled
+          ? t('delivery.cancelled')
+          : t('delivery.saved', { path: response.value.path ?? '' }),
+      );
+  };
+  return (
+    <section className="sblock dv-player" data-testid="delivery-player">
+      <h2>{t('delivery.revision', { reportId: delivery.reportId, number: delivery.revision })}</h2>
+      <p className="muted rep-note">
+        {t('delivery.playerIssued', { date: formatDate(delivery.issuedAt) })}
+      </p>
+      {delivery.omitted.length > 0 && (
+        <details data-testid="delivery-player-omitted">
+          <summary>
+            {t('delivery.omitted')} ({delivery.omitted.length})
+          </summary>
+          <ul className="dv-scroll">
+            {delivery.omitted.map((note, index) => (
+              <li key={index}>{note}</li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {result?.ok &&
+        result.files.map((file, index) => (
+          <button
+            type="button"
+            className="btn sm dv-attachment"
+            key={file}
+            disabled={saving}
+            data-testid={'delivery-player-save-' + String(index)}
+            aria-label={t('delivery.save', { name: file })}
+            onClick={() => {
+              void save(file);
+            }}
+          >
+            <Icon name="download" size={14} />
+            <span>{file}</span>
+          </button>
+        ))}
+      {result && !result.ok && (
+        <p className="warn" role="alert">
+          {result.error}
+        </p>
+      )}
+      {error && (
+        <p className="warn" role="alert">
+          {error}
+        </p>
+      )}
+      {(saving || status) && (
+        <p className="muted rep-note" role="status">
+          {saving ? t('delivery.saving') : status}
+        </p>
+      )}
+    </section>
+  );
+}
+
 export function ReportsScreen() {
   const project = useWorkspace((s) => s.project);
   const issues = useWorkspace((s) => s.issues);
@@ -321,6 +414,8 @@ export function ReportsScreen() {
   const volumetricFor = useStore(volumetricView, (s) => s.openFor);
   const [picked, setPicked] = useState<Record<string, string>>({});
   const [textOpen, setTextOpen] = useState(false);
+  const [deliveryFor, setDeliveryFor] = useState<string | null>(null);
+  const readOnly = useAnnotateReadOnly();
   const auditOpen = useAuditOpen();
   const scopes = useReportScopes();
   const selectRef = useRef<HTMLSelectElement>(null);
@@ -341,6 +436,9 @@ export function ReportsScreen() {
   const file = files?.find((f) => f.path === selected) ?? null;
   const models = project.manifest.severityModels;
   const allowRegister = actionAllowed('report-pdf', pkg);
+  const delivered = pkg?.header.readOnly ? pkg.header.delivery : undefined;
+  const delivery =
+    !pkg && !readOnly && !!project.root && deliveryRooms(project.manifest).length > 0;
   const selectedIds = registerScope?.issueIds ? new Set(registerScope.issueIds) : null;
   const included = selectedIds ? issues.filter((issue) => selectedIds.has(issue.id)) : issues;
   // the volumetric report: offered for stockpile volumes; its editor stays open across screens
@@ -371,6 +469,25 @@ export function ReportsScreen() {
             : {})}
         />
         <div className="rep-side-in">
+          {pkg && delivered && (
+            <DeliveredInspection key={pkg.file} projectId={project.id} delivery={delivered} />
+          )}
+          {delivery && (
+            <section className="sblock">
+              <button
+                type="button"
+                className="btn primary"
+                data-testid="prepare-delivery"
+                onClick={() => {
+                  setDeliveryFor(project.id);
+                }}
+              >
+                <Icon name="box" size={14} />
+                {t('delivery.title')}
+              </button>
+              <p className="muted rep-note">{t('delivery.start')}</p>
+            </section>
+          )}
           <section className="sblock">
             <h2>{t('reports.delivered')}</h2>
             <ReportList
@@ -426,6 +543,7 @@ export function ReportsScreen() {
           <SignOff readOnly={Boolean(pkg)} />
           <IssueRegister
             allowed={allowRegister}
+            delivery={delivery}
             scopes={scopes}
             scope={registerScope}
             selectRef={selectRef}
@@ -537,8 +655,12 @@ export function ReportsScreen() {
         ) : (
           <div className="side-empty">
             <Icon name="report" size={20} />
-            <p>{files?.length === 0 ? t('reports.viewer.none') : t('reports.viewer.pick')}</p>
-            {allowRegister && registerScope && files?.length === 0 && (
+            <p>
+              {files?.length === 0
+                ? t(delivered ? 'delivery.noPdf' : 'reports.viewer.none')
+                : t('reports.viewer.pick')}
+            </p>
+            {!delivered && allowRegister && registerScope && files?.length === 0 && (
               <div className="rep-preview" data-testid="register-preview">
                 <h2>{t('issues.register')}</h2>
                 <p aria-live="polite">{scopeLine(registerScope)}</p>
@@ -565,6 +687,18 @@ export function ReportsScreen() {
     <>
       <PageHeader heading="nav.reports" />
       {page}
+      {delivery && deliveryFor === project.id && (
+        <DeliveryDialog
+          key={project.id}
+          projectId={project.id}
+          manifest={project.manifest}
+          issues={issues}
+          scope={registerScope?.id ?? ALL_SPACES}
+          onClose={() => {
+            setDeliveryFor(null);
+          }}
+        />
+      )}
     </>
   );
 }

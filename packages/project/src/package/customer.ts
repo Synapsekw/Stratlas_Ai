@@ -10,7 +10,7 @@ export function assetPath(ref: AssetRef | undefined): string | null {
 
 /** Local state stays private even if a layer or an index happens to name it. */
 export const PRIVATE =
-  /^(?:(?:ai|journal|jobs|team|packs)\/|(?:identity|team|package-origin)\.json$|imports\/flyability\/[^/]+\/videos\.json$)/i;
+  /^(?:(?:ai|journal|jobs|team|packs|report\/revisions)\/|(?:identity|team|package-origin)\.json$|imports\/flyability\/[^/]+\/videos\.json$)/i;
 
 /**
  * Files the player reads independently of the manifest's layers. Match each supported

@@ -2444,6 +2444,48 @@
           "was": ["cf496a4b0fd8"]
         },
         {
+          "id": "cs-report-delivery",
+          "title": "An issued revision contains only the agreed selection",
+          "kind": "recheck",
+          "where": "A disposable copy of your real project in {{nav.reports}}",
+          "do": [
+            "Choose a rated, approved finding with pictures in one space. Review any exceptions.",
+            "Use **Prepare delivery** to issue a clearly marked test revision for just that finding.",
+            "Choose the report, register and CSV. Leave flight videos out. Click **Preview delivery**, then **Export delivery**.",
+            "Open the package with a clean profile. Check the revision and the finding in Player."
+          ],
+          "expect": [
+            "The preview names each file and separately lists omitted media.",
+            "Both PDFs identify the same revision. The register and findings CSV contain only the selected finding.",
+            "Player shows the approved finding in its space and identifies the omitted video. The other space is absent."
+          ],
+          "needs": [
+            {
+              "data": "R"
+            }
+          ],
+          "after": ["cs-report-house"],
+          "covers": [
+            "apps/desktop/src/renderer/screens/Delivery*.tsx",
+            "apps/desktop/src/renderer/screens/Reports.tsx",
+            "apps/desktop/src/main/exports/delivery*.ts",
+            "apps/desktop/src/renderer/reportPage/delivery.ts",
+            "packages/project/src/package/inspection.ts"
+          ],
+          "proof": [
+            {
+              "type": "e2e",
+              "spec": "confined-space-delivery.spec.ts",
+              "test": "issues one approved finding and opens its scoped package in a clean Player"
+            },
+            {
+              "type": "unit",
+              "file": "apps/desktop/src/main/exports/delivery.test.ts",
+              "test": "binds an issued revision to the approved scope, files and chosen permissions"
+            }
+          ]
+        },
+        {
           "id": "cs-report-empty-space",
           "title": "A space without issues is greyed",
           "kind": "recheck",

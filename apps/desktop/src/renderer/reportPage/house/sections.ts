@@ -9,7 +9,12 @@ import {
   type ReportBranding,
   type ReportRow,
 } from '@aio/project/export';
-import { DEFAULT_SPACE_ID, type NarrativeSectionId, type ReportSectionId } from '@aio/schema';
+import {
+  DEFAULT_SPACE_ID,
+  type InspectionPrintRevision,
+  type NarrativeSectionId,
+  type ReportSectionId,
+} from '@aio/schema';
 import { t } from '@aio/ui';
 import { flightLine, locationNote } from '../../issueCard/flightLine';
 import { listOf, longDate, num, num1 } from '../../report/narrativeTemplate';
@@ -24,6 +29,7 @@ import {
   spaceGroups,
 } from '../layout';
 import type { InspectionPrint } from '../reviewPrint';
+import { revisionLabel, revisionDetails } from '../delivery';
 import { isFlat, planMap, sideView } from './charts';
 import type { Pager } from './pager';
 import { layoutHaul, layoutHydrology, type SiteRuns } from './runs';
@@ -67,6 +73,7 @@ export interface HouseImages {
 }
 
 export interface HouseContext {
+  delivery?: InspectionPrintRevision | undefined;
   h: HouseModel;
   text: Record<NarrativeSectionId, string>;
   images: HouseImages;
@@ -83,7 +90,8 @@ export interface HouseContext {
 const reportKicker = (ctx: HouseContext): string => ctx.only?.kicker ?? kickerOf(ctx.h);
 
 export const kickerOf = (h: HouseModel): string => tk(`house.kicker.${h.kind}`);
-export const disclaimerOf = (h: HouseModel): string => tk(`house.disclaimer.${h.kind}`);
+export const disclaimerOf = (h: HouseModel, delivery?: InspectionPrintRevision): string =>
+  delivery ? t('inspectionPrint.assessment') : tk(`house.disclaimer.${h.kind}`);
 
 export const chip = (color: string, label: string): string =>
   `<span class="sev" style="--c:${esc(color)}"><i></i>${txt(label)}</span>`;
@@ -111,7 +119,7 @@ function headerBrand(b: ReportBranding): string {
 export function frameHtml(ctx: HouseContext): string {
   const b = ctx.h.base.branding;
   const left = b.name ? txt(b.name) : b.credit ? txt(b.credit) : '';
-  return `<header class="pg-h">${headerBrand(b)}<span class="pg-t">${txt(reportKicker(ctx))} · ${txt(ctx.h.base.title)}</span><span class="pg-s">${txt(tk('house.state', { date: ctx.h.base.date }))}</span></header><div class="pg-b"></div><footer class="pg-f"><span class="pg-fl">${left}</span><span class="pg-fc">${txt(disclaimerOf(ctx.h))}</span>${auditFooter(ctx.h)}<span class="pg-n"></span></footer>`;
+  return `<header class="pg-h">${headerBrand(b)}<span class="pg-t">${txt(reportKicker(ctx))} · ${txt(ctx.h.base.title)}</span><span class="pg-s">${ctx.delivery ? esc(revisionLabel(ctx.delivery)) : txt(tk('house.state', { date: ctx.h.base.date }))}</span></header><div class="pg-b"></div><footer class="pg-f"><span class="pg-fl">${left}</span><span class="pg-fc">${txt(disclaimerOf(ctx.h, ctx.delivery))}</span>${auditFooter(ctx.h)}<span class="pg-n"></span></footer>`;
 }
 
 /** M9: the audit head on every page (short hash, count, verified), when the project has one. */
@@ -165,7 +173,7 @@ export function coverHtml(ctx: HouseContext): string {
     ? txt(tk('house.cover.preparedBy', { name: b.name }))
     : txt(tk('house.cover.made', { product: ctx.product }));
   return `${bg}<div class="cv-shade"></div><div class="cv-in${mark ? '' : ' solo'}">${mark}<div class="cv-text">
-  <div class="cv-kicker">${txt(tk('house.cover.status'))}</div>
+  <div class="cv-kicker">${ctx.delivery ? esc(revisionLabel(ctx.delivery)) : txt(tk('house.cover.status'))}</div>
   <h1>${txt(h.base.title)}</h1>
   <div class="cv-sub">${txt(reportKicker(ctx))}</div>
   ${who ? `<div class="cv-line">${who}</div>` : ''}
@@ -305,7 +313,10 @@ export function layoutSummary(p: Pager, ctx: HouseContext, n: string): void {
     for (let i = 0; i < items.length; i += 6) p.add(tiles(items.slice(i, i + 6)));
     p.add(
       el(
-        `<p class="caption">${h.base.byStatus.map((s) => `${txt(tk('house.status.' + s.status))} ${num(s.count)}`).join(' · ')}</p>`,
+        `<p class="caption">${h.base.byStatus
+          .filter((s) => !ctx.delivery || s.count > 0)
+          .map((s) => `${txt(tk('house.status.' + s.status))} ${num(s.count)}`)
+          .join(' · ')}</p>`,
       ),
     );
     if (available !== undefined)
@@ -372,6 +383,29 @@ function largestPiles(p: Pager, ctx: HouseContext): void {
 
 /* ------------------------------------------------------------------------------------ scope */
 
+export function layoutRevision(
+  p: Pager,
+  ctx: HouseContext,
+  n: string,
+  d: InspectionPrintRevision,
+): void {
+  heading(p, `${n} · ${kickerOf(ctx.h)}`, tk('house.sec.approvals'));
+  p.add(el(`<h2 class="revision-value">${esc(revisionLabel(d))}</h2>`), true);
+  if (d.previous)
+    p.add(
+      el(
+        `<p class="caption">${txt(t('inspectionPrint.supersedes', { revision: String(d.previous) }))}</p>`,
+      ),
+    );
+  for (const [label, value] of revisionDetails(d, ctx.h.base)) {
+    subheading(p, label);
+    p.add(el(`<p class="nar revision-value">${esc(value)}</p>`));
+  }
+  subheading(p, t('inspectionPrint.exceptions'));
+  const notes = d.exceptions.length ? d.exceptions : [t('inspectionPrint.noExceptions')];
+  for (const note of notes) p.add(el(`<p class="nar revision-value">${esc(note)}</p>`));
+}
+
 export function layoutScope(p: Pager, ctx: HouseContext, n: string): void {
   const { h } = ctx;
   heading(p, `${n} · ${kickerOf(h)}`, tk('house.sec.scope'));
@@ -379,7 +413,7 @@ export function layoutScope(p: Pager, ctx: HouseContext, n: string): void {
   p.add(
     el(`<div class="limits">
   <div><b>01</b><h3>${txt(tk('house.limit.visual'))}</h3><p>${txt(tk(`house.limit.visual.${h.kind}`))}</p></div>
-  <div><b>02</b><h3>${txt(tk('house.limit.draft'))}</h3><p>${txt(tk('house.limit.draftText'))}</p></div>
+  <div><b>02</b><h3>${txt(ctx.delivery ? t('inspectionPrint.limit') : tk('house.limit.draft'))}</h3><p>${txt(ctx.delivery ? t('inspectionPrint.limitText') : tk('house.limit.draftText'))}</p></div>
   <div><b>03</b><h3>${txt(tk('house.limit.positions'))}</h3><p>${txt(tk(h.hasLocal ? 'house.limit.localPositions' : 'house.limit.positionsText'))}</p></div>
 </div>`),
   );
@@ -595,6 +629,7 @@ export function layoutStatistics(p: Pager, ctx: HouseContext, n: string): void {
     p.add(
       el(
         `<div class="tiles">${b.byStatus
+          .filter((s) => !ctx.delivery || s.count > 0)
           .map(
             (s) =>
               `<div class="tile"><b>${num(s.count)}</b><span>${txt(statusLabel(s.status))}</span></div>`,

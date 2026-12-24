@@ -87,3 +87,4 @@ export * from './facts';
 export * from './mcp';
 // A3 offline agent: the bundled model's tool check and the agent's project memory
 export * from './offlineAgent';
+export * from './delivery';

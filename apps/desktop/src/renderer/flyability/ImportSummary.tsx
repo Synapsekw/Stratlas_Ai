@@ -1,4 +1,4 @@
-import type { Layer, Space } from '@aio/schema';
+import type { Layer, PackageHeader, Space } from '@aio/schema';
 import { Button, Dialog, Icon, useT } from '@aio/ui';
 import { useWorkspace } from '@aio/workspace';
 import { useShell } from '../shell';
@@ -84,6 +84,7 @@ export function ImportSummary({
   named = false,
   layers,
   excludedLayers,
+  delivery,
   onShow,
   onRetry,
 }: {
@@ -95,6 +96,7 @@ export function ImportSummary({
   named?: boolean;
   layers?: ReadonlySet<string>;
   excludedLayers?: readonly string[];
+  delivery?: PackageHeader['delivery'];
   onShow: (kind: ArrivedKind) => void;
   onRetry?: () => void;
 }) {
@@ -106,6 +108,7 @@ export function ImportSummary({
     percent,
     ...(layers ? { layers } : {}),
     ...(excludedLayers ? { excludedLayers } : {}),
+    cloudsOmitted: delivery?.clouds === false,
   });
   return (
     <section className="fly-arrived" data-testid="import-summary-space" data-space={space.id}>
@@ -168,19 +171,21 @@ export function ImportSummary({
               </ul>
             </div>
           )}
-          <div className="fly-arrived-block" data-testid="import-summary-leftout">
-            <GroupHeading className="fly-arrived-head">{t('fly.summary.leftOut')}</GroupHeading>
-            {v.nothingLeftOut ? (
-              <p className="fly-arrived-quiet">{t('fly.summary.leftOut.none')}</p>
-            ) : (
-              <ul className="fly-arrived-lines">
-                {v.leftOut.map((l) => (
-                  <li key={l}>{l}</li>
-                ))}
-              </ul>
-            )}
-            <p className="fly-arrived-quiet">{t('fly.summary.neverRead')}</p>
-          </div>
+          {!delivery && (
+            <div className="fly-arrived-block" data-testid="import-summary-leftout">
+              <GroupHeading className="fly-arrived-head">{t('fly.summary.leftOut')}</GroupHeading>
+              {v.nothingLeftOut ? (
+                <p className="fly-arrived-quiet">{t('fly.summary.leftOut.none')}</p>
+              ) : (
+                <ul className="fly-arrived-lines">
+                  {v.leftOut.map((l) => (
+                    <li key={l}>{l}</li>
+                  ))}
+                </ul>
+              )}
+              <p className="fly-arrived-quiet">{t('fly.summary.neverRead')}</p>
+            </div>
+          )}
         </>
       )}
     </section>
@@ -203,6 +208,7 @@ export function ImportSummaryHost() {
   // a space deleted meanwhile is gone from the list; with none left there is nothing to show
   if (shown.length === 0) return null;
   const [only] = shown;
+  const delivery = pkg?.header.delivery;
   return (
     <Dialog
       open
@@ -216,11 +222,32 @@ export function ImportSummaryHost() {
       onClose={closeImportSummary}
     >
       <div className="fly-arrived-list">
+        {delivery && (
+          <section className="fly-arrived" data-testid="import-summary-delivery">
+            <h3 className="fly-arrived-name">
+              {t('delivery.revision', { reportId: delivery.reportId, number: delivery.revision })}
+            </h3>
+            <p className="fly-arrived-quiet">{t('delivery.packageScope')}</p>
+            {delivery.omitted.length > 0 && (
+              <details>
+                <summary>
+                  {t('delivery.omitted')} ({delivery.omitted.length})
+                </summary>
+                <ul className="fly-arrived-lines">
+                  {delivery.omitted.map((text, index) => (
+                    <li key={index}>{text}</li>
+                  ))}
+                </ul>
+              </details>
+            )}
+          </section>
+        )}
         {shown.map((space) => (
           <ImportSummary
             key={space.id}
             space={space}
             named={shown.length > 1}
+            delivery={delivery}
             layers={
               new Set(
                 layerList.flatMap((l) =>

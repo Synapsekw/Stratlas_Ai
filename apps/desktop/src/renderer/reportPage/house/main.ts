@@ -5,7 +5,8 @@ import '@aio/ui/fonts.css';
 import './house.css';
 import '../reviewPrint.css';
 import { inspectionFiles } from '../../inspectionReview/availability';
-import { inspectionLoader } from '../inspectionAssets';
+import { inspectionLoader, loadPrintScope } from '../inspectionAssets';
+import { validateIssuedEvidence } from '../delivery';
 import { brand } from '@aio/brand';
 import {
   HOUSE_SECTIONS,
@@ -22,7 +23,6 @@ import {
   type HouseModel,
   type ProcessingSummary,
   type ReportRow,
-  verifiedIssues,
 } from '@aio/project/export';
 import {
   AccuracyReport,
@@ -49,7 +49,7 @@ import { t } from '@aio/ui';
 import { assetUrl, dateShiftOf } from '@aio/workspace';
 import { z } from 'zod';
 import { longDate, templateNarrative } from '../../report/narrativeTemplate';
-import { brandingFromQuery, spaceManifest, viewSpace, wantedIds } from '../layout';
+import { brandingFromQuery, spaceManifest, viewSpace } from '../layout';
 import { createSnapshotter, type Snapshotter } from '../snapshots';
 import { locatorMap } from './charts';
 import { issuePhotos, renderReportScenes } from './images';
@@ -61,6 +61,7 @@ import {
   disclaimerOf,
   frameHtml,
   layoutIssuePage,
+  layoutRevision,
   kickerOf,
   layoutAppendices,
   layoutAudit,
@@ -82,6 +83,7 @@ import { houseVolumes, printsVolumeOverTime } from './survey';
 import {
   buildSurveyData,
   readSurveyFiles,
+  readIssuedSurveyFiles,
   surveyOrNone,
   surveySectionIds,
   type SurveyFiles,
@@ -216,7 +218,6 @@ async function run(): Promise<void> {
   if (!projectId) throw new Error('No project given to the report.');
   const pm = parseManifest(await json(assetUrl(projectId, { path: 'manifest.json' })));
   if (!pm.ok) throw new Error(pm.error);
-  const manifest = pm.value;
   const onlyParam = params.get('only');
   const surfaceIds = (params.get('surfaces') ?? '').split(',').filter((x) => x !== '');
   const read = {
@@ -240,20 +241,28 @@ async function run(): Promise<void> {
   };
   // the volumetric customer report (spec 2026-10-25): its own pages, before the house layout
   if (onlyParam?.startsWith('volumetric-')) {
-    await volumetric(onlyParam, projectId, manifest, read, surfaceIds, params);
+    await volumetric(onlyParam, projectId, pm.value, read, surfaceIds, params);
     return;
   }
   const file = z
     .object({ issues: z.array(Issue) })
     .parse(await json(assetUrl(projectId, { path: 'issues.json' })));
-  const wanted = wantedIds(params);
-  const issues = await verifiedIssues(file.issues, wanted, params.get('revision'));
-  const [narrativeRaw, roadRaw, qaRaw] = await Promise.all([
-    optional(projectId, 'report/narrative.json'),
-    optional(projectId, 'road.json'),
-    // the survey QA verdicts, for the narrative (a date never checked has no file)
-    Promise.all(manifest.captures.map((c) => optional(projectId, `survey/qa/${c.id}.json`))),
-  ]);
+  const {
+    manifest,
+    scene: sceneManifest,
+    issues,
+    delivery,
+    linked,
+  } = await loadPrintScope(projectId, params, pm.value, file.issues);
+  // Whole-project prose, thumbnail and survey results may identify excluded rooms or findings.
+  const [narrativeRaw, roadRaw, qaRaw] = delivery
+    ? ([null, null, []] as const)
+    : await Promise.all([
+        optional(projectId, 'report/narrative.json'),
+        optional(projectId, 'road.json'),
+        // the survey QA verdicts, for the narrative (a date never checked has no file)
+        Promise.all(manifest.captures.map((c) => optional(projectId, `survey/qa/${c.id}.json`))),
+      ]);
   const qa = qaRaw.flatMap((raw) => {
     const r = raw === null ? null : SurveyQa.safeParse(raw);
     return r?.success
@@ -267,7 +276,7 @@ async function run(): Promise<void> {
       : [];
   });
   const narrative = parsed(NarrativeFile, narrativeRaw, 'report/narrative.json');
-  const signoff = parseSignOff(params.get('signoff'));
+  const signoff = delivery ? null : parseSignOff(params.get('signoff'));
   const road = roadRaw === null ? null : parseRoadModel(roadRaw);
   // Branding is the person's own (Settings, Report branding), never the project's client brand.
   const branding = resolveReportBranding(
@@ -277,14 +286,14 @@ async function run(): Promise<void> {
   // M9: the audit head and change log main read from the journal (absent: no journal)
   let audit: AuditSummary | null;
   try {
-    const raw = params.get('audit');
+    const raw = delivery ? null : params.get('audit');
     audit = raw ? (JSON.parse(raw) as AuditSummary) : null;
   } catch {
     audit = null;
   }
   let contents: ReportContentsSettings | undefined;
   try {
-    const raw = params.get('contents');
+    const raw = delivery ? null : params.get('contents');
     contents = raw ? ReportContentsSettings.parse(JSON.parse(raw)) : undefined;
   } catch {
     contents = undefined;
@@ -292,7 +301,7 @@ async function run(): Promise<void> {
   // M10: the accuracy of the processing run main named (the latest finished one)
   let processing: ProcessingSummary | null = null;
   const runId = PhotoRunId.safeParse(params.get('processing'));
-  if (runId.success) {
+  if (!delivery && runId.success) {
     const base = photoRunDir(runId.data);
     const [accRaw, runRaw] = await Promise.all([
       optional(projectId, `${base}/${PHOTO_RUN_FILES.accuracy}`),
@@ -315,8 +324,11 @@ async function run(): Promise<void> {
     onlyParam === 'measurements-csv' || onlyParam === 'stockpile-csv' ? onlyParam : null;
   let surveyFiles: SurveyFiles | null = null;
   try {
-    surveyFiles = await readSurveyFiles(read, manifest, surfaceIds);
+    surveyFiles = linked
+      ? await readIssuedSurveyFiles(read, manifest, linked)
+      : await readSurveyFiles(read, manifest, surfaceIds);
   } catch (e) {
+    if (delivery) throw e;
     console.warn('Report: the survey files are unreadable and left out', e);
   }
   if ((surveyOnly || csvKind) && !surveyFiles)
@@ -338,7 +350,7 @@ async function run(): Promise<void> {
   // the haul-road and hydrology runs main named (newest first)
   const runIds = (k: string) => (params.get(k) ?? '').split(',').filter((x) => x !== '');
   let runs: SiteRuns | null = null;
-  if (runIds('haul').length > 0 || runIds('hydro').length > 0) {
+  if (!delivery && (runIds('haul').length > 0 || runIds('hydro').length > 0)) {
     try {
       runs = await readSiteRuns(read, manifest, { haul: runIds('haul'), hydro: runIds('hydro') });
     } catch (e) {
@@ -379,7 +391,7 @@ async function run(): Promise<void> {
               progress: progress('Computing the survey volumes'),
               fillDates: datesShown,
             }),
-          surveyOnly,
+          surveyOnly || !!delivery,
         )
       : null;
   // left out: its sections go too (the haul-road and hydrology runs stay)
@@ -389,6 +401,7 @@ async function run(): Promise<void> {
   if (survey && printsVolumeOverTime(survey) && !surveySections.includes('volume-over-time'))
     surveySections.push('volume-over-time');
   const h: HouseModel = houseReportModel({
+    ...(delivery ? { now: new Date(delivery.issuedAt) } : {}),
     manifest,
     issues,
     // issue positions in the lined-up frame, where the app draws each sighting
@@ -437,7 +450,7 @@ async function run(): Promise<void> {
     if (only || surveyOnly) return null;
     let made: Snapshotter | null = null;
     try {
-      made = await createSnapshotter(projectId, spaceManifest(manifest, space), space, {
+      made = await createSnapshotter(projectId, spaceManifest(sceneManifest, space), space, {
         ...(isLocalSpace(manifest, space)
           ? { width: 800, height: 600 }
           : { width: 760, height: 560 }),
@@ -476,7 +489,7 @@ async function run(): Promise<void> {
         projectId,
         manifest,
         h.issuePages.flatMap((row) => byId.get(row.id) ?? []),
-        surveyFiles?.measurements,
+        linked ?? surveyFiles?.measurements,
         checked,
       )
     : null;
@@ -484,6 +497,7 @@ async function run(): Promise<void> {
     const images: IssueImages = {};
     const a = performance.now();
     const evidence = await inspection?.(row, views3d);
+    if (delivery) validateIssuedEvidence(row, evidence);
     if (evidence) images.inspection = evidence;
     else {
       try {
@@ -553,8 +567,9 @@ async function run(): Promise<void> {
     timings.issuePhotos = Math.round(photoMs / 100) / 10;
     timings.issueViews = Math.round(viewMs / 100) / 10;
   }
-  const thumbnail = blobUrl(await fetchBlob('thumbnail.jpg'));
+  const thumbnail = delivery ? undefined : blobUrl(await fetchBlob('thumbnail.jpg'));
   const ctx: HouseContext = {
+    delivery,
     h,
     text,
     images: { overview, rooms, ...(thumbnail ? { thumbnail } : {}) },
@@ -659,7 +674,7 @@ async function run(): Promise<void> {
             captured: pf?.at ?? '',
             action: issue ? issueAction(manifest, issue) : '',
             actionIsCriteria: issue ? !hasAction(manifest, issue) : false,
-            disclaimer: disclaimerOf(h),
+            disclaimer: disclaimerOf(h, delivery),
           });
           issuePageOf.set(row.id, first);
         }
@@ -679,6 +694,12 @@ async function run(): Promise<void> {
         break;
       }
       case 'approvals': {
+        if (delivery) {
+          const n = numbered(id);
+          pager.start(id);
+          layoutRevision(pager, ctx, n, delivery);
+          break;
+        }
         if (!signoff) break; // not shared: printed as in 0.8
         const n = numbered(id);
         pager.start(id);
@@ -724,7 +745,9 @@ async function run(): Promise<void> {
   set({ phase: 'Preparing images' });
   await document.fonts.ready;
   await Promise.all(
-    [...root.querySelectorAll('img')].map((img) => img.decode().catch(() => undefined)),
+    [...root.querySelectorAll('img')].map((img) =>
+      delivery ? img.decode() : img.decode().catch(() => undefined),
+    ),
   );
   lap('total', t0);
   set({

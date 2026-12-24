@@ -60,6 +60,7 @@ import {
 } from './demo';
 import { createExportJobs, hasStockpileVolume, VOLUMETRIC_NONE } from './exports/jobs';
 import { printReport, reportModel } from './exports/reportWindow';
+import { createDelivery, packageCsvFiles, savePackageCsv } from './exports/delivery';
 import { hasSurveyMeasurements, surveyRunIds, surveySurfaceIds } from './exports/survey';
 import { readNarrative, readPackageNarrative, writeNarrative } from './narrative';
 import { readPackageReportText, readReportText, writeReportText } from './reportText';
@@ -2606,6 +2607,36 @@ function registerIpc(): void {
     },
     identity: collabIdentity(identityService),
     members: collabMembers(),
+  });
+  const deliveryPath = (name: string, extension: string) =>
+    chooseSavePath(join(app.getPath('documents'), name), {
+      name: 'Inspection delivery',
+      extensions: [extension],
+    });
+  const delivery = createDelivery({
+    root: (id) => registry.root(id),
+    choose: deliveryPath,
+    signOff: (projectId, ids) => collab.signOff(projectId, ids),
+    print: async (args, revision) => {
+      await printReport(args, () => undefined, new AbortController().signal, {
+        devUrl,
+        devTools: dev,
+        branding: (await settings.get()).reportBranding,
+        delivery: revision,
+      });
+    },
+  });
+  handle('delivery:list', (req) => delivery.list(req));
+  handle('delivery:issue', (req) => delivery.issue(req));
+  handle('delivery:preview', (req) => delivery.preview(req));
+  handle('delivery:export', (req) => delivery.export(req));
+  handle('delivery:attachments', ({ projectId }) => {
+    const pkg = registry.package(projectId);
+    return Promise.resolve({ ok: true as const, files: pkg ? packageCsvFiles(pkg) : [] });
+  });
+  handle('delivery:save', (req) => {
+    const pkg = registry.package(req.projectId);
+    return pkg ? savePackageCsv(pkg, req.file, deliveryPath) : delivery.save(req);
   });
   const servers = teamServers({
     userData: () => app.getPath('userData'),

@@ -223,6 +223,8 @@ export function summaryView(
     queued?: boolean;
     percent?: number;
     layers?: ReadonlySet<string>;
+    /** A delivery can exclude the 3D pins of every finding on purpose. */
+    cloudsOmitted?: boolean;
     /** Present only for a package. Its video layers are scoped to this space. */
     excludedLayers?: readonly string[];
   } = {},
@@ -276,7 +278,7 @@ export function summaryView(
       where: t('fly.summary.where.findings'),
       notes: [
         ...note('fly.summary.unrated', s.findings.unrated),
-        ...note('fly.summary.unplaced', s.findings.unplaced),
+        ...note('fly.summary.unplaced', opts.cloudsOmitted ? 0 : s.findings.unplaced),
         ...note('fly.summary.differ', s.findings.differ),
       ],
     },

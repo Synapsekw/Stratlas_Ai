@@ -1,4 +1,4 @@
-import type { InspectionPhoto, ReportRow } from '@aio/project/export';
+import { verifiedIssues, type InspectionPhoto, type ReportRow } from '@aio/project/export';
 import {
   DEFAULT_SPACE_ID,
   isLocalSpace,
@@ -12,7 +12,8 @@ import { assetUrl } from '@aio/workspace';
 import { videoMoment } from '../flyability/videoAt';
 import { inspectionFiles, probeInspectionVideo } from '../inspectionReview/availability';
 import { linkedMeasurementText } from '../inspectionReview/measurement';
-import { noViewLine } from './layout';
+import { noViewLine, wantedIds } from './layout';
+import { deliveryScope, issuedMeasurements } from './delivery';
 import { prepareInspection, type InspectionViews } from './reviewPrint';
 import type { Snapshotter } from './snapshots';
 
@@ -37,6 +38,26 @@ async function fullPhoto(projectId: string, pick: InspectionPhoto): Promise<stri
   } finally {
     bitmap.close();
   }
+}
+
+/** Validate against the whole saved revision before reducing either the issue or measurement list. */
+export async function loadPrintScope(
+  projectId: string,
+  params: URLSearchParams,
+  manifest: ProjectManifest,
+  saved: Issue[],
+) {
+  const issues = await verifiedIssues(saved, wantedIds(params), params.get('revision'));
+  const linked = params.has('delivery')
+    ? issuedMeasurements(
+        manifest,
+        issues,
+        issues.some((i) => i.inspectionReview?.measurementId)
+          ? await readMeasurements(projectId)
+          : [],
+      )
+    : undefined;
+  return { ...deliveryScope(params, manifest, issues, linked), linked };
 }
 
 async function readMeasurements(projectId: string): Promise<SurveyMeasurement[]> {

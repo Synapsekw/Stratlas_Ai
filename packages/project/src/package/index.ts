@@ -14,3 +14,8 @@ export { planPackage, type LayerShare, type PackagePlanResult, type SourceFile }
 export { openZip, ZipError, type CopyOptions, type ZipArchive, type ZipEntry } from './reader';
 export { extractProject, extractRefusal, type ExtractProjectOptions } from './unpack';
 export { writeZip, type WriteZipOptions, type ZipMember, type ZipProgress } from './writer';
+export {
+  buildInspectionPackage,
+  type InspectionPackageOptions,
+  type InspectionPackagePlan,
+} from './inspection';

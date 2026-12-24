@@ -315,6 +315,18 @@ The close-up keeps a saved view or centres the pin using the inspection angle or
 
 The cover counts flights in the included inspections and distinct, available photos linked to their findings. A picture and its marked and thermal variants can be three files. A point on the scan adds no photo. The inventory counts project records, including missing files. Review status belongs to the finding.
 
+### Issue a revision and prepare a delivery
+
+The regular project report and issue register are drafts. Save the inspection before exporting. A draft can include work still under review. For a customer issue, go to **Reports**, then **Prepare delivery**.
+
+1. Choose the spaces and the findings. The register's space filter sets the starting selection. Each selected space needs at least one rated, approved or closed finding. Check the pictures and the review exceptions. Restore missing selected pictures. Verify or defer remaining exceptions with a reason. The report records those decisions.
+2. Enter the report ID, who prepared, reviewed and approved the report, and the reason for issue. Confirm that you checked this selection. Shared projects also require the team's current approvals. Click **Issue revision**. Quadrion keeps the project PDF, register PDF, findings CSV and, where linked, the measurements CSV together. You can save these files individually.
+3. Choose the documents, supporting files and customer permissions. To protect the package with a passphrase, enter it twice. Communicate it separately. The PDF can show photographs and 3D views even when the original files are left out. A flight video covers the flight and a merged scan covers the space. Review what else is visible before including either.
+4. Click **Preview delivery**. Compare the list with the intended handover. An intentional omission is listed separately. Restore a missing file or deselect it where appropriate. Keep a usable sighting for each finding. Changing an option requires a new preview.
+5. Click **Export delivery** and save the package outside the project. Open the saved package in Player. Check the revision, attached documents, spaces, findings and supporting files. The package is read-only. What you can save from Player depends on the export permissions.
+
+To correct a report, review the changed findings, obtain any required approvals and choose **Revise this report** in report history. Keep the report ID to continue its numbering. Confirm the revised scope and reason. Out-of-date and superseded revisions remain in history and cannot be packaged as current.
+
 ### Other reports and files
 
 - **Project report (PDF)** draws its views and its plan of findings per space.

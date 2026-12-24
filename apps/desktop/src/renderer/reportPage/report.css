@@ -153,6 +153,28 @@ h2 {
 }
 
 /* summary */
+.revision {
+  break-after: page;
+  overflow-wrap: anywhere;
+}
+.cover .issued {
+  letter-spacing: 0.04em;
+  overflow-wrap: anywhere;
+}
+.revision h3 {
+  margin: 5mm 0 2mm;
+  break-after: avoid;
+}
+.revision table {
+  margin: 5mm 0;
+}
+.revision th {
+  width: 42mm;
+}
+.revision p {
+  margin: 2mm 0;
+  white-space: pre-line;
+}
 .summary {
   break-after: page;
 }

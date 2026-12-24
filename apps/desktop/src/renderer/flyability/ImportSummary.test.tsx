@@ -10,7 +10,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({
   shell: {
-    pkg: null as { header: { excludedLayers: string[] } } | null,
+    pkg: null as {
+      header: {
+        excludedLayers: string[];
+        delivery?: { reportId: string; revision: number; omitted: string[]; clouds: boolean };
+      };
+    } | null,
     screen: 'issues',
     folded: true,
     go: vi.fn((screen: string) => {
@@ -188,6 +193,29 @@ describe('What arrived', () => {
 
   /** The video layers of the copies that were made (a ready copy has its layer in the project). */
   const made = (...ns: number[]) => ns.map((n) => videoLayer(`s-a-f${String(n)}-video`, 's-a'));
+
+  it('shows the revision scope and package omissions instead of import errors for an issued delivery', () => {
+    h.shell.pkg = {
+      header: {
+        excludedLayers: [],
+        delivery: {
+          reportId: 'INS-1',
+          revision: 2,
+          omitted: ['Point clouds and their 3D pins are omitted.'],
+          clouds: false,
+        },
+      },
+    };
+    open(two, 's-a');
+    expect(byId('import-summary-delivery')?.textContent).toContain('INS-1 · Rev 2');
+    expect(byId('import-summary-delivery')?.textContent).toContain(
+      'Point clouds and their 3D pins are omitted.',
+    );
+    expect(byId('import-summary-leftout')).toBeNull();
+    expect(byId('import-summary-row-findings')?.textContent).not.toContain(
+      t('fly.summary.unplaced', { count: 4 }),
+    );
+  });
 
   it('shows package omissions separately from unavailable copies, without repair or empty footage actions', () => {
     h.shell.pkg = { header: { excludedLayers: ['s-a-f0-video'] } };

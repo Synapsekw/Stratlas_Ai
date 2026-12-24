@@ -6,14 +6,14 @@ import '@aio/ui/fonts.css';
 import './report.css';
 import './reviewPrint.css';
 import { inspectionFiles } from '../inspectionReview/availability';
-import { inspectionLoader } from './inspectionAssets';
+import { inspectionLoader, loadPrintScope } from './inspectionAssets';
+import { revisionLabel, validateIssuedEvidence } from './delivery';
 import { brand } from '@aio/brand';
 import {
   reportFooter,
   reportModel,
   resolveReportBranding,
   type ReportRow,
-  verifiedIssues,
 } from '@aio/project/export';
 import { Issue, parseManifest, type ProjectManifest } from '@aio/schema';
 import { assetUrl, dateShiftOf } from '@aio/workspace';
@@ -25,7 +25,6 @@ import {
   pageGroups,
   reportHtml,
   spaceManifest,
-  wantedIds,
   type IssueImages,
 } from './layout';
 import { createSnapshotter, type Snapshotter } from './snapshots';
@@ -129,12 +128,16 @@ async function run(): Promise<void> {
   if (!projectId) throw new Error('No project given to the report.');
   const parsed = parseManifest(await json(assetUrl(projectId, { path: 'manifest.json' })));
   if (!parsed.ok) throw new Error(parsed.error);
-  const manifest: ProjectManifest = parsed.value;
   const file = z
     .object({ issues: z.array(Issue) })
     .parse(await json(assetUrl(projectId, { path: 'issues.json' })));
-  const wanted = wantedIds(params);
-  const issues = await verifiedIssues(file.issues, wanted, params.get('revision'));
+  const {
+    manifest,
+    scene: sceneManifest,
+    issues,
+    delivery,
+    linked: measurements,
+  } = await loadPrintScope(projectId, params, parsed.value, file.issues);
   // Branding is the person's own (Settings, Report branding), never the project's client brand.
   const branding = resolveReportBranding(
     brandingFromQuery(params.get('branding')),
@@ -142,18 +145,21 @@ async function run(): Promise<void> {
   );
   // the register writes the lined-up frame, where the app draws each sighting
   const shiftOf = (layerId: string) => dateShiftOf(manifest, layerId);
-  const model = reportModel({ manifest, issues, shiftOf }, { branding });
+  const model = reportModel(
+    { manifest, issues, shiftOf },
+    { branding, ...(delivery ? { now: new Date(delivery.issuedAt) } : {}) },
+  );
   document.title = `${model.title} issue register`;
 
   set({ phase: 'Loading the 3D model', total: model.rows.length });
   const images = new Map<string, IssueImages>();
   const checked = await inspectionFiles(projectId, manifest, issues);
   if (model.inspection) model.inspection.availablePhotos = checked.availablePhotos;
-  const inspection = await inspectionLoader(projectId, manifest, issues, undefined, checked);
+  const inspection = await inspectionLoader(projectId, manifest, issues, measurements, checked);
   let done = 0;
   // one space after the other: each has its own frame, so each gets its own 3D views
   for (const group of pageGroups(model)) {
-    const snap = await spaceSnapshotter(projectId, manifest, group.space);
+    const snap = await spaceSnapshotter(projectId, sceneManifest, group.space);
     // a view from the point cloud shows the other issues of the space at their places
     snap?.marks?.(
       group.rows.flatMap((r) =>
@@ -165,6 +171,7 @@ async function run(): Promise<void> {
       const entry: IssueImages = {};
       if (noView) entry.noView = noView;
       const evidence = await inspection(row, snap);
+      if (delivery) validateIssuedEvidence(row, evidence);
       if (evidence) entry.inspection = evidence;
       else {
         try {
@@ -190,16 +197,18 @@ async function run(): Promise<void> {
   set({ phase: 'Laying out pages' });
   const root = document.getElementById('report');
   if (!root) throw new Error('Missing #report');
-  root.innerHTML = reportHtml(model, images);
+  root.innerHTML = reportHtml(model, images, delivery);
   await document.fonts.ready;
   await Promise.all(
-    [...root.querySelectorAll('img')].map((img) => img.decode().catch(() => undefined)),
+    [...root.querySelectorAll('img')].map((img) =>
+      delivery ? img.decode() : img.decode().catch(() => undefined),
+    ),
   );
   set({
     state: 'ready',
     phase: 'Ready to print',
     count: model.rows.length,
-    footer: reportFooter(model),
+    footer: delivery ? revisionLabel(delivery) + ' · ' + reportFooter(model) : reportFooter(model),
   });
 }
 

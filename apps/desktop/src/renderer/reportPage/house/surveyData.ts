@@ -226,6 +226,32 @@ async function withKitPileHeights(
   return repairKitHeights(opened, heights).file;
 }
 
+/** Only the selected measurements and display settings. No pile carry-over, designs or site logs. */
+export async function readIssuedSurveyFiles(
+  read: Pick<SurveyReader, 'json'>,
+  manifest: ProjectManifest,
+  linked: readonly SurveyMeasurement[],
+): Promise<SurveyFiles | null> {
+  if (!linked.length) return null;
+  const files = await readSurveyFiles(
+    {
+      json: async (path) =>
+        path === MEASUREMENTS_FILE
+          ? { schema: 'aio.measurements/1', measurements: linked }
+          : path === SURVEY_SETTINGS_FILE
+            ? read.json(path)
+            : null,
+      text: () => Promise.resolve(null),
+      bytes: () => Promise.resolve(null),
+    },
+    manifest,
+    [],
+  );
+  if (files?.measurements.length !== linked.length)
+    throw new Error('Could not load all linked inspection measurements.');
+  return files;
+}
+
 /**
  * Read the survey files; null when the project has no survey measurements (nor kit piles to carry
  * over). `surfaceIds` are the prepared surfaces main listed (`survey/surfaces/<id>/tiles.json`).

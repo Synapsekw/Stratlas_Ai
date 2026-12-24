@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { deliveryIpc } from './delivery';
 import { AgentFacts, AiErrorCode, AiProvider, AiTask, ToolRisk, WindowKind } from './agent';
 import { AddonId, AddonInstallResult, AddonListResponse, AddonProgress } from './addons';
 import { Issue } from './annotation';
@@ -956,6 +957,7 @@ const VerifyResult = z.discriminatedUnion('ok', [
 
 /** The single list of request/response channels between renderer and main. Main validates every request. */
 export const ipc = {
+  ...deliveryIpc,
   'app:getInfo': {
     request: Empty,
     response: z.object({

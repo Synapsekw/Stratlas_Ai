@@ -7,8 +7,8 @@ const I = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 function manifest(): ProjectManifest {
   const m: ProjectManifestInput = {
     schema: 'aio.project/1',
-    id: 'hcl',
-    name: 'HCl',
+    id: 'test-site',
+    name: 'Example site',
     crs: { epsg: 32639 },
     origin: [0, 0, 0],
     captures: [],
@@ -101,6 +101,25 @@ const files: SourceFile[] = [
 const paths = (p: ReturnType<typeof planPackage>) => p.members.map((m) => m.path).sort();
 
 describe('planPackage', () => {
+  it('keeps report history in working backups only, even if a layer or issue references it', () => {
+    const history = [
+      'report/revisions/issued/record.json',
+      'report/revisions/superseded/register.pdf',
+      'report/revisions/.pending-1/draft.csv',
+      'Report/Revisions/issued/findings.csv',
+    ];
+    const visible = 'report/issued.pdf';
+    const source = [visible, ...history].map((path) => ({ path, size: 1 }));
+    const assets = {
+      base: new Set(history.slice(0, 2)),
+      byLayer: new Map([['tank', history.slice(2)]]),
+    };
+    expect(paths(planPackage(manifest(), source, [], [], { assets }))).toEqual([visible]);
+    expect(paths(planPackage(manifest(), source, [], [], { readOnly: false }))).toEqual(
+      [visible, ...history].sort(),
+    );
+  });
+
   it('selects vector and content-addressed assets, panorama thumbnails and external walk dependencies', () => {
     const hash = 'a'.repeat(64);
     const m = ProjectManifest.parse({

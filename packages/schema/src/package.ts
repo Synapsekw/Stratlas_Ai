@@ -64,6 +64,20 @@ export const PackageHeader = z.object({
   exports: z.array(ExportKind).default([...DEFAULT_PACKAGE_EXPORTS]),
   /** Layers of the source project left out of the package. */
   excludedLayers: z.array(Id).default([]),
+  /** Files deliberately left out of an issued inspection package. No private layer IDs. */
+  delivery: z
+    .object({
+      reportId: z.string().min(1).max(64),
+      revision: z.number().int().positive(),
+      issuedAt: IsoTime,
+      photos: z.boolean(),
+      videos: z.boolean(),
+      paths: z.boolean(),
+      clouds: z.boolean(),
+      measurements: z.boolean(),
+      omitted: z.array(z.string()),
+    })
+    .optional(),
   /** Customer welcome screen. */
   welcome: z
     .object({

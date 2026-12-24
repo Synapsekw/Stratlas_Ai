@@ -14,6 +14,7 @@ import { useMemo } from 'react';
 import { useStore } from 'zustand';
 import { createStore } from 'zustand/vanilla';
 import { locationLine } from '../flyability/locationCheck';
+import { useShell } from '../shell';
 import { activeSpaceNow } from '../spaces/activeSpace';
 import { switchSpace } from '../spaces/switchGuard';
 import { useInspectionAvailability } from './availability';
@@ -90,8 +91,11 @@ export function inspectionProject(m: ProjectManifest, issues: readonly Issue[]) 
 export function useReviewIndex(issues: readonly Issue[], state: ReviewState) {
   const { checking, refresh, missingPhotos, unavailableVideos } = useInspectionAvailability();
   const manifest = useWorkspace((s) => s.project?.manifest);
+  // Issued packages deliberately drop sightings, pins and videos. The source review queue
+  // would classify those omissions as fresh defects in an already approved finding.
+  const delivered = useShell((s) => Boolean(s.pkg?.header.readOnly && s.pkg.header.delivery));
   const rows = useMemo(() => {
-    if (!manifest || !inspectionProject(manifest, issues)) return null;
+    if (delivered || !manifest || !inspectionProject(manifest, issues)) return null;
     return issues.map((issue) => ({
       id: issue.id,
       space: spaceOfIssue(manifest, issue),
@@ -99,7 +103,7 @@ export function useReviewIndex(issues: readonly Issue[], state: ReviewState) {
         .filter((e) => (e.decision?.outcome ?? 'open') === state)
         .map((e) => e.kind),
     }));
-  }, [manifest, issues, state, missingPhotos, unavailableVideos]);
+  }, [delivered, manifest, issues, state, missingPhotos, unavailableVideos]);
   return { rows, checking, refresh };
 }
 

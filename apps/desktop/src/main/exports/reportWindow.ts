@@ -1,5 +1,9 @@
 import type { AuditSummary } from '@aio/project/export';
-import type { ReportBrandingSettings, ReportContentsSettings } from '@aio/schema';
+import type {
+  InspectionPrintRevision,
+  ReportBrandingSettings,
+  ReportContentsSettings,
+} from '@aio/schema';
 import { BrowserWindow } from 'electron';
 import { rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -64,6 +68,8 @@ export function footerTemplate(text: string): string {
 }
 
 export interface ReportWindowOptions {
+  /** Only the approved selection and this revision may go into an issued inspection. */
+  delivery?: InspectionPrintRevision | undefined;
   /** Dev server URL of the renderer, when running `electron-vite dev`. */
   devUrl: string | undefined;
   devTools: boolean;
@@ -128,6 +134,23 @@ export function pageQuery(
   },
   opts: Omit<ReportWindowOptions, 'devUrl' | 'devTools' | 'timeoutMs'>,
 ): Record<string, string> {
+  if (opts.delivery) {
+    if (
+      !args.issueRevision ||
+      !args.issueIds?.length ||
+      (args.kind &&
+        args.kind !== 'register' &&
+        args.kind !== 'house' &&
+        args.kind !== 'measurements-csv')
+    )
+      throw new Error('An issued inspection requires a saved selection of findings.');
+    // No full-project journal, sign-off, processing run or report visibility settings.
+    return {
+      ...reportQuery(args, opts.branding),
+      delivery: JSON.stringify(opts.delivery),
+      ...(args.kind === 'measurements-csv' ? { only: args.kind } : {}),
+    };
+  }
   if (isVolumetric(args.kind)) {
     const query = reportQuery({ projectId: args.projectId }, opts.branding);
     query.only = args.kind ?? '';

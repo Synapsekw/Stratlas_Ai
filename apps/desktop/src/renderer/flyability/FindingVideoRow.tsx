@@ -38,13 +38,17 @@ export function FindingVideoRow({ issue }: { issue: Issue }) {
   const manifest = useWorkspace((s) => s.project?.manifest ?? null);
   const root = useWorkspace((s) => s.project?.root ?? null);
   const excludedLayers = useShell((s) => s.pkg?.header.excludedLayers);
+  const videoOmitted = useShell((s) => s.pkg?.header.delivery?.videos === false);
   const lane = useVideoLane(root);
   const files = useInspectionAvailability();
   // where the copies of THIS finding's space stand: another space's job is not this one's
   const inspection = manifest ? findingInspection(manifest, issue) : undefined;
   const line = useJobs((s) => (root === null ? null : copyStateOf(s.jobs, lane, root, inspection)));
   if (!manifest) return null;
-  const at = videoMoment(manifest, issue, line, excludedLayers);
+  const at: VideoMoment | null =
+    videoOmitted && issue.external?.source === 'flyability'
+      ? { state: 'omitted' }
+      : videoMoment(manifest, issue, line, excludedLayers);
   if (!at) return null;
   if (at.state === 'ready' && files.unavailableVideos.has(issue.id))
     return (

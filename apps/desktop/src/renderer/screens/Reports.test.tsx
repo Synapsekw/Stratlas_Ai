@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { issueSaver } from '@aio/annotate';
 import type { ProjectManifest } from '@aio/schema';
-import { defaultSurveySettings } from '@aio/schema';
+import { defaultSurveySettings, PackageInfo } from '@aio/schema';
 import { t } from '@aio/ui';
 import { workspace } from '@aio/workspace';
 import { act } from 'react';
@@ -11,8 +11,9 @@ import {
   spacesIssues,
   spacesManifest,
 } from '../../../../../packages/project/src/export/spaceFixtures';
+import { useIssueReview } from '../inspectionReview/ReviewQueue';
 import { volumetricView } from '../report/volumetric/editorView';
-import { bridge } from '../shell';
+import { bridge, shell } from '../shell';
 import { setActiveSpace } from '../spaces/activeSpace';
 import { ReportsScreen } from './Reports';
 
@@ -32,6 +33,8 @@ const manifest: ProjectManifest = {
 
 const REPLIES: Record<string, unknown> = {
   'report:list': { files: [] },
+  'delivery:attachments': { ok: true, files: ['report-issues.csv'] },
+  'delivery:save': { ok: true, canceled: false, path: 'copy.csv' },
   'survey:readMeasurements': {
     ok: true,
     file: { version: 1, measurements: [] },
@@ -68,6 +71,7 @@ afterEach(() => {
   root = undefined;
   host.remove();
   workspace.setState(original, true);
+  shell.setState({ pkg: null });
   volumetricView.setState({ openFor: null, taken: {} });
   REPLIES['survey:readMeasurements'] = NO_MEASUREMENTS;
   vi.restoreAllMocks();
@@ -208,6 +212,87 @@ describe('the issue register on the Reports screen', () => {
     });
     await remount();
   };
+
+  it('shows the issued revision, omissions and permitted CSV attachments in Player', async () => {
+    await tanks('tank-a');
+    const issuedAt = '2026-04-05T08:00:00Z';
+    const pkg = PackageInfo.parse({
+      file: 'delivery.aio',
+      encrypted: false,
+      sizeBytes: 123,
+      header: {
+        schema: 'aio.package/1',
+        projectId: 'tanks',
+        createdAt: issuedAt,
+        delivery: {
+          reportId: 'INV-1',
+          revision: 2,
+          issuedAt,
+          photos: true,
+          videos: false,
+          paths: false,
+          measurements: false,
+          clouds: true,
+          omitted: ['Video excluded'],
+        },
+      },
+    });
+    await act(async () => {
+      shell.setState({ pkg });
+      await Promise.resolve();
+    });
+    const panel = host.querySelector('[data-testid="delivery-player"]');
+    expect(panel?.textContent).toContain('INV-1 · Rev 2');
+    expect(panel?.textContent).toContain('Video excluded');
+    expect(host.querySelector('[data-testid="report-review"]')).toBeNull();
+    expect(host.querySelector('[data-testid="prepare-delivery"]')).toBeNull();
+    await act(async () => {
+      panel?.querySelector<HTMLButtonElement>('[data-testid="delivery-player-save-0"]')?.click();
+      await Promise.resolve();
+    });
+    // eslint-disable-next-line @typescript-eslint/unbound-method
+    expect(bridge.call).toHaveBeenCalledWith('delivery:save', {
+      projectId: 'tanks',
+      key: '00000000-0000-4000-8000-000000000000',
+      file: 'report-issues.csv',
+    });
+    expect(panel?.textContent).toContain('copy.csv');
+    expect(host.querySelector('[aria-label="Report viewer"]')?.textContent).toContain(
+      'No PDF was included in this delivery.',
+    );
+    function Queue() {
+      return useIssueReview(spacesIssues(), 'tank-a', spacesManifest().spaces ?? []).panel;
+    }
+    act(() => {
+      root?.render(<Queue />);
+    });
+    expect(host.querySelector('[data-testid="review-queue"]')).toBeNull();
+    act(() => {
+      shell.setState({ pkg: null });
+    });
+    expect(host.querySelector('[data-testid="review-queue"]')).not.toBeNull();
+  });
+
+  it('offers delivery only on inspection projects and carries the selected space into the dialog', async () => {
+    expect(host.querySelector('[data-testid="prepare-delivery"]')).toBeNull();
+    await tanks('tank-b');
+    const choice = scope();
+    if (!choice) throw new Error('scope missing');
+    act(() => {
+      choice.value = 'tank-b';
+      choice.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>('[data-testid="prepare-delivery"]')?.click();
+      await Promise.resolve();
+    });
+    expect(
+      document.querySelector<HTMLInputElement>('[data-testid="delivery-room-tank-a"]')?.checked,
+    ).toBe(false);
+    expect(
+      document.querySelector<HTMLInputElement>('[data-testid="delivery-room-tank-b"]')?.checked,
+    ).toBe(true);
+  });
 
   it('has no choice of scope in a project without spaces, and exports every issue', async () => {
     vi.spyOn(issueSaver, 'flush').mockResolvedValue(undefined);

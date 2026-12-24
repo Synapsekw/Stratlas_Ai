@@ -1,0 +1,164 @@
+/* The existing dialog provides focus, chrome, a scrolling body and a fixed action row. */
+.dv-dialog .q-dialog-body {
+  display: block;
+}
+.dv-dialog .dv-form,
+.dv-dialog .dv-section {
+  display: grid;
+  gap: var(--sp-3);
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.dv-dialog .dv-section {
+  border-top: 1px solid var(--line-soft);
+  padding-top: var(--sp-4);
+}
+.dv-dialog .dv-section p,
+.dv-dialog .dv-section h3 {
+  margin: 0;
+  line-height: 1.45;
+}
+.dv-dialog .dv-section p,
+.dv-status {
+  font-size: var(--t-12);
+}
+.dv-dialog .dv-section h3 {
+  color: var(--fg-0);
+  font-size: var(--t-13);
+  font-weight: 600;
+}
+.dv-dialog summary {
+  cursor: pointer;
+  color: var(--fg-1);
+}
+.dv-line,
+.dv-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  flex-wrap: wrap;
+}
+.dv-actions {
+  margin-left: auto;
+}
+.dv-dialog .dv-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(245px, 100%), 1fr));
+  gap: var(--sp-2) var(--sp-5);
+}
+.dv-field {
+  display: grid;
+  gap: var(--sp-2);
+  color: var(--fg-1);
+  font-size: var(--t-12);
+  min-width: 0;
+}
+.dv-history {
+  flex: 1;
+  align-self: flex-end;
+}
+.dv-dialog .dv-history + .btn {
+  align-self: flex-end;
+}
+.dv-dialog .input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.dv-dialog textarea.input {
+  height: auto;
+  min-height: 54px;
+  resize: vertical;
+}
+.dv-check,
+.dv-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-height: 27px;
+  cursor: pointer;
+}
+.dv-dialog input[type='checkbox'] {
+  flex: none;
+  accent-color: var(--acc);
+  margin: 0;
+}
+.dv-scroll {
+  max-height: clamp(130px, 23vh, 260px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--r-4);
+  background: var(--bg-0);
+  font-size: var(--t-12);
+}
+.dv-scroll > li,
+.dv-scroll > .dv-row,
+.dv-scroll > p {
+  padding: var(--sp-2) var(--sp-3);
+}
+.dv-scroll > li + li,
+.dv-scroll > .dv-row + .dv-row {
+  border-top: 1px solid var(--line-soft);
+}
+.dv-scroll .dv-row {
+  display: grid;
+  grid-template-columns: auto minmax(45px, auto) minmax(110px, 1fr) minmax(80px, 23%) 74px;
+}
+.dv-row:has(:disabled) {
+  color: var(--fg-2);
+  cursor: default;
+}
+.dv-row:has(:checked) {
+  background: var(--bg-2);
+}
+.dv-row:hover,
+.dv-row:focus-within {
+  background: var(--bg-3);
+}
+.dv-file {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--sp-4);
+}
+.dv-file .muted {
+  flex: none;
+}
+.dv-player {
+  overflow-wrap: anywhere;
+}
+.dv-player details {
+  margin-bottom: var(--sp-2);
+}
+.dv-player summary {
+  cursor: pointer;
+  font-size: var(--t-12);
+  margin-bottom: var(--sp-2);
+}
+.dv-player .btn.dv-attachment,
+.dv-dialog .btn.dv-attachment {
+  justify-content: start;
+  text-align: start;
+  white-space: normal;
+  min-width: 0;
+  height: auto;
+  min-height: 30px;
+}
+.dv-attachment span {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.dv-status {
+  overflow-wrap: anywhere;
+  max-height: 5.5em;
+  overflow: auto;
+}
+.dv-status.danger {
+  color: var(--danger);
+}

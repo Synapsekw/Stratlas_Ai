@@ -16,12 +16,14 @@ import {
   spaceFrame,
   spacesOf,
   type FieldValue,
+  type InspectionPrintRevision,
   type ProjectManifest,
   type Vec3,
 } from '@aio/schema';
 import { t } from '@aio/ui';
 import { flightLine, locationNote } from '../issueCard/flightLine';
 import { viewLayers } from './cloudView';
+import { revisionDetails, revisionLabel } from './delivery';
 import type { InspectionPrint, InspectionViews } from './reviewPrint';
 
 export function esc(s: string): string {
@@ -290,7 +292,7 @@ export function inspectionLines(m: ReportModel) {
   };
 }
 
-function cover(m: ReportModel): string {
+function cover(m: ReportModel, delivery?: InspectionPrintRevision): string {
   const inspection = inspectionLines(m);
   const worst = m.bySeverity
     .filter((s) => s.count > 0)
@@ -301,9 +303,10 @@ function cover(m: ReportModel): string {
   ${brandMark(m.branding)}
   <div class="cover-main">
     <div class="kicker">Issue register</div>
+    ${delivery ? `<div class="kicker issued">${esc(revisionLabel(delivery))}</div>` : m.inspection ? `<div class="kicker">${txt(t('house.cover.status'))}</div>` : ''}
     <h1>${txt(m.title)}</h1>
     <div class="who">${[m.customer, m.site].filter(Boolean).map(txt).join('<br>')}</div>
-    <div class="tally"><span class="big">${String(m.total)}</span> issues</div>
+    <div class="tally"><span class="big">${String(m.total)}</span> ${m.total === 1 ? 'issue' : 'issues'}</div>
     <div class="sevrow">${worst}</div>
   </div>
   <dl class="cover-meta">
@@ -316,8 +319,24 @@ function cover(m: ReportModel): string {
 </section>`;
 }
 
-function summary(m: ReportModel): string {
+function registerApproval(m: ReportModel, d: InspectionPrintRevision) {
+  const facts = revisionDetails(d, m)
+    .map(([label, text]) => `<tr><th scope="row">${txt(label)}</th><td>${esc(text)}</td></tr>`)
+    .join('');
+  const exceptions = d.exceptions.length ? d.exceptions : [t('inspectionPrint.noExceptions')];
+  return `<section class="revision">
+    <h2>${txt(t('house.sec.approvals'))}</h2>
+    <h3>${esc(revisionLabel(d))}</h3>
+    ${d.previous ? `<p>${txt(t('inspectionPrint.supersedes', { revision: String(d.previous) }))}</p>` : ''}
+    <table><tbody>${facts}</tbody></table>
+    <h3>${txt(t('inspectionPrint.exceptions'))}</h3>
+    ${exceptions.map((note) => `<p>${esc(note)}</p>`).join('')}
+  </section>`;
+}
+
+function summary(m: ReportModel, delivery?: InspectionPrintRevision): string {
   const statuses = m.byStatus
+    .filter((s) => !delivery || s.count > 0)
     .map((s) => `<div class="tile"><b>${String(s.count)}</b><span>${esc(s.status)}</span></div>`)
     .join('');
   const zones = m.byZone
@@ -329,7 +348,7 @@ function summary(m: ReportModel): string {
       : '';
   return `<section class="summary">
   <h2>Summary</h2>
-  <div class="tiles"><div class="tile total"><b>${String(m.total)}</b><span>issues</span></div>${statuses}</div>
+  <div class="tiles"><div class="tile total"><b>${String(m.total)}</b><span>${m.total === 1 ? 'issue' : 'issues'}</span></div>${statuses}</div>
   <div class="charts">
     <figure><figcaption>By severity</figcaption>${barChart(m.bySeverity)}</figure>
   </div>
@@ -578,12 +597,17 @@ function issuePage(r: ReportRow, img: IssueImages | undefined, space: string | n
 }
 
 /** The whole report body. */
-export function reportHtml(m: ReportModel, images: ReadonlyMap<string, IssueImages>): string {
+export function reportHtml(
+  m: ReportModel,
+  images: ReadonlyMap<string, IssueImages>,
+  delivery?: InspectionPrintRevision,
+): string {
   const groups = spaceGroups(m);
   return [
     brandStyle(m.branding),
-    cover(m),
-    summary(m),
+    cover(m, delivery),
+    ...(delivery ? [registerApproval(m, delivery)] : []),
+    summary(m, delivery),
     register(m),
     ...(groups.length > 0
       ? groups.flatMap((g) => g.rows.map((r) => issuePage(r, images.get(r.id), groupName(g))))

@@ -68,6 +68,69 @@ describe('pageQuery', () => {
     surveyRuns: { haul: ['h1'], hydro: ['y1'] },
   } as unknown as Parameters<typeof pageQuery>[1];
 
+  it('uses the same saved scope for the linked measurements CSV', () => {
+    const delivery = {
+      reportId: 'CHAMBER-2026',
+      revision: 2,
+      issuedAt: '2026-11-12T12:14:00Z',
+      preparedBy: 'Inspector <A>',
+      reviewedBy: 'Reviewer B',
+      approvedBy: 'Supervisor C',
+      spaceIds: ['tank-a'],
+      reason: 'Corrected position by <wall> & verified.',
+      previous: 1,
+      exceptions: ['F01 retained with local coordinates only.'],
+    };
+    expect(
+      pageQuery(
+        {
+          projectId: 'p',
+          kind: 'measurements-csv',
+          issueIds: ['fly-1'],
+          issueRevision: 'verified',
+        },
+        { ...full, delivery },
+      ),
+    ).toEqual({
+      project: 'p',
+      ids: 'fly-1',
+      revision: 'verified',
+      branding: JSON.stringify(full.branding),
+      delivery: JSON.stringify(delivery),
+      only: 'measurements-csv',
+    });
+  });
+  it('keeps project-wide options and stale sign-off out of both issued reports', () => {
+    const delivery = {
+      reportId: 'CHAMBER-2026',
+      revision: 2,
+      issuedAt: '2026-11-12T12:14:00Z',
+      preparedBy: 'Inspector <A>',
+      reviewedBy: 'Reviewer B',
+      approvedBy: 'Supervisor C',
+      spaceIds: ['tank-a'],
+      reason: 'Corrected position by <wall> & verified.',
+      previous: 1,
+      exceptions: ['F01 retained with local coordinates only.'],
+    };
+    for (const kind of ['house', 'register'] as const) {
+      const q = pageQuery(
+        { projectId: 'p', kind, issueIds: ['fly-1'], issueRevision: 'verified' },
+        { ...full, delivery },
+      );
+      expect(q).toEqual({
+        project: 'p',
+        ids: 'fly-1',
+        revision: 'verified',
+        branding: JSON.stringify(full.branding),
+        delivery: JSON.stringify(delivery),
+      });
+      expect(() => pageQuery({ projectId: 'p', kind }, { ...full, delivery })).toThrow(
+        /selection/i,
+      );
+    }
+  });
+
   it('asks the house page for the volumetric kind alone, with the compared date', () => {
     for (const kind of ['volumetric-pdf', 'volumetric-html', 'volumetric-model'] as const)
       expect(pageQuery({ projectId: 'p', kind, compareWith: 'cap-2' }, full)).toEqual({
