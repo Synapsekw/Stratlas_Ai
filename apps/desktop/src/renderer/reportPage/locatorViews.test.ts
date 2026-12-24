@@ -153,6 +153,27 @@ describe('printed room and finding', () => {
     expect(legend.slice(3)).toEqual(['Z -38.00 m', '-42.0 m', '-36.0 m']);
   });
 
+  it('keeps the true height and identifies the end of the scale for outlying pins', async () => {
+    for (const [height, end] of [
+      [-1, '\u2264 0.0 m'],
+      [8, '\u2265 6.0 m'],
+    ] as const) {
+      const { locate, placed, legend, ctx } = setup();
+      const point: Vec3 = [0, height, 0];
+      await locate(
+        {
+          ...placed,
+          sightings: [{ on: 'pointcloud', layer: 'cloud-a', geom: { type: 'point3', p: point } }],
+        },
+        point,
+        '#cc0011',
+      );
+      expect(legend).toContain('Z ' + height.toFixed(2) + ' m');
+      expect(legend).toContain(end);
+      expect(ctx.fillRect).toHaveBeenCalledWith((height < 0 ? 384 : 656) - 3, 552, 6, 36);
+    }
+  });
+
   it('does not put an unrelated or stale position on the room image', async () => {
     const { locate, placed, labels } = setup();
     const result = await locate(placed, [1, 2, 3], '#cc0011');

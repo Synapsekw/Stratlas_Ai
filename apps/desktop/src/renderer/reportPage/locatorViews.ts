@@ -201,10 +201,22 @@ function elevationKey(
   const end = w * 0.82;
   g.font = '500 ' + String(25 * unit) + 'px "IBM Plex Sans", sans-serif';
   g.textAlign = 'right';
-  g.fillText((low + origin).toFixed(1) + ' m', start - 10 * unit, mid, w * 0.17);
+  const below = pin && pin[1] < low;
+  const above = pin && pin[1] > high;
+  g.fillText(
+    (below ? '\u2264 ' : '') + (low + origin).toFixed(1) + ' m',
+    start - 10 * unit,
+    mid,
+    w * 0.17,
+  );
   if (!flat) {
     g.textAlign = 'left';
-    g.fillText((high + origin).toFixed(1) + ' m', end + 10 * unit, mid, w * 0.15);
+    g.fillText(
+      (above ? '\u2265 ' : '') + (high + origin).toFixed(1) + ' m',
+      end + 10 * unit,
+      mid,
+      w * 0.15,
+    );
   }
   const gradient = g.createLinearGradient(start, mid, end, mid);
   for (let i = 0; i <= 16; i++) {
@@ -213,8 +225,10 @@ function elevationKey(
   }
   g.fillStyle = gradient;
   g.fillRect(start, mid - 10 * unit, end - start, 20 * unit);
-  if (pin && !flat && pin[1] >= low && pin[1] <= high) {
-    const x = start + ((pin[1] - low) / (high - low)) * (end - start);
+  if (pin && !flat) {
+    // Only the colour saturates at the limits. Keep the pin and its printed Z exact.
+    const t = Math.max(0, Math.min(1, (pin[1] - low) / (high - low)));
+    const x = start + t * (end - start);
     g.fillStyle = paper;
     g.fillRect(x - 5 * unit, mid - 20 * unit, 10 * unit, 40 * unit);
     g.fillStyle = ink;
