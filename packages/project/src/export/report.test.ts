@@ -329,6 +329,28 @@ describe('the issues CSV of a project with local frames', () => {
     return rows.map((r) => Object.fromEntries(head.map((h, i) => [h, r[i] ?? ''])));
   };
 
+  it('exports a specific measurement photo only when included in this finding', () => {
+    const [first] = spacesIssues();
+    if (!first) throw new Error('fixture');
+    const manifest = spacesManifest();
+    const photo = { layer: 'photos-a', photo: 'snap-1-thermal' };
+    const inspectionReview = { measurementId: 'ruler', measurementPhoto: photo };
+    const result = (photos?: (typeof photo)[]) =>
+      cells({
+        manifest,
+        issues: [{ ...first, inspectionReview: { ...inspectionReview, photos } }],
+      })[0];
+    expect(result()).toMatchObject({
+      measurement_id: 'ruler',
+      measurement_photo_layer: 'photos-a',
+      measurement_photo_id: 'snap-1-thermal',
+    });
+    expect(result([{ ...photo, photo: 'snap-1' }])).toMatchObject({
+      measurement_id: 'ruler',
+      measurement_photo_layer: '',
+      measurement_photo_id: '',
+    });
+  });
   it('carries the same physical reference and original distance check in print and the CSV', () => {
     const [first] = spacesIssues();
     if (!first) throw new Error('missing inspection finding');

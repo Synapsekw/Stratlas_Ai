@@ -6,7 +6,7 @@ import type { MapController } from '@aio/maps';
 import type { Layer, ProjectManifest, SitePoint, SurveyMeasurement } from '@aio/schema';
 import { initialDraw, initialEdit } from '@aio/survey';
 import { captureIndex, workspace } from '@aio/workspace';
-import { OrthographicCamera } from 'three';
+import { OrthographicCamera, Plane, Vector3 } from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { claimEvent, isClaimed } from '../builder/droneHits';
 import { pinsAt } from '../pins/pinModel';
@@ -107,6 +107,7 @@ const empty = at(-300, -300);
 let claim: (e: PointerEvent) => boolean;
 let canvas: HTMLCanvasElement;
 let stage: { tool: string };
+let pickStage: EngineStage;
 let onMenu: ReturnType<typeof vi.fn<(m: MeasureMenuAt) => void>>;
 let detach: () => void;
 
@@ -172,7 +173,8 @@ beforeEach(() => {
     },
   };
   onMenu = vi.fn<(m: MeasureMenuAt) => void>();
-  detach = attachMeasurePick3d(fake as unknown as EngineStage, frameOf(manifest), onMenu);
+  pickStage = fake as unknown as EngineStage;
+  detach = attachMeasurePick3d(pickStage, frameOf(manifest), onMenu);
 });
 afterEach(() => {
   detach();
@@ -193,6 +195,49 @@ const leftClickAt = (p: { x: number; y: number }) =>
   ({ clientX: p.x, clientY: p.y, button: 0, target: canvas }) as unknown as PointerEvent;
 
 describe('measurement pick in 3D', () => {
+  it('cannot select a measurement wholly behind an inspection section cut', () => {
+    detach();
+    Object.assign(pickStage, { clippingPlanes: [new Plane(new Vector3(0, 1, 0), -2)] });
+    detach = attachMeasurePick3d(
+      pickStage,
+      frameOf({ crs: { local: 'room' }, origin: [0, 0, 0] }),
+      onMenu,
+    );
+    expect(claim(leftClickAt(onShape))).toBe(false);
+    contextMenuAt(onShape);
+    expect(onMenu).not.toHaveBeenCalled();
+  });
+  it('picks the offset foot and reference face, never a line from the third corner to the sample', () => {
+    const show = (points: SitePoint[]) => {
+      measureStore.setState({
+        file: {
+          schema: 'aio.measurements/1',
+          measurements: [{ ...line('wall', points), tool: 'surface-offset' }],
+        },
+      });
+    };
+    // Looking down, the plane x=0 is edge-on. The sample at (100,150) projects to (0,150).
+    show([
+      [0, 0, 0],
+      [0, 0, 50],
+      [0, 100, 0],
+      [100, 150, 0],
+    ]);
+    expect(claim(leftClickAt(at(50, 125)))).toBe(false);
+    expect(claim(leftClickAt(at(50, 150)))).toBe(true);
+    expect(measureStore.getState().focus).toBe('wall');
+    // Looking directly onto the reference plane, take both the fill and the closing edge.
+    show([
+      [0, 0, 0],
+      [100, 0, 0],
+      [0, 100, 0],
+      [200, 200, 10],
+    ]);
+    expect(claim(leftClickAt(at(20, 20)))).toBe(true);
+    expect(claim(leftClickAt(at(0, 50)))).toBe(true);
+    contextMenuAt(at(20, 20));
+    expect(onMenu).toHaveBeenCalledWith(expect.objectContaining({ id: 'wall' }));
+  });
   it('pickBlocked is any of tool, draw or editing', () => {
     expect(pickBlocked({ tool: null, draw: null, editing: null })).toBe(false);
     expect(pickBlocked({ tool: null, draw: initialDraw('line'), editing: null })).toBe(true);

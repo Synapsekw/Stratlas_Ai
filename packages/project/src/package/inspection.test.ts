@@ -1,4 +1,12 @@
-import { Issue, MeasurementsFile, ProjectManifest, type Layer } from '@aio/schema';
+import {
+  defaultSurveySettings,
+  SurveySettings,
+  SURVEY_SETTINGS_FILE,
+  Issue,
+  MeasurementsFile,
+  ProjectManifest,
+  type Layer,
+} from '@aio/schema';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -62,6 +70,7 @@ async function sample() {
   issue.inspectionReview = {
     photos: [{ layer: 'photos-a', photo: 'snap-1-annotated' }],
     measurementId: 'ruler',
+    measurementPhoto: { layer: 'photos-a', photo: 'snap-1-annotated' },
   };
   issue.external.video = { layer: 'clip', t: 1.5 };
   issue.external.snapshots.push('private-image');
@@ -157,6 +166,32 @@ async function sample() {
 }
 
 describe('inspection delivery archive', () => {
+  it('keeps only measurement display preferences, and only when sending measurements', async () => {
+    const { m, issue } = await sample();
+    const settings = defaultSurveySettings();
+    settings.units.distance = 'mm';
+    settings.precision.distance = 1;
+    settings.locale = 'imperial';
+    const angles = { angle: 'deg', bearing: 'deg', precision: 1 };
+    await put(
+      SURVEY_SETTINGS_FILE,
+      JSON.stringify({
+        ...settings,
+        angles: { ...angles, internal: 'private-angle' },
+        calibration: 'private-calibration',
+        internal: 'private-other',
+      }),
+    );
+    const plan = await buildInspectionPackage(root, m, [issue], scope);
+    const kept = SurveySettings.parse(json(plan.members, SURVEY_SETTINGS_FILE));
+    expect(kept).toEqual({ ...settings, angles });
+    expect(JSON.stringify(kept)).not.toContain('private');
+    const none = await buildInspectionPackage(root, m, [issue], { ...scope, measurements: false });
+    expect(none.members.map((f) => f.name)).not.toContain(SURVEY_SETTINGS_FILE);
+    await put(SURVEY_SETTINGS_FILE, 'bad settings');
+    const bad = await buildInspectionPackage(root, m, [issue], scope);
+    expect(bad.missing.join(' ')).toMatch(/survey settings/i);
+  });
   it('includes the original location of a moved pin only when its own scan is included', async () => {
     const { m, issue } = await sample();
     if (!issue.external) throw new Error('fixture');
@@ -270,6 +305,7 @@ describe('inspection delivery archive', () => {
     expect(issues[0]?.external?.video).toBeUndefined();
     expect(issues[0]?.inspectionReview?.locator).toEqual({ component: 'Joint' });
     expect(issues[0]?.inspectionReview?.measurementId).toBeUndefined();
+    expect(issues[0]?.inspectionReview?.measurementPhoto).toBeUndefined();
     validatePackage(plan.manifest, issues);
     const dest = join(root, 'delivery.aio');
     await writeZip(dest, [
@@ -292,6 +328,7 @@ describe('inspection delivery archive', () => {
     expect(plan.manifest.layers.map((l) => l.kind)).toEqual(['pointcloud', 'video', 'video']);
     const issues = issuesFrom(plan.members);
     expect(issues[0]?.inspectionReview?.photos).toBeUndefined();
+    expect(issues[0]?.inspectionReview?.measurementPhoto).toBeUndefined();
     expect(issues[0]?.external?.video?.t).toBe(1.5);
     validatePackage(plan.manifest, issues);
   });

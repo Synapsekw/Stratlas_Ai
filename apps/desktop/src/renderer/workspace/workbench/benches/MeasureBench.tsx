@@ -48,6 +48,7 @@ import { ExportTool } from '../../../survey/ExportDialog';
 import { HaulRoadTool } from '../../../survey/HaulRoad';
 import { HydroTool } from '../../../survey/Hydro';
 import { MagicPolygon } from '../../../survey/MagicPolygon';
+import { InspectionTasks, taskHint, taskName } from '../../../survey/InspectionTasks';
 import { MeasurementPanel } from '../../../survey/MeasurementPanel';
 import { openMaterialsPane } from '../../../survey/volumes/materialsDraft';
 import { PendingNote, usePending } from '../../../survey/PendingNote';
@@ -251,28 +252,29 @@ function LiveCard() {
   const units = settings.units;
   const locale = settings.locale ?? localeOf(units.distance);
   const angles = settings.angles ?? DEFAULT_ANGLES;
+  const localAxes = useMeasureFrame()?.local === true;
+  const inspectionClearance = localAxes && tool?.tool === 'clearance';
+  const message = useMeasure((s) => s.message);
   // the measurement as it would be saved now (the cursor as its next point), on the shared card
   const live = useMemo(() => {
     // a telecom tool's card is TelecomTools' own: nothing to build here on each cursor move
-    if (!tool || !draw || isTelecomTool(tool.tool)) return null;
+    if (!tool || !draw || (isTelecomTool(tool.tool) && !inspectionClearance)) return null;
     const pts = draw.cursor && !draw.done ? [...draw.points, draw.cursor] : draw.points;
     return measurementFrom(tool.template ?? tool.tool, {
       id: 'live',
-      label: tool.template?.name ?? TOOL_LABELS[tool.tool],
+      label: tool.inspectionLabel ?? tool.template?.name ?? TOOL_LABELS[tool.tool],
       scope: { kind: 'site' },
       points: pts,
       createdAt: '',
     });
-  }, [tool, draw]);
+  }, [tool, draw, inspectionClearance]);
   // the terrain under it only when the card shows a terrain row (a pile's never does), read as
   // the panel reads it, once the pointer rests: never on each cursor move
   const { surface, terrainPending, terrainError } = useCardTerrain(
-    live && live.points.length >= MIN_POINTS[live.family] ? live : null,
+    !localAxes && live && live.points.length >= MIN_POINTS[live.family] ? live : null,
     tool?.template?.items,
     { delayMs: LIVE_TERRAIN_DELAY_MS },
   );
-  // a local space reads its coordinates as X, Y and Z
-  const localAxes = useMeasureFrame()?.local === true;
   const model = useMemo(() => {
     if (!live) return null;
     const card = cardModel(live, {
@@ -284,13 +286,13 @@ function LiveCard() {
       ...(terrainError ? { terrainError } : {}),
       ...(localAxes ? { localAxes } : {}),
     });
-    return live.points.length < MIN_POINTS[live.family]
+    return live.points.length < (live.tool === 'surface-offset' ? 4 : MIN_POINTS[live.family])
       ? { ...card, primary: null, secondary: '' }
       : card;
   }, [live, tool, settings, surface, terrainPending, terrainError, captures, localAxes]);
   if (!tool || !draw) return null;
   // the telecom tools keep their own card: what to pick, the picks so far and the reading
-  if (isTelecomTool(tool.tool)) {
+  if (isTelecomTool(tool.tool) && !inspectionClearance) {
     return (
       <div className="meb-live">
         <TelecomTools />
@@ -313,9 +315,23 @@ function LiveCard() {
     >
       <MeasureCard model={model} variant="live" testId="measure-live-card" />
       {tool.transient && <span className="meb-faint">{t('measureBench.notSaved')}</span>}
-      {tool.prompt && (
+      {localAxes && message && (
+        <span role="alert" className="meb-faint">
+          {message}
+        </span>
+      )}
+      {tool.inspectionLabel && <span className="meb-faint">{t('measureBench.limit')}</span>}
+      {(tool.prompt ?? tool.inspectionLabel) && (
         <span className="meb-faint" role="status" data-testid="survey-draw-prompt">
-          {tool.prompt}
+          {tool.tool === 'surface-offset' && n === 3
+            ? t('measureBench.referenceSample')
+            : (tool.prompt ??
+              (tool.tool === 'distance' ||
+              tool.tool === 'area' ||
+              tool.tool === 'surface-offset' ||
+              tool.tool === 'clearance'
+                ? taskHint(tool.tool)
+                : null))}
         </span>
       )}
       {!model.primary && (
@@ -365,7 +381,7 @@ function LiveCard() {
           </span>
         </div>
       )}
-      {family === 'polygon' && <MagicPolygon />}
+      {family === 'polygon' && !localAxes && <MagicPolygon />}
       <div className="meb-live-acts">
         <Button
           shortcut="scene.drawUndo"
@@ -385,19 +401,23 @@ function LiveCard() {
         >
           {t('measureBench.stop')} <span className="kbd">{shortcutHint('scene.escape')}</span>
         </Button>
-        {!tool.transient && family !== 'point' && (
-          <Button
-            variant="primary"
-            shortcut="scene.drawFinish"
-            disabled={!enough}
-            data-testid="survey-finish"
-            onClick={() => {
-              drawEvent({ type: 'finish' }, env);
-            }}
-          >
-            {t('measureBench.save')} <span className="kbd">{shortcutHint('scene.drawFinish')}</span>
-          </Button>
-        )}
+        {!tool.transient &&
+          family !== 'point' &&
+          !inspectionClearance &&
+          tool.tool !== 'surface-offset' && (
+            <Button
+              variant="primary"
+              shortcut="scene.drawFinish"
+              disabled={!enough}
+              data-testid="survey-finish"
+              onClick={() => {
+                drawEvent({ type: 'finish' }, env);
+              }}
+            >
+              {t('measureBench.save')}{' '}
+              <span className="kbd">{shortcutHint('scene.drawFinish')}</span>
+            </Button>
+          )}
       </div>
       <PendingNote />
     </section>
@@ -849,6 +869,7 @@ function useCollapseEndsSearch(setQuery: (q: string) => void): void {
 /** The Measure workbench's body, under the sidebar's bench header. */
 export function MeasureBench() {
   const stage = useEngineStage();
+  const local = useMeasureFrame()?.local === true;
   const readOnly = useReadOnly();
   const live = useMeasure((s) => s.tool !== null && s.draw !== null);
   const sets = useToolSets();
@@ -864,6 +885,14 @@ export function MeasureBench() {
       <SelectedCard searching={searching} />
       {/* a search is about the tools: the save controls step aside until it is cleared */}
       {!searching && <SavedFooter />}
+      {!live && local && !readOnly && !searching && (
+        <InspectionTasks
+          onStart={(task) => {
+            if (stage && stage.tool !== 'select') stage.setTool('select');
+            startTool(task, { inspectionLabel: taskName(task) });
+          }}
+        />
+      )}
       {/* while a tool draws, the card is the bench (the Tools tab's "Back to tools" returns) */}
       {!live && <Catalogue families={families} stage={stage} query={query} onQuery={setQuery} />}
     </div>

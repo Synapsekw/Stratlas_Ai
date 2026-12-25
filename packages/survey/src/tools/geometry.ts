@@ -101,8 +101,13 @@ export function planArea(ring: readonly (Pt | readonly [number, number])[]): num
 
 /** Area of a 3D polygon through its vertices (Newell's vector area), square metres. */
 export function spatialArea(ring: readonly Pt[]): number {
+  return Math.hypot(...areaVector(ring));
+}
+
+/** Newell's vector area. Its direction is the normal for displaying the same projected patch. */
+export function areaVector(ring: readonly Pt[]): Pt {
   const n = ring.length;
-  if (n < 3) return 0;
+  if (n < 3) return [0, 0, 0];
   const o = ring[0] ?? [0, 0, 0];
   let x = 0;
   let y = 0;
@@ -116,7 +121,7 @@ export function spatialArea(ring: readonly Pt[]): number {
     y += (az - bz) * (ax + bx);
     z += (ax - bx) * (ay + by);
   }
-  return Math.hypot(x, y, z) / 2;
+  return [x / 2, y / 2, z / 2];
 }
 
 /** Perimeter of a closed ring in plan, metres. */

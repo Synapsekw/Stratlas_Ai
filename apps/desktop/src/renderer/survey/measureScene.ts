@@ -26,6 +26,8 @@ import {
   hitMidpoint,
   hitVertex,
   isClosed,
+  inspectionProjection,
+  surfaceOffset,
   measurementSnaps,
   primaryRow,
   effectiveUnits,
@@ -63,6 +65,7 @@ import type { StoreApi } from 'zustand/vanilla';
 import { stageShow, type ColourBy } from '../workspace/StageShow';
 import { timeline } from '../workspace/timeline';
 import { invalidPicks, primaryText, rowText, templateItems } from './card/cardModel';
+import type { HitShape } from './measureHits';
 import { captureInFocus } from './measureRows';
 import {
   DEFAULT_BORDER_WIDTH,
@@ -143,6 +146,8 @@ interface Shape {
 
 /** What a view draws the shapes for: the date in focus and the Show control's pile overlays. */
 export interface ShapeOptions {
+  /** Use inspection geometry and local coordinates in the label. */
+  localAxes?: boolean;
   /** The survey date whose figures the labels read (`captureInFocus`); none: the stored one. */
   capture?: string | null;
   /** The Show control's Outlines and Labels (both on when left out). */
@@ -211,7 +216,7 @@ export function shapesOf(
     const label =
       !labelled || (only && !selected)
         ? null
-        : labelText({ ...m, points }, s.settings, templates, north, capture);
+        : labelText({ ...m, points }, s.settings, templates, north, capture, opts.localAxes);
     return {
       outline,
       id: m.id,
@@ -230,6 +235,28 @@ export function shapesOf(
       labelSize: style?.labelSize ?? 12,
       weight: label && pile ? pileWeight(m, capture) : 0,
     };
+  });
+}
+
+/** A projected foot is a derived point, not a fifth vertex to edit. */
+function offsetShape(points: readonly SitePoint[]) {
+  const result = surfaceOffset(points);
+  return { reference: points.slice(0, 3), sample: points[3], foot: result.ok ? result.foot : null };
+}
+
+/** Match the geometry actually drawn, without formatting labels on each pointer move. */
+export function measurementTargets(dates: DatesOnScreen): HitShape[] {
+  const s = measureStore.getState();
+  const manifest = openManifest();
+  return drawn(s, dates).flatMap<HitShape>((m) => {
+    const id = m.id;
+    const points = s.editing && id === s.focus ? s.editing.points : drawnPoints(m, manifest);
+    if (m.tool !== 'surface-offset')
+      return [{ id, points, closed: m.tool === 'azimuth' || isClosed(m.family) }];
+    const { reference, sample, foot } = offsetShape(points);
+    const hits: HitShape[] = [{ id, points: reference, closed: true }];
+    if (sample) hits.push({ id, points: foot ? [sample, foot] : [sample], closed: false });
+    return hits;
   });
 }
 
@@ -410,11 +437,12 @@ export function labelText(
   templates: readonly SurveyTemplate[],
   north: 'project north' | 'grid north' = 'project north',
   capture?: string,
+  localAxes = false,
 ): string {
   if (isTelecomTool(m.tool)) {
     if (invalidPicks(m))
       return [m.label, t('mcard.label.adjust', { state: t('tree.measure.invalid') })].join(' · ');
-    const value = primaryText(m, { settings, templates });
+    const value = primaryText(m, { settings, templates, localAxes });
     const said = !value
       ? ''
       : m.tool === 'azimuth'
@@ -429,11 +457,15 @@ export function labelText(
   // a volume reads its figure on the date in focus (volumetrics redesign C3), as the tree does
   const row =
     m.style?.showPropertyName === true
-      ? primaryRow(m, capture !== undefined ? { capture } : {}, templateItems(m, templates))
+      ? primaryRow(
+          m,
+          { localAxes, ...(capture !== undefined ? { capture } : {}) },
+          templateItems(m, templates),
+        )
       : null;
   const named = row
     ? `${row.label}: ${rowText(row, m, settings)}`
-    : primaryText(m, { settings, templates, capture });
+    : primaryText(m, { settings, templates, capture, localAxes });
   return [m.label, named].filter(Boolean).join(' · ');
 }
 
@@ -515,7 +547,7 @@ export function inspectionHit(stage: SceneHandle, x: number, y: number) {
   const manifest = openManifest();
   const id = hitPick(hit.object).layer;
   if (manifest) {
-    if (id === null) return null;
+    if (id === null || workspace.getState().hidden[id]) return null;
     const layer = manifest.layers.find((l) => l.id === id);
     if (!layer || (layer.kind !== 'mesh' && layer.kind !== 'pointcloud')) return null;
     const space = measureStore.getState().space ?? defaultSpaceId(manifest);
@@ -540,6 +572,22 @@ export function hitPick(object: Object3D | null): VertexPick {
     if (typeof id === 'string') layer = id;
   }
   return { layer, on: isReferenceSurface(object) ? 'ground' : 'model' };
+}
+
+/** Project an overlay vertex through the same cut and camera range as the inspection picks.
+ * The returned vector is the caller's scratch vector, valid until its next projection. */
+export function measurementProjection(
+  stage: SceneHandle,
+  frame: Frame,
+  point: Vec3,
+  target: Vector3,
+): Vector3 | null {
+  target.set(...point);
+  if (frame.local && stage.clippingPlanes.some((plane) => plane.distanceToPoint(target) < 0))
+    return null;
+  target.project(stage.camera);
+  if (target.z > 1 || (frame.local && !(target.z >= -1))) return null;
+  return target;
 }
 
 /**
@@ -567,11 +615,10 @@ export function attach3d(
   };
 
   const toScreen: ToScreen = (p) => {
-    const l = frame.toLocal(p);
-    tmp.set(l[0], l[1], l[2]).project(stage.camera);
-    if (tmp.z > 1) return null;
+    const ndc = measurementProjection(stage, frame, frame.toLocal(p), tmp);
+    if (!ndc) return null;
     const r = canvas.getBoundingClientRect();
-    return { x: r.left + ((tmp.x + 1) / 2) * r.width, y: r.top + ((1 - tmp.y) / 2) * r.height };
+    return { x: r.left + ((ndc.x + 1) / 2) * r.width, y: r.top + ((1 - ndc.y) / 2) * r.height };
   };
   const clampZ = stageClamp(stage, frame);
   const env = (): DrawEnv => {
@@ -678,12 +725,14 @@ export function attach3d(
     line.raycast = () => undefined;
     group.add(line);
   };
-  /** A polygon's translucent fill, triangulated in plan and kept at its vertices' heights. */
+  /** For inspections project onto the measured face. A plan projection erases vertical walls. */
   const addFill = (pts: readonly SitePoint[], color: string, opacity: number, name: string) => {
     if (pts.length < 3 || opacity <= 0) return;
     const local = pts.map((p) => frame.toLocal(p));
+    const plane = frame.local ? inspectionProjection(pts) : local.map((l) => [l[0], l[2]]);
+    if (!plane) return;
     const tris = ShapeUtils.triangulateShape(
-      local.map((l) => new Vector2(l[0], l[2])),
+      plane.map(([x, y]) => new Vector2(x, y)),
       [],
     );
     if (tris.length === 0) return;
@@ -730,6 +779,23 @@ export function attach3d(
     group.add(p);
   };
 
+  /** Three reference picks form the plane. Only the perpendicular is a measured length. */
+  const addOffset = (
+    pts: readonly SitePoint[],
+    id: string,
+    color: string,
+    width: number,
+    fill: string,
+    opacity: number,
+  ) => {
+    const { reference, sample, foot } = offsetShape(pts);
+    addFill(reference, fill, opacity, 'measure-fill:' + id);
+    addLine(reference, true, color, 'measure:' + id, width);
+    if (!sample || !foot) return;
+    addLine([sample, foot], false, color, 'measure-offset:' + id, width);
+    addPoints([foot], color, 5, 'measure-foot:' + id);
+  };
+
   let shapes: Shape[] = [];
   const addFacing = (pts: readonly SitePoint[], color: string, name: string) => {
     const face = antennaAzimuth(pts);
@@ -770,7 +836,7 @@ export function attach3d(
       dates.getState(),
       openManifest(),
       frame.epsg === null ? 'project north' : 'grid north',
-      viewShapeOptions(),
+      { ...viewShapeOptions(), localAxes: frame.local },
     );
     for (const sh of shapes) {
       // named after the measurement: which view draws which is read from the scene (tests)
@@ -778,6 +844,18 @@ export function attach3d(
       if (!sh.outline) continue;
       // the opened pile is drawn as its lifted box (`pileLookScene`) in the main view
       if (!display && pileLookOwns(sh.id)) continue;
+      if (sh.tool === 'surface-offset') {
+        addOffset(
+          sh.points,
+          sh.id,
+          sh.selected ? '#ffffff' : sh.color,
+          sh.borderWidth ?? DEFAULT_BORDER_WIDTH,
+          sh.fill ?? sh.color,
+          sh.fillOpacity ?? DEFAULT_FILL_OPACITY,
+        );
+        addPoints(sh.points, sh.color, sh.selected ? 8 : 5, name);
+        continue;
+      }
       if (sh.filled)
         addFill(
           sh.points,
@@ -807,7 +885,7 @@ export function attach3d(
       for (let i = 0; i < n; i++) {
         const a = s.editing.points[i];
         const b = s.editing.points[(i + 1) % s.editing.points.length];
-        if (a && b && m && !isTelecomTool(m.tool))
+        if (a && b && m && !isTelecomTool(m.tool) && m.tool !== 'surface-offset')
           mids.push([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2]);
       }
       addPoints(s.editing.points, '#ffffff', 10);
@@ -815,8 +893,14 @@ export function attach3d(
     }
     const d = s.draw;
     if (d) {
-      const pts = d.cursor && d.points.length > 0 ? [...d.points, d.cursor] : d.points;
-      addLine(pts, d.family === 'polygon', DRAFT_COLOR);
+      // Immediately after a click the cursor still points at the just-added vertex.
+      const pts =
+        d.cursor && d.points.length > 0 && d.cursor !== d.points.at(-1)
+          ? [...d.points, d.cursor]
+          : d.points;
+      if (s.tool?.tool === 'surface-offset')
+        addOffset(pts, 'draft', DRAFT_COLOR, 1, DRAFT_COLOR, DEFAULT_FILL_OPACITY);
+      else addLine(pts, d.family === 'polygon', DRAFT_COLOR);
       addPoints(d.points, DRAFT_COLOR, 7);
       if (d.cursor) addPoints([d.cursor], d.snap ? SNAP_COLOR : DRAFT_COLOR, d.snap ? 12 : 6);
       if (s.tool?.tool === 'azimuth') addFacing(pts, DRAFT_COLOR, 'measure-facing:draft');
@@ -878,11 +962,29 @@ export function attach3d(
   // -------------------------------------------------- input
   let last: { raw: SitePoint; screen: ScreenPt; shift: boolean } | null = null;
   let lastClick: { x: number; y: number; t: number } | null = null;
-  let dragging = false;
+  let drag: { pointerId: number; controlsEnabled: boolean } | null = null;
+  const beginDrag = (e: PointerEvent) => {
+    drag = { pointerId: e.pointerId, controlsEnabled: stage.controls.enabled };
+    stage.controls.enabled = false;
+  };
+  const endDrag = () => {
+    if (!drag) return;
+    stage.controls.enabled = drag.controlsEnabled;
+    drag = null;
+  };
+  const cancelDrag = () => {
+    if (!drag) return;
+    endDrag();
+    editEvent({ type: 'escape' });
+  };
+  const onCancel = (e: PointerEvent) => {
+    if (drag?.pointerId === e.pointerId) cancelDrag();
+  };
 
   const onMove = (e: PointerEvent) => {
     const s = measureStore.getState();
-    if (s.editing && dragging) {
+    if (s.editing && drag) {
+      if (e.pointerId !== drag.pointerId) return;
       const hit = pick(e);
       if (hit) editEvent({ type: 'drag', p: hit.p });
       return;
@@ -901,7 +1003,7 @@ export function attach3d(
   };
   const onDown = (e: PointerEvent) => {
     const s = measureStore.getState();
-    if (!s.editing || e.button !== 0) return;
+    if (!s.editing || drag || e.button !== 0) return;
     const m = s.file.measurements.find((x) => x.id === s.focus);
     if (!m) return;
     const at = { x: e.clientX, y: e.clientY };
@@ -911,29 +1013,28 @@ export function attach3d(
         editEvent({ type: 'delete', vertex: v });
       } else {
         editEvent({ type: 'down', vertex: v });
-        dragging = true;
-        stage.controls.enabled = false;
+        beginDrag(e);
       }
       e.stopImmediatePropagation();
       return;
     }
-    const seg = isTelecomTool(m.tool)
-      ? null
-      : hitMidpoint(s.editing.points, isClosed(m.family), at, toScreen, 9);
+    const seg =
+      isTelecomTool(m.tool) || m.tool === 'surface-offset'
+        ? null
+        : hitMidpoint(s.editing.points, isClosed(m.family), at, toScreen, 9);
     if (seg !== null) {
       const hit = frame.local ? pick(e) : null;
       if (frame.local && !hit) return;
       editEvent({ type: 'down-mid', seg });
       if (hit) editEvent({ type: 'drag', p: hit.p });
-      dragging = true;
-      stage.controls.enabled = false;
+      beginDrag(e);
       e.stopImmediatePropagation();
     }
   };
   const onUp = (e: PointerEvent) => {
-    if (!dragging) return;
-    dragging = false;
-    stage.controls.enabled = true;
+    if (!drag) return;
+    if (e.pointerId !== drag.pointerId) return;
+    endDrag();
     if (frame.local) {
       const hit = pick(e);
       if (!hit) {
@@ -1028,15 +1129,14 @@ export function attach3d(
     canvas.addEventListener('pointermove', onMove);
     canvas.addEventListener('pointerdown', onDown, { capture: true });
     window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onCancel);
+    window.addEventListener('blur', cancelDrag);
     canvas.addEventListener('dblclick', onDbl);
     window.addEventListener('keydown', onKey, { capture: true });
     window.addEventListener('keyup', onKeyUp, { capture: true });
   }
   const offStore = measureStore.subscribe((s, prev) => {
-    if (!display && dragging && !s.editing) {
-      dragging = false;
-      stage.controls.enabled = true;
-    }
+    if (!display && !s.editing) endDrag();
     if (
       s.file !== prev.file ||
       s.measurementsVisible !== prev.measurementsVisible ||
@@ -1073,12 +1173,14 @@ export function attach3d(
       canvas.removeEventListener('pointermove', onMove);
       canvas.removeEventListener('pointerdown', onDown, { capture: true });
       window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
+      window.removeEventListener('blur', cancelDrag);
       canvas.removeEventListener('dblclick', onDbl);
       window.removeEventListener('keydown', onKey, { capture: true });
       window.removeEventListener('keyup', onKeyUp, { capture: true });
       canvas.style.cursor = '';
     }
-    if (dragging) stage.controls.enabled = true;
+    cancelDrag();
     disposeGroup();
     stage.scene.remove(group);
     canvas.removeEventListener('pointermove', onHover);
@@ -1247,6 +1349,21 @@ export function focusPoint(
   manifest: Pick<ProjectManifest, 'captures' | 'layers' | 'origin'> | null = openManifest(),
 ): { p: Vec3; distance: number } {
   const points = drawnPoints(m, manifest);
+  if (frame.local && points.length) {
+    const center: Vec3 = [0, 0, 0];
+    let span = 0;
+    for (const axis of [0, 1, 2] as const) {
+      let lo = Infinity,
+        hi = -Infinity;
+      for (const point of points) {
+        lo = Math.min(lo, point[axis]);
+        hi = Math.max(hi, point[axis]);
+      }
+      center[axis] = (lo + hi) / 2;
+      span = Math.max(span, hi - lo);
+    }
+    return { p: frame.toLocal(center), distance: Math.max(0.5, 2 * span) };
+  }
   const xs = points.map((p) => p[0]);
   const ys = points.map((p) => p[1]);
   const span = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), 5);

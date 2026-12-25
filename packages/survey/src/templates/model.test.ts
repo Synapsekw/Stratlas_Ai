@@ -46,6 +46,10 @@ function padCheck() {
 }
 
 describe('templates', () => {
+  it('does not offer the construction line as an offset measurement', () => {
+    expect(availableItems('surface-offset')).toEqual(['surface-offset']);
+  });
+
   it('makes file-name-safe unique ids', () => {
     expect(uniqueId('Pad check', [])).toBe('pad-check');
     expect(uniqueId('Pad check', ['pad-check', 'pad-check-2'])).toBe('pad-check-3');

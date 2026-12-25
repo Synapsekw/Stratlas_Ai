@@ -11,6 +11,7 @@ import {
 } from '../../../../../packages/project/src/export/spaceFixtures';
 import { bridge } from '../shell';
 import { measureStore } from '../survey/measureStore';
+import { saveAndLink } from './findingMeasureTool';
 import { InspectionEvidence } from './InspectionEvidence';
 import { lightbox } from './state';
 
@@ -208,6 +209,67 @@ describe('inspection evidence in the card', () => {
     expect(current()?.decisions?.[0]?.kind).toBe('video');
   });
 
+  it('pairs by layer and picture, keeps the pair on reorder and never inherits it on a new measurement', () => {
+    show();
+    const choose = (testId: string, value: string) => {
+      const select = get(testId);
+      if (!(select instanceof HTMLSelectElement)) throw new Error('missing selector');
+      act(() => {
+        select.value = value;
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+    };
+    choose('inspection-measurement', 'seam');
+    const select = get('inspection-measurement-photo') as HTMLSelectElement;
+    expect(select.value).toBe('');
+    expect(select.options).toHaveLength(4);
+    const value = JSON.stringify(['photos-a', 'snap-1-annotated']);
+    choose('inspection-measurement-photo', value);
+    expect(current()?.measurementPhoto).toEqual({ layer: 'photos-a', photo: 'snap-1-annotated' });
+    clickPicture('snap-1-thermal', 'lead');
+    expect(select.value).toBe(value);
+    expect(select.selectedOptions[0]?.textContent).toMatch(/3.*Marked/i);
+    clickPicture('snap-1-annotated', 'include');
+    expect(current()?.measurementPhoto).toBeUndefined();
+    expect(current()?.measurementId).toBe('seam');
+    act(() => {
+      issueEditor.undo();
+    });
+    expect(current()?.measurementPhoto?.photo).toBe('snap-1-annotated');
+    show('fly-1', true);
+    expect(host.textContent).toMatch(/3.*Marked/i);
+    expect(host.querySelector('select')).toBeNull();
+    show();
+    choose('inspection-measurement', '');
+    expect(current()?.measurementPhoto).toBeUndefined();
+  });
+  it('does not substitute a missing measurement picture with the displayed fallback', () => {
+    const { issues } = workspace.getState();
+    workspace.setState({
+      issues: issues.map((i) =>
+        i.id === 'fly-1'
+          ? {
+              ...i,
+              inspectionReview: {
+                measurementId: 'seam',
+                measurementPhoto: { layer: 'photos-a', photo: 'snap-1' },
+              },
+            }
+          : i,
+      ),
+    });
+    missingUrls.add('aio://project/p/photos/snap-1.jpg');
+    show();
+    const choice = get('inspection-measurement-photo') as HTMLSelectElement;
+    expect(choice.selectedOptions[0]?.textContent).toMatch(/unavailable/i);
+    expect(current()?.measurementPhoto?.photo).toBe('snap-1');
+    act(() => {
+      choice.value = '';
+      choice.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(current()?.measurementId).toBe('seam');
+    expect(current()?.measurementPhoto).toBeUndefined();
+  });
   it('offers only saved measurements from this space and keeps a removed link visible until cleared', () => {
     show();
     const select = get('inspection-measurement');
@@ -228,6 +290,37 @@ describe('inspection evidence in the card', () => {
       select.dispatchEvent(new Event('change', { bubbles: true }));
     });
     expect(current()?.measurementId).toBeUndefined();
+  });
+
+  it('preserves the old picture if saving fails and ignores a late link after a new choice', async () => {
+    const old = {
+      measurementId: 'seam',
+      measurementPhoto: { layer: 'photos-a', photo: 'snap-1' },
+    };
+    expect(issueEditor.update('fly-1', { inspectionReview: old }).ok).toBe(true);
+    const request = {
+      projectId: 'p',
+      seq: workspace.getState().openSeq,
+      room: 'tank-a',
+      issueId: 'fly-1',
+      previous: old.measurementId,
+      task: 'distance' as const,
+    };
+    const fresh = saved('unsaved', 'tank-a');
+    measureStore.setState({ autosave: false });
+    const write = vi.spyOn(bridge, 'call').mockResolvedValue({ ok: false, error: 'Disk full' });
+    await saveAndLink(request, fresh);
+    expect(write).toHaveBeenCalledOnce();
+    expect(current()).toEqual(old);
+    write.mockResolvedValue({ ok: true, value: { ok: true } });
+    const saving = saveAndLink(request, fresh);
+    expect(issueEditor.update('fly-1', { inspectionReview: {} }).ok).toBe(true);
+    await saving;
+    expect(current()?.measurementId).toBeUndefined();
+    measureStore.setState({ autosave: true });
+    await saveAndLink({ ...request, previous: undefined }, fresh);
+    expect(current()?.measurementId).toBe('unsaved');
+    expect(current()?.measurementPhoto).toBeUndefined();
   });
 
   it('can open in Issues before the scene loads the survey file', async () => {

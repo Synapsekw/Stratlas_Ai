@@ -56,6 +56,27 @@ const sources: PrintSources = {
 };
 
 describe('inspection report assets', () => {
+  it('labels only the linked report photo and never puts that label on a fallback', async () => {
+    const { manifest, issue, row } = setup();
+    issue.inspectionReview = {
+      measurementId: 'm1',
+      measurementPhoto: { layer: 'photos-a', photo: 'snap-1-annotated' },
+    };
+    const input = { ...sources, measurement: 'Seam 3 m' };
+    const print = await prepareInspection(manifest, issue, row, input);
+    expect(print.photos.map((p) => p.caption.includes('Measurement'))).toEqual([
+      false,
+      true,
+      false,
+    ]);
+    expect(print.details.find(([label]) => label === 'Measurement')?.[1]).toContain('Picture 2');
+    const missing = await prepareInspection(manifest, issue, row, {
+      ...input,
+      photo: (p) => Promise.resolve(p.kind === 'marked' ? null : p.src),
+    });
+    expect(missing.photos.every((p) => !p.caption.includes('Measurement'))).toBe(true);
+    expect(missing.details.flat().join(' ')).toMatch(/linked picture unavailable/i);
+  });
   it('uses the report coordinates, prepared file checks and the real source finding for the locator', async () => {
     const { manifest, issue, row } = setup();
     const files = {

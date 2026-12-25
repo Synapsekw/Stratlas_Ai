@@ -13,6 +13,7 @@ import { useWorkspace } from '@aio/workspace';
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { useShell } from '../shell';
+import { useFindingMeasureRequest } from '../issueCard/findingMeasureTool';
 import { primaryMap, primaryScene } from '../workspace/compare';
 import { useMeasureFollow } from '../workspace/workbench/measureFollow';
 import { CompareLayer } from './Comparison';
@@ -198,6 +199,7 @@ export function MeasureLayer({ stage }: { stage: EngineStage | null }) {
       stopEditing();
   }, [stageMode, annotating, pkg, stage, activeTool, focusTool]);
 
+  useFindingMeasureRequest(stage);
   if (!projectId) return null;
   return createPortal(
     <>

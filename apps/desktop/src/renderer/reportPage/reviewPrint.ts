@@ -1,5 +1,6 @@
 import {
   reviewExceptions,
+  measurementPhoto,
   videoOffset,
   type InspectionPhoto,
   type ReportRow,
@@ -69,6 +70,8 @@ export async function prepareInspection(
 ): Promise<InspectionPrint> {
   const selected = row.inspectionPhotos ?? [];
   const photos: InspectionPrint['photos'] = [];
+  const paired = measurementPhoto(manifest, issue, selected);
+  let contextPhoto: InspectionPrint['photos'][number] | undefined;
   const details: InspectionPrint['details'] = [];
   const represented = new Set<string>();
   const key = (p: Pick<InspectionPhoto, 'layer' | 'photo'>) => JSON.stringify([p.layer, p.photo]);
@@ -77,7 +80,12 @@ export async function prepareInspection(
     if (fallback && photos.some((p) => p.src)) break;
     const src = choice.item ? await sources.photo(choice).catch(() => null) : null;
     if (fallback && !src) continue;
-    photos.push({ src, caption: caption(choice, photoFlight(manifest, issue, row, choice)) });
+    const photo = { src, caption: caption(choice, photoFlight(manifest, issue, row, choice)) };
+    if (src && !fallback && sources.measurement && paired === choice) {
+      contextPhoto = photo;
+      photo.caption = t('reviewPrint.measurement') + ' · ' + photo.caption;
+    }
+    photos.push(photo);
     represented.add(key(choice));
   }
   const lead = photos.findIndex((p) => p.src);
@@ -107,9 +115,17 @@ export async function prepareInspection(
     details.push([t('reviewPrint.video'), video]);
   }
   if (issue.inspectionReview?.measurementId) {
+    const reference =
+      issue.inspectionReview.measurementPhoto && sources.measurement
+        ? contextPhoto
+          ? t('reviewPrint.measurementPicture', { number: photos.indexOf(contextPhoto) + 1 })
+          : t('reviewPrint.missingMeasurementPicture')
+        : '';
     details.push([
       t('reviewPrint.measurement'),
-      sources.measurement ?? t('reviewPrint.staleMeasurement'),
+      [sources.measurement ?? t('reviewPrint.staleMeasurement'), reference]
+        .filter(Boolean)
+        .join(' · '),
     ]);
   }
   const files = {

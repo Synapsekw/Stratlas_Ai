@@ -43,7 +43,7 @@ export function uniqueId(name: string, taken: Iterable<string>, fallback = 'item
 /** Items a tool can show, in the order the editor offers them. */
 export function availableItems(tool: MeasurementTool): string[] {
   const own = DEFAULT_ITEMS[tool];
-  if (isTelecomTool(tool)) return [...own];
+  if (isTelecomTool(tool) || tool === 'surface-offset') return [...own];
   const family = TOOL_FAMILY[tool];
   const extra: Record<string, string[]> = {
     point: ['e', 'n', 'z', 'surface-z', 'dz'],

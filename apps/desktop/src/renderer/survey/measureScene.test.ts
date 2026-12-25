@@ -34,6 +34,7 @@ import {
   attachMap,
   CHANGE_COLOURS,
   frameOf,
+  focusPoint,
   hitPick,
   labelText,
   snapProviders,
@@ -151,6 +152,7 @@ it('marks only claimed local pointer-ups as consumed for photo pins, including m
 it('ignores off-canvas hits, photo widgets and surfaces without a verified room', () => {
   const s = scene('local');
   const old = workspace.getState().project;
+  const hidden = workspace.getState().hidden;
   try {
     workspace.setState({
       project: {
@@ -201,11 +203,15 @@ it('ignores off-canvas hits, photo widgets and surfaces without a verified room'
     s.click(45);
     expect(measureStore.getState().draw?.points).toEqual([]);
     s.object.userData.aioLayer = 'wall';
+    workspace.setState({ hidden: { wall: true } });
+    s.click(48);
+    expect(measureStore.getState().draw?.points).toEqual([]);
+    workspace.setState({ hidden: {} });
     s.click(50);
     expect(measureStore.getState().draw?.points).toHaveLength(1);
   } finally {
     s.detach();
-    workspace.setState({ project: old });
+    workspace.setState({ project: old, hidden });
     measureStore.setState({ space: null });
   }
 });
@@ -273,6 +279,83 @@ it.each(['ground', 'outside'])('rolls back a local endpoint dropped on %s', (tar
     [101, 205, 300],
   ]);
   s.detach();
+});
+
+function dragPointer(type: string, pointerId: number, x = 50, y = 50): PointerEvent {
+  return Object.defineProperty(
+    new MouseEvent(type, { clientX: x, clientY: y, bubbles: true }),
+    'pointerId',
+    { value: pointerId },
+  ) as PointerEvent;
+}
+
+function localEdit() {
+  const s = scene('local');
+  startTool('distance');
+  s.point.set(0, 0, -5);
+  s.click(10);
+  s.point.x = 1;
+  s.click(20);
+  s.canvas.dispatchEvent(new MouseEvent('dblclick'));
+  startEditing();
+  return s;
+}
+
+it.each(['pointercancel', 'blur'])(
+  'rolls back an interrupted measurement edit on %s and releases orbit',
+  (event) => {
+    const s = localEdit();
+    try {
+      const original = measureStore.getState().editing?.points;
+      s.canvas.dispatchEvent(dragPointer('pointerdown', 1));
+      expect(s.stage.controls.enabled).toBe(false);
+      s.point.x = 3;
+      s.canvas.dispatchEvent(dragPointer('pointermove', 1));
+      expect(measureStore.getState().editing?.points).not.toEqual(original);
+      window.dispatchEvent(event === 'blur' ? new Event(event) : dragPointer(event, 1));
+      expect(s.stage.controls.enabled).toBe(true);
+      expect(measureStore.getState().editing?.points).toEqual(original);
+      expect(measureStore.getState().file.measurements[0]?.points).toEqual(original);
+    } finally {
+      s.detach();
+    }
+  },
+);
+
+it('ignores other pointers until the active measurement drag is released', () => {
+  const s = localEdit();
+  try {
+    const original = measureStore.getState().editing?.points;
+    s.canvas.dispatchEvent(dragPointer('pointerdown', 3));
+    s.point.x = 2;
+    s.canvas.dispatchEvent(dragPointer('pointermove', 7));
+    expect(measureStore.getState().editing?.points).toEqual(original);
+    window.dispatchEvent(dragPointer('pointerup', 7));
+    expect(s.stage.controls.enabled).toBe(false);
+    s.point.x = 4;
+    s.canvas.dispatchEvent(dragPointer('pointermove', 3));
+    window.dispatchEvent(dragPointer('pointerup', 3));
+    expect(s.stage.controls.enabled).toBe(true);
+    expect(measureStore.getState().file.measurements[0]?.points[0]).toEqual([104, 205, 300]);
+  } finally {
+    s.detach();
+  }
+});
+
+it('does not edit an endpoint removed by the section plane or in front of camera near', () => {
+  const s = localEdit();
+  try {
+    s.stage.clippingPlanes.push(new Plane(new Vector3(1, 0, 0), -0.4));
+    s.canvas.dispatchEvent(dragPointer('pointerdown', 1));
+    expect(s.stage.controls.enabled).toBe(true);
+    s.stage.clippingPlanes.length = 0;
+    s.stage.camera.near = 6;
+    s.stage.camera.updateProjectionMatrix();
+    s.canvas.dispatchEvent(dragPointer('pointerdown', 1));
+    expect(s.stage.controls.enabled).toBe(true);
+  } finally {
+    s.detach();
+  }
 });
 
 it('keeps reference ground picks for ordinary mapping', () => {
@@ -775,6 +858,142 @@ it('map labels follow a change of the site units', () => {
   expect(label()).toMatch(/ft²/);
   m.detach();
   measureStore.setState({ settings });
+});
+
+it('frames vertical and short local measurements by 3D extent without changing map framing', () => {
+  const local = frameOf({ origin: [100, 200, 300], crs: { local: 'Room' } });
+  const geographic = frameOf({ origin: [100, 200, 300], crs: { epsg: 32640 } });
+  const distance = pad({
+    tool: 'distance',
+    family: 'line',
+    points: [
+      [100, 205, 300],
+      [100, 205, 320],
+    ],
+  });
+  expect(focusPoint(distance, local).p).toEqual([0, 10, -5]);
+  expect(focusPoint(distance, local).distance).toBeGreaterThan(20);
+  const short = {
+    ...distance,
+    points: [
+      [100, 205, 300],
+      [100, 205, 300.15],
+    ] as SitePoint[],
+  };
+  expect(focusPoint(short, local).distance).toBeLessThan(1);
+  expect(focusPoint(short, geographic).distance).toBe(10);
+});
+
+it('keeps a vertical inspection patch filled and labels its actual area', () => {
+  const s = scene('local');
+  try {
+    const wall = pad({
+      points: [
+        [100, 205, 300],
+        [102, 205, 300],
+        [102, 205, 303],
+        [100, 205, 303],
+      ],
+      style: { color: '#ef476f', showPropertyName: true },
+    });
+    measureStore.setState({ file: { ...emptyMeasurements(), measurements: [wall] } });
+    const fill = s.stage.scene.getObjectByName('measure-fill:pad');
+    expect(fill).toBeInstanceOf(Mesh);
+    expect((fill as Mesh).geometry.index?.count).toBe(6);
+    expect(document.querySelector('.sv-label')?.textContent).toBe('Pad · Patch area: 6.00 m²');
+    measureStore.setState({
+      file: { ...emptyMeasurements(), measurements: [{ ...wall, style: undefined }] },
+    });
+    expect(document.querySelector('.sv-label')?.textContent).toBe('Pad · 6.00 m²');
+  } finally {
+    s.detach();
+  }
+});
+
+it('previews the perpendicular only once the cursor moves from the last plane pick', () => {
+  const s = scene('local');
+  try {
+    startTool('surface-offset');
+    s.point.set(0, 0, -5);
+    s.click(10);
+    s.point.set(2, 0, -5);
+    s.click(30);
+    s.point.set(0, 3, -5);
+    s.click(55);
+    const draft = (part: string) => s.stage.scene.getObjectByName('measure-' + part + ':draft');
+    expect(draft('fill')).toBeInstanceOf(Mesh);
+    expect(draft('offset')).toBeUndefined();
+    s.point.set(0.5, 0.5, -4.75);
+    s.canvas.dispatchEvent(dragPointer('pointermove', 1));
+    const line = draft('offset') as Line;
+    expect([...line.geometry.getAttribute('position').array]).toEqual([
+      0.5, 0.5, -4.75, 0.5, 0.5, -5,
+    ]);
+    s.click(75);
+    expect(draft('offset')).toBeUndefined();
+    const m = measureStore.getState().file.measurements[0];
+    expect(m?.points).toHaveLength(4);
+    expect(s.stage.scene.getObjectByName('measure-offset:' + String(m?.id))).toBeDefined();
+  } finally {
+    s.detach();
+  }
+});
+
+it('draws a three-point plane and perpendicular drop instead of joining the sample to corner three', () => {
+  const s = scene('local');
+  try {
+    const m = pad({
+      label: 'Check',
+      family: 'line',
+      tool: 'surface-offset',
+      points: [
+        [100, 205, 300],
+        [102, 205, 300],
+        [100, 205, 303],
+        [100.5, 204.75, 300.5],
+      ],
+      style: { color: '#ef476f', borderWidth: 1 },
+    });
+    measureStore.setState({ file: { ...emptyMeasurements(), measurements: [m] } });
+    const face = s.stage.scene.getObjectByName('measure-fill:pad');
+    expect(face).toBeInstanceOf(Mesh);
+    expect((face as Mesh).geometry.getAttribute('position').count).toBe(3);
+    const line = s.stage.scene.getObjectByName('measure-offset:pad') as Line;
+    expect([...line.geometry.getAttribute('position').array]).toEqual([
+      0.5, 0.5, -4.75, 0.5, 0.5, -5,
+    ]);
+    const ref = s.stage.scene.getObjectByName('measure:pad') as Line;
+    expect(ref.type).toBe('LineLoop');
+    expect(ref.geometry.getAttribute('position').count).toBe(3);
+    const label = () => document.querySelector('.sv-label')?.textContent;
+    expect(label()).toBe('Check · 0.250 m');
+    // Reverse the order of the plane picks, then move the sample to the opposite side.
+    const reversed = {
+      ...m,
+      points: [
+        [100, 205, 300],
+        [100, 205, 303],
+        [102, 205, 300],
+        [100.5, 205.25, 300.5],
+      ] as SitePoint[],
+    };
+    measureStore.setState({
+      file: { ...emptyMeasurements(), measurements: [reversed] },
+      focus: m.id,
+    });
+    expect(label()).toBe('Check · 0.250 m');
+    startEditing();
+    // The midpoint between the first and second picks cannot add a fifth vertex.
+    s.canvas.dispatchEvent(dragPointer('pointerdown', 1, 50, 18));
+    expect(s.stage.controls.enabled).toBe(true);
+    expect(measureStore.getState().editing?.points).toHaveLength(4);
+    s.canvas.dispatchEvent(
+      new MouseEvent('pointerdown', { clientX: 50, clientY: 50, altKey: true }),
+    );
+    expect(measureStore.getState().editing?.points).toHaveLength(4);
+  } finally {
+    s.detach();
+  }
 });
 
 it('3D polygon gets a fill mesh at the stored opacity', () => {

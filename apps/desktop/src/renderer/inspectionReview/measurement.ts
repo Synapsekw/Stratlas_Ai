@@ -6,6 +6,7 @@ import {
   type Issue,
   type ProjectManifest,
   type SurveyMeasurement,
+  type SurveySettings,
 } from '@aio/schema';
 import { effectiveUnits, formatRow, primaryRow } from '@aio/survey';
 
@@ -22,16 +23,19 @@ export function measurementBelongs(
 }
 
 /** The same 3D length, area or other primary readout as the drawing tool. */
-export function measurementText(measurement: SurveyMeasurement): string {
+export function measurementText(
+  measurement: SurveyMeasurement,
+  settings: SurveySettings = defaultSurveySettings(),
+): string {
   const row = primaryRow(measurement, { localAxes: true });
   if (row?.value == null || !Number.isFinite(row.value)) return measurement.label;
-  const { units, precision } = defaultSurveySettings();
+  const { units, precision, locale, angles } = settings;
   return (
     measurement.label +
     ' · ' +
     row.label +
     ' ' +
-    formatRow(row, effectiveUnits(units, measurement.units), precision)
+    formatRow(row, effectiveUnits(units, measurement.units), precision, locale, angles)
   );
 }
 
@@ -39,8 +43,10 @@ export function linkedMeasurementText(
   issue: Issue,
   manifest: ProjectManifest,
   measurements: readonly SurveyMeasurement[],
+  settings?: SurveySettings,
 ): string | null {
   const id = issue.inspectionReview?.measurementId;
-  const found = id && measurements.find((m) => m.id === id);
-  return found && measurementBelongs(found, issue, manifest) ? measurementText(found) : null;
+  if (!id) return null;
+  const found = measurements.filter((m) => m.id === id && measurementBelongs(m, issue, manifest));
+  return found.length === 1 && found[0] ? measurementText(found[0], settings) : null;
 }

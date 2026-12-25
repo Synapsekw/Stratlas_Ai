@@ -1,6 +1,9 @@
 import type { Issue } from '@aio/schema';
 import {
+  defaultSurveySettings,
   findingLocationState,
+  SURVEY_SETTINGS_FILE,
+  SurveySettings,
   isLocalSpace,
   MeasurementsFile,
   ProjectManifest,
@@ -14,9 +17,13 @@ import {
 } from '@aio/schema';
 import { readFile, realpath, stat } from 'node:fs/promises';
 import { join, relative } from 'node:path';
-import { inspectionEvidence, type InspectionPhoto } from '../export/inspectionEvidence';
+import {
+  inspectionEvidence,
+  measurementPhoto,
+  type InspectionPhoto,
+} from '../export/inspectionEvidence';
 import { inspectionSubject } from '../export/inspectionReview';
-import { fileInside } from '../fs/inside';
+import { fileInside, resolveInside } from '../fs/inside';
 import { ISSUES_SCHEMA, validatePackage } from '../import/package';
 import { assetPath, PRIVATE } from './customer';
 import type { ZipMember } from './writer';
@@ -147,6 +154,35 @@ async function media(
   return s?.isFile() && s.size > 0 ? { name, file, size: s.size, mtimeMs: s.mtimeMs } : null;
 }
 
+/** Preserve the units of a saved measurement, without disclosing calibration, materials or
+ * other project settings. The angle schema allows extra keys, so take only its display fields. */
+async function displaySettings(root: string, missing: string[]): Promise<ZipMember | undefined> {
+  const resolved = await resolveInside(root, SURVEY_SETTINGS_FILE);
+  if (!resolved.ok && resolved.status === 404) return;
+  try {
+    if (!resolved.ok || resolved.path !== join(root, SURVEY_SETTINGS_FILE))
+      throw new Error('Invalid settings path');
+    const raw = await readFile(resolved.path, 'utf8');
+    const { units, precision, locale, angles } = SurveySettings.parse(
+      JSON.parse(raw.replace(/^\uFEFF/, '')),
+    );
+    return record(SURVEY_SETTINGS_FILE, {
+      ...defaultSurveySettings(),
+      units,
+      precision,
+      locale,
+      angles: angles && {
+        angle: angles.angle,
+        bearing: angles.bearing,
+        precision: angles.precision,
+      },
+    });
+  } catch {
+    missing.push('Restore the survey settings or leave measurements out of this delivery.');
+    return;
+  }
+}
+
 async function linkedMeasurements(
   root: string,
   manifest: ProjectManifest,
@@ -267,14 +303,18 @@ function selectedIssue(
   const review = issue.inspectionReview;
   if (review) {
     const view = review.locator?.view;
+    const measurementId = measurements.find(
+      (r) => r.id === review.measurementId && r.space === space,
+    )?.id;
     result.inspectionReview = {
       ...review,
       photos:
         review.photos && evidence.length
           ? evidence.map(({ layer, photo }) => ({ layer, photo }))
           : undefined,
-      measurementId: measurements.find((r) => r.id === review.measurementId && r.space === space)
-        ?.id,
+      measurementId,
+      measurementPhoto:
+        measurementId && measurementPhoto(m, issue, evidence) ? review.measurementPhoto : undefined,
       locator: review.locator
         ? {
             ...review.locator,
@@ -519,8 +559,11 @@ export async function buildInspectionPackage(
     if (row.source && !layers.some((l) => l.id === row.source?.layer && l.space === row.space))
       delete row.source;
   }
-  if (measurements.length)
+  if (measurements.length) {
     add(record(measurementPath, { schema: 'aio.measurements/1', measurements }));
+    const display = await displaySettings(realRoot, missing);
+    if (display) add(display);
+  }
   const filtered = issues.flatMap(
     (i) =>
       selectedIssue(manifest, i, spaceOfIssue(manifest, i), layers, measurements, missing) ?? [],

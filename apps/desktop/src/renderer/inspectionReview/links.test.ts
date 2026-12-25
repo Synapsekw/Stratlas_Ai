@@ -1,4 +1,4 @@
-import { type SurveyMeasurement } from '@aio/schema';
+import { defaultSurveySettings, type SurveyMeasurement } from '@aio/schema';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   spacesIssues,
@@ -41,6 +41,14 @@ describe('inspection links', () => {
     expect(
       linkedMeasurementText(issue, manifest, [{ ...length, source: { layer: 'cloud-b' } }]),
     ).toBeNull();
+  });
+  it('reflects site display settings instead of a default precision and never chooses between duplicate IDs', () => {
+    const issue = { ...a, inspectionReview: { measurementId: length.id } };
+    const settings = defaultSurveySettings();
+    settings.units.distance = 'ft';
+    settings.precision.distance = 2;
+    expect(linkedMeasurementText(issue, manifest, [length], settings)).toMatch(/16\.40 ft/);
+    expect(linkedMeasurementText(issue, manifest, [length, { ...length }])).toBeNull();
   });
   it('checks shared files once, reports missing, empty and stale assets and recovers on recheck', async () => {
     const request = vi.fn((url: string) =>

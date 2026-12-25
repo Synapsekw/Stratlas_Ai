@@ -8,3 +8,4 @@ export * from './draw';
 export * from './edit';
 export * from './list';
 export * from './telecom';
+export * from './inspection';

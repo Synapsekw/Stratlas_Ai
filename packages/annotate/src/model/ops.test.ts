@@ -28,6 +28,7 @@ describe('inspection review', () => {
     const inspectionReview = {
       photos,
       measurementId: 'm1',
+      measurementPhoto: photos[0],
       action: 'Inspect seam',
       locator: { component: 'Inlet', landmark: 'Hatch', station: '1 m above floor' },
       decisions: [decision],
@@ -36,6 +37,17 @@ describe('inspection review', () => {
     expect(result.ok && Issue.parse(result.value).inspectionReview).toEqual(inspectionReview);
     expect(result.ok && result.value.updatedAt).toBe(LATER);
     expect(issue.inspectionReview).toBeUndefined();
+  });
+  it('requires a measurement and a matching sighting for a new photo pairing', () => {
+    const photo = { layer: 'photos', photo: 'F01' };
+    expect(
+      Issue.safeParse({ ...issue, inspectionReview: { measurementPhoto: photo } }).success,
+    ).toBe(false);
+    const inspectionReview = {
+      measurementId: 'm1',
+      measurementPhoto: { ...photo, layer: 'elsewhere' },
+    };
+    expect(updateIssue(issue, { inspectionReview }, LATER, ctx).ok).toBe(false);
   });
   it('requires a matching pin layer for a new camera but keeps an older view editable', () => {
     const locator: InspectionLocator = {

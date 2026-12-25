@@ -62,8 +62,20 @@ beforeEach(() => {
     file: { ...emptyMeasurements(), measurements: [m('b', 'Kerb', 10), m('a', 'Apron', 4)] },
     selected: [],
     focus: null,
+    spaceScoped: false,
+    space: null,
   });
-  workspace.setState({ project: { id: 'p', root: '', manifest: {} } as never });
+  workspace.setState({
+    project: {
+      id: 'p',
+      root: '',
+      manifest: {
+        layers: [{ id: 'main' }],
+        crs: { epsg: 32640 },
+        spaces: [{ id: 'a', crs: { local: 'room' } }],
+      },
+    } as never,
+  });
 });
 afterEach(() => {
   act(() => {
@@ -73,6 +85,29 @@ afterEach(() => {
 });
 
 describe('measurementsGroup', () => {
+  it('counts just the current room and shows the area of a vertical patch', () => {
+    const points: SitePoint[] = [
+      [0, 0, 0],
+      [4, 0, 0],
+      [4, 0, 3],
+    ];
+    const area = {
+      ...m('a', 'Wall', 1),
+      space: 'a',
+      family: 'polygon' as const,
+      tool: 'area' as const,
+      points,
+    };
+    measureStore.setState({
+      space: 'a',
+      spaceScoped: true,
+      file: { ...emptyMeasurements(), measurements: [area, m('b', 'Outside', 1)] },
+    });
+    mount();
+    expect(rows()).toHaveLength(1);
+    expect(host.querySelector('[data-testid="count"]')?.textContent).toBe('1');
+    expect(rows()[0]?.querySelector('.row-count')?.textContent).toContain('6');
+  });
   it('lists every measurement by name with its value', () => {
     mount();
     expect(host.querySelector('[data-testid="count"]')!.textContent).toBe('2');

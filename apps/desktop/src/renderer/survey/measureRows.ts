@@ -6,6 +6,7 @@
  * with none goes, one with some holds only those and keeps every id for its eye (`folderIds`).
  */
 import { formatQuantity, localeOf } from '@aio/geo';
+import { spaceOfMeasurement } from '@aio/schema';
 import type {
   MeasurementsFile,
   ProjectManifest,
@@ -122,7 +123,10 @@ function measureRow(
  */
 export function buildMeasureItems(
   s: Pick<MeasureState, 'file' | 'settings' | 'templates'>,
-  manifest: Pick<ProjectManifest, 'captures' | 'layers'> | null,
+  manifest:
+    | (Pick<ProjectManifest, 'captures' | 'layers'> &
+        Partial<Pick<ProjectManifest, 'crs' | 'spaces'>>)
+    | null,
   ws: DatesOnScreen,
   query = '',
   on?: string | null,
@@ -139,7 +143,14 @@ export function buildMeasureItems(
   const figureDate = typeof on === 'string' ? on : (capture ?? undefined);
   const row = (m: SurveyMeasurement): TreeItem => {
     // the one primary value (R1): the card, the view labels and the island read the same
-    const value = primaryText(m, { settings: s.settings, templates, capture: figureDate });
+    const room = spaceOfMeasurement(m, manifest ?? undefined);
+    const crs = manifest?.spaces?.find((s) => s.id === room)?.crs ?? manifest?.crs;
+    const value = primaryText(m, {
+      settings: s.settings,
+      templates,
+      capture: figureDate,
+      localAxes: !!crs && 'local' in crs,
+    });
     const scope = m.scope;
     const dated =
       scope.kind === 'survey' ? manifest?.captures.find((x) => x.id === scope.capture) : undefined;

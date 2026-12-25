@@ -60,6 +60,15 @@ function fixture() {
   return { manifest, issue, other, params };
 }
 describe('issued inspection print scope', () => {
+  it('refuses a measurement bound to a photo outside the issued selection', () => {
+    const { manifest, issue } = fixture();
+    issue.inspectionReview = {
+      ...issue.inspectionReview,
+      measurementPhoto: { layer: 'photos-a', photo: 'snap-1' },
+    };
+    const entry = { id: 'measure-a', space: 'tank-a' } as SurveyMeasurement;
+    expect(() => issuedMeasurements(manifest, [issue], [entry])).toThrow(/measurement/i);
+  });
   it('requires an explicit saved selection and refuses drafts or another room', () => {
     const { manifest, params, issue, other } = fixture();
     expect(() => deliveryScope(params, manifest, [{ ...issue, status: 'draft' }])).toThrow(

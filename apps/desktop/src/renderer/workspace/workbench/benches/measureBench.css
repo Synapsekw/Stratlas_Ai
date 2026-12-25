@@ -158,3 +158,23 @@
 .wb-body .hydro-panel {
   padding: var(--sp-4) var(--sp-5);
 }
+
+.meb-inspection {
+  display: grid;
+  gap: var(--sp-2);
+  padding-block: var(--sp-3);
+  border-block-start: 1px solid var(--line);
+}
+.meb-inspection label {
+  display: grid;
+  gap: var(--sp-2);
+  color: var(--fg-2);
+  font-size: var(--t-12);
+}
+.meb-inspection .ann-select {
+  width: 100%;
+  min-width: 0;
+}
+.meb-inspection .meb-faint {
+  line-height: 1.45;
+}

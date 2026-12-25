@@ -776,6 +776,90 @@ describe('a new measurement takes its source layer and date', () => {
     timeline.setState({ focus: null });
   });
 
+  function openRoom() {
+    const local = { ...manifest, crs: { local: 'flyability' } };
+    workspace.getState().openProject({ id: 'p1', root: 'E:/p', manifest: local });
+    workspace.getState().setDates(captureIndex(local));
+    setMeasureSpace('main');
+  }
+
+  it('links one clearance using both real surface elevations and stops after two picks', () => {
+    openRoom();
+    const then = vi.fn();
+    startTool('clearance', {
+      inspectionLabel: 'Gap',
+      forOther: { prompt: 'Pick both faces', then },
+    });
+    clickOn([1, 0, 0], on('model-jun', 'model'));
+    clickOn([1, 0, 3], on('model-jun', 'model'));
+    const saved = measureStore.getState().file.measurements[0];
+    expect(then).toHaveBeenCalledWith(saved);
+    expect(saved?.label).toBe('Gap 1');
+    expect(measureStore.getState().tool).toBeNull();
+  });
+
+  it('clears the previous selection and waits for a separate offset sample', () => {
+    openRoom();
+    const m = triangle([]);
+    select([m.id], m.id);
+    startTool('surface-offset', { inspectionLabel: 'Offset' });
+    expect(measureStore.getState().focus).toBeNull();
+    expect(measureStore.getState().selected).toEqual([]);
+    clickOn([0, 0, 0]);
+    clickOn([1, 0, 0]);
+    clickOn([0, 1, 0]);
+    expect(measureStore.getState().draw?.cursor).toBeNull();
+    expect(liveReading(measureStore.getState())).toBeNull();
+    clickOn([0, 0, 0]);
+    expect(measureStore.getState().draw?.points).toHaveLength(3);
+    expect(measureStore.getState().message).toBeTruthy();
+    clickOn([1, 1, 0]);
+    expect(measureStore.getState().file.measurements).toHaveLength(2);
+  });
+
+  it('requires three noncollinear references and a fourth sample for an offset', () => {
+    openRoom();
+    startTool('surface-offset');
+    const pick = (p: SitePoint) => {
+      clickOn(p, on('model-jun', 'model'));
+    };
+    pick([0, 0, 0]);
+    pick([2, 0, 0]);
+    drawEvent({ type: 'finish' }, env);
+    expect(measureStore.getState().file.measurements).toHaveLength(0);
+    pick([3, 0, 0]);
+    expect(measureStore.getState().draw?.points).toHaveLength(2);
+    expect(measureStore.getState().message).toBeTruthy();
+    pick([0, 0, 2]);
+    pick([1, 0.08, 1]);
+    const saved = measureStore.getState().file.measurements[0];
+    expect(saved?.points).toHaveLength(4);
+    expect(measureStore.getState().tool).toBeNull();
+    if (!saved) throw Error('no saved offset');
+    select([saved.id], saved.id);
+    startEditing();
+    editEvent({ type: 'delete', vertex: 1 });
+    expect(measureStore.getState().file.measurements[0]?.points).toHaveLength(4);
+  });
+
+  it('rejects crossed wall patches and abandons live picks when leaving a room', () => {
+    openRoom();
+    startTool('area');
+    for (const p of [
+      [0, 0, 0],
+      [1, 0, 1],
+      [1, 0, 0],
+      [0, 0, 1],
+    ] as SitePoint[])
+      clickOn(p, on('model-jun', 'model'));
+    drawEvent({ type: 'finish' }, env);
+    expect(measureStore.getState().file.measurements).toHaveLength(0);
+    expect(measureStore.getState().message).toBeTruthy();
+    setMeasureSpace('other', true);
+    expect(measureStore.getState().tool).toBeNull();
+    setMeasureSpace(null);
+  });
+
   it('a drawn polygon is scoped to its first vertex layer date with one kind per vertex', () => {
     const m = triangle([
       on('model-jun', 'model'),

@@ -30,7 +30,7 @@ import {
 import { assetUrl, dateShiftOf, useWorkspace, workspace } from '@aio/workspace';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { frameImage, type FrameImage } from '../detections/prepare';
-import { InspectionEvidence } from './InspectionEvidence';
+import { InspectionEvidence, FindingMeasurementEvidence } from './InspectionEvidence';
 import { InspectionLocator } from './InspectionLocator';
 import { ReviewDecision } from '../inspectionReview/ReviewDecision';
 import { FindingPosition } from '../flyability/FindingPosition';
@@ -579,6 +579,9 @@ export function IssueCard({
         )}
         {(!issue.external || issue.sightings.some((s) => s.on === 'video')) && (
           <Evidence issue={issue} color={color} />
+        )}
+        {!issue.external && localFinding(m, issue) && (
+          <FindingMeasurementEvidence key={issue.id} issue={issue} readOnly={readOnly} />
         )}
         {issue.external && (
           <InspectionLocator

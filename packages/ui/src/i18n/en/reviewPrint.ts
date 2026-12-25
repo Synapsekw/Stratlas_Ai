@@ -7,6 +7,8 @@ export const reviewPrint = {
   'reviewPrint.omitted_one': '{count} linked photo left out of this report.',
   'reviewPrint.omitted_other': '{count} linked photos left out of this report.',
   'reviewPrint.measurement': 'Measurement',
+  'reviewPrint.measurementPicture': 'Picture {number}',
+  'reviewPrint.missingMeasurementPicture': 'Linked picture unavailable',
   'reviewPrint.staleMeasurement': 'Linked measurement unavailable',
   'reviewPrint.video': 'Flight video',
   'reviewPrint.available': 'Available',

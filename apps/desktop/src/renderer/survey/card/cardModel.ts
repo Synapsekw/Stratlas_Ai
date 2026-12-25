@@ -48,6 +48,7 @@ export const TOOL_ICON: Record<MeasurementTool, IconName> = {
   azimuth: 'follow',
   'antenna-tilt': 'updown',
   clearance: 'crosshair',
+  'surface-offset': 'cutaway',
   area: 'polygon',
   volume: 'pile',
   freehand: 'brush',
@@ -124,11 +125,14 @@ export function templateItems(
  */
 export function primaryText(
   m: SurveyMeasurement,
-  ctx: Pick<CardContext, 'settings' | 'templates' | 'surface'> & { capture?: string | undefined },
+  ctx: Pick<CardContext, 'settings' | 'templates' | 'surface' | 'localAxes'> & {
+    capture?: string | undefined;
+  },
 ): string {
   const readout: ReadoutContext = {
     ...(ctx.surface ? { surface: ctx.surface } : {}),
     ...(ctx.capture !== undefined ? { capture: ctx.capture } : {}),
+    ...(ctx.localAxes ? { localAxes: true } : {}),
   };
   if (isTelecomTool(m.tool) && invalidPicks(m)) return t('tree.measure.invalid');
   const row = primaryRow(m, readout, templateItems(m, ctx.templates));

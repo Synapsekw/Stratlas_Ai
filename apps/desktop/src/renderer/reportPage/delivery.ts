@@ -1,4 +1,9 @@
-import { inspectionEvidence, type ReportModel, type ReportRow } from '@aio/project/export';
+import {
+  inspectionEvidence,
+  measurementPhoto,
+  type ReportModel,
+  type ReportRow,
+} from '@aio/project/export';
 import {
   InspectionPrintRevision,
   spaceOfIssue,
@@ -144,7 +149,11 @@ export function issuedMeasurements(
     const id = issue.inspectionReview?.measurementId;
     if (!id) continue;
     const found = measurements.filter((m) => m.id === id && measurementBelongs(m, issue, manifest));
-    if (found.length !== 1 || !found[0])
+    if (
+      found.length !== 1 ||
+      !found[0] ||
+      (issue.inspectionReview?.measurementPhoto && !measurementPhoto(manifest, issue))
+    )
       throw new Error(t('inspectionPrint.badMeasurement', { code: issue.code }));
     linked.add(found[0]);
   }

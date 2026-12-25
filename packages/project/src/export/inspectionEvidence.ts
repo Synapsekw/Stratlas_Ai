@@ -142,6 +142,20 @@ export function inspectionEvidence(
   return [...selected.values()].sort((a, b) => rank[a.kind] - rank[b.kind]);
 }
 
+/** Resolve the exact saved photo against this room and report selection, never a fallback. */
+export function measurementPhoto(
+  m: ProjectManifest,
+  issue: Issue,
+  selected?: readonly InspectionPhoto[],
+): InspectionPhoto | undefined {
+  const review = issue.inspectionReview;
+  const ref = review?.measurementPhoto;
+  if (!ref || !review.measurementId) return undefined;
+  return (selected ?? inspectionEvidence(m, issue)).find(
+    (p) => p.item && p.layer === ref.layer && p.photo === ref.photo,
+  );
+}
+
 /** Clip-relative time for a finding. Keep imported fractional seconds up to milliseconds. */
 export function videoOffset(seconds: number): string {
   const ms = Math.round(seconds * 1000);

@@ -47,6 +47,8 @@ import {
   initialDraw,
   initialEdit,
   isTelecomTool,
+  inspectionMeasurementProblem,
+  referencePlaneProblem,
   telecomPointCount,
   telecomProblem,
   flipFace,
@@ -112,6 +114,7 @@ export type MeasureDialog =
   | null;
 
 export interface ActiveTool {
+  inspectionLabel?: string;
   tool: MeasurementTool;
   template: SurveyTemplate | null;
   /** The site's design layers for the template's roles (`SurveySettings.designRoles`). */
@@ -129,6 +132,8 @@ export interface ActiveTool {
 
 /** How a tool starts: a template, a one-shot drawing for another tool, or without saving. */
 export interface StartToolOptions {
+  /** Specific task name shown during the pick and on the saved card. */
+  inspectionLabel?: string;
   template?: SurveyTemplate | null;
   forOther?: DrawFor;
   transient?: boolean;
@@ -1462,6 +1467,7 @@ export function setMeasureSpace(
 ): void {
   const s = get();
   const spaceScoped = scoped && space !== null;
+  if (s.space !== null && s.space !== space && s.tool) stopTool();
   const was = s.spacesListed?.spaces.map((x) => x.id) ?? null;
   const sameListed =
     (listed === null) === (was === null) &&
@@ -1742,8 +1748,16 @@ export function startTool(tool: MeasurementTool, opts: StartToolOptions = {}): v
     if ((get().readOnly && !transient) || get().projectId !== projectId) return;
     drawPicks = [];
     set({
-      tool: { tool, template, picks, ...(forOther ?? {}), ...(transient ? { transient } : {}) },
+      tool: {
+        tool,
+        template,
+        picks,
+        ...(forOther ?? {}),
+        ...(transient ? { transient } : {}),
+        ...(opts.inspectionLabel ? { inspectionLabel: opts.inspectionLabel } : {}),
+      },
       draw: initialDraw(TOOL_FAMILY[tool]),
+      ...(opts.inspectionLabel ? { selected: [], focus: null } : {}),
       editing: null,
       message: null,
     });
@@ -1850,7 +1864,7 @@ export function liveReading(
   // polygon's would be thousands, and its primary row is not a terrain row (a berm's crest reads
   // its vertices here; its card reads the terrain once the pointer rests)
   const surface = m.family === 'point' ? (s.surface ?? undefined) : undefined;
-  const row = primaryRow(m, { surface }, tool.template?.items);
+  const row = primaryRow(m, { surface, localAxes: localRoom() }, tool.template?.items);
   // formatted as the tree, the card and the view labels format it (site angles and locale)
   return row ? rowText(row, m, s.settings) : null;
 }
@@ -1874,6 +1888,12 @@ export function setDrawInterceptor(f: DrawInterceptor | null): void {
   interceptor = f;
 }
 
+function localRoom(): boolean {
+  const manifest = openManifest();
+  const crs = manifest && spaceFrame(manifest, get().space ?? DEFAULT_SPACE_ID)?.crs;
+  return !!crs && 'local' in crs;
+}
+
 function datePicks(picks: VertexPick[], manifest: ProjectManifest | null, spaceId: string | null) {
   const space = spaceId ?? DEFAULT_SPACE_ID;
   const crs = manifest && spaceFrame(manifest, space)?.crs;
@@ -1892,15 +1912,27 @@ export function drawEvent(e: DrawEvent, env: DrawEnv, pick?: VertexPick): void {
   // a drawing replaced from outside (Suggest boundaries) leaves the picks the length of its points
   drawPicks = alignPicks(drawPicks, s.draw.points.length, null);
   const telecom = isTelecomTool(s.tool.tool);
+  const plane = s.tool.tool === 'surface-offset';
+  const local = localRoom();
   // a finished line measured without saving stays on the canvas until the next click
   if (s.tool.transient && s.draw.done && e.type === 'move') return;
-  if (telecom && env.view !== '3d') return;
-  if (telecom && e.type === 'key' && !['Escape', 'Backspace'].includes(e.key)) return;
-  if (telecom && (e.type === 'finish' || e.type === 'stroke')) return;
-  if (!telecom && interceptor?.(e, env)) return;
+  if ((telecom && env.view !== '3d') || ((plane || local) && env.view === 'map')) return;
+  if ((telecom || plane) && e.type === 'key' && !['Escape', 'Backspace'].includes(e.key)) return;
+  if ((telecom || plane) && (e.type === 'finish' || e.type === 'stroke')) return;
+  if (!telecom && !plane && !local && interceptor?.(e, env)) return;
   // Telecom picks keep their actual height and position, without plan-angle or typed aids.
-  const event = telecom && (e.type === 'click' || e.type === 'move') ? { ...e, shift: false } : e;
-  let next = drawReducer(s.draw, event, telecom ? {} : env);
+  const surfaceOnly = local || plane || telecom;
+  const event =
+    surfaceOnly && (e.type === 'click' || e.type === 'move') ? { ...e, shift: false } : e;
+  let next = drawReducer(s.draw, event, surfaceOnly ? {} : env);
+  if (plane && next.points.length === 3 && e.type === 'click') {
+    const problem = referencePlaneProblem(next.points);
+    if (problem) {
+      set({ draw: { ...s.draw, cursor: null }, message: problem });
+      return;
+    }
+  }
+  if (plane && next.points.length === 4) next = { ...next, done: true };
   if (
     telecom &&
     isTelecomTool(s.tool.tool) &&
@@ -1912,6 +1944,13 @@ export function drawEvent(e: DrawEvent, env: DrawEnv, pick?: VertexPick): void {
       return;
     }
     next = { ...next, done: true };
+  }
+  if (next.done && (local || plane)) {
+    const problem = inspectionMeasurementProblem(s.tool.tool, next.points);
+    if (problem) {
+      set({ draw: { ...s.draw, cursor: null }, message: problem });
+      return;
+    }
   }
   drawPicks = alignPicks(drawPicks, next.points.length, pick ?? null);
   if (next.cancelled) {
@@ -1932,7 +1971,7 @@ export function drawEvent(e: DrawEvent, env: DrawEnv, pick?: VertexPick): void {
         template ?? tool,
         {
           id: newMeasurementId(),
-          label: nextLabel(template?.name ?? TOOL_LABELS[tool]),
+          label: nextLabel(s.tool.inspectionLabel ?? template?.name ?? TOOL_LABELS[tool]),
           points: storedPoints(next.points, dating.scope, manifest),
           scope: dating.scope,
           createdAt: now(),
@@ -1945,15 +1984,15 @@ export function drawEvent(e: DrawEvent, env: DrawEnv, pick?: VertexPick): void {
     };
     drawPicks = [];
     addMeasurement(m);
-    if (telecom) {
-      stopTool();
-      return;
-    }
     if (s.tool.then) {
       // a one-shot drawing for another tool: hand the shape over and stop
       stopTool();
       revealMeasurement(m.id, { openSidebar: false });
-      s.tool.then(m);
+      s.tool.then(get().file.measurements.find((saved) => saved.id === m.id) ?? m);
+      return;
+    }
+    if (telecom || plane || s.tool.inspectionLabel) {
+      stopTool();
       return;
     }
     // the tool stays on for the next one (a template used twice in a row)
@@ -1961,6 +2000,8 @@ export function drawEvent(e: DrawEvent, env: DrawEnv, pick?: VertexPick): void {
     revealMeasurement(m.id, { openSidebar: false });
     return;
   }
+  // A landed pick is no longer a preview of the next sample on the scan.
+  if ((local || plane) && e.type === 'click') next = { ...next, cursor: null };
   set({ draw: next, message: null });
 }
 
@@ -1998,7 +2039,11 @@ export function editEvent(e: EditEvent, surface?: VertexPick): void {
   const s = get();
   const m = s.file.measurements.find((x) => x.id === s.focus);
   if (!s.editing || !m || s.readOnly) return;
-  if (isTelecomTool(m.tool) && (e.type === 'delete' || e.type === 'down-mid')) return;
+  if (
+    (isTelecomTool(m.tool) || m.tool === 'surface-offset') &&
+    (e.type === 'delete' || e.type === 'down-mid')
+  )
+    return;
   const next = editReducer(s.editing, e, m.family);
   set({ editing: next });
   if (e.type === 'up' || e.type === 'delete' || e.type === 'set' || e.type === 'escape') {
@@ -2006,6 +2051,13 @@ export function editEvent(e: EditEvent, surface?: VertexPick): void {
     const edited = asEdited(m, editingDate);
     const was = drawnPoints(edited, manifest);
     if (JSON.stringify(next.points) !== JSON.stringify(was)) {
+      if (localRoom() || m.tool === 'surface-offset') {
+        const problem = inspectionMeasurementProblem(m.tool, next.points);
+        if (problem) {
+          set({ editing: initialEdit(was), message: problem });
+          return;
+        }
+      }
       // A local surface drop on the first point changes the source. Store the whole
       // shape in that date's frame so the other points do not move on screen.
       const vertex = s.editing.dragging;

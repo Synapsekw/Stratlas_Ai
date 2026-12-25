@@ -474,6 +474,7 @@ export const MeasurementTool = z.enum([
   'azimuth',
   'antenna-tilt',
   'clearance',
+  'surface-offset',
   // polygon
   'area',
   'volume',

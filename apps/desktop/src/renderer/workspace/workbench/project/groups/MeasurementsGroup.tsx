@@ -8,7 +8,7 @@
  * the eight rows (`--pl-details-h`), as the antenna details do; while it is open the rows pass the
  * wheel on to the tab at their end (`has-panel`), so the whole panel scrolls with it.
  */
-import type { SurveyMeasurement } from '@aio/schema';
+import { isLocalSpace, spaceOfMeasurement, type SurveyMeasurement } from '@aio/schema';
 import { sortMeasurements, TOOL_LABELS } from '@aio/survey';
 import { EmptyState, Row, useT } from '@aio/ui';
 import { useWorkspace } from '@aio/workspace';
@@ -53,8 +53,20 @@ function usePanelHeight(open: string | null) {
   return { ref, height };
 }
 
+function useRoomMeasurements() {
+  const allMeasurements = useMeasure((s) => s.file.measurements);
+  const manifest = useWorkspace((s) => s.project?.manifest);
+  const space = useMeasure((s) => (s.spaceScoped ? s.space : null));
+  return useMemo(
+    () =>
+      space && manifest
+        ? allMeasurements.filter((m) => spaceOfMeasurement(m, manifest) === space)
+        : allMeasurements,
+    [allMeasurements, manifest, space],
+  );
+}
 function useCount(): number {
-  return useMeasure((s) => s.file.measurements.length);
+  return useRoomMeasurements().length;
 }
 
 function useFocused(): string | null {
@@ -63,7 +75,8 @@ function useFocused(): string | null {
 
 function Body(): ReactElement {
   const t = useT();
-  const list = useMeasure((s) => s.file.measurements);
+  const manifest = useWorkspace((s) => s.project?.manifest);
+  const list = useRoomMeasurements();
   const focus = useMeasure((s) => s.focus);
   const selected = useMeasure((s) => s.selected);
   const settings = useMeasure((s) => s.settings);
@@ -72,7 +85,12 @@ function Body(): ReactElement {
   const [menu, setMenu] = useState<MeasureMenuAt | null>(null);
   const sorted = useMemo(() => sortMeasurements(list, 'name'), [list]);
   const all = useMemo(() => knownTemplates({ templates, settings }), [templates, settings]);
-  const value = (m: SurveyMeasurement) => primaryText(m, { settings, templates: all });
+  const value = (m: SurveyMeasurement) =>
+    primaryText(m, {
+      settings,
+      templates: all,
+      localAxes: !!manifest && isLocalSpace(manifest, spaceOfMeasurement(m, manifest)),
+    });
   const open = sorted.some((m) => m.id === focus) ? focus : null;
   const panel = usePanelHeight(open);
   if (sorted.length === 0) return <EmptyState title={t('project.measurements.none')} />;

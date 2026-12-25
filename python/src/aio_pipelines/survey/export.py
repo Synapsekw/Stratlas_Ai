@@ -1130,6 +1130,25 @@ def _clip_surface(ctx: StepContext, ps: Any, sid: str, ring: np.ndarray, name: s
     return Surface(name, verts, tris, [(CHAIN_OUTER, chain)])
 
 
+def _offset_segment(pts: np.ndarray, label: str) -> np.ndarray:
+    """Perpendicular to the reference plane, or a single pick if it lies in that plane.
+    The stability check matches referenceNormal in the survey inspection tools.
+    """
+    if len(pts) != 4 or not np.isfinite(pts).all():
+        raise JobError(f'"{label}" needs three reference points and a point to check.')
+    a, b, c, p = pts
+    span = max(np.linalg.norm(b - a), np.linalg.norm(c - a), np.linalg.norm(c - b))
+    normal = np.cross(b - a, c - a)
+    length = np.linalg.norm(normal)
+    if not math.isfinite(length) or span <= 1e-6 or length <= 0.01 * span * span:
+        raise JobError(f'"{label}" has no stable reference plane. Spread the first three points apart.')
+    normal /= length
+    distance = np.dot(p - a, normal)
+    if abs(distance) <= 1e-12:
+        return pts[3:]
+    return np.stack([p, p - distance * normal])
+
+
 def export_measurements(ctx: StepContext, params: dict[str, Any], frame: Frame, out: Out) -> dict[str, Any]:
     from ..export.vector import Feature
     from .compare import ProjectSurfaces
@@ -1154,6 +1173,15 @@ def export_measurements(ctx: StepContext, params: dict[str, Any], frame: Frame, 
             for m in group:
                 pts = np.asarray(m.get("points") or [], dtype=np.float64).reshape(-1, 3)
                 label = _label(m)
+                if m.get("tool") == "surface-offset" and fmt in ("dxf", "12da"):
+                    offset = _offset_segment(pts, label)
+                    parts.linework.append(Linework(f"{label} reference", [Line(pts[:3], True, label)]))
+                    if len(offset) == 1:
+                        x, y, z = offset[0]
+                        parts.points.append(Points(label, [Point(label, float(x), float(y), float(z))]))
+                    else:
+                        parts.linework.append(Linework(label, [Line(offset, False, label)]))
+                    continue
                 if len(pts) == 0:
                     continue
                 fam = m.get("family")
@@ -1197,7 +1225,14 @@ def export_measurements(ctx: StepContext, params: dict[str, Any], frame: Frame, 
                     "folder": m.get("folder"),
                     "description": m.get("description"),
                 }
-                if kind == "point" and len(pts) > 1:
+                if m.get("tool") == "surface-offset":
+                    offset = _offset_segment(pts, _label(m))
+                    outline = frame.forward_xyz(pts[[0, 1, 2, 0]])
+                    feats.append(Feature("line", outline, {**props, "name": f"{_label(m)} reference"}))
+                    feats.append(
+                        Feature("point" if len(offset) == 1 else "line", frame.forward_xyz(offset), props)
+                    )
+                elif kind == "point" and len(pts) > 1:
                     for k, p in enumerate(pts):
                         feats.append(
                             Feature(

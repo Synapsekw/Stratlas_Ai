@@ -74,7 +74,10 @@ export function followMeasureTool(
   const offTab = linkLiveTab(BENCH, () => measure.getState().tool !== null, stopTool, bench);
   const offTool = measure.subscribe((s, prev) => {
     if (s.tool && !prev.tool) {
-      if (!s.tool.then && !PANEL_TABS.includes(bench.getState().front)) {
+      if (
+        s.tool.inspectionLabel ||
+        (!s.tool.then && !PANEL_TABS.includes(bench.getState().front))
+      ) {
         started = true;
         focusAtStart = s.focus;
         // a tool start (D14); its drawing is on the stage, so the sidebar stays as it is

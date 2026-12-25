@@ -19,9 +19,8 @@ import { CLICK_PX, photosAt3d } from '../builder/PhotoMenu';
 import { placedPanos } from '../pins/PinMenu';
 import { drawnPins, pinsAt, type MediaKey } from '../pins/pinModel';
 import { primaryMap, primaryScene } from '../workspace/compare';
-import type { DatesOnScreen } from './measureDates';
-import { measureAt, type HitShape } from './measureHits';
-import { shapesOf, type Frame } from './measureScene';
+import { measureAt } from './measureHits';
+import { measurementTargets, measurementProjection, type Frame } from './measureScene';
 import { measureStore, revealMeasurement, select, type MeasureState } from './measureStore';
 import { isPile, openPile } from './pile/openPile';
 import type { PileFlyMode } from './pile/pileFly';
@@ -52,17 +51,6 @@ const MAP_POINT_LAYERS: readonly string[] = [
 ];
 /** How near a map feature the cursor is on it (as the photo and drone menus ask). */
 const MAP_FEATURE_PX = 5;
-
-/** The shapes this view draws, as the hit test reads them (positions through their date shift). */
-function hitShapes(dates: DatesOnScreen, frame: Frame): HitShape[] {
-  const manifest = workspace.getState().project?.manifest ?? null;
-  return shapesOf(
-    measureStore.getState(),
-    dates,
-    manifest,
-    frame.epsg === null ? 'project north' : 'grid north',
-  ).map((sh) => ({ id: sh.id, points: sh.points, closed: sh.closed }));
-}
 
 const hiddenLayers = (): ReadonlySet<string> => new Set(Object.keys(workspace.getState().hidden));
 
@@ -143,15 +131,15 @@ export function attachMeasurePick3d(
   const tmp = new Vector3();
   /** A local (drawn frame) point on screen, null behind the camera. */
   const localToScreen = (p: Vec3) => {
-    tmp.set(p[0], p[1], p[2]).project(stage.camera);
-    if (tmp.z > 1) return null;
+    const ndc = measurementProjection(stage, frame, p, tmp);
+    if (!ndc) return null;
     const r = canvas.getBoundingClientRect();
-    return { x: r.left + ((tmp.x + 1) / 2) * r.width, y: r.top + ((1 - tmp.y) / 2) * r.height };
+    return { x: r.left + ((ndc.x + 1) / 2) * r.width, y: r.top + ((1 - ndc.y) / 2) * r.height };
   };
   const toScreen: ToScreen = (p) => localToScreen(frame.toLocal(p));
   // the opened pile's lifted top and box sides take the click as well as its outline
   const hit = (x: number, y: number) =>
-    measureAt([...hitShapes(primaryScene.getState(), frame), ...openPileHits()], toScreen, x, y);
+    measureAt([...measurementTargets(primaryScene.getState()), ...openPileHits()], toScreen, x, y);
   const pointTarget = (x: number, y: number): boolean => {
     if (markersHit(canvas, x, y)) return true;
     if (issueAt(canvas, x, y) !== null) return true;
@@ -205,7 +193,7 @@ export function attachMeasurePickMap(
     return { x: r.left + px.x, y: r.top + px.y };
   };
   const hit = (x: number, y: number) =>
-    measureAt(hitShapes(primaryMap.getState(), frame), toScreen, x, y);
+    measureAt(measurementTargets(primaryMap.getState()), toScreen, x, y);
   const pointTarget = (x: number, y: number): boolean => {
     // a pick, a pointer session or a drawing of the map's own holds the cursor as a crosshair
     if (canvas.style.cursor === 'crosshair') return true;

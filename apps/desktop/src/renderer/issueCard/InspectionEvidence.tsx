@@ -1,4 +1,5 @@
-import { issueEditor } from '@aio/annotate';
+import { FindingMeasure } from './FindingMeasure';
+import { changeReview } from './changeReview';
 import {
   inspectionEvidence,
   inspectionPhotoOptions,
@@ -6,9 +7,9 @@ import {
   videoOffset,
   type InspectionPhoto,
 } from '@aio/project/export';
-import type { InspectionReview, Issue, MeasurementsFile, ProjectManifest } from '@aio/schema';
+import type { Issue, MeasurementsFile, ProjectManifest } from '@aio/schema';
 import { Icon, Tip, toast, useT } from '@aio/ui';
-import { assetUrl, useWorkspace, workspace } from '@aio/workspace';
+import { assetUrl, useWorkspace } from '@aio/workspace';
 import {
   useCallback,
   useEffect,
@@ -32,18 +33,7 @@ interface Props {
   Preview: ComponentType<{ projectId: string; ev: PhotoEvidence; color: string }>;
 }
 
-const keyOf = (p: InspectionPhoto) => JSON.stringify([p.layer, p.photo]);
-
-/** Merge into the latest review. A blur and a click on another control can share one render. */
-function changeReview(projectId: string, id: string, patch: InspectionReview) {
-  const ws = workspace.getState();
-  if (ws.project?.id !== projectId) return;
-  const issue = ws.issues.find((i) => i.id === id);
-  if (!issue) return;
-  const inspectionReview = { ...issue.inspectionReview, ...patch };
-  const result = issueEditor.update(id, { inspectionReview });
-  if (!result.ok) toast(result.error, { tone: 'error' });
-}
+const keyOf = (p: Pick<InspectionPhoto, 'layer' | 'photo'>) => JSON.stringify([p.layer, p.photo]);
 
 /** Save one undo step on blur, also when keyboard navigation replaces a focused card. */
 function Action({ projectId, issue }: { projectId: string; issue: Issue }) {
@@ -82,11 +72,16 @@ function Measurement({
   manifest,
   issue,
   readOnly,
+  selected,
+  missingUrls,
 }: Pick<Props, 'issue' | 'readOnly'> & {
+  selected: InspectionPhoto[];
+  missingUrls: ReadonlySet<string>;
   projectId: string;
   manifest: ProjectManifest;
 }) {
   const t = useT();
+  const settings = useMeasure((s) => s.settings);
   const status = useMeasure((s) => (s.projectId === projectId ? s.status : 'idle'));
   const saved = useMeasure((s) =>
     s.projectId === projectId && s.status === 'ready' ? s.savedText : null,
@@ -96,7 +91,10 @@ function Measurement({
     () => (saved ? (JSON.parse(saved) as MeasurementsFile).measurements : []),
     [saved],
   );
-  const options = measurements.filter((m) => measurementBelongs(m, issue, manifest));
+  const candidates = measurements.filter((m) => measurementBelongs(m, issue, manifest));
+  const counts = new Map<string, number>();
+  for (const m of candidates) counts.set(m.id, (counts.get(m.id) ?? 0) + 1);
+  const options = candidates.filter((m) => counts.get(m.id) === 1);
   const id = issue.inspectionReview?.measurementId;
   useEffect(() => {
     // Projects opened on Issues or Media may not have mounted the scene's measurement tools.
@@ -109,45 +107,129 @@ function Measurement({
       : status === 'ready'
         ? t('reviewEvidence.gone')
         : t('reviewEvidence.loading');
+  const ref = issue.inspectionReview?.measurementPhoto;
+  const unusable = (p: InspectionPhoto) =>
+    !p.item || missingUrls.has(assetUrl(projectId, p.item.src));
+  const photoLabel = (p: InspectionPhoto, index: number) => {
+    const kind =
+      p.kind === 'thermal'
+        ? t('fly.card.thermal')
+        : t(p.kind === 'marked' ? 'reviewPrint.marked' : 'reviewPrint.original');
+    return (
+      t('reviewEvidence.photoChoice', { number: index + 1, kind }) +
+      (issue.external ? '' : ' · ' + p.photo)
+    );
+  };
+  const bound = ref && selected.find((p) => keyOf(p) === keyOf(ref));
+  const stale = !!ref && (!bound || unusable(bound));
+  const staleText = t('reviewEvidence.photoGone');
   if (readOnly)
     return id ? (
-      <div className="ie-field">
-        <span>{t('reviewEvidence.measurement')}</span>
-        <span>{linked ? measurementText(linked) : unavailable}</span>
-      </div>
+      <>
+        <div className="ie-field">
+          <span>{t('reviewEvidence.measurement')}</span>
+          <span>{linked ? measurementText(linked, settings) : unavailable}</span>
+        </div>
+        {ref && (
+          <div className="ie-field">
+            <span>{t('reviewEvidence.photoLink')}</span>
+            <span>{bound && !stale ? photoLabel(bound, selected.indexOf(bound)) : staleText}</span>
+          </div>
+        )}
+      </>
     ) : null;
   return (
-    <label className="ie-field">
-      <span>{t('reviewEvidence.measurement')}</span>
-      <select
-        className="input sm"
-        data-testid="inspection-measurement"
-        value={id ?? ''}
-        disabled={status !== 'ready' || (!id && !options.length)}
-        onChange={(e) => {
-          changeReview(projectId, issue.id, { measurementId: e.currentTarget.value || undefined });
-        }}
-      >
-        <option value="">
-          {status !== 'ready'
-            ? unavailable
-            : !id && !options.length
-              ? t('reviewEvidence.empty')
-              : t('reviewEvidence.none')}
-        </option>
-        {id && !linked && (
-          <option value={id} disabled>
-            {unavailable}
+    <>
+      <label className="ie-field">
+        <span>{t('reviewEvidence.measurement')}</span>
+        <select
+          className="input sm"
+          data-testid="inspection-measurement"
+          value={id ?? ''}
+          disabled={!id && (status !== 'ready' || !options.length)}
+          onChange={(e) => {
+            changeReview(projectId, issue.id, {
+              measurementId: e.currentTarget.value || undefined,
+            });
+          }}
+        >
+          <option value="">
+            {!id && status !== 'ready'
+              ? unavailable
+              : !id && !options.length
+                ? t('reviewEvidence.empty')
+                : t('reviewEvidence.none')}
           </option>
-        )}
-        {options.map((m) => (
-          <option key={m.id} value={m.id}>
-            {measurementText(m)}
-          </option>
-        ))}
-      </select>
-      {id && !linked && status === 'ready' && <span className="ie-warning">{unavailable}</span>}
-    </label>
+          {id && !linked && (
+            <option value={id} disabled>
+              {unavailable}
+            </option>
+          )}
+          {options.map((m) => (
+            <option key={m.id} value={m.id}>
+              {measurementText(m, settings)}
+            </option>
+          ))}
+        </select>
+        {id && !linked && status === 'ready' && <span className="ie-warning">{unavailable}</span>}
+      </label>
+      {id && (ref !== undefined || (linked && selected.length > 0)) && (
+        <label className="ie-field">
+          <span>{t('reviewEvidence.photoLink')}</span>
+          <select
+            className="input sm"
+            data-testid="inspection-measurement-photo"
+            value={ref ? keyOf(ref) : ''}
+            onChange={(e) => {
+              const value = e.currentTarget.value;
+              const pick = selected.find((p) => keyOf(p) === value && !unusable(p));
+              if (value && (!pick || !linked)) return;
+              changeReview(projectId, issue.id, {
+                measurementPhoto: pick ? { layer: pick.layer, photo: pick.photo } : undefined,
+              });
+            }}
+          >
+            <option value="">{t('reviewEvidence.photoNone')}</option>
+            {ref && !bound && (
+              <option value={keyOf(ref)} disabled>
+                {staleText}
+              </option>
+            )}
+            {selected.map((p, index) => (
+              <option key={keyOf(p)} value={keyOf(p)} disabled={!linked || unusable(p)}>
+                {unusable(p)
+                  ? p === bound
+                    ? staleText
+                    : t('reviewEvidence.missing')
+                  : photoLabel(p, index)}
+              </option>
+            ))}
+          </select>
+          {stale && <span className="ie-warning">{staleText}</span>}
+        </label>
+      )}
+    </>
+  );
+}
+
+/** Manually drawn findings already have their own picture and video controls. */
+export function FindingMeasurementEvidence({ issue, readOnly }: Pick<Props, 'issue' | 'readOnly'>) {
+  const project = useWorkspace((s) => s.project);
+  const { missingUrls } = useInspectionAvailability();
+  if (!project) return null;
+  const selected = inspectionEvidence(project.manifest, issue);
+  return (
+    <div className="ie">
+      <Measurement
+        projectId={project.id}
+        manifest={project.manifest}
+        issue={issue}
+        readOnly={readOnly}
+        selected={selected}
+        missingUrls={missingUrls}
+      />
+      <FindingMeasure issue={issue} readOnly={readOnly} />
+    </div>
   );
 }
 
@@ -186,9 +268,15 @@ export function InspectionEvidence({ issue, readOnly, color, Preview }: Props) {
   const rest = ordered.filter((p) => p !== lead);
   const action = issue.inspectionReview?.action;
   const changePictures = (photos?: InspectionPhoto[]) => {
-    changeReview(projectId, issue.id, {
+    const paired = issue.inspectionReview?.measurementPhoto;
+    const updated =
+      photos ?? inspectionEvidence(manifest, { ...issue, inspectionReview: undefined });
+    const unlink = paired && !updated.some((p) => keyOf(p) === keyOf(paired));
+    const ok = changeReview(projectId, issue.id, {
       photos: photos?.map(({ layer, photo }) => ({ layer, photo })),
+      ...(unlink ? { measurementPhoto: undefined } : {}),
     });
+    if (ok && unlink) toast(t('reviewEvidence.photoRemoved'), { tone: 'warn' });
   };
   const full = selected.length >= 12;
 
@@ -203,6 +291,8 @@ export function InspectionEvidence({ issue, readOnly, color, Preview }: Props) {
         ? t('fly.card.thermal')
         : t(p.kind === 'marked' ? 'fly.card.marked' : 'fly.card.original', { number: p.snapshot });
     const caption = p.photo.length <= 16 && p.kind !== 'thermal' ? p.photo : label;
+    const paired = issue.inspectionReview?.measurementPhoto;
+    const bound = paired && included && keyOf(paired) === keyOf(p);
     const description = label + (p.kind === 'thermal' ? ' ' + String(p.snapshot) : '');
     const missing = !ev || unavailable(p);
     const blocked = !included && (full || missing);
@@ -252,6 +342,7 @@ export function InspectionEvidence({ issue, readOnly, color, Preview }: Props) {
             )}
             {!missing && (
               <span className="ic-cap mono">
+                {bound && t('reviewEvidence.photoLinked') + ' · '}
                 {caption}
                 {first && ordered.length > 1 ? ' · 1/' + String(ordered.length) : ''}
               </span>
@@ -377,7 +468,15 @@ export function InspectionEvidence({ issue, readOnly, color, Preview }: Props) {
           projectId={projectId}
         />
       )}
-      <Measurement projectId={projectId} manifest={manifest} issue={issue} readOnly={readOnly} />
+      <Measurement
+        projectId={projectId}
+        manifest={manifest}
+        issue={issue}
+        readOnly={readOnly}
+        selected={selected}
+        missingUrls={files.missingUrls}
+      />
+      <FindingMeasure issue={issue} readOnly={readOnly} />
     </section>
   );
 }

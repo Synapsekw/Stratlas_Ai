@@ -1,4 +1,5 @@
 import { csvText } from '@aio/schema';
+import { measurementPhoto } from './inspectionEvidence';
 import { issueFlight } from './report';
 import {
   classInfo,
@@ -63,6 +64,8 @@ export const INSPECTION_CSV_COLUMNS = [
   'photo_count',
   'inspector_action',
   'measurement_id',
+  'measurement_photo_layer',
+  'measurement_photo_id',
 ] as const;
 type Column =
   | (typeof CSV_COLUMNS)[number]
@@ -121,6 +124,7 @@ export function issuesCsv(ctx: ExportContext): string {
     ];
     const datasets = [...new Set(issue.sightings.map((s) => s.on))];
     const review = issue.inspectionReview;
+    const picture = measurementPhoto(m, issue);
     const ext = issue.external;
     const flight = issueFlight(m, issue);
     const row: Record<Column, string> = {
@@ -169,6 +173,8 @@ export function issuesCsv(ctx: ExportContext): string {
       ),
       inspector_action: review?.action ?? '',
       measurement_id: review?.measurementId ?? '',
+      measurement_photo_layer: picture?.layer ?? '',
+      measurement_photo_id: picture?.photo ?? '',
     };
     lines.push(columns.map((c) => cell(NUMERIC.has(c) ? row[c] : csvText(row[c]))).join(','));
   }

@@ -10,8 +10,17 @@ import {
   type SurveyPrecision,
   type SurveyUnits,
 } from '@aio/schema';
-import { formatNumber, formatQuantity, localeOf, type NumberLocale, type Quantity } from '@aio/geo';
-import { sampleProfile, type HeightSampler } from './geometry';
+import {
+  formatNumber,
+  formatQuantity,
+  fromSI,
+  unitLabel,
+  localeOf,
+  type NumberLocale,
+  type Quantity,
+} from '@aio/geo';
+import { sampleProfile, segments, slopeDistance, type HeightSampler } from './geometry';
+import { inspectionMeasurementProblem, surfaceOffset } from './inspection';
 import { bermCheck, components, elevationDifference, lineMetrics, polygonAreas } from './measure';
 import { antennaAzimuth, antennaTilt, clearance, isTelecomTool } from './telecom';
 import { figureStatus, resultOn, type PileFigureStatus } from '../calc/figures';
@@ -33,6 +42,8 @@ export interface ReadoutRow {
   note?: string;
   /** A volume row's figure status (cut, fill, net, total), when there is a figure. */
   status?: PileFigureStatus;
+  /** Keep a positive scan dimension distinct from zero at the chosen precision. */
+  localDimension?: true;
 }
 
 /** Which family each tool belongs to. */
@@ -49,6 +60,7 @@ export const TOOL_FAMILY: Record<MeasurementTool, MeasurementFamily> = {
   azimuth: 'line',
   'antenna-tilt': 'line',
   clearance: 'line',
+  'surface-offset': 'line',
   area: 'polygon',
   volume: 'polygon',
   freehand: 'markup',
@@ -71,6 +83,7 @@ export const TOOL_LABELS: Record<MeasurementTool, string> = {
   azimuth: 'Antenna azimuth',
   'antenna-tilt': 'Physical tilt',
   clearance: 'Clearance',
+  'surface-offset': 'Surface offset',
   area: 'Area',
   volume: 'Volume',
   freehand: 'Freehand markup',
@@ -124,6 +137,7 @@ export const ITEM_LABELS: Record<string, string> = {
   azimuth: 'Azimuth from project/grid north (clockwise)',
   inclination: 'Physical inclination from vertical',
   'direct-gap': 'Direct 3D distance',
+  'surface-offset': 'Offset from plane',
   'horizontal-gap': 'Horizontal separation',
   'vertical-gap': 'Absolute vertical gap',
 };
@@ -142,6 +156,7 @@ export const DEFAULT_ITEMS: Record<MeasurementTool, string[]> = {
   azimuth: ['azimuth'],
   'antenna-tilt': ['inclination'],
   clearance: ['direct-gap', 'horizontal-gap', 'vertical-gap'],
+  'surface-offset': ['surface-offset'],
   area: ['area', 'terrain-area', 'slope-area', 'perimeter'],
   volume: ['cut', 'fill', 'net', 'total', 'area'],
   freehand: ['vertices'],
@@ -159,7 +174,7 @@ export interface ReadoutContext {
   capture?: string | undefined;
   /**
    * The points are in a local space (`{ local }` crs, plain metres from its origin): the coordinate
-   * rows name the axes X, Y and Z, not an easting and northing of a CRS the space does not have.
+   * rows use X, Y and Z. Distances and patches follow the picked 3D geometry, not a height field.
    */
   localAxes?: boolean | undefined;
 }
@@ -184,6 +199,7 @@ export const PRIMARY_KEY: Record<MeasurementTool, string> = {
   azimuth: 'azimuth',
   'antenna-tilt': 'inclination',
   clearance: 'direct-gap',
+  'surface-offset': 'surface-offset',
   area: 'area',
   volume: 'net',
   freehand: 'vertices',
@@ -203,6 +219,7 @@ export const SECONDARY_KEYS: Record<MeasurementTool, readonly string[]> = {
   azimuth: [],
   'antenna-tilt': [],
   clearance: ['horizontal-gap', 'vertical-gap'],
+  'surface-offset': [],
   area: ['perimeter', 'terrain-area'],
   volume: ['cut', 'fill', 'area'],
   freehand: [],
@@ -223,10 +240,42 @@ const NO_SURFACE = 'No surface under it';
 
 /** Every row a measurement can show, computed from its geometry (and stored results). */
 export function allRows(m: Geometry, ctx: ReadoutContext = {}): ReadoutRow[] {
+  const rows = buildRows(m, ctx);
+  if (ctx.localAxes || m.tool === 'surface-offset') {
+    for (const r of rows) {
+      if (
+        r.kind === 'area' ||
+        (r.kind === 'distance' && r.key !== 'height-change' && r.key !== 'dz')
+      )
+        r.localDimension = true;
+    }
+  }
+  return rows;
+}
+
+function buildRows(m: Geometry, ctx: ReadoutContext): ReadoutRow[] {
   const pts: readonly SitePoint[] = m.points;
   const family = TOOL_FAMILY[m.tool];
   const out: ReadoutRow[] = [row('vertices', pts.length, 'count')];
   const first = pts[0];
+  if (m.tool === 'surface-offset') {
+    const offset = surfaceOffset(pts);
+    out.push(
+      row(
+        'surface-offset',
+        offset.ok ? offset.distanceM : null,
+        'distance',
+        offset.ok ? undefined : offset.message,
+      ),
+    );
+    return out;
+  }
+  if (
+    ctx.localAxes &&
+    (m.tool === 'area' || m.tool === 'distance') &&
+    inspectionMeasurementProblem(m.tool, pts)
+  )
+    return out;
   if (isTelecomTool(m.tool)) {
     if (m.tool === 'azimuth') {
       const a = antennaAzimuth(pts);
@@ -263,10 +312,11 @@ export function allRows(m: Geometry, ctx: ReadoutContext = {}): ReadoutRow[] {
     }
   }
   if ((family === 'line' || family === 'markup') && pts.length > 1) {
-    const l = lineMetrics(pts, ctx.surface, ctx.stepM ?? 0.25);
+    const l = lineMetrics(pts, ctx.localAxes ? undefined : ctx.surface, ctx.stepM ?? 0.25);
     const c = components(pts);
     out.push(row('horizontal', l.horizontalM, 'distance'));
-    out.push(row('slope-length', l.slopeM, 'distance'));
+    const length = row('slope-length', l.slopeM, 'distance');
+    out.push(ctx.localAxes ? { ...length, label: '3D length' } : length);
     const covered =
       l.terrainM !== null && l.terrainCoverage < 0.999
         ? `${String(Math.round(l.terrainCoverage * 100))} % covered`
@@ -293,8 +343,15 @@ export function allRows(m: Geometry, ctx: ReadoutContext = {}): ReadoutRow[] {
     }
   }
   if (family === 'polygon' && pts.length > 2) {
-    const a = polygonAreas(pts, ctx.surface, ctx.stepM ?? 0.5);
+    const localPatch = ctx.localAxes && m.tool === 'area';
+    const a = polygonAreas(pts, localPatch ? undefined : ctx.surface, ctx.stepM ?? 0.5);
     out.push(row('area', a.horizontalM2, 'area'));
+    if (localPatch) {
+      const perimeter = segments(pts, true).reduce((sum, [p, q]) => sum + slopeDistance(p, q), 0);
+      out.push({ ...row('slope-area', a.slopeM2, 'area'), label: 'Patch area' });
+      out.push({ ...row('perimeter', perimeter, 'distance'), label: '3D perimeter' });
+      return out;
+    }
     out.push(
       row('terrain-area', a.terrainM2, 'area', a.terrainM2 === null ? NO_SURFACE : undefined),
     );
@@ -357,6 +414,19 @@ function profileOfVertices(pts: readonly SitePoint[]) {
   return { chainage, z };
 }
 
+function readoutKeys(
+  tool: MeasurementTool,
+  ctx: ReadoutContext,
+  items?: readonly string[],
+): readonly string[] {
+  if (items?.length) return items;
+  if (ctx.localAxes) {
+    if (tool === 'area') return ['slope-area', 'perimeter', 'area'];
+    if (tool === 'distance') return ['slope-length', 'horizontal', 'height-change'];
+  }
+  return DEFAULT_ITEMS[tool];
+}
+
 /** The rows to show, in the template's order (or the tool's default order). */
 export function measurementReadout(
   m: Geometry,
@@ -365,7 +435,7 @@ export function measurementReadout(
 ): ReadoutRow[] {
   const rows = allRows(m, ctx);
   const byKey = new Map(rows.map((r) => [r.key, r]));
-  const wanted = items && items.length > 0 ? items : DEFAULT_ITEMS[m.tool];
+  const wanted = readoutKeys(m.tool, ctx, items);
   return wanted.map((k) => byKey.get(k)).filter((r): r is ReadoutRow => r !== undefined);
 }
 
@@ -379,8 +449,8 @@ export function primaryRow(
   items?: readonly string[],
 ): ReadoutRow | null {
   const rows = allRows(m, ctx);
-  const key = PRIMARY_KEY[m.tool];
-  const order = items && items.length > 0 ? items : DEFAULT_ITEMS[m.tool];
+  const key = ctx.localAxes && m.tool === 'area' ? 'slope-area' : PRIMARY_KEY[m.tool];
+  const order = readoutKeys(m.tool, ctx, items);
   if (!items || items.length === 0 || items.includes(key)) {
     const r = rows.find((x) => x.key === key);
     if (r && r.value !== null) return r;
@@ -399,7 +469,11 @@ export function primaryRow(
 /** The compact line's rows: the tool's secondary keys that have a value. */
 export function secondaryRows(m: Geometry, ctx: ReadoutContext = {}): ReadoutRow[] {
   const rows = allRows(m, ctx);
-  return SECONDARY_KEYS[m.tool]
+  const keys =
+    ctx.localAxes && m.tool === 'distance'
+      ? ['horizontal', 'height-change']
+      : SECONDARY_KEYS[m.tool];
+  return keys
     .map((k) => rows.find((x) => x.key === k))
     .filter((r): r is ReadoutRow => r !== undefined && r.value !== null);
 }
@@ -469,6 +543,13 @@ export function formatRow(
       break;
     default:
       text = formatQuantity(r.value, r.kind, units, precision, locale);
+      if (r.localDimension && r.value > 0 && (r.kind === 'distance' || r.kind === 'area')) {
+        const digits = precision[r.kind];
+        const unit = units[r.kind];
+        if (Number(fromSI(r.value, r.kind, unit).toFixed(digits)) === 0) {
+          text = '<' + formatNumber(10 ** -digits, digits, locale) + ' ' + unitLabel(unit);
+        }
+      }
   }
   return r.note ? `${text} (${r.note})` : text;
 }

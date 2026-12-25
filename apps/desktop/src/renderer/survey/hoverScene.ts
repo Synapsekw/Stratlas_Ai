@@ -39,8 +39,8 @@ import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import { primaryMap, primaryScene } from '../workspace/compare';
 import { linkedHover, type HoverLine, type HoverPoint, type LinkedHoverState } from './linkedHover';
 import { markerAt, pointAt, snapScreen, tagText, type TagFormat } from './linkedHoverGeom';
-import { measureAt, type HitShape } from './measureHits';
-import { shapesOf, type Frame } from './measureScene';
+import { measureAt } from './measureHits';
+import { measurementTargets, measurementProjection, type Frame } from './measureScene';
 import { measureStore, type MeasureState } from './measureStore';
 import { openPileHits } from './pile/pileLookState';
 import { pointerBusy } from './pointerBusy';
@@ -264,18 +264,6 @@ export function lineTakesClick(
   if (key !== 'section' && own !== null && s.focus !== own && !s.selected.includes(own))
     return false;
   return under === null || under === own;
-}
-
-/** The measurement shapes a view draws, as the pick's hit test reads them. */
-function hitShapes(view: 'scene' | 'map', frame: Frame): HitShape[] {
-  const dates = (view === 'scene' ? primaryScene : primaryMap).getState();
-  const manifest = workspace.getState().project?.manifest ?? null;
-  return shapesOf(
-    measureStore.getState(),
-    dates,
-    manifest,
-    frame.epsg === null ? 'project north' : 'grid north',
-  ).map((sh) => ({ id: sh.id, points: sh.points, closed: sh.closed }));
 }
 
 /**
@@ -551,9 +539,9 @@ export function attachHover3d(stage: EngineStage, frame: Frame): () => void {
     (r: DOMRect): Project =>
     (e, n, z) => {
       const l = frame.toLocal([e, n, z ?? clamp(e, n)]);
-      tmp.set(l[0], l[1], l[2]).project(stage.camera);
-      if (tmp.z > 1) return null;
-      return [r.left + ((tmp.x + 1) / 2) * r.width, r.top + ((1 - tmp.y) / 2) * r.height];
+      const ndc = measurementProjection(stage, frame, l, tmp);
+      if (!ndc) return null;
+      return [r.left + ((ndc.x + 1) / 2) * r.width, r.top + ((1 - ndc.y) / 2) * r.height];
     };
   const toHost = (p: Pt | null): Pt | null => {
     if (!p) return null;
@@ -745,7 +733,7 @@ export function attachHover3d(stage: EngineStage, frame: Frame): () => void {
     under: (x, y) => {
       const project = projectIn(canvasRect());
       return measureAt(
-        [...hitShapes('scene', frame), ...openPileHits()],
+        [...measurementTargets(primaryScene.getState()), ...openPileHits()],
         (p) => {
           const at = project(p[0], p[1], p[2]);
           return at ? { x: at[0], y: at[1] } : null;
@@ -949,7 +937,7 @@ export function attachHoverMap(ctl: MapController, frame: Frame): () => void {
     under: (x, y) => {
       const project = projectIn(canvasRect());
       return measureAt(
-        hitShapes('map', frame),
+        measurementTargets(primaryMap.getState()),
         (p) => {
           const at = project(p[0], p[1], null);
           return at ? { x: at[0], y: at[1] } : null;

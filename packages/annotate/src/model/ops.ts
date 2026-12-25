@@ -241,6 +241,24 @@ export function updateIssue(
       if (!issue.sightings.some((s) => s.on === 'image' && matches(s)) && !prior.some(matches))
         return err('The selected photo does not belong to this finding.');
     }
+    const paired = patch.inspectionReview.measurementPhoto;
+    if (paired) {
+      const matches = (p: { layer: string; photo: string }) =>
+        p.layer === paired.layer && p.photo === paired.photo;
+      const old = issue.inspectionReview?.measurementPhoto;
+      // A missing asset may be repaired later. Let unrelated edits keep its reference.
+      const unchanged =
+        old &&
+        matches(old) &&
+        issue.inspectionReview?.measurementId === patch.inspectionReview.measurementId;
+      if (
+        !unchanged &&
+        (!issue.sightings.some((s) => s.on === 'image' && matches(s)) ||
+          (patch.inspectionReview.photos && !patch.inspectionReview.photos.some(matches)))
+      ) {
+        return err('Select a report picture from this finding for the measurement.');
+      }
+    }
     const view = patch.inspectionReview.locator?.view;
     if (
       view &&

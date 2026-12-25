@@ -97,6 +97,7 @@ const FAMILY: Record<MeasurementTool, MeasurementFamily> = {
   azimuth: 'line',
   'antenna-tilt': 'line',
   clearance: 'line',
+  'surface-offset': 'line',
   area: 'polygon',
   volume: 'polygon',
   freehand: 'line',
@@ -134,6 +135,7 @@ const SPEC: Record<MeasurementTool, ChartKind> = {
   azimuth: null,
   'antenna-tilt': null,
   clearance: null,
+  'surface-offset': null,
   freehand: null,
 };
 

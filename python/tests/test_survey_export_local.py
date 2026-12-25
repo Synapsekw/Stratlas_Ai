@@ -138,6 +138,55 @@ def test_csv_in_a_local_frame_has_x_y_z_columns_and_a_note_that_names_the_frame(
     assert sorted(Path(f).name for f in each["files"]) == ["Spot_local_m.dxf", "Wall_local_m.dxf"]
 
 
+def _offset(root, points):
+    path = root / "survey" / "measurements.json"
+    doc = json.loads(path.read_text("utf-8"))
+    doc["measurements"][0].update(tool="surface-offset", points=points)
+    write_json(path, doc)
+
+
+@PROJECTS
+def test_offset_dxf_shows_plane_and_normal_while_csv_keeps_the_four_picks(tmp_path, make):
+    import ezdxf
+
+    root = make(tmp_path)
+    picks = [[2, 1, 3], [2, 1, 6], [2, 5, 3], [2.125, 2, 4]]
+    _offset(root, picks)
+    out = tmp_path / "offset.dxf"
+    run(root, out, what="measurements", format="dxf", measurements=["m-wall"])
+    entities = list(ezdxf.readfile(out).modelspace())
+    assert len(entities) == 2
+    plane, segment = entities
+    assert plane.is_closed and [list(p) for p in plane.points()] == picks[:3]
+    assert not segment.is_closed and [list(p) for p in segment.points()] == [picks[3], [2, 2, 4]]
+    out = tmp_path / "offset.csv"
+    run(root, out, "j2", what="measurements", format="csv", measurements=["m-wall"])
+    rows = list(csv.reader(out.read_text("utf-8").splitlines()))[1:]
+    assert [[float(v) for v in r[1:4]] for r in rows] == picks
+    assert {r[4] for r in rows} == {"surface-offset"}
+
+
+def test_zero_offset_exports_the_actual_pick_instead_of_a_collapsed_line(tmp_path):
+    import ezdxf
+
+    root = wizard_project(tmp_path)
+    _offset(root, [[0, 0, 0], [4, 0, 0], [0, 4, 0], [1, 1, 0]])
+    out = tmp_path / "offset.dxf"
+    run(root, out, what="measurements", format="dxf", measurements=["m-wall"])
+    plane, sample = ezdxf.readfile(out).modelspace()
+    assert plane.is_closed and sample.dxftype() == "POINT"
+    assert tuple(sample.dxf.location) == (1, 1, 0)
+
+
+def test_unstable_offset_reference_does_not_export_an_arbitrary_line(tmp_path):
+    root = wizard_project(tmp_path)
+    _offset(root, [[0, 0, 0], [4, 0, 0], [8, 0.001, 0], [1, 1, 1]])
+    out = tmp_path / "offset.dxf"
+    with pytest.raises(JobError, match="reference plane"):
+        run(root, out, what="measurements", format="dxf", measurements=["m-wall"])
+    assert not out.exists()
+
+
 @PROJECTS
 def test_feet_in_a_local_frame_are_scaled_and_named(tmp_path, make):
     root = make(tmp_path)

@@ -162,6 +162,28 @@ export const enWorkbench = {
   'measureBench.live': '{tool}, live',
   'measureBench.notSaved': 'Measuring without saving',
   'measureBench.noReading': 'Click on the site',
+  'measureBench.scanTask': 'Measure on scan',
+  'measureBench.inspection.distance': 'Crack trace',
+  'measureBench.inspection.area': 'Surface patch',
+  'measureBench.inspection.clearance': 'Clearance',
+  'measureBench.inspection.surface-offset': 'Surface offset',
+  'measureBench.hint.distance': 'Trace a visible crack on the scan. Press Enter for its 3D length.',
+  'measureBench.hint.area':
+    'Outline a flat patch of corrosion or damage, then press Enter. Area is projected onto the patch plane.',
+  'measureBench.hint.clearance':
+    'Pick two opposing surfaces. The gap is measured only between those two points.',
+  'measureBench.hint.surface-offset':
+    'Pick three well-spaced points on the reference face, then the point to check. This measures perpendicular offset.',
+  'measureBench.referenceSample': 'Pick the point to compare with the reference plane.',
+  'measureBench.limit':
+    'Scan spacing limits detail. Use a calibrated method for crack width or metal loss.',
+  'measureBench.showLinked': 'Show measurement on scan',
+  'measureBench.saveFirst': 'Finish saving other measurements before linking a new one.',
+  'measureBench.beginScan': 'Start measuring',
+  'measureBench.linkScan': 'Measure and link',
+  'measureBench.replaceLink': 'Measure and replace link',
+  'measureBench.notLinked': 'Measurement not linked. Check the save status in Measure and retry.',
+  'measureBench.linked': 'Measurement saved and linked to {code}.',
   'measureBench.pickSurface': 'Pick a point on the visible scan or model surface',
   'measureBench.points_one': '{count} point',
   'measureBench.points_other': '{count} points',

@@ -3,6 +3,8 @@ import {
   DEFAULT_SPACE_ID,
   isLocalSpace,
   MEASUREMENTS_FILE,
+  SURVEY_SETTINGS_FILE,
+  SurveySettings,
   MeasurementsFile,
   type Issue,
   type ProjectManifest,
@@ -71,6 +73,17 @@ async function readMeasurements(projectId: string): Promise<SurveyMeasurement[]>
   }
 }
 
+async function readDisplaySettings(projectId: string) {
+  try {
+    const response = await fetch(assetUrl(projectId, { path: SURVEY_SETTINGS_FILE }));
+    if (!response.ok) return undefined;
+    const parsed = SurveySettings.safeParse(await response.json());
+    return parsed.success ? parsed.data : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 type Locator = Pick<Snapshotter, 'locate'>;
 
 /** A failed drawing never takes the finding's photos and assessment out of the report. */
@@ -116,6 +129,7 @@ export async function inspectionLoader(
     (issues.some((i) => i.inspectionReview?.measurementId)
       ? await readMeasurements(projectId)
       : []);
+  const settings = measurements.length ? await readDisplaySettings(projectId) : undefined;
   return async (row: ReportRow, snap: Locator | null = null) => {
     const issue = byId.get(row.id);
     if (!issue || !row.inspectionPhotos) return undefined;
@@ -127,7 +141,7 @@ export async function inspectionLoader(
       photo: (pick) => fullPhoto(projectId, pick),
       missingPhotos: files.missingPhotos.has(issue.id),
       videoAvailable,
-      measurement: linkedMeasurementText(issue, manifest, measurements),
+      measurement: linkedMeasurementText(issue, manifest, measurements, settings),
     });
     if (issue.external && isLocalSpace(manifest, row.space ?? DEFAULT_SPACE_ID))
       print.views = await locationViews(manifest, issue, row, snap);

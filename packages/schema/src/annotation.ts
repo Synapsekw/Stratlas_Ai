@@ -200,29 +200,36 @@ export const InspectionLocator = z.object({
 });
 export type InspectionLocator = z.infer<typeof InspectionLocator>;
 
-export const InspectionReview = z.object({
-  locator: InspectionLocator.optional(),
-  /** Ordered, lead first. An absent list uses the source snapshot and its variants. */
-  photos: z
-    .array(z.object({ layer: Id, photo: Id }))
-    .min(1)
-    .max(12)
-    .refine(
-      (rows) => new Set(rows.map((p) => JSON.stringify([p.layer, p.photo]))).size === rows.length,
-      'Select each photo only once.',
-    )
-    .optional(),
-  action: z.string().max(2000).optional(),
-  measurementId: Id.regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/).optional(),
-  decisions: z
-    .array(InspectionReviewDecision)
-    .max(8)
-    .refine(
-      (rows) => new Set(rows.map((d) => d.kind)).size === rows.length,
-      'Keep one decision per review kind.',
-    )
-    .optional(),
-});
+export const InspectionReview = z
+  .object({
+    locator: InspectionLocator.optional(),
+    /** Ordered, lead first. An absent list uses the source snapshot and its variants. */
+    photos: z
+      .array(z.object({ layer: Id, photo: Id }))
+      .min(1)
+      .max(12)
+      .refine(
+        (rows) => new Set(rows.map((p) => JSON.stringify([p.layer, p.photo]))).size === rows.length,
+        'Select each photo only once.',
+      )
+      .optional(),
+    action: z.string().max(2000).optional(),
+    measurementId: Id.regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/).optional(),
+    /** Explicit photographic context for the saved geometry. Never inferred from the lead photo. */
+    measurementPhoto: z.object({ layer: Id, photo: Id }).optional(),
+    decisions: z
+      .array(InspectionReviewDecision)
+      .max(8)
+      .refine(
+        (rows) => new Set(rows.map((d) => d.kind)).size === rows.length,
+        'Keep one decision per review kind.',
+      )
+      .optional(),
+  })
+  .refine(
+    (review) => !review.measurementPhoto || !!review.measurementId,
+    'A measurement picture needs a linked measurement.',
+  );
 export type InspectionReviewKind = z.infer<typeof InspectionReviewKind>;
 export type InspectionReviewDecision = z.infer<typeof InspectionReviewDecision>;
 export type InspectionReview = z.infer<typeof InspectionReview>;

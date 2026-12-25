@@ -58,6 +58,20 @@ const show = (manifest: object, issues: readonly { id: string }[], issueId: stri
 const q = (testId: string) => host.querySelector(`[data-testid="${testId}"]`);
 
 describe('the card of a finding in a space', () => {
+  it('shows a human finding measurement link beside its ordinary photo evidence only once', () => {
+    const [issue] = spacesIssues();
+    if (!issue) throw new Error('fixture');
+    delete issue.external;
+    issue.source = 'human';
+    issue.inspectionReview = {
+      measurementId: 'm1',
+      measurementPhoto: { layer: 'photos-a', photo: 'snap-1-thermal' },
+    };
+    show(spacesManifest(), [issue], issue.id);
+    expect(host.querySelectorAll('[data-testid="issue-card-photo"]')).toHaveLength(1);
+    expect(host.textContent).toContain('Saved measurement');
+    expect(host.textContent).toContain('Measurement picture');
+  });
   it.each(['new', 'imported'])(
     'Jump to restores the marked camera and frame for %s findings',
     (kind) => {
