@@ -7,6 +7,7 @@
 import {
   DEFAULT_SPACE_ID,
   spaceOfMeasurement,
+  spaceFrame,
   type BoundaryEditsFile,
   type ComparisonResult,
   defaultSurveySettings,
@@ -1873,6 +1874,17 @@ export function setDrawInterceptor(f: DrawInterceptor | null): void {
   interceptor = f;
 }
 
+function datePicks(picks: VertexPick[], manifest: ProjectManifest | null, spaceId: string | null) {
+  const space = spaceId ?? DEFAULT_SPACE_ID;
+  const crs = manifest && spaceFrame(manifest, space)?.crs;
+  return creationDating(picks, {
+    space: crs && 'local' in crs ? space : null,
+    index: workspace.getState().dates,
+    manifest: manifest ?? { layers: [] },
+    focus: timeline.getState().focus,
+  });
+}
+
 /** Feed a drawing event; a finished shape becomes a measurement (unsaved until Save). */
 export function drawEvent(e: DrawEvent, env: DrawEnv, pick?: VertexPick): void {
   const s = get();
@@ -1914,11 +1926,7 @@ export function drawEvent(e: DrawEvent, env: DrawEnv, pick?: VertexPick): void {
     const { tool, template, picks } = s.tool;
     // the first vertex's layer says the measurement's date; its points are saved in that date's frame
     const manifest = openManifest();
-    const dating = creationDating(drawPicks, {
-      index: workspace.getState().dates,
-      manifest: manifest ?? { layers: [] },
-      focus: timeline.getState().focus,
-    });
+    const dating = datePicks(drawPicks, manifest, s.space);
     const m: SurveyMeasurement = {
       ...measurementFrom(
         template ?? tool,
@@ -1986,7 +1994,7 @@ export function stopEditing(): void {
 }
 
 /** Feed a vertex edit; the measurement takes the new points when a drag ends or a value is typed. */
-export function editEvent(e: EditEvent): void {
+export function editEvent(e: EditEvent, surface?: VertexPick): void {
   const s = get();
   const m = s.file.measurements.find((x) => x.id === s.focus);
   if (!s.editing || !m || s.readOnly) return;
@@ -1998,13 +2006,30 @@ export function editEvent(e: EditEvent): void {
     const edited = asEdited(m, editingDate);
     const was = drawnPoints(edited, manifest);
     if (JSON.stringify(next.points) !== JSON.stringify(was)) {
-      const patch = outlineEdit(m, editingDate, savedEdit(next.points, edited, manifest));
+      // A local surface drop on the first point changes the source. Store the whole
+      // shape in that date's frame so the other points do not move on screen.
+      const vertex = s.editing.dragging;
+      // Only the first vertex has a stored layer. Deleting it loses the evidence
+      // for a local source, even though the remaining surface kinds are known.
+      const firstDeleted = e.type === 'delete' && e.vertex === 0;
+      const crs =
+        firstDeleted && manifest && spaceFrame(manifest, s.space ?? DEFAULT_SPACE_ID)?.crs;
+      const firstPick = surface && vertex === 0 ? [surface] : crs && 'local' in crs ? [] : null;
+      const dating =
+        firstPick && !m.outlines?.length ? datePicks(firstPick, manifest, s.space) : null;
+      const points = dating
+        ? storedPoints(next.points, dating.scope, manifest)
+        : savedEdit(next.points, edited, manifest);
+      const patch = outlineEdit(m, editingDate, points);
+      let pickedOn = m.pickedOn;
+      if (patch.points && pickedOn && next.points.length !== was.length)
+        pickedOn = realignPickedOn(was, next.points, pickedOn);
+      if (surface && pickedOn && vertex !== null)
+        pickedOn = pickedOn.map((kind, i) => (i === vertex ? surface.on : kind));
       patchMeasurement(m.id, {
         ...patch,
-        // vertices dragged or typed keep their kind; inserted and deleted ones realign it
-        ...(patch.points && m.pickedOn && next.points.length !== was.length
-          ? { pickedOn: realignPickedOn(was, next.points, m.pickedOn) }
-          : {}),
+        ...(dating ? { scope: dating.scope, source: dating.source } : {}),
+        ...(patch.points && pickedOn ? { pickedOn } : {}),
         results: m.results.map((r) => ({ ...r, status: 'stale' as const })),
       });
     }

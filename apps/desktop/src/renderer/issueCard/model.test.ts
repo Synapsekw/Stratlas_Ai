@@ -93,6 +93,33 @@ function issue(over: Partial<Issue> = {}): Issue {
 }
 
 describe('issue evidence', () => {
+  it('limits ranked photos and stepping to the displayed room', () => {
+    const rooms = ['a', 'b'];
+    const m = {
+      ...manifest,
+      spaces: rooms.map((id) => ({ id, name: id, crs: manifest.crs, origin: manifest.origin })),
+      layers: rooms.flatMap((space) =>
+        manifest.layers.map((l) => ({ ...l, id: l.id + space, space })),
+      ),
+    };
+    const sightings = (
+      [
+        ['a', 'p1', 2],
+        ['b', 'p2', 90],
+        ['a', 'p3', 5],
+      ] as const
+    ).map(([room, photo, w]) => ({
+      on: 'image' as const,
+      layer: 'photos' + room,
+      photo,
+      geom: { type: 'box' as const, x: 0, y: 0, w, h: 3 },
+    }));
+    expect(photoEvidence(issueEvidence(m, issue({ sightings }), 'a')).map((e) => e.photo)).toEqual([
+      'p3',
+      'p1',
+    ]);
+  });
+
   it('starts on the photo a placed area was projected from', () => {
     const big = {
       on: 'image' as const,

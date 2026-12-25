@@ -128,7 +128,7 @@ function PanelCard({ m }: { m: SurveyMeasurement }) {
         detail: (
           <>
             {slots.detail}
-            <PanelSections m={m} shown={shown} ro={ro} />
+            <PanelSections m={m} shown={shown} ro={ro} localAxes={localAxes} />
           </>
         ),
       }}
@@ -142,10 +142,12 @@ function PanelSections({
   m,
   shown,
   ro,
+  localAxes,
 }: {
   m: SurveyMeasurement;
   shown: SurveyMeasurement;
   ro: boolean;
+  localAxes: boolean;
 }) {
   const t = useT();
   const settings = useMeasure((s) => s.settings);
@@ -488,8 +490,8 @@ function PanelSections({
           <thead>
             <tr>
               <th scope="col">#</th>
-              <th scope="col">{settings.order === 'ENZ' ? 'E' : 'N'}</th>
-              <th scope="col">{settings.order === 'ENZ' ? 'N' : 'E'}</th>
+              <th scope="col">{localAxes ? 'X' : settings.order === 'ENZ' ? 'E' : 'N'}</th>
+              <th scope="col">{localAxes ? 'Y' : settings.order === 'ENZ' ? 'N' : 'E'}</th>
               <th scope="col">Z</th>
               <th scope="col">
                 <span className="sr-only">Delete</span>
@@ -502,7 +504,8 @@ function PanelSections({
                 key={`${String(i)}-${String(m.points.length)}`}
                 m={shown}
                 i={i}
-                order={settings.order}
+                order={localAxes ? 'ENZ' : settings.order}
+                localAxes={localAxes}
                 ro={ro}
               />
             ))}
@@ -522,11 +525,13 @@ function VertexRow({
   m,
   i,
   order,
+  localAxes,
   ro,
 }: {
   m: SurveyMeasurement;
   i: number;
   order: 'NEZ' | 'ENZ';
+  localAxes: boolean;
   ro: boolean;
 }) {
   const t = useT();
@@ -538,10 +543,15 @@ function VertexRow({
         className="sv-input mono"
         type="number"
         step="0.001"
-        aria-label={t('mcard.vertexAxis', { n: i + 1, axis: ['E', 'N', 'Z'][axis] ?? '' })}
+        aria-label={t('mcard.vertexAxis', {
+          n: i + 1,
+          axis: (localAxes ? ['X', 'Y', 'Z'] : ['E', 'N', 'Z'])[axis] ?? '',
+        })}
         defaultValue={p[axis].toFixed(3)}
-        readOnly={ro}
+        readOnly={ro || localAxes}
         onBlur={(e) => {
+          // A local vertex must be moved on the scan. Focusing a rounded value cannot change it.
+          if (ro || localAxes || e.target.value === p[axis].toFixed(3)) return;
           const v = Number(e.target.value);
           if (!Number.isFinite(v) || v === p[axis]) return;
           startEditing();

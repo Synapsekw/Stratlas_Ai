@@ -9,6 +9,7 @@ vi.mock('./activeSpace', async (orig: () => Promise<Record<string, unknown>>) =>
   setActiveSpace: h.set,
 }));
 
+import { annotateUi } from '@aio/annotate';
 import { ProjectManifest } from '@aio/schema';
 import { workspace } from '@aio/workspace';
 import { activeSpace } from './activeSpace';
@@ -53,6 +54,21 @@ const OPENERS: Record<string, [string, () => void]> = {
     'annotate',
     () => {
       shell.setState({ annotating: true });
+    },
+  ],
+  'a photo annotation awaiting confirmation': [
+    'annotate',
+    () => {
+      annotateUi.setState({
+        pending: {
+          sighting: {
+            on: 'image',
+            layer: 'old',
+            photo: 'photo',
+            geom: { type: 'point', x: 1, y: 1 },
+          },
+        },
+      });
     },
   ],
   'Move point': [
@@ -122,6 +138,7 @@ const closeAll = () => {
   measureStore.setState({ tool: null, draw: null, editing: null });
   roadStore.setState({ measure: { mode: null, vertices: [] } });
   shell.setState({ annotating: false });
+  annotateUi.setState({ pending: null });
   moveSession.setState({ issueId: null });
   positionEdit.setState({ panel: null });
   photoAlign.setState({ session: null });

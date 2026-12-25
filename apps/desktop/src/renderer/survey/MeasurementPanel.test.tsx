@@ -174,6 +174,7 @@ describe('the measurement panel on a lined-up date', () => {
     // the vertex fields show the drawn position too (an edit there is in the drawn frame)
     const east = host.querySelector<HTMLInputElement>('input[aria-label="Vertex 1 E"]');
     expect(east?.value).toBe('102.000');
+    expect(east?.readOnly).toBe(false);
   });
 
   it('shows the easting and northing of the drawn point', () => {
@@ -209,6 +210,13 @@ describe('the measurement panel on a lined-up date', () => {
     expect(cell('X')).toContain('102');
     expect(cell('Y')).toContain('199');
     expect(cell('Easting')).toBe('');
+    const vertices = host.querySelectorAll<HTMLInputElement>('.sv-verts input');
+    expect(Array.from(vertices, (v) => v.getAttribute('aria-label'))).toEqual([
+      'Vertex 1 X',
+      'Vertex 1 Y',
+      'Vertex 1 Z',
+    ]);
+    expect(Array.from(vertices, (v) => v.readOnly)).toEqual([true, true, true]);
     setActiveSpace('two-dates', 'main');
   });
 });

@@ -7,7 +7,7 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } f
 import { useActiveSpace } from '../spaces/activeSpace';
 import { stationReadout } from '../survey/designsStore';
 import { measureFrameNow } from '../survey/measureFrame';
-import type { Frame } from '../survey/measureScene';
+import { inspectionHit, type Frame } from '../survey/measureScene';
 import {
   SiteSettingsButton,
   siteCursorText,
@@ -98,12 +98,12 @@ export function useSceneCursor(scene: () => SceneHandle | null): {
       const h = sceneRef.current();
       const project = workspace.getState().project;
       if (!p || !h || !project) return;
-      const hit = h.raycast(p.x, p.y);
+      const frame = measureFrameNow();
+      const hit = frame?.local ? inspectionHit(h, p.x, p.y) : h.raycast(p.x, p.y);
       if (!hit) {
         setCursor(null);
         return;
       }
-      const frame = measureFrameNow();
       if (frame?.local) {
         setCursor(cursorReadoutText(frame, [hit.point.x, hit.point.y, hit.point.z]));
         return;
@@ -124,6 +124,7 @@ export function useSceneCursor(scene: () => SceneHandle | null): {
     cursor,
     onMove,
     onLeave: () => {
+      pending.current = null;
       setCursor(null);
     },
   };

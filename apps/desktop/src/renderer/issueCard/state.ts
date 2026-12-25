@@ -45,7 +45,7 @@ export function useCardFocusSeq(): number {
 
 export interface CardOpen {
   id: string;
-  /** Picked with the pointer in the 3D view (pin, count badge list or code label). */
+  /** Picked in the 3D view, including keyboard confirmation in the pin list. */
   fromScene: boolean;
 }
 
@@ -60,27 +60,35 @@ export function startCardFocus(
   target: Pick<EventTarget, 'addEventListener' | 'removeEventListener'> = window,
 ): () => void {
   let stepping = false;
-  let inScene = false;
+  let scenePick: 'chooser' | 'scene' | null = null;
   const within = (t: EventTarget | null, selector: string) =>
     (t as { closest?: (s: string) => unknown } | null)?.closest?.(selector) != null;
   const onKey = (e: Event) => {
-    stepping = isListNavKey((e as KeyboardEvent).key) && within(e.target, '[data-issue-list]');
-    inScene = false;
+    const key = (e as KeyboardEvent).key;
+    stepping = isListNavKey(key) && within(e.target, '[data-issue-list]');
+    scenePick =
+      (key === 'Enter' || key === ' ') && within(e.target, '.ann-cluster-list') ? 'chooser' : null;
   };
   const onPointer = (e: Event) => {
     stepping = false;
-    inScene = within(e.target, '.pane-3d');
+    scenePick = within(e.target, '.ann-cluster-list')
+      ? 'chooser'
+      : within(e.target, '.pane-3d')
+        ? 'scene'
+        : null;
   };
   target.addEventListener('keydown', onKey, true);
   target.addEventListener('pointerdown', onPointer, true);
   const unsub = ws.subscribe((s, prev) => {
     if (s.selection === prev.selection) return;
-    if (!opensCard(prev.selection, s.selection, stepping)) return;
-    const id = s.selection?.id ?? '';
+    if (s.selection?.kind !== 'issue') return;
+    // A chooser confirmation also opens evidence for the already highlighted pin.
+    const pick = scenePick;
+    scenePick = null;
+    if (pick !== 'chooser' && !opensCard(prev.selection, s.selection, stepping)) return;
+    const id = s.selection.id;
     cardFocus.setState((c) => ({ seq: c.seq + 1, id }));
-    const fromScene = inScene;
-    inScene = false;
-    onOpen({ id, fromScene });
+    onOpen({ id, fromScene: pick !== null });
   });
   return () => {
     unsub();
@@ -112,8 +120,8 @@ export function lightboxDispatch(a: LightboxAction): void {
   }
 }
 
-export function openLightbox(issueId: string, index: number): void {
-  lightboxDispatch({ type: 'open', issueId, index });
+export function openLightbox(issueId: string, index: number, spaceId?: string): void {
+  lightboxDispatch({ type: 'open', issueId, index, ...(spaceId !== undefined && { spaceId }) });
 }
 
 // ---- issue edit state ----

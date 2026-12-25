@@ -1,5 +1,5 @@
 import { PhotoViewer, VideoAnnotator } from '@aio/annotate';
-import { shiftedLayer, type Layer, type ReportFile } from '@aio/schema';
+import { layersOfSpace, shiftedLayer, type Layer, type ReportFile } from '@aio/schema';
 import {
   Chip,
   Icon,
@@ -33,6 +33,7 @@ import {
 import { issueEvidence, photoEvidence } from '../issueCard/model';
 import { openLightbox } from '../issueCard/state';
 import { PdfViewer } from '../report/PdfViewer';
+import { useActiveSpace } from '../spaces/activeSpace';
 import { useCall } from '../shell';
 import { DrawingPane, RasterOptions } from '../drawings/DrawingPane';
 import { useWalks } from '../walks/walks';
@@ -388,8 +389,9 @@ function EvidencePhotos({ open }: { open: EvidenceOpen }) {
   const project = useWorkspace((s) => s.project);
   const issue = useWorkspace((s) => s.issues.find((i) => i.id === open.issueId));
   const photos = useMemo(
-    () => (project && issue ? photoEvidence(issueEvidence(project.manifest, issue)) : []),
-    [project, issue],
+    () =>
+      project && issue ? photoEvidence(issueEvidence(project.manifest, issue, open.spaceId)) : [],
+    [project, issue, open.spaceId],
   );
   const index = Math.min(open.index, photos.length - 1);
   const ev = photos[index];
@@ -425,7 +427,7 @@ function EvidencePhotos({ open }: { open: EvidenceOpen }) {
           icon="maximize"
           label={t('evidence.full')}
           onClick={() => {
-            openLightbox(issue.id, index);
+            openLightbox(issue.id, index, open.spaceId);
           }}
         />
         <IconButton
@@ -458,9 +460,12 @@ function PhotoPane() {
 /** The selected photo (picked in 3D, Media or an issue), else the first; steps through its set. */
 function SetPhotoPane() {
   const t = useT();
-  const layers = useWorkspace((s) => s.project?.manifest.layers);
+  const manifest = useWorkspace((s) => s.project?.manifest);
+  const { spaceId } = useActiveSpace();
   const selection = useWorkspace((s) => s.selection);
-  const sets = (layers ?? []).filter((l): l is PhotoLayer => l.kind === 'photos');
+  const sets = (manifest ? layersOfSpace(manifest, spaceId) : []).filter(
+    (l): l is PhotoLayer => l.kind === 'photos',
+  );
   const picked =
     selection?.kind === 'photo'
       ? sets.find((s) => s.id === selection.layer && s.items.some((p) => p.id === selection.id))

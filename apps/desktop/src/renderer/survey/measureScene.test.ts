@@ -8,6 +8,7 @@ import {
   type MeshBasicMaterial,
   Points,
   PerspectiveCamera,
+  Plane,
   Scene,
   Vector3,
   type Object3D,
@@ -61,15 +62,17 @@ beforeEach(() => {
   });
 });
 
-function scene(epsg?: number, object: Object3D = new Mesh()) {
+function scene(epsg?: number | 'local', object: Object3D = new Mesh()) {
   let claim: (event: PointerEvent) => boolean = () => false;
   let frame: () => void = () => undefined;
   const canvas = document.createElement('canvas');
   document.body.append(canvas);
+  if (epsg === 'local') canvas.getBoundingClientRect = () => new DOMRect(0, 0, 100, 100);
   const point = new Vector3(0, 10, 0);
   const stage = {
     scene: new Scene(),
     camera: new PerspectiveCamera(),
+    clippingPlanes: [] as Plane[],
     renderer: { domElement: canvas },
     controls: { enabled: true },
     tool: 'select',
@@ -93,7 +96,12 @@ function scene(epsg?: number, object: Object3D = new Mesh()) {
     stage as unknown as EngineStage,
     frameOf({
       origin: [100, 200, 300],
-      crs: epsg === undefined ? { wkt: 'LOCAL_CS["Synthetic"]' } : { epsg },
+      crs:
+        epsg === 'local'
+          ? { local: 'room' }
+          : epsg === undefined
+            ? { wkt: 'LOCAL_CS["Synthetic"]' }
+            : { epsg },
     }),
   );
   return {
@@ -101,7 +109,11 @@ function scene(epsg?: number, object: Object3D = new Mesh()) {
     object,
     point,
     canvas,
-    click: (x: number) => claim({ clientX: x, clientY: 1 } as PointerEvent),
+    claim,
+    click: (x: number) =>
+      claim(
+        new MouseEvent('pointerup', { clientX: x, clientY: 1, cancelable: true }) as PointerEvent,
+      ),
     render: () => {
       frame();
     },
@@ -111,6 +123,166 @@ function scene(epsg?: number, object: Object3D = new Mesh()) {
     },
   };
 }
+
+it('marks only claimed local pointer-ups as consumed for photo pins, including misses', () => {
+  const s = scene('local');
+  const up = () =>
+    new MouseEvent('pointerup', { clientX: 20, clientY: 10, cancelable: true }) as PointerEvent;
+  try {
+    const idle = up();
+    expect(s.claim(idle)).toBe(false);
+    expect(idle.defaultPrevented).toBe(false);
+    startTool('distance');
+    s.point.set(0, 0, -5);
+    s.object.name = 'env:ground';
+    const miss = up();
+    expect(s.claim(miss)).toBe(true);
+    expect(miss.defaultPrevented).toBe(true);
+    s.object.name = 'wall';
+    const hit = up();
+    expect(s.claim(hit)).toBe(true);
+    expect(hit.defaultPrevented).toBe(true);
+    expect(measureStore.getState().draw?.points).toHaveLength(1);
+  } finally {
+    s.detach();
+  }
+});
+
+it('ignores off-canvas hits, photo widgets and surfaces without a verified room', () => {
+  const s = scene('local');
+  const old = workspace.getState().project;
+  try {
+    workspace.setState({
+      project: {
+        id: 'local',
+        root: '',
+        manifest: {
+          id: 'local',
+          name: 'Local',
+          schema: 'aio.project/1',
+          origin: [0, 0, 0],
+          crs: { local: 'room' },
+          severityModels: [],
+          classCatalogues: [],
+          captures: [],
+          spaces: [{ id: 'other', name: 'Other', origin: [0, 0, 0], crs: { local: 'room' } }],
+          layers: [
+            { id: 'photo', kind: 'photos', name: 'Photos', visible: true, items: [] },
+            ...['wall', 'remote'].map((id) => ({
+              id,
+              kind: 'mesh' as const,
+              name: id,
+              visible: true,
+              src: { path: 'wall.glb' },
+              transform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+              ...(id === 'remote' ? { space: 'other' } : {}),
+            })),
+          ],
+        },
+      },
+    });
+    measureStore.setState({ space: 'main' });
+    s.point.set(0, 0, -5);
+    startTool('distance');
+    s.object.userData.aioLayer = 'wall';
+    s.click(101);
+    s.object.userData.aioLayer = 'photo';
+    s.click(10);
+    s.object.userData.aioLayer = 'remote';
+    s.click(20);
+    delete s.object.userData.aioLayer;
+    s.object.userData.photoIds = ['F13'];
+    s.click(30);
+    delete s.object.userData.photoIds;
+    s.object.name = 'annotate-pin-discs';
+    s.click(40);
+    // A mesh without a registered scan or model cannot establish its room.
+    s.object.name = 'wall';
+    s.click(45);
+    expect(measureStore.getState().draw?.points).toEqual([]);
+    s.object.userData.aioLayer = 'wall';
+    s.click(50);
+    expect(measureStore.getState().draw?.points).toHaveLength(1);
+  } finally {
+    s.detach();
+    workspace.setState({ project: old });
+    measureStore.setState({ space: null });
+  }
+});
+
+it('requires a visible surface for every local vertex and clears a stale preview on a miss', () => {
+  const s = scene('local');
+  s.point.z = -5;
+  const root = new Group();
+  root.add(s.object);
+  startTool('distance');
+  s.object.name = 'env:ground';
+  s.click(10);
+  s.click(20);
+  expect(measureStore.getState().draw?.points).toEqual([]);
+  expect(measureStore.getState().message).toContain('visible point cloud');
+  s.object.name = 'wall';
+  root.userData.aioLayer = 'wall';
+  s.click(20);
+  expect(measureStore.getState().message).toBeNull();
+  s.point.x = 4;
+  s.canvas.dispatchEvent(new MouseEvent('pointermove'));
+  expect(measureStore.getState().draw?.cursor).toEqual([104, 205, 310]);
+  root.userData.aioRaster = true;
+  s.canvas.dispatchEvent(new MouseEvent('pointermove'));
+  expect(measureStore.getState().draw?.cursor).toBeNull();
+  s.click(40);
+  root.userData.aioRaster = false;
+  root.visible = false;
+  s.click(50);
+  root.visible = true;
+  s.stage.clippingPlanes.push(new Plane(new Vector3(-1, 0, 0), 2));
+  s.click(60);
+  expect(measureStore.getState().draw?.points).toEqual([[100, 205, 310]]);
+  s.stage.clippingPlanes.length = 0;
+  s.click(70);
+  s.canvas.dispatchEvent(new MouseEvent('dblclick'));
+  expect(measureStore.getState().file.measurements[0]).toMatchObject({
+    points: [
+      [100, 205, 310],
+      [104, 205, 310],
+    ],
+    source: { layer: 'wall' },
+    pickedOn: ['model', 'model'],
+  });
+  s.detach();
+});
+
+it.each(['ground', 'outside'])('rolls back a local endpoint dropped on %s', (target) => {
+  const s = scene('local');
+  s.point.set(0, 0, -5);
+  startTool('distance');
+  s.click(10);
+  s.point.x = 1;
+  s.click(20);
+  s.canvas.dispatchEvent(new MouseEvent('dblclick'));
+  startEditing();
+  s.canvas.dispatchEvent(new MouseEvent('pointerdown', { clientX: 50, clientY: 50 }));
+  expect(s.stage.controls.enabled).toBe(false);
+  s.point.x = 3;
+  if (target === 'ground') s.object.name = 'env:ground';
+  s.canvas.dispatchEvent(new MouseEvent('pointermove'));
+  window.dispatchEvent(new MouseEvent('pointerup', { clientX: target === 'ground' ? 20 : 101 }));
+  expect(measureStore.getState().file.measurements[0]?.points).toEqual([
+    [100, 205, 300],
+    [101, 205, 300],
+  ]);
+  s.detach();
+});
+
+it('keeps reference ground picks for ordinary mapping', () => {
+  const s = scene(32640);
+  s.object.name = 'env:ground';
+  startTool('distance');
+  s.click(10);
+  expect(measureStore.getState().draw?.points).toHaveLength(1);
+  s.detach();
+});
 
 it('requires real geometry for telecom picks and preserves model height', () => {
   const s = scene();

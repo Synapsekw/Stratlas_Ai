@@ -41,6 +41,43 @@ describe('opening the card', () => {
     expect(isListNavKey('Enter')).toBe(false);
   });
 
+  it.each(['Enter', ' '])('opens scene evidence when a pin choice is confirmed with %s', (key) => {
+    const ws = createWorkspace();
+    const target = fakeTarget();
+    const onOpen = vi.fn();
+    const stop = startCardFocus(ws, onOpen, target);
+    try {
+      target.fire('keydown', { key, inside: '.ann-cluster-list' });
+      ws.getState().select({ kind: 'issue', id: 'chosen' });
+      expect(onOpen).toHaveBeenCalledWith({ id: 'chosen', fromScene: true });
+    } finally {
+      stop();
+    }
+  });
+
+  it.each(['pointerdown', 'Enter', ' '])(
+    'reopens the current pin from the chooser with %s',
+    (input) => {
+      const ws = createWorkspace();
+      const target = fakeTarget();
+      const onOpen = vi.fn();
+      ws.getState().select({ kind: 'issue', id: 'chosen' });
+      const stop = startCardFocus(ws, onOpen, target);
+      try {
+        target.fire(input === 'pointerdown' ? input : 'keydown', {
+          key: input,
+          inside: '.ann-cluster-list',
+        });
+        ws.getState().select({ kind: 'issue', id: 'chosen' });
+        expect(onOpen).toHaveBeenCalledWith({ id: 'chosen', fromScene: true });
+        ws.getState().select({ kind: 'issue', id: 'chosen' });
+        expect(onOpen).toHaveBeenCalledTimes(1);
+      } finally {
+        stop();
+      }
+    },
+  );
+
   it('follows the selection: pointer picks open the card, list arrows do not', () => {
     const ws = createWorkspace();
     const target = fakeTarget();

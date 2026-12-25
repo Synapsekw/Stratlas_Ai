@@ -4,12 +4,23 @@ import { captureIndex, workspace } from '@aio/workspace';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setActiveSpace } from '../spaces/activeSpace';
 import { threeDates } from './__fixtures__/threeDates';
 import { Island } from './island/Island';
-import { PaneHeader, SPLIT_ID, useSplit, useSplitDivider } from './SplitPanes';
+import { PaneHeader, SplitPane, SPLIT_ID, useSplit, useSplitDivider } from './SplitPanes';
 import type { SplitPref } from './splitModel';
 import { stagePrefs } from './stagePrefs';
 import { timeline } from './timeline';
+
+vi.mock(import('@aio/video'), async (original) => ({
+  ...(await original()),
+  VideoWindow: ({ layerId }) => <span data-testid="clip">{layerId}</span>,
+}));
+
+vi.mock(import('@aio/annotate'), async (original) => ({
+  ...(await original()),
+  PhotoViewer: ({ photoId }) => <span data-testid="viewer">{photoId}</span>,
+}));
 
 // the island's Compare dates and its compare tools are the stage's; not under test here
 vi.mock('./CompareControls', () => ({
@@ -166,4 +177,72 @@ describe('the Split view', () => {
     const panes = host.querySelector<HTMLElement>('.stage-panes');
     expect(panes?.style.getPropertyValue('--split-size')).toBe('48%');
   });
+});
+
+it('keeps a manual photo pane within its room even with a stale picked photo', () => {
+  const layers = [
+    {
+      kind: 'photos' as const,
+      id: 'old',
+      name: 'Old',
+      space: 'a',
+      visible: true,
+      items: [{ id: 'old-photo', src: { path: 'old.jpg' } }],
+    },
+  ];
+  const manifest = {
+    ...threeDates,
+    spaces: ['a', 'b'].map((id) => ({
+      id,
+      name: id,
+      crs: threeDates.crs,
+      origin: threeDates.origin,
+    })),
+    layers,
+  };
+  workspace.getState().openProject({ id: 'p', root: '/p', manifest });
+  workspace.getState().select({ kind: 'photo', id: 'old-photo', layer: 'old' });
+  setActiveSpace('p', 'b');
+  setSplit({ left: '3d', right: 'photo' });
+  function Photos() {
+    return <SplitPane side="right" split={useSplit()} />;
+  }
+  root = createRoot(host);
+  act(() => {
+    root?.render(<Photos />);
+  });
+  expect(host.querySelector('[data-testid="pane-photo"] .pane-empty')).toBeTruthy();
+  act(() => {
+    setActiveSpace('p', 'a');
+  });
+  expect(host.querySelector('[data-testid="viewer"]')?.textContent).toBe('old-photo');
+});
+
+it('hides a stale active clip in a restored manual video pane', () => {
+  const manifest = {
+    ...threeDates,
+    spaces: ['a', 'b'].map((id) => ({
+      id,
+      name: id,
+      crs: threeDates.crs,
+      origin: threeDates.origin,
+    })),
+    layers: threeDates.layers.map((l) => ({ ...l, space: 'a' })),
+  };
+  workspace.getState().openProject({ id: 'p', root: '/p', manifest });
+  workspace.getState().setActiveClip('clip-oct');
+  setActiveSpace('p', 'b');
+  setSplit({ left: '3d', right: 'video' });
+  function Video() {
+    return <SplitPane side="right" split={useSplit()} />;
+  }
+  root = createRoot(host);
+  act(() => {
+    root?.render(<Video />);
+  });
+  expect(host.querySelector('[data-testid="pane-video"] .pane-empty')).toBeTruthy();
+  act(() => {
+    setActiveSpace('p', 'a');
+  });
+  expect(host.querySelector('[data-testid="clip"]')?.textContent).toBe('clip-sep');
 });

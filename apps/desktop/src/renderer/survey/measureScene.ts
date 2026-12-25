@@ -4,11 +4,13 @@
  * GeoJSON source on the map on screen). Both convert one geometry model, site points (E, N, Z)
  * in the project CRS, with the manifest origin (`@aio/geo`, local frame x east, y up, z south).
  */
-import type { EngineStage } from '@aio/engine';
+import type { EngineStage, SceneHandle } from '@aio/engine';
 import { fromWgs84, localToProject, projectToLocal, toWgs84 } from '@aio/geo';
 import type { MapController } from '@aio/maps';
 import {
   spaceFrame,
+  spaceOfLayer,
+  defaultSpaceId,
   type ProjectManifest,
   type SiteMaterial,
   type SitePoint,
@@ -491,6 +493,41 @@ function isReferenceSurface(object: Object3D): boolean {
 }
 
 /**
+ * Local inspection coordinates and vertices must describe the same visible geometry.
+ * Keep the stage's navigation fallback available to the map and camera controls.
+ */
+export function inspectionHit(stage: SceneHandle, x: number, y: number) {
+  // A drag can end on window, outside the canvas. Reject non-finite NDC too.
+  if (!(Math.abs(x) <= 1 && Math.abs(y) <= 1)) return null;
+  const hit = stage.raycast(x, y);
+  if (!hit || isReferenceSurface(hit.object)) return null;
+  if (!(hit.object instanceof Mesh || hit.object instanceof Points)) return null;
+  for (let node: Object3D | null = hit.object; node; node = node.parent) {
+    if (
+      !node.visible ||
+      node.userData.photoIds ||
+      node.userData.photosLayer ||
+      node.name.startsWith('annotate-') ||
+      node.name.startsWith('panorama-sphere:')
+    )
+      return null;
+  }
+  const manifest = openManifest();
+  const id = hitPick(hit.object).layer;
+  if (manifest) {
+    if (id === null) return null;
+    const layer = manifest.layers.find((l) => l.id === id);
+    if (!layer || (layer.kind !== 'mesh' && layer.kind !== 'pointcloud')) return null;
+    const space = measureStore.getState().space ?? defaultSpaceId(manifest);
+    if (spaceOfLayer(layer, manifest) !== space) return null;
+  }
+  if (stage.clippingPlanes.some((plane) => plane.distanceToPoint(hit.point) < 0)) return null;
+  // Raycaster traces beyond the camera's near and far planes.
+  const depth = -hit.point.clone().applyMatrix4(stage.camera.matrixWorldInverse).z;
+  return depth >= stage.camera.near && depth <= stage.camera.far ? hit : null;
+}
+
+/**
  * What a 3D hit sits on: the layer of the nearest ancestor that names one (`aioLayer`, else the
  * mesh and cloud adapters' `layerId`), and `ground` for a flat reference surface (a raster plate
  * or the ground plane), `model` for measured geometry.
@@ -538,6 +575,8 @@ export function attach3d(
   };
   const clampZ = stageClamp(stage, frame);
   const env = (): DrawEnv => {
+    // Plan snapping and terrain clamping can move a real wall hit off its surface.
+    if (frame.local) return { view: '3d' };
     const s = measureStore.getState();
     return {
       view: '3d',
@@ -555,7 +594,7 @@ export function attach3d(
       ((e.clientX - r.left) / r.width) * 2 - 1,
       -((e.clientY - r.top) / r.height) * 2 + 1,
     );
-    const hit = stage.raycast(ndc.x, ndc.y);
+    const hit = frame.local ? inspectionHit(stage, ndc.x, ndc.y) : stage.raycast(ndc.x, ndc.y);
     const s = measureStore.getState();
     const tool = s.tool?.tool ?? s.file.measurements.find((m) => m.id === s.focus)?.tool;
     if (tool && isTelecomTool(tool) && (!hit || isReferenceSurface(hit.object))) return null;
@@ -853,11 +892,11 @@ export function attach3d(
     const raw = hit?.p;
     if (!hit || !raw) {
       last = null;
-      if (s.tool && isTelecomTool(s.tool.tool) && s.draw.cursor)
+      if ((frame.local || (s.tool && isTelecomTool(s.tool.tool))) && s.draw.cursor)
         measureStore.setState({ draw: { ...s.draw, cursor: null } });
       return;
     }
-    last = { raw, screen: { x: e.clientX, y: e.clientY }, shift: e.shiftKey };
+    last = { raw, screen: { x: e.clientX, y: e.clientY }, shift: !frame.local && e.shiftKey };
     drawEvent({ type: 'move', ...last }, env(), hit.at);
   };
   const onDown = (e: PointerEvent) => {
@@ -882,17 +921,29 @@ export function attach3d(
       ? null
       : hitMidpoint(s.editing.points, isClosed(m.family), at, toScreen, 9);
     if (seg !== null) {
+      const hit = frame.local ? pick(e) : null;
+      if (frame.local && !hit) return;
       editEvent({ type: 'down-mid', seg });
+      if (hit) editEvent({ type: 'drag', p: hit.p });
       dragging = true;
       stage.controls.enabled = false;
       e.stopImmediatePropagation();
     }
   };
-  const onUp = () => {
+  const onUp = (e: PointerEvent) => {
     if (!dragging) return;
     dragging = false;
     stage.controls.enabled = true;
-    editEvent({ type: 'up' });
+    if (frame.local) {
+      const hit = pick(e);
+      if (!hit) {
+        editEvent({ type: 'escape' });
+        return;
+      }
+      const editing = measureStore.getState().editing;
+      if (editing && editing.points !== editing.before) editEvent({ type: 'drag', p: hit.p });
+      editEvent({ type: 'up' }, hit.at);
+    } else editEvent({ type: 'up' });
   };
   const claim = (e: PointerEvent) => {
     const s = measureStore.getState();
@@ -900,6 +951,8 @@ export function attach3d(
       endInput();
       return false;
     }
+    // The pin overlay observes the same pointer-up after the stage has claimed it.
+    if (frame.local && (s.editing || s.draw)) e.preventDefault();
     if (s.editing) return true;
     if (!s.draw) return false;
     const t = performance.now();
@@ -912,15 +965,24 @@ export function attach3d(
     const hit = pick(e);
     if (hit)
       drawEvent(
-        { type: 'click', raw: hit.p, screen: { x: e.clientX, y: e.clientY }, shift: e.shiftKey },
+        {
+          type: 'click',
+          raw: hit.p,
+          screen: { x: e.clientX, y: e.clientY },
+          shift: !frame.local && e.shiftKey,
+        },
         env(),
         hit.at,
       );
-    else if (s.tool && isTelecomTool(s.tool.tool))
+    else if (frame.local || (s.tool && isTelecomTool(s.tool.tool))) {
+      lastClick = null;
+      last = null;
       measureStore.setState({
+        draw: { ...s.draw, cursor: null },
         message:
           'Pick a visible point cloud or mesh surface. Empty space and the ground plane cannot be measured.',
       });
+    }
     return true;
   };
   const offClaim = display ? null : stage.claimClicks(claim);
@@ -942,6 +1004,7 @@ export function attach3d(
       return;
     }
     if (!s.draw) return;
+    if (frame.local && !['Escape', 'Backspace', 'Enter'].includes(e.key)) return;
     // Telecom has no typed drawing aids. Leave navigation and button activation to the browser.
     if (s.tool && isTelecomTool(s.tool.tool) && !['Escape', 'Backspace'].includes(e.key)) return;
     if (e.key === 'Shift' && last) {
@@ -956,7 +1019,7 @@ export function attach3d(
     drawEvent({ type: 'key', key: e.key }, env());
   };
   const onKeyUp = (e: KeyboardEvent) => {
-    if (e.key === 'Shift' && last && measureStore.getState().draw)
+    if (!frame.local && e.key === 'Shift' && last && measureStore.getState().draw)
       drawEvent({ type: 'move', ...last, shift: false }, env());
   };
 

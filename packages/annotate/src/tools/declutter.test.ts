@@ -194,7 +194,21 @@ describe('pin layout', () => {
     expect(out.occluded).toBe(1);
   });
 
-  it('hit-tests the item under the cursor, preferring the selected pin', () => {
+  it('picks the nearest centre in both directions through overlapping selected discs', () => {
+    for (const selected of ['F36', 'F72']) {
+      const { items } = layoutPins({
+        ...base,
+        pins: [
+          mk('F36', 100, 1, { selected: selected === 'F36' }),
+          mk('F72', 106.85, 1, { selected: selected === 'F72' }),
+        ],
+      });
+      expect(hitItem(items, 100, 100)?.key).toBe('F36');
+      expect(hitItem(items, 106.85, 100)?.key).toBe('F72');
+    }
+  });
+
+  it('hit-tests individual pins and uses the first item for exact ties', () => {
     const out = layoutPins({
       ...base,
       pins: [mk('a', 100), mk('b', 300), mk('s', 304, 1, { selected: true })],

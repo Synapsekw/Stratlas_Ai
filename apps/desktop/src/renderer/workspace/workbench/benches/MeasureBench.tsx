@@ -320,7 +320,7 @@ function LiveCard() {
       )}
       {!model.primary && (
         <p className="meb-faint" data-testid="measure-reading">
-          {t('measureBench.noReading')}
+          {t(localAxes ? 'measureBench.pickSurface' : 'measureBench.noReading')}
         </p>
       )}
       <p className="meb-faint">
@@ -335,12 +335,13 @@ function LiveCard() {
         <ol className="meb-points mono" start={n - points.length + 1}>
           {points.map((p, i) => (
             <li key={n - points.length + i}>
-              E {coord(p[0])} N {coord(p[1])} Z {coord(p[2])}
+              {localAxes ? 'X' : 'E'} {coord(p[0])} {localAxes ? 'Y' : 'N'} {coord(p[1])} Z{' '}
+              {coord(p[2])}
             </li>
           ))}
         </ol>
       )}
-      {family !== 'point' && (
+      {family !== 'point' && !localAxes && (
         <div className="meb-typed">
           <span
             className={`sv-typed${draw.typing.field === 'distance' ? ' on' : ''}`}
@@ -673,6 +674,7 @@ function Catalogue({
   const favourites = useFavourites((s) => s.favourites);
   const recent = useFavourites((s) => s.recent);
   const siteItems = useSiteItems();
+  const surfaceOnly = useMeasureFrame()?.local === true;
   const bookmarked = useBookmarks();
   const offered = useMemo(
     () => new Set(families.flatMap((f) => f.tools.map((e) => e.tool))),
@@ -708,7 +710,8 @@ function Catalogue({
           ),
         );
   const aids =
-    !searching || [aidsTitle, ...AID_LABELS.map((k) => t(k))].some((l) => labelMatches(l, query));
+    !surfaceOnly &&
+    (!searching || [aidsTitle, ...AID_LABELS.map((k) => t(k))].some((l) => labelMatches(l, query)));
   const templatesWhole = !searching || labelMatches(templatesTitle, query);
   const templateHits = bookmarked.filter(({ template: tpl }) => labelMatches(tpl.name, query));
   const templates = !readOnly && (templatesWhole || templateHits.length > 0);

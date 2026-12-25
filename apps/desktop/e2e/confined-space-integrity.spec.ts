@@ -21,6 +21,39 @@ import { pdfText } from './pdf';
 test.describe('Confined space review integrity', () => {
   test.skip(!hasChamber(), NO_CHAMBER);
   test.use({ appEnv: { QUADRION_DEMO: DEMO_FOLDER, QUADRION_E2E_AUTOFOLD: '1' } });
+  test('switching rooms closes the picked photo and restores the 3D view in either direction', async ({
+    win,
+  }) => {
+    const root = await openChamber(win);
+    const m = await manifestOf(root);
+    const issues = await issuesOf(root);
+    const north = spaceNamed(m, NORTH);
+    const south = spaceNamed(m, SOUTH);
+    const stage = win.locator('.stage');
+    const photo = win.getByTestId('evidence-photo');
+    const card = win.getByTestId('issue-card');
+    for (const [from, to] of [
+      [north, south],
+      [south, north],
+    ] as const) {
+      // Pin labels pass pointer events through to the 3D canvas.
+      const label = win.locator('.ann-pin-labels > div[data-kind="code"]:visible').first();
+      await expect(label).toBeVisible();
+      const code = await label.textContent();
+      const issue = issues.find((i) => i.code === code && i.space === from.id);
+      if (!issue) throw new Error('Expected a finding in the current room');
+      const rect = await label.boundingBox();
+      if (!rect) throw new Error('Missing finding label');
+      await win.mouse.click(rect.x + rect.width / 2, rect.y + rect.height / 2);
+      await expect(photo).toHaveAttribute('data-issue', issue.id);
+      await expect(card).toHaveAttribute('data-issue', issue.id);
+      await showSpace(win, to);
+      await expect(photo).toHaveCount(0);
+      await expect(card).toHaveCount(0);
+      await expect(stage).toHaveAttribute('data-mode', '3d');
+    }
+  });
+
   test('card navigation wraps in the room and checks cannot carry into another room', async ({
     win,
   }) => {

@@ -806,6 +806,46 @@ describe('a new measurement takes its source layer and date', () => {
     expect(m.source).toEqual({ layer: 'dsm-jan' });
   });
 
+  it('forgets the unsupported first source after deleting the first local line vertex', () => {
+    const local = { ...manifest, crs: { local: 'flyability' } };
+    workspace.getState().openProject({ id: 'p1', root: 'E:/p', manifest: local });
+    workspace.getState().setDates(captureIndex(local));
+    startTool('distance');
+    clickOn([0, 0, 0], on('model-jun', 'model'));
+    clickOn([10, 0, 0], on(null, 'model'));
+    clickOn([20, 0, 0], on(null, 'model'));
+    drawEvent({ type: 'finish' }, env);
+    const m = measureStore.getState().file.measurements[0];
+    if (!m) throw new Error('no line');
+    expect(m.source?.layer).toBe('model-jun');
+    select([m.id], m.id);
+    startEditing();
+    const remaining = measureStore.getState().editing?.points.slice(1);
+    editEvent({ type: 'delete', vertex: 0 });
+    const saved = measureStore.getState().file.measurements[0];
+    expect(saved?.source).toBeUndefined();
+    expect(saved?.scope).toEqual({ kind: 'site' });
+    expect(saved?.points).toEqual(remaining);
+  });
+
+  it('re-dates a local first vertex on a new measured surface and keeps other vertices in place', () => {
+    const local = { ...manifest, crs: { local: 'flyability' } };
+    workspace.getState().openProject({ id: 'p1', root: 'E:/p', manifest: local });
+    workspace.getState().setDates(captureIndex(local));
+    const m = triangle([on(null, 'model'), on(null, 'model'), on(null, 'model')]);
+    expect(m.source).toBeUndefined();
+    select([m.id], m.id);
+    startEditing();
+    editEvent({ type: 'down', vertex: 0 });
+    editEvent({ type: 'drag', p: [1, 2, 3] });
+    editEvent({ type: 'up' }, on('model-jun', 'model'));
+    const saved = measureStore.getState().file.measurements[0];
+    expect(saved?.source).toEqual({ layer: 'model-jun' });
+    expect(saved?.scope).toEqual({ kind: 'survey', capture: 'jun' });
+    expect(saved?.points[0]).toEqual([1, 22, 3]);
+    expect(saved?.points[1]?.[1]).toBe((m.points[1]?.[1] ?? 0) + 20);
+  });
+
   it('a vertex edit keeps pickedOn as long as points', async () => {
     const m = triangle([on('dsm-jan', 'model'), on('dsm-jan', 'ground'), on('dsm-jan', 'model')]);
     select([m.id], m.id);

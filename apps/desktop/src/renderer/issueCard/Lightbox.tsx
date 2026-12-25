@@ -8,6 +8,7 @@ import { PhotoViewer, type PhotoViewerHandle } from '@aio/annotate';
 import { Icon, matchShortcut, useFocusTrap, useT } from '@aio/ui';
 import { useWorkspace, workspace } from '@aio/workspace';
 import { useEffect, useMemo, useRef, type KeyboardEvent } from 'react';
+import { useActiveSpace } from '../spaces/activeSpace';
 import { shell } from '../shell';
 import { issueEvidence, photoEvidence } from './model';
 import { lightboxDispatch, useLightbox } from './state';
@@ -21,9 +22,14 @@ export function Lightbox() {
   const issue = useWorkspace((s) =>
     state ? s.issues.find((i) => i.id === state.issueId) : undefined,
   );
+  const { spaceId } = useActiveSpace();
+  const room = state?.spaceId;
   const photos = useMemo(
-    () => (project && issue ? photoEvidence(issueEvidence(project.manifest, issue)) : []),
-    [project, issue],
+    () =>
+      project && issue && (room === undefined || room === spaceId)
+        ? photoEvidence(issueEvidence(project.manifest, issue, room))
+        : [],
+    [project, issue, room, spaceId],
   );
   const viewer = useRef<PhotoViewerHandle>(null);
   const dialog = useRef<HTMLDivElement>(null);

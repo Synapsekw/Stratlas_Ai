@@ -1,3 +1,4 @@
+import { annotateUi, cancelSighting } from '@aio/annotate';
 import { alignCamera, photoAlign, positionEdit } from '../builder/alignSession';
 import { cancelMovePoint, moveSession } from '../flyability/movePoint';
 import { lineUpApp } from '../lineup/lineUpStore';
@@ -24,6 +25,9 @@ import {
  * follow after an import can ask the guard without loading them. `connectSpaceWork` joins the two.
  */
 
+// The photo pane can start a sighting independently of the stage annotation toolbar.
+const annotationOpen = () => shell.getState().annotating || annotateUi.getState().pending !== null;
+
 /** Whether each kind of work is open now, in the order the guard names them. */
 const OPEN: readonly [SpaceBusy, () => boolean][] = [
   [
@@ -41,7 +45,7 @@ const OPEN: readonly [SpaceBusy, () => boolean][] = [
     },
   ],
   // the annotation tools are out under the stage toolbar
-  ['annotate', () => shell.getState().annotating],
+  ['annotate', annotationOpen],
   ['move-point', () => moveSession.getState().issueId !== null],
   [
     'position-edit',
@@ -82,7 +86,7 @@ export function readSpaceUnsaved(): boolean {
   if (m.draw !== null || m.editing !== null) return true;
   const road = roadStore.getState().measure;
   if (road.mode !== null && road.vertices.length > 0) return true;
-  if (shell.getState().annotating) return true;
+  if (annotationOpen()) return true;
   if (
     positionEdit.getState().panel !== null ||
     photoAlign.getState().session !== null ||
@@ -106,6 +110,7 @@ export function endSpaceWork(): void {
   if (roadStore.getState().measure.mode !== null) {
     roadStore.setState({ measure: { mode: null, vertices: [] } });
   }
+  if (annotateUi.getState().pending !== null) cancelSighting();
   if (shell.getState().annotating) shell.getState().setAnnotating(false);
   if (moveSession.getState().issueId !== null) cancelMovePoint();
   if (positionEdit.getState().panel !== null) positionEdit.getState().cancel();

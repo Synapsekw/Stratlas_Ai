@@ -9,6 +9,9 @@
  * On by default; the card has a switch to turn it off, remembered on this machine.
  */
 import { bestAnchor, shiftOfManifest } from '@aio/annotate';
+import { layersOfSpace, spaceOfIssue } from '@aio/schema';
+import { activeSpace, activeSpaceNow } from '../spaces/activeSpace';
+import { outsideHeld } from '../spaces/outsideHeld';
 import { isShortcut } from '@aio/ui';
 import { workspace } from '@aio/workspace';
 import { useStore } from 'zustand';
@@ -17,11 +20,18 @@ import { shell } from '../shell';
 import type { StageMode } from '../store';
 import { paneOptions, resolveSplit, type SplitPref } from '../workspace/splitModel';
 import { stagePrefs } from '../workspace/stagePrefs';
-import { evidenceKind, evidenceStart, splitWithEvidence, type EvidenceKind } from './model';
+import {
+  evidenceKind,
+  evidenceStart,
+  issueEvidence,
+  splitWithEvidence,
+  type EvidenceKind,
+} from './model';
 import { lightbox } from './state';
 
 export interface EvidenceOpen {
   projectId: string;
+  spaceId: string;
   issueId: string;
   kind: EvidenceKind;
   /** Index into the issue's photos. */
@@ -66,7 +76,10 @@ export function openEvidence(issueId: string): boolean {
   const project = ws.project;
   const issue = ws.issues.find((i) => i.id === issueId);
   if (!project || !issue) return false;
-  const kind = evidenceKind(project.manifest, issue);
+  const spaceId = activeSpaceNow();
+  if (spaceId === null || spaceId !== spaceOfIssue(project.manifest, issue)) return false;
+  const list = issueEvidence(project.manifest, issue, spaceId);
+  const kind = evidenceKind(project.manifest, issue, list);
   const open = evidence.getState().open;
   if (!kind) {
     if (open) closeEvidence();
@@ -83,23 +96,27 @@ export function openEvidence(issueId: string): boolean {
   evidence.setState({
     open: {
       projectId: project.id,
+      spaceId,
       issueId,
       kind,
-      index: evidenceStart(project.manifest, issue),
+      index: evidenceStart(project.manifest, issue, list),
       restore,
     },
   });
   if (sh.stageMode !== 'split') sh.setStageMode('split');
   if (kind === 'video') {
-    const s = issue.sightings.find((x) => x.on === 'video');
-    const layer = project.manifest.layers.find((l) => l.id === s?.layer);
-    if (s?.on === 'video' && layer?.kind === 'video') {
-      ws.setActiveClip(layer.id);
-      ws.setTime(layer.flight.startUtcMs + layer.offsetMs + (s.track[0]?.t ?? 0) * 1000);
+    const clip = list.find((e) => e.kind === 'video');
+    if (clip?.src) {
+      ws.setActiveClip(clip.layer);
+      ws.setTime(clip.atMs);
     }
   }
   // the 3D side looks at the issue
-  const p = bestAnchor(issue, shiftOfManifest(project.manifest));
+  const roomLayers = new Set(layersOfSpace(project.manifest, spaceId).map((l) => l.id));
+  const located = project.manifest.spaces?.length
+    ? { ...issue, sightings: issue.sightings.filter((s) => roomLayers.has(s.layer)) }
+    : issue;
+  const p = bestAnchor(located, shiftOfManifest(project.manifest));
   if (p) ws.flyTo({ kind: 'point', p, distance: 4 });
   return true;
 }
@@ -144,13 +161,41 @@ export function startEvidenceSplit(): () => void {
   const stopShell = shell.subscribe((s, prev) => {
     if (s.stageMode !== prev.stageMode && s.stageMode !== 'split') closeEvidence(false);
   });
+  const checkSpace = () => {
+    const open = evidence.getState().open;
+    const ws = workspace.getState();
+    const project = ws.project;
+    if (!open || project?.id !== open.projectId) return;
+    const issue = ws.issues.find((i) => i.id === open.issueId);
+    const room = activeSpaceNow();
+    if (!issue || spaceOfIssue(project.manifest, issue) !== room) {
+      closeEvidence();
+      if (ws.selection?.kind === 'issue' && ws.selection.id === open.issueId) ws.select(null);
+      return;
+    }
+    if (room !== open.spaceId) {
+      closeEvidence();
+      return;
+    }
+    const list = issueEvidence(project.manifest, issue, room);
+    if (
+      !list.some((e) => e.kind === open.kind && (e.kind !== 'video' || e.layer === ws.activeClip))
+    )
+      closeEvidence();
+  };
+  const stopSpace = activeSpace().subscribe(checkSpace);
+  const stopOutside = outsideHeld.subscribe(checkSpace);
   const stopWs = workspace.subscribe((s, prev) => {
-    if (s.project !== prev.project && evidence.getState().open?.projectId !== s.project?.id)
-      closeEvidence(false);
+    if (s.project === prev.project && s.issues === prev.issues && s.activeClip === prev.activeClip)
+      return;
+    if (evidence.getState().open?.projectId !== s.project?.id) closeEvidence(false);
+    else checkSpace();
   });
   return () => {
     window.removeEventListener('keydown', onKey);
     stopShell();
     stopWs();
+    stopSpace();
+    stopOutside();
   };
 }

@@ -6,6 +6,7 @@
  */
 import {
   shiftCorners,
+  spaceOfLayer,
   type MeasurementScope,
   type MeasurementSource,
   type PickedOn,
@@ -94,7 +95,9 @@ export function creationDating(
   picks: readonly VertexPick[],
   ctx: {
     index: CaptureIndex | null;
-    manifest: Layers;
+    manifest: Layers & Partial<Pick<ProjectManifest, 'spaces'>>;
+    /** Local inspection room. Only the actual surface can supply its date. */
+    space?: string | null;
     focus: string | null;
   },
 ): Dating {
@@ -103,6 +106,17 @@ export function creationDating(
   const named = picks[0]?.layer ?? null;
   const known = (id: string | null | undefined) =>
     index?.captures.some((c) => c.id === id) === true ? (id ?? null) : null;
+  if (ctx.space) {
+    const layer = manifest.layers.find(
+      (l) => l.id === named && spaceOfLayer(l, manifest) === ctx.space,
+    );
+    const capture = layer ? known(index?.of[layer.id]) : null;
+    return {
+      scope: capture ? { kind: 'survey', capture } : { kind: 'site' },
+      ...(layer ? { source: { layer: layer.id } } : {}),
+      pickedOn,
+    };
+  }
   const fallback = known(ctx.focus) ?? index?.captures.at(-1)?.id ?? null;
   if (!index || index.captures.length === 0) {
     const raster = (role: 'dsm' | 'ortho') =>

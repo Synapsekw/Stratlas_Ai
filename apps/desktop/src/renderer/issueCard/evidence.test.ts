@@ -2,8 +2,13 @@
 import type { Issue, ProjectManifest } from '@aio/schema';
 import { workspace } from '@aio/workspace';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { shell } from '../shell';
+import { setActiveSpace } from '../spaces/activeSpace';
+import { setSpaceBusyProbe, switchSpace } from '../spaces/switchGuard';
+import { stagePrefs } from '../workspace/stagePrefs';
+
 (window as unknown as { aio: object }).aio = { on: () => () => undefined };
-const { openEvidence } = await import('./evidence');
+const { closeEvidence, evidence, openEvidence, startEvidenceSplit } = await import('./evidence');
 
 const manifest = {
   schema: 'aio.project/1',
@@ -65,4 +70,131 @@ describe('openEvidence', () => {
     expect(openEvidence('i1')).toBe(true);
     expect(flyTo).toHaveBeenCalledWith({ kind: 'point', p: [12, 4, 19], distance: 4 });
   });
+});
+it.each(['3d', 'split'] as const)('restores the %s layout only when the room changes', (mode) => {
+  closeEvidence();
+  const rooms = ['a', 'b'];
+  const multi = {
+    ...manifest,
+    spaces: rooms.map((id) => ({ id, name: id, crs: manifest.crs, origin: manifest.origin })),
+    layers: rooms.flatMap((space) =>
+      manifest.layers.map((l) => ({ ...l, space, id: l.id + space })),
+    ),
+  } as ProjectManifest;
+  const issues = rooms.map((space) => ({
+    ...issue,
+    id: space,
+    sightings: issue.sightings.map((s) => ({ ...s, layer: s.layer + space })),
+  })) as Issue[];
+  workspace.getState().openProject({ id: 'p', root: '/p', manifest: multi }, issues);
+  setActiveSpace('p', 'a');
+  shell.getState().setStageMode(mode);
+  const split = { left: '3d', right: 'video' } as const;
+  stagePrefs.getState().update('p', { split });
+  const stop = startEvidenceSplit();
+  try {
+    for (const [room, next] of [
+      ['a', 'b'],
+      ['b', 'a'],
+    ] as const) {
+      expect(openEvidence(room)).toBe(true);
+      switchSpace('p', room);
+      setSpaceBusyProbe(() => 'annotate');
+      expect(switchSpace('p', next)).toBe(false);
+      expect(evidence.getState().open?.issueId).toBe(room);
+      setSpaceBusyProbe(null);
+      switchSpace('p', next);
+      expect(evidence.getState().open).toBeNull();
+      expect(shell.getState().stageMode).toBe(mode);
+      expect(stagePrefs.getState().byProject.p?.split).toEqual(split);
+      expect(openEvidence(room)).toBe(false);
+    }
+  } finally {
+    stop();
+    setSpaceBusyProbe(null);
+    closeEvidence();
+    workspace.getState().closeProject();
+  }
+});
+
+describe('mixed-room evidence', () => {
+  const clip = {
+    kind: 'video',
+    id: 'clip',
+    name: 'C',
+    src: { path: 'c.mp4' },
+    offsetMs: 50,
+    flight: { startUtcMs: 100 },
+  } as ProjectManifest['layers'][number];
+  const rooms = ['a', 'b'];
+  const multi = {
+    ...manifest,
+    spaces: rooms.map((id) => ({ id, name: id, crs: manifest.crs, origin: manifest.origin })),
+    layers: rooms.flatMap((space) =>
+      [...manifest.layers, clip].map((l) => ({ ...l, id: l.id + space, space })),
+    ),
+  };
+  const mesh: Issue['sightings'][number] = {
+    on: 'mesh',
+    layer: 'ma',
+    geom: { type: 'spoint', p: [10, 4, 20], n: [0, 1, 0] },
+  };
+  const pic = (space: string): Issue['sightings'][number] => ({
+    on: 'image',
+    photo: 'a',
+    geom: { type: 'point', x: 1, y: 1 },
+    layer: 'ph' + space,
+  });
+  const vid = (space: string) =>
+    ({
+      on: 'video',
+      layer: 'clip' + space,
+      track: [{ t: 2, geom: { type: 'box', x: 0, y: 0, w: 1, h: 1 } }],
+    }) as Issue['sightings'][number];
+  let stop: () => void;
+  function start(sightings: Issue['sightings']) {
+    closeEvidence();
+    workspace
+      .getState()
+      .openProject({ id: 'p', root: '/p', manifest: multi }, [{ ...issue, sightings }]);
+    setActiveSpace('p', 'a');
+    shell.getState().setStageMode('3d');
+    stop = startEvidenceSplit();
+  }
+  afterEach(() => {
+    stop();
+    closeEvidence();
+    workspace.getState().closeProject();
+  });
+  it('opens the local clip when the photos and the first clip belong to another room', () => {
+    start([mesh, pic('b'), vid('b'), vid('a')]);
+    expect(openEvidence(issue.id)).toBe(true);
+    expect(evidence.getState().open?.kind).toBe('video');
+    expect(workspace.getState().activeClip).toBe('clipa');
+  });
+  it('keeps the layout when all media belong to a different room', () => {
+    start([mesh, pic('b'), vid('b')]);
+    expect(openEvidence(issue.id)).toBe(false);
+    expect(shell.getState().stageMode).toBe('3d');
+  });
+  it.each(['deleted', 'reassigned', 'layer moved'] as const)(
+    'revalidates open evidence and selection when %s',
+    (change) => {
+      start([mesh, pic('a')]);
+      workspace.getState().select({ kind: 'issue', id: issue.id });
+      expect(openEvidence(issue.id)).toBe(true);
+      if (change === 'layer moved')
+        workspace.getState().replaceManifest({
+          ...multi,
+          layers: multi.layers.map((l) => (l.id === 'pha' ? { ...l, space: 'b' } : l)),
+        });
+      else
+        workspace.setState({
+          issues: change === 'deleted' ? [] : [{ ...issue, sightings: [pic('b')] }],
+        });
+      expect(evidence.getState().open).toBeNull();
+      expect(shell.getState().stageMode).toBe('3d');
+      if (change !== 'layer moved') expect(workspace.getState().selection).toBeNull();
+    },
+  );
 });

@@ -154,6 +154,7 @@ export const enWorkbench = {
   'measureBench.live': '{tool}, live',
   'measureBench.notSaved': 'Measuring without saving',
   'measureBench.noReading': 'Click on the site',
+  'measureBench.pickSurface': 'Pick a point on the visible scan or model surface',
   'measureBench.points_one': '{count} point',
   'measureBench.points_other': '{count} points',
   'measureBench.locked': ' · locked {deg}',

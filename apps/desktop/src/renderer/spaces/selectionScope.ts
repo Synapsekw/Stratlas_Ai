@@ -1,4 +1,4 @@
-import { spaceOfIssue } from '@aio/schema';
+import { spaceOfIssue, spaceOfLayer } from '@aio/schema';
 import { workspace, type Workspace } from '@aio/workspace';
 import type { StoreApi } from 'zustand/vanilla';
 import { activeSpace, type ActiveSpaceState } from './activeSpace';
@@ -33,6 +33,11 @@ export function followSelectionScope(
     // the first look at a project decides nothing: only a change of space does
     if (prev?.projectId !== project.id || prev.space === space) return;
     const sel = s.selection;
+    if (sel?.kind === 'photo') {
+      const layer = m.layers.find((l) => l.id === sel.layer);
+      if (!layer || spaceOfLayer(layer, m) !== space) s.select(null);
+      return;
+    }
     if (sel?.kind !== 'issue' || !switcherShown(m)) return;
     const issue = s.issues.find((i) => i.id === sel.id);
     if (issue && spaceOfIssue(m, issue) !== space) s.select(null);

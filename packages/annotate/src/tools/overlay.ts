@@ -28,7 +28,7 @@ import {
   type AreaHit,
   type IssueArea,
 } from './areas';
-import { hitItem, layoutPins, pinPasses, type PinItem, type PinLabel } from './declutter';
+import { hitItems, layoutPins, pinPasses, type PinItem, type PinLabel } from './declutter';
 import { shiftOfManifest } from '../model/dateFrame';
 import { mapToLocal, type MapToLocal } from './drape';
 import { createDrapeLayer } from './drapeLayer';
@@ -229,7 +229,10 @@ class LabelLayer {
   }
   /** The issue whose code label is under a client point (labels take no pointer events). */
   hitCode(clientX: number, clientY: number): string | null {
-    for (const el of this.pool) {
+    // Later labels paint above earlier ones, including the hovered code over a selected code.
+    for (let i = this.pool.length - 1; i >= 0; i--) {
+      const el = this.pool[i];
+      if (!el) continue;
       if (el.style.display === 'none' || el.dataset.kind !== 'code') continue;
       const r = el.getBoundingClientRect();
       if (clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom)
@@ -249,6 +252,7 @@ function openClusterList(
   at: { x: number; y: number },
   pins: readonly IssuePin[],
   pick: (id: string) => void,
+  distanceToCamera?: (pin: IssuePin) => number,
 ): () => void {
   const box = document.createElement('div');
   box.className = 'ann-cluster-list';
@@ -256,8 +260,8 @@ function openClusterList(
   box.setAttribute('aria-label', `${pins.length} issues here`);
   box.style.cssText = [
     'position:absolute',
-    `left:${Math.round(at.x + 12)}px`,
-    `top:${Math.round(at.y - 12)}px`,
+    'left:0',
+    'top:0',
     'z-index:5',
     'max-height:240px',
     'overflow-y:auto',
@@ -275,11 +279,20 @@ function openClusterList(
     const row = document.createElement('button');
     row.type = 'button';
     row.setAttribute('role', 'option');
+    row.setAttribute('aria-selected', String(p.selected));
+    row.tabIndex = -1;
     row.style.cssText =
       'display:flex;align-items:center;gap:8px;width:100%;height:24px;padding:0 6px;border:0;border-radius:4px;background:transparent;color:inherit;font:inherit;cursor:pointer;text-align:left';
     const dot = document.createElement('i');
     dot.style.cssText = `width:8px;height:8px;border-radius:2px;background:${p.color};flex:none`;
     row.append(dot, document.createTextNode(p.code));
+    if (distanceToCamera) {
+      const depth = document.createElement('span');
+      depth.style.cssText = 'margin-left:auto;white-space:nowrap';
+      depth.textContent = distanceToCamera(p).toFixed(1) + ' m';
+      depth.title = 'Distance from camera';
+      row.append(depth);
+    }
     row.onmouseenter = () => {
       row.style.background = 'var(--bg-3, #222a34)';
     };
@@ -298,6 +311,33 @@ function openClusterList(
     box.append(more);
   }
   host.append(box);
+  // Keep the choices reachable at the right and bottom edges of the canvas.
+  box.style.left = `${Math.max(0, Math.min(at.x + 12, host.clientWidth - box.offsetWidth))}px`;
+  box.style.top = `${Math.max(0, Math.min(at.y - 12, host.clientHeight - box.offsetHeight))}px`;
+  const rows = Array.from(box.querySelectorAll('button'));
+  const focus = (index: number) => {
+    const row = rows[index];
+    if (!row) return;
+    for (const other of rows) other.tabIndex = other === row ? 0 : -1;
+    row.focus();
+  };
+  box.onkeydown = (event) => {
+    const index = rows.indexOf(document.activeElement as HTMLButtonElement);
+    if (event.key === 'Escape') close();
+    else if (event.key === 'ArrowDown') focus((index + 1) % rows.length);
+    else if (event.key === 'ArrowUp') focus((index + rows.length - 1) % rows.length);
+    else if (event.key === 'Home') focus(0);
+    else if (event.key === 'End') focus(rows.length - 1);
+    else return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  focus(
+    Math.max(
+      0,
+      rows.findIndex((row) => row.getAttribute('aria-selected') === 'true'),
+    ),
+  );
   const away = (e: PointerEvent) => {
     if (!box.contains(e.target as Node)) close();
   };
@@ -539,6 +579,9 @@ export function installIssueOverlay(
     };
 
     const rebuild = () => {
+      // A popup belongs to the pins it was built from, including their room and visibility.
+      closeList?.();
+      closeList = null;
       const s = store.getState();
       const d = display.getState();
       const sel = s.selection?.kind === 'issue' ? s.selection.id : null;
@@ -763,6 +806,22 @@ export function installIssueOverlay(
       return r ? { x: e.clientX - r.left, y: e.clientY - r.top } : { x: e.clientX, y: e.clientY };
     };
 
+    const choose = (at: { x: number; y: number }, pins: IssuePin[], showDistance = false) => {
+      closeList?.();
+      if (!host) return;
+      closeList = openClusterList(
+        host,
+        at,
+        pins,
+        (id) => {
+          closeList?.();
+          closeList = null;
+          store.getState().select({ kind: 'issue', id });
+        },
+        showDistance ? (pin) => v.set(...pin.p).distanceTo(handle.camera.position) : undefined,
+      );
+    };
+
     const expand = (it: PinItem, at: { x: number; y: number }) => {
       const lo = [Infinity, Infinity, Infinity];
       const hi = [-Infinity, -Infinity, -Infinity];
@@ -783,14 +842,19 @@ export function installIssueOverlay(
         store.getState().flyTo({ kind: 'point', p: it.world, distance });
         return;
       }
-      // the pins share one spot: list them instead
-      closeList?.();
-      if (!host) return;
-      closeList = openClusterList(host, at, it.members, (id) => {
-        closeList?.();
-        closeList = null;
-        store.getState().select({ kind: 'issue', id });
-      });
+      choose(at, it.members);
+    };
+
+    const targetAt = (e: { clientX: number; clientY: number }) => {
+      const at = local(e);
+      const hits = hitItems(items, at.x, at.y);
+      const nearest = hits[0];
+      // Preserve precise marker centres even when a forced label covers one.
+      const labelled =
+        nearest && Math.hypot(nearest.x - at.x, nearest.y - at.y) <= 1
+          ? null
+          : labels.hitCode(e.clientX, e.clientY);
+      return { at, hit: labelled ? undefined : nearest, labelled, hits };
     };
 
     const rc = new Raycaster();
@@ -799,15 +863,16 @@ export function installIssueOverlay(
       if (e.button === 0) down = { x: e.clientX, y: e.clientY };
     };
     const onUp = (e: PointerEvent) => {
-      if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > DRAG_PX) {
+      if (
+        e.defaultPrevented ||
+        !down ||
+        Math.hypot(e.clientX - down.x, e.clientY - down.y) > DRAG_PX
+      ) {
         down = null;
         return;
       }
       down = null;
-      const at = local(e);
-      const hit = hitItem(items, at.x, at.y);
-      // an issue's code label picks the issue like its pin
-      const labelled = hit ? null : labels.hitCode(e.clientX, e.clientY);
+      const { at, hit, labelled, hits } = targetAt(e);
       if (labelled) {
         store.getState().select({ kind: 'issue', id: labelled });
         return;
@@ -829,6 +894,14 @@ export function installIssueOverlay(
         if (id) store.getState().select({ kind: 'issue', id });
         return;
       }
+      if (hits.length > 1) {
+        choose(
+          at,
+          hits.flatMap((item) => item.members),
+          true,
+        );
+        return;
+      }
       const first = hit.members[0];
       if (hit.kind === 'pin' && first)
         store.getState().select({ kind: 'issue', id: first.issueId });
@@ -837,15 +910,12 @@ export function installIssueOverlay(
     let hoverCursor = false;
     const onMove = (e: PointerEvent) => {
       if (e.buttons) return;
-      const at = local(e);
-      const hit = hitItem(items, at.x, at.y);
-      // over a code label: keep its pin hovered (the label stays) and show it can be clicked
-      const labelled = hit ? null : labels.hitCode(e.clientX, e.clientY);
+      const { at, hit, labelled, hits } = targetAt(e);
       const areaId = hit || labelled ? null : hitArea(areaHits, at.x, at.y);
       const id = hit?.kind === 'pin' ? (hit.members[0]?.issueId ?? null) : (labelled ?? areaId);
       const style = (el as Partial<HTMLElement>).style;
       if (style) {
-        const over = hit !== null || labelled !== null || areaId !== null;
+        const over = hit !== undefined || labelled !== null || areaId !== null;
         if (over && (style.cursor === '' || hoverCursor)) {
           style.cursor = 'pointer';
           hoverCursor = true;
@@ -854,9 +924,11 @@ export function installIssueOverlay(
           hoverCursor = false;
         }
         (el as Partial<HTMLElement>).title =
-          hit?.kind === 'cluster'
-            ? `${hit.members.length} issues: click to expand`
-            : (areas.find((a) => a.issueId === (areaId ?? labelled))?.title ?? '');
+          !labelled && hits.length > 1
+            ? 'Click to choose an issue'
+            : hit?.kind === 'cluster'
+              ? `${hit.members.length} issues: click to expand`
+              : (areas.find((a) => a.issueId === (areaId ?? labelled))?.title ?? '');
       }
       if (id !== hoverId) {
         const wasArea = areas.some((a) => a.issueId === hoverId);
@@ -866,13 +938,24 @@ export function installIssueOverlay(
         handle.requestRender();
       }
     };
+    // The stage normally clears selection before the overlay sees pointerup. Keep the
+    // current finding until the inspector makes a choice. Drawing tools take priority.
+    const releaseChoice = isEngineStage(handle)
+      ? handle.claimClicks(
+          (e) => {
+            if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > DRAG_PX) return false;
+            const { hit, hits } = targetAt(e);
+            return hit !== undefined && hits.length > 1;
+          },
+          { depth: () => 0 },
+        )
+      : null;
     el.addEventListener('pointerdown', onDown as EventListener);
     el.addEventListener('pointerup', onUp as EventListener);
     el.addEventListener('pointermove', onMove as EventListener);
     const pinHit = (clientX: number, clientY: number): string | null => {
-      const at = local({ clientX, clientY });
-      const hit = hitItem(items, at.x, at.y);
-      return hit ? (hit.members[0]?.issueId ?? null) : labels.hitCode(clientX, clientY);
+      const { hit, labelled } = targetAt({ clientX, clientY });
+      return labelled ?? hit?.members[0]?.issueId ?? null;
     };
     pinHits.set(el, pinHit);
     rebuild();
@@ -885,6 +968,7 @@ export function installIssueOverlay(
       unsubDisplay();
       offFrame();
       offObstacles?.();
+      releaseChoice?.();
       occlusion.dispose();
       closeList?.();
       el.removeEventListener('pointerdown', onDown as EventListener);

@@ -70,6 +70,34 @@ describe('creationDating', () => {
   ]);
   const index = captureIndex(m);
 
+  it('never assigns a local inspection the focused flight of another room', () => {
+    const rooms = manifest([
+      mesh('other', 'c1'),
+      { ...mesh('wall'), space: 'room' },
+      { ...mesh('scan', 'c2'), space: 'room' },
+    ]);
+    rooms.spaces = [{ id: 'room', name: 'Room', crs: { local: 'room' }, origin: [0, 0, 0] }];
+    const ctx = { index: captureIndex(rooms), manifest: rooms, focus: 'c1', space: 'room' };
+    expect(creationDating([model(null)], ctx)).toEqual({
+      scope: { kind: 'site' },
+      pickedOn: ['model'],
+    });
+    expect(creationDating([model('other')], ctx)).toEqual({
+      scope: { kind: 'site' },
+      pickedOn: ['model'],
+    });
+    expect(creationDating([model('wall')], ctx)).toEqual({
+      scope: { kind: 'site' },
+      source: { layer: 'wall' },
+      pickedOn: ['model'],
+    });
+    expect(creationDating([model('scan')], ctx)).toEqual({
+      scope: { kind: 'survey', capture: 'c2' },
+      source: { layer: 'scan' },
+      pickedOn: ['model'],
+    });
+  });
+
   it('creationDating takes the first vertex layer and its date', () => {
     const d = creationDating([model('mesh2'), ground('dsm1')], { index, manifest: m, focus: 'c1' });
     expect(d).toEqual({

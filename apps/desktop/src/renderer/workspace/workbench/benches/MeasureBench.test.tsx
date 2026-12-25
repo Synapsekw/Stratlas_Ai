@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { TIP_DELAY_MS } from '@aio/ui';
+import { workspace } from '@aio/workspace';
 import type { EngineStage } from '@aio/engine';
 import { emptyMeasurements, type PackageInfo, type SitePoint } from '@aio/schema';
 import { act } from 'react';
@@ -140,6 +141,43 @@ afterEach(() => {
 });
 
 describe('the Measure workbench', () => {
+  it('only offers surface picks and shows local axes in a room, leaving plan aids for site views', () => {
+    const previous = workspace.getState().project;
+    try {
+      workspace.setState({
+        project: {
+          id: 'p',
+          root: '',
+          manifest: {
+            schema: 'aio.project/1',
+            id: 'p',
+            name: 'Room',
+            crs: { local: 'flyability' },
+            origin: [0, 0, 0],
+            captures: [],
+            layers: [],
+            severityModels: [],
+            classCatalogues: [],
+          },
+        },
+      });
+      render();
+      expect(shownSections()).not.toContain('aids');
+      press('m');
+      expect(q('survey-typed-distance')).toBeNull();
+      expect(q('survey-typed-bearing')).toBeNull();
+      expect(q('measure-reading')?.textContent).toMatch(/surface/i);
+      click([1, 2, 3]);
+      expect(q('survey-drawbar')?.querySelector('.meb-points')?.textContent).toMatch(
+        /X 1.*Y 2.*Z 3/,
+      );
+    } finally {
+      act(() => {
+        workspace.setState({ project: previous });
+      });
+    }
+  });
+
   it('read-only package measures without saving', () => {
     shell.setState({ pkg: {} as unknown as PackageInfo });
     render();

@@ -85,7 +85,13 @@ describe('the picked issue follows the space on screen', () => {
     expect(picked()).toEqual({ kind: 'issue', id: 'f-b' });
   });
 
-  it('a selection that is no issue is left alone', () => {
+  it('releases a picked photo of the room left', () => {
+    store.getState().select({ kind: 'photo', id: 'p-a', layer: 'la' });
+    spaces.getState().set('p1', 's-b');
+    expect(picked()).toBeNull();
+  });
+
+  it('a selected layer is left alone', () => {
     store.getState().select({ kind: 'layer', id: 'la' });
     spaces.getState().set('p1', 's-b');
     expect(picked()).toEqual({ kind: 'layer', id: 'la' });

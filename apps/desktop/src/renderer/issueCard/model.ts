@@ -16,6 +16,7 @@ import {
   severityInfo,
   classInfo,
 } from '@aio/project/export';
+import { spaceOfIssue, spaceOfLayer } from '@aio/schema';
 import type { AssetRef, FrameGeom, ImageGeom, Issue, ProjectManifest } from '@aio/schema';
 import type { PaneKind, SplitPref } from '../workspace/splitModel';
 
@@ -75,7 +76,13 @@ function unionBox(boxes: readonly Box4[]): Box4 | null {
 }
 
 /** The photos and video frames an issue is marked on, best photo first. */
-export function issueEvidence(manifest: ProjectManifest, issue: Issue): Evidence[] {
+export function issueEvidence(
+  manifest: ProjectManifest,
+  issue: Issue,
+  spaceId?: string,
+): Evidence[] {
+  const scoped = spaceId !== undefined && (manifest.spaces?.length ?? 0) > 0;
+  if (scoped && spaceOfIssue(manifest, issue) !== spaceId) return [];
   const photos = new Map<string, PhotoEvidence & { boxes: Box4[] }>();
   const videos: VideoEvidence[] = [];
   for (const s of issue.sightings) {
@@ -85,6 +92,7 @@ export function issueEvidence(manifest: ProjectManifest, issue: Issue): Evidence
       if (!e) {
         const layer = manifest.layers.find((l) => l.id === s.layer);
         const item = layer?.kind === 'photos' ? layer.items.find((p) => p.id === s.photo) : null;
+        if (scoped && (!item || !layer || spaceOfLayer(layer, manifest) !== spaceId)) continue;
         e = {
           kind: 'photo',
           key,
@@ -107,6 +115,8 @@ export function issueEvidence(manifest: ProjectManifest, issue: Issue): Evidence
       }
     } else if (s.on === 'video') {
       const layer = manifest.layers.find((l) => l.id === s.layer);
+      if (scoped && (layer?.kind !== 'video' || spaceOfLayer(layer, manifest) !== spaceId))
+        continue;
       const k = s.track[0];
       const tS = k?.t ?? 0;
       videos.push({
@@ -215,8 +225,11 @@ export function previewCrop(box: Box4 | null, imgW: number, imgH: number, aspect
 export type EvidenceKind = 'photo' | 'video';
 
 /** What the evidence pane can show for an issue: a photo, else a video frame, else nothing. */
-export function evidenceKind(manifest: ProjectManifest, issue: Issue): EvidenceKind | null {
-  const list = issueEvidence(manifest, issue);
+export function evidenceKind(
+  manifest: ProjectManifest,
+  issue: Issue,
+  list = issueEvidence(manifest, issue),
+): EvidenceKind | null {
   if (photoEvidence(list).length > 0) return 'photo';
   if (list.some((e) => e.kind === 'video')) return 'video';
   return null;
@@ -226,13 +239,15 @@ export function evidenceKind(manifest: ProjectManifest, issue: Issue): EvidenceK
  * Where the evidence opens: the photo a placed area was projected from (findings on a model,
  * "click opens the photos it was found in, starting with the from sighting"), else the best one.
  */
-export function evidenceStart(manifest: ProjectManifest, issue: Issue): number {
+export function evidenceStart(
+  manifest: ProjectManifest,
+  issue: Issue,
+  list = issueEvidence(manifest, issue),
+): number {
   const from = placedFrom(issue);
   const s = from === null ? undefined : issue.sightings[from];
   if (s?.on !== 'image') return 0;
-  const k = photoEvidence(issueEvidence(manifest, issue)).findIndex(
-    (e) => e.key === `${s.layer}/${s.photo}`,
-  );
+  const k = photoEvidence(list).findIndex((e) => e.key === `${s.layer}/${s.photo}`);
   return k >= 0 ? k : 0;
 }
 
@@ -259,6 +274,8 @@ export function splitWithEvidence(sides: SplitPref, kind: PaneKind, compared = f
 // ---- the full-size photo viewer over the app ----
 
 export interface LightboxState {
+  /** The split evidence pane keeps the full-size view in its room. */
+  spaceId?: string;
   issueId: string;
   /** Index into the issue's photos. */
   index: number;
@@ -267,7 +284,7 @@ export interface LightboxState {
 }
 
 export type LightboxAction =
-  | { type: 'open'; issueId: string; index: number }
+  | { type: 'open'; issueId: string; index: number; spaceId?: string }
   | { type: 'step'; dir: 1 | -1; count: number }
   | { type: 'marks' }
   | { type: 'close' };
@@ -275,7 +292,12 @@ export type LightboxAction =
 export function lightboxReducer(s: LightboxState | null, a: LightboxAction): LightboxState | null {
   switch (a.type) {
     case 'open':
-      return { issueId: a.issueId, index: Math.max(0, a.index), marks: s?.marks ?? true };
+      return {
+        ...(a.spaceId !== undefined && { spaceId: a.spaceId }),
+        issueId: a.issueId,
+        index: Math.max(0, a.index),
+        marks: s?.marks ?? true,
+      };
     case 'close':
       return null;
     case 'marks':

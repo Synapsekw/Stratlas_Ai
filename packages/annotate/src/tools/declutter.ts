@@ -325,18 +325,20 @@ function single(pin: IssuePin, s: { x: number; y: number }): PinItem {
   };
 }
 
-/** The item under a screen point (topmost: selected, then clusters, then pins), or null. */
-export function hitItem(items: readonly PinItem[], x: number, y: number, slop = 3): PinItem | null {
-  let best: PinItem | null = null;
-  let bestD = Infinity;
-  for (const it of items) {
-    const d = Math.hypot(it.x - x, it.y - y);
-    if (d > it.size / 2 + slop) continue;
-    const score = d - (it.selected ? 100 : 0);
-    if (score < bestD) {
-      bestD = score;
-      best = it;
-    }
+/** Nearest target first. Differences within a CSS pixel are ambiguous at pointer resolution. */
+export function hitItems(items: readonly PinItem[], x: number, y: number, slop = 3): PinItem[] {
+  const hits: { item: PinItem; distance: number }[] = [];
+  for (const item of items) {
+    const distance = Math.hypot(item.x - x, item.y - y);
+    if (distance <= item.size / 2 + slop) hits.push({ item, distance });
   }
-  return best;
+  hits.sort((a, b) => a.distance - b.distance);
+  const nearest = hits[0];
+  if (!nearest) return [];
+  return hits.filter((h) => h.distance <= nearest.distance + 1).map((h) => h.item);
+}
+
+/** The nearest item under a screen point, or null. */
+export function hitItem(items: readonly PinItem[], x: number, y: number, slop = 3): PinItem | null {
+  return hitItems(items, x, y, slop)[0] ?? null;
 }
