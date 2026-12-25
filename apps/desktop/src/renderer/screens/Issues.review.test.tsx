@@ -102,6 +102,136 @@ afterEach(() => {
 });
 
 describe('the confined space review queue', () => {
+  it('opens the next expanded row in register order after a decision removes the current finding', () => {
+    const first = spacesIssues()[0];
+    if (!first) throw new Error('Expected a finding');
+    open([...spacesIssues(), { ...first, id: 'fly-4', code: 'F04' }]);
+    setIssueView({ dir: 'desc' });
+    show('issues');
+    click('review-count-draft');
+    expect(rows()).toEqual(['fly-4', 'fly-3', 'fly-1']);
+    expect(get('review-next')?.textContent).toContain('F04');
+    act(() => document.querySelector<HTMLElement>('[data-tick="F04"]')?.click());
+    act(() => document.querySelector<HTMLElement>('[data-id="fly-3"]')?.click());
+    const reason = get('review-reason');
+    if (!(reason instanceof HTMLTextAreaElement)) throw new Error('Missing reason');
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(
+        reason,
+        'Check the weld after cleaning.',
+      );
+      reason.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    click('review-defer');
+    expect(rows()).toEqual(['fly-4', 'fly-1']);
+    expect(get('issue-card')).toBeNull();
+    expect(get('review-next')?.textContent).toContain('F01');
+    click('review-next');
+    expect(get('issue-card')?.dataset.issue).toBe('fly-1');
+    expect(document.querySelector('[data-tick="F04"]')?.getAttribute('aria-checked')).toBe('true');
+    expect(document.activeElement).toBe(document.querySelector('[data-issue-list]'));
+  });
+
+  it('explains a selection outside the search without changing it and can recover the matching list', () => {
+    show('issues');
+    click('review-count-draft');
+    setIssueViewInAct({ text: 'pitting', dir: 'desc' });
+    act(() => {
+      workspace.getState().select({ kind: 'issue', id: 'fly-3' });
+    });
+    expect(get('issue-card')).toBeNull();
+    expect(document.querySelector('.iss-side')?.textContent).toContain('F03');
+    expect(get('review-next')?.textContent).toContain('F01');
+    expect(workspace.getState().selection).toEqual({ kind: 'issue', id: 'fly-3' });
+    setIssueViewInAct({ text: 'nothing' });
+    expect(get('review-next')).toBeNull();
+    click('review-reset-list');
+    expect(rows()).toEqual(['fly-3', 'fly-1']);
+    expect(get('review-count-draft')?.getAttribute('aria-pressed')).toBe('true');
+    expect(get('issue-card')?.dataset.issue).toBe('fly-3');
+  });
+
+  it('offers the successor if an edit in Scene moved the current finding out of the queue', () => {
+    const first = spacesIssues()[0];
+    if (!first) throw new Error('Expected a finding');
+    const issues = [...spacesIssues(), { ...first, id: 'fly-4', code: 'F04' }];
+    open(issues);
+    setIssueView({ dir: 'desc' });
+    show('issues');
+    click('review-count-draft');
+    act(() => document.querySelector<HTMLElement>('[data-id="fly-3"]')?.click());
+    act(() => {
+      root.render(null);
+    });
+    workspace.setState({
+      issues: issues.map((i) => (i.id === 'fly-3' ? { ...i, status: 'reviewed' } : i)),
+    });
+    show('issues');
+    expect(rows()).toEqual(['fly-4', 'fly-1']);
+    expect(get('review-next')?.textContent).toContain('F01');
+    expect(get('review-reset-list')).toBeNull();
+    expect(workspace.getState().selection).toEqual({ kind: 'issue', id: 'fly-3' });
+  });
+
+  it('keeps folds for a return from Scene but opens the full report set and restores them on clear', () => {
+    setIssueView({ groupBy: 'severity' });
+    show('issues');
+    act(() => document.querySelector<HTMLElement>('.ann-group')?.click());
+    expect(rows()).toEqual(['fly-3']);
+    act(() => {
+      root.render(null);
+    });
+    workspace.getState().select({ kind: 'issue', id: 'fly-1' });
+    show('issues');
+    expect(rows()).toEqual(['fly-3']);
+    expect(get('review-next')?.textContent).toContain('F03');
+    show('reports');
+    click('review-count-draft');
+    show('issues');
+    expect(rows()).toEqual(['fly-1', 'fly-3']);
+    click('review-clear');
+    expect(rows()).toEqual(['fly-3']);
+    expect(get('issue-card')).toBeNull();
+    click('review-expand');
+    expect(get('issue-card')?.dataset.issue).toBe('fly-1');
+  });
+
+  it('distinguishes a review with no matches in this space from a project with no findings', () => {
+    show('reports');
+    click('review-count-unchecked');
+    show('issues');
+    choose('review-room', 'tank-a');
+    expect(rows()).toEqual([]);
+    expect(document.querySelector('.ann-empty')?.textContent).toContain('this space');
+    expect(get('review-next')).toBeNull();
+    expect(get('review-next-room')?.textContent).toContain('Tank B');
+    setSpaceBusyProbe(() => 'move-point');
+    click('review-next-room');
+    expect(activeSpaceNow()).toBe('tank-a');
+    expect(rows()).toEqual([]);
+    setSpaceBusyProbe(null);
+    click('review-next-room');
+    expect(rows()).toEqual(['fly-2']);
+    expect(get('review-next')?.textContent).toContain('F02');
+    click('review-next');
+    expect(get('issue-card')?.dataset.issue).toBe('fly-2');
+  });
+
+  it('reveals only the group holding the selected finding when other groups are folded', () => {
+    setIssueView({ groupBy: 'severity' });
+    show('issues');
+    act(() => document.querySelector<HTMLElement>('[data-id="fly-3"]')?.click());
+    for (const button of document.querySelectorAll<HTMLElement>('.ann-group')) {
+      act(() => {
+        button.click();
+      });
+    }
+    expect(rows()).toEqual([]);
+    click('review-expand');
+    expect(rows()).toEqual(['fly-3']);
+    expect(get('issue-card')?.dataset.issue).toBe('fly-3');
+  });
+
   it('keeps the current room counts alongside a prior PDF and opens exactly its unrated rows', () => {
     setIssueView({
       text: 'unrelated',

@@ -1623,6 +1623,19 @@ button.chip-status:hover {
 .ws[data-collapsed] {
   --rp-col: var(--split-size, calc(var(--ph-w) + 1px));
 }
+/* Focus scan keeps the live player, split and evidence mounted. The primary 3D pane
+   can be on either side. Spanning both tracks leaves the divider's saved share alone. */
+.ws[data-focus-scan] > .ws-strip,
+.ws[data-focus-scan] > .stage > .vwin,
+.ws[data-focus-scan] .stage-panes > :not(.pane-3d),
+.ws[data-focus-scan] .stage-panes > .pane-compare,
+.ws[data-focus-scan] .stage-panes > .pane-3d > .pane-head {
+  display: none;
+}
+.ws[data-focus-scan] .stage-panes > .pane-3d {
+  grid-column: 1 / -1;
+  border-inline-start: 0;
+}
 [dir='rtl'] .ws {
   --rp-fold-x: -1;
 }

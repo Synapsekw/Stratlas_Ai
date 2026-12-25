@@ -38,7 +38,7 @@ import { stagePrefs } from '../workspace/stagePrefs';
 import { useStreetMap3d } from '../workspace/streetMap3d';
 import { useDockClip } from '../workspace/video/videoDockStore';
 import { telemetryOn, toggleTelemetry, useTelemetryOn } from '../workspace/telemetryPref';
-import { toggleTimeline, useTimelineShown } from '../workspace/timelinePref';
+import { timelinePref, toggleTimeline, useTimelineShown } from '../workspace/timelinePref';
 import { toggleMeasure, toggleSection } from '../workspace/tools/measure';
 import { setCloudsVisible, useCloudLayers } from '../workspace/tools/cloud';
 import {
@@ -418,12 +418,22 @@ const VIEW_TOOLS: readonly ToolDef[] = [
         needs(c.data.video || c.data.dated, 'timeline.needsDates'),
       ),
     start: () => {
-      toggleTimeline(workspace.getState().project);
+      const project = workspace.getState().project;
+      const sh = shell.getState();
+      if (sh.scanFocus && project) {
+        sh.setScanFocus(false);
+        // Restoring already reveals a strip the person had not deliberately hidden.
+        if (timelinePref.getState().byProject[project.id] !== false) return;
+      }
+      toggleTimeline(project);
     },
     stop: () => {
       toggleTimeline(workspace.getState().project);
     },
-    useOn: () => useTimelineShown(useWorkspace((s) => s.project)),
+    useOn: () => {
+      const shown = useTimelineShown(useWorkspace((s) => s.project));
+      return !useShell((s) => s.scanFocus) && shown;
+    },
   },
   {
     id: 'view.issuePins',
@@ -675,7 +685,7 @@ const VIDEO_TOOLS: readonly ToolDef[] = [
     },
     useOn: () => {
       const clip = useDockClip() !== null;
-      return useShell((s) => !s.videoHidden) && clip;
+      return useShell((s) => !s.scanFocus && !s.videoHidden) && clip;
     },
   },
   {

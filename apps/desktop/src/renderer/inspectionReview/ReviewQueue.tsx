@@ -7,7 +7,7 @@ import {
   filterReview,
   matching,
   showRoom,
-  useReviewFilter,
+  useReviewSession,
   useReviewIndex,
   type ReviewIndex,
   type ReviewRows,
@@ -138,7 +138,8 @@ export function useIssueReview(
   spaces: readonly Space[],
 ) {
   const t = useT();
-  const filter = useReviewFilter();
+  const session = useReviewSession();
+  const filter = session?.filter;
   const state = filter?.state ?? 'open';
   const kind = filter?.kind ?? null;
   const index = useReviewIndex(issues, state);
@@ -225,5 +226,18 @@ export function useIssueReview(
       />
     </section>
   );
-  return { panel, matches };
+  const nextRoom =
+    acrossSpaces && !matches?.size
+      ? spaces.find((s) => s.id !== spaceId && all.some((r) => r.space === s.id))
+      : undefined;
+  const pending = index.checking && (!kind || kind === 'missing-photo' || kind === 'video');
+  return {
+    panel,
+    matches,
+    positionScope: session?.previous,
+    nextRoom: pending ? undefined : nextRoom,
+    emptyMessage: filter
+      ? t(pending ? 'reviewQueue.checking' : 'reviewQueue.noMatches')
+      : undefined,
+  };
 }

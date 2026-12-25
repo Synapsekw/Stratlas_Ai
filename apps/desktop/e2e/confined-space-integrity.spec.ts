@@ -137,6 +137,68 @@ test.describe('Confined space review integrity', () => {
     await expect(overview).toHaveCount(0);
   });
 
+  test('keeps the selected photo section in view while stepping and restores the scan layout', async ({
+    win,
+  }) => {
+    await openChamber(win);
+    const reg = await issueRegister(win);
+    const card = win.getByTestId('issue-card');
+    const photo = card.getByTestId('issue-card-photo');
+    const heading = card.locator('.ic-h h2');
+    await win.getByTestId('review-next').click();
+    await expect(heading).toHaveText('F01');
+    await card.getByTestId('finding-jump-photos').click();
+    await expect(photo).toBeInViewport();
+    await win.keyboard.press('j');
+    await expect(heading).toHaveText('F02');
+    await expect(card.locator('.ic-ev').first()).toBeFocused();
+    await expect(photo).toBeInViewport();
+    // The button owns the click even when decoding replaces the preview mid-press.
+    await expect
+      .poll(() =>
+        photo.evaluate((el) => {
+          const b = el.getBoundingClientRect();
+          return document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2) === el;
+        }),
+      )
+      .toBe(true);
+    await photo.click();
+    await expect(win.getByTestId('lightbox')).toBeVisible();
+    await win.keyboard.press('Escape');
+    await card.getByTestId('finding-jump-photos').click();
+    await win.keyboard.press('k');
+    await expect(heading).toHaveText('F01');
+    await card.getByTestId('finding-jump-measure').click();
+    await expect(card.getByTestId('inspection-measurement')).toBeInViewport();
+    await card.getByTestId('finding-jump-location').click();
+    await expect(card.getByTestId('inspection-component')).toBeInViewport();
+    await card.getByTestId('finding-jump-edit').click();
+    const title = card.locator('.ic-edit input').first();
+    await expect(title).toBeInViewport();
+    await title.press('End');
+    await title.press('j');
+    await title.press('k');
+    await expect(heading).toHaveText('F01');
+    await title.press('Backspace');
+    await title.press('Backspace');
+    await card.locator('.ic-edit summary').click();
+    await card.getByTestId('finding-jump-review').click();
+    await card.getByRole('button', { name: 'Show in the scene' }).click();
+    const strip = win.getByTestId('bottom-strip');
+    const focus = win.getByTestId('focus-scan');
+    await expect(strip).toBeVisible();
+    await focus.click();
+    await expect(focus).toHaveAttribute('aria-pressed', 'true');
+    await expect(strip).toBeHidden();
+    await win.keyboard.press('Shift+f');
+    await expect(focus).toHaveAttribute('aria-pressed', 'false');
+    await expect(strip).toBeVisible();
+    await expect(heading).toHaveText('F01');
+    await nav(win, 'Issues').click();
+    await expect(reg).toBeVisible();
+    await expect(heading).toHaveText('F01');
+  });
+
   test('card navigation wraps in the room and checks cannot carry into another room', async ({
     win,
   }) => {

@@ -124,6 +124,7 @@ export function WorkspaceScreen() {
   useApplyPreset();
   const hasProject = useWorkspace((s) => s.project !== null);
   const rightCollapsed = useShell((s) => s.rightCollapsed);
+  const scanFocus = useShell((s) => s.scanFocus);
   const road = useIsRoad();
   const right = useSidebarSplit(rightCollapsed, hasProject);
   const { containerRef: rightSplitRef, separatorProps: rightResize } = right;
@@ -147,6 +148,7 @@ export function WorkspaceScreen() {
       ref={rightSplitRef}
       className={`screen ws${rightCollapsed ? ' right-off' : ''}${road ? ' road' : ''}`}
       aria-label="Scene"
+      data-focus-scan={scanFocus ? '' : undefined}
       data-fold={right.phase ?? undefined}
       onTransitionEnd={right.onTransitionEnd}
       onAnimationEnd={right.onAnimationEnd}

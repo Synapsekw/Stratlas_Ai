@@ -268,7 +268,32 @@ describe('the Compare mode row: the Timeline tile', () => {
     captures: threeDates.captures.slice(0, 1),
   };
   afterEach(() => {
-    timelinePref.setState({ byProject: {} });
+    act(() => {
+      timelinePref.setState({ byProject: {} });
+      shell.getState().setScanFocus(false);
+    });
+  });
+
+  it.each([true, false])('shows the timeline from Focus scan when previously shown=%s', (shown) => {
+    timelinePref.getState().set('p3', shown);
+    shell.getState().setScanFocus(true);
+    render('compare');
+    expect(tile()?.getAttribute('aria-pressed')).toBe('false');
+    act(() => tile()?.click());
+    expect(shell.getState().scanFocus).toBeNull();
+    expect(tile()?.getAttribute('aria-pressed')).toBe('true');
+    expect(timelinePref.getState().byProject.p3).toBe(true);
+  });
+
+  it('offers to show the video during Focus scan and restores without closing it', () => {
+    shell.setState({ videoHidden: false });
+    shell.getState().setScanFocus(true);
+    render('video', { clip: true });
+    const video = button('Show the video window');
+    expect(video?.getAttribute('aria-pressed')).toBe('false');
+    act(() => video?.click());
+    expect(shell.getState().scanFocus).toBeNull();
+    expect(shell.getState().videoHidden).toBe(false);
   });
 
   it('waits for a second survey date without video: greyed, with the reason', () => {

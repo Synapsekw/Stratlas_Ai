@@ -15,6 +15,7 @@ import { mapAvailableNow } from '../spaces/activeSpace';
 import { splitShowsMapNow } from '../spaces/splitMap';
 import { togglePaths } from './flightPaths';
 import { flightPathModel, updateFlightPaths } from './pathModel';
+import { toggleScanFocus } from './ScanFocus';
 import { toggleTelemetry } from './telemetryPref';
 import { nextLabelMode } from './tools/display';
 import { toggleMeasure, toggleSection } from './tools/measure';
@@ -27,10 +28,16 @@ export function useStageKeys(engine: EngineStage | null): void {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
       if (isTyping(e.target) || annotateUi.getState().pending) return;
-      if (e.target instanceof HTMLElement && e.target.closest('.vwin')) return;
       const sh = shell.getState();
       const ws = workspace.getState();
       const k = matchShortcut('scene', e);
+      if (k === 'scene.focusScan') {
+        if (e.repeat || e.isComposing || sh.paletteOpen) return;
+        if (document.querySelector('[aria-modal="true"], dialog[open], [role="menu"]')) return;
+        if (toggleScanFocus()) e.preventDefault();
+        return;
+      }
+      if (e.target instanceof HTMLElement && e.target.closest('.vwin')) return;
       const three = sh.stageMode !== 'map' ? engine : null;
       if (k === 'scene.mode3d') {
         sh.setStageMode('3d');
@@ -47,7 +54,8 @@ export function useStageKeys(engine: EngineStage | null): void {
       else if (k === 'scene.section' && three) toggleSection(three);
       else if (k === 'scene.labels' && three) sh.setLabelMode(nextLabelMode(sh.labelMode));
       else if (k === 'scene.annotate') sh.setAnnotating(!sh.annotating);
-      else if (k === 'scene.video' && dockClipNow() !== null) sh.setVideoHidden(!sh.videoHidden);
+      else if (k === 'scene.video' && dockClipNow() !== null)
+        sh.setVideoHidden(!sh.scanFocus && !sh.videoHidden);
       else if (k === 'scene.flightPaths' && three && flightPathModel())
         updateFlightPaths(togglePaths);
       else if (k === 'scene.telemetry' && three && flightPathModel()) toggleTelemetry();

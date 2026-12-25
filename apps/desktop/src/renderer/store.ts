@@ -114,6 +114,8 @@ export interface ShellState {
   stageAuto: boolean;
   /** The right panel of the Scene is folded away (remembered on this machine, panelPrefs.ts). */
   rightCollapsed: boolean;
+  /** Temporary scan view. Keep the right panel's previous state, never its temporary fold. */
+  scanFocus: { rightCollapsed: boolean } | null;
   /**
    * The agent column of Issues, Media, Detections and Reports is folded away (remembered on this
    * machine, panelPrefs.ts). Folded until the person asks for it.
@@ -234,6 +236,7 @@ export interface ShellActions {
    * unfolds it.
    */
   setRight: (collapsed: boolean) => void;
+  setScanFocus: (active: boolean) => void;
   toggleAgentDock: () => void;
   /** Fold the agent column away or bring it back. */
   setAgentDock: (collapsed: boolean) => void;
@@ -284,6 +287,7 @@ type LayersInputs = Pick<
   | 'sidebarReopened'
   | 'layersOverlayOpen'
   | 'layersFoldWide'
+  | 'scanFocus'
 >;
 
 function layersOf(s: LayersInputs) {
@@ -303,7 +307,7 @@ function layersOf(s: LayersInputs) {
  * window's band (shell/layoutBands.ts).
  */
 export function isSidebarFolded(s: LayersInputs): boolean {
-  return !layersOf(s).shown;
+  return Boolean(s.scanFocus) || !layersOf(s).shown;
 }
 
 /** Whether the Layers column opens over the stage (below 1280 px, shell/layoutBands.ts). */
@@ -366,8 +370,12 @@ export function createShellStore(
   const storage = options.storage === undefined ? browserStorage() : options.storage;
   const panels = readPanelPrefs(storage);
   // the panels are stored as one value: write them all, so none forgets the others
-  const savePanels = ({ rightCollapsed, agentDockCollapsed, sidebarReopened }: PanelPrefs) => {
-    writePanelPrefs(storage, { rightCollapsed, agentDockCollapsed, sidebarReopened });
+  const savePanels = (s: PanelPrefs & Pick<ShellState, 'scanFocus'>) => {
+    writePanelPrefs(storage, {
+      rightCollapsed: s.scanFocus?.rightCollapsed ?? s.rightCollapsed,
+      agentDockCollapsed: s.agentDockCollapsed,
+      sidebarReopened: s.sidebarReopened,
+    });
   };
   /**
    * A folder (or package) into the library, as Add project folder adds it. An Inspector export or
@@ -420,6 +428,7 @@ export function createShellStore(
     stageMode: '3d',
     stageAuto: false,
     rightCollapsed: panels.rightCollapsed,
+    scanFocus: null,
     agentDockCollapsed: panels.agentDockCollapsed,
     sidebarReopened: panels.sidebarReopened,
     layersFoldWide: false,
@@ -446,6 +455,7 @@ export function createShellStore(
     },
 
     go: (screen) => {
+      get().setScanFocus(false);
       leaveScene(screen);
       // leaving Settings forgets the page asked for: it opens on AI providers next time
       set(screen === 'settings' ? { screen } : { screen, settingsPage: null });
@@ -514,6 +524,10 @@ export function createShellStore(
     },
 
     toggleSidebar: async () => {
+      if (get().scanFocus) {
+        get().setScanFocus(false);
+        if (!isSidebarFolded(get())) return;
+      }
       const s = get();
       if (isLayersOverlay(s)) {
         // below 1280 px: the overlay opens and closes for this session only, on the Scene (the
@@ -738,12 +752,19 @@ export function createShellStore(
       set({ paletteOpen });
     },
     setStageMode: (stageMode) => {
+      get().setScanFocus(false);
       set({ stageMode, stageAuto: false });
+    },
+    setScanFocus: (active) => {
+      const { scanFocus, rightCollapsed } = get();
+      if (active && !scanFocus) set({ scanFocus: { rightCollapsed }, rightCollapsed: true });
+      if (!active && scanFocus) set({ scanFocus: null, rightCollapsed: scanFocus.rightCollapsed });
     },
     toggleRight: () => {
       get().setRight(!get().rightCollapsed);
     },
     setRight: (rightCollapsed) => {
+      get().setScanFocus(false);
       if (get().rightCollapsed === rightCollapsed) return;
       set({ rightCollapsed });
       savePanels(get());
@@ -760,6 +781,7 @@ export function createShellStore(
       set({ videoDocked });
     },
     setVideoHidden: (videoHidden) => {
+      get().setScanFocus(false);
       set({ videoHidden });
     },
     setLabelMode: (labelMode) => {

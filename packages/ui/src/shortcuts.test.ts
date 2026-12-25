@@ -29,6 +29,17 @@ const press = (
 });
 
 describe('shortcut registry', () => {
+  it('keeps the local finding controls separate from modified keys and video annotation', () => {
+    expect(matchShortcut('finding', press('j'))).toBe('finding.next');
+    expect(matchShortcut('finding', press('k'))).toBe('finding.prev');
+    expect(matchShortcut('finding', press('k', { ctrl: true }))).toBeNull();
+    expect(matchShortcut('finding', press('j', { meta: true }))).toBeNull();
+    expect(matchShortcut('videoAnnotate', press('k'))).toBe('videoAnnotate.keyframe');
+    expect(matchShortcut('scene', press('F', { shift: true }))).toBe('scene.focusScan');
+    expect(matchShortcut('scene', press('f'))).toBe('scene.flySelection');
+    expect(matchShortcut('review', press('F', { shift: true }))).toBe('review.fit');
+  });
+
   it('T opens the island tools', () => {
     expect(matchShortcut('scene', press('t'))).toBe('scene.tools');
   });

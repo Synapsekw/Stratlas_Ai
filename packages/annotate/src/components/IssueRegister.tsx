@@ -36,6 +36,7 @@ import {
   groupIssues,
   rowWindow,
   type IssueGroupKey,
+  type RegisterContext,
   type RegisterRow,
 } from '../model/register';
 import { filterInView, setIssueView, useIssueView } from '../model/view';
@@ -68,6 +69,19 @@ const ROW_H = 48;
 const HEAD_H = 30;
 /** Height assumed before the list is measured (and in tests without layout). */
 const FALLBACK_VIEWPORT = 600;
+
+interface RegisterPosition {
+  by: IssueGroupKey;
+  keys: ReadonlySet<string>;
+  moreFilters: boolean;
+  scrollTop: number;
+  listedSelection: string | null;
+  cursor: { id: string | null; nextId: string | undefined } | undefined;
+}
+// Separate a temporary register (for example a report drill-down) from the original list.
+// Neither a bulk selection nor an issue object belongs in a saved position.
+const normalRegister = {};
+const positions = new WeakMap<object, { seq: number; rooms: Map<string, RegisterPosition> }>();
 
 /**
  * How many of the filters behind "Filters (n)" are on (the dataset and Mine), so a list cut by
@@ -119,12 +133,14 @@ export function SaveIndicator() {
 }
 
 /** Scroll position and height of the list element, for the virtual row window. */
-function useViewport(ref: React.RefObject<HTMLDivElement | null>) {
-  const [scrollTop, setScrollTop] = useState(0);
+function useViewport(ref: React.RefObject<HTMLDivElement | null>, initialTop: number) {
+  const [scrollTop, setScrollTop] = useState(initialTop);
   const [height, setHeight] = useState(FALLBACK_VIEWPORT);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
+    el.scrollTop = initialTop;
+    setScrollTop(el.scrollTop);
     let frame = 0;
     const measure = () => {
       setHeight(el.clientHeight || FALLBACK_VIEWPORT);
@@ -145,7 +161,7 @@ function useViewport(ref: React.RefObject<HTMLDivElement | null>) {
       el.removeEventListener('scroll', onScroll);
       if (frame) cancelAnimationFrame(frame);
     };
-  }, [ref]);
+  }, [ref, initialTop]);
   return { scrollTop, height, setScrollTop };
 }
 
@@ -167,6 +183,9 @@ export function IssueRegister({
   actions,
   issueFilter,
   onOrderChange,
+  rememberFor,
+  positionScope = normalRegister,
+  emptyMessage,
 }: {
   className?: string;
   heading?: string;
@@ -176,7 +195,12 @@ export function IssueRegister({
   /** Leaves out the issues it returns false for, before the filters and the view apply. */
   issueFilter?: (issue: Issue) => boolean;
   /** The expanded rows in navigation order, including those beyond the scroll window. */
-  onOrderChange?: (ids: readonly string[]) => void;
+  onOrderChange?: (ids: readonly string[], context: RegisterContext) => void;
+  /** An opt-in, per-open room key. Remount when the room or temporary scope changes. */
+  rememberFor?: string;
+  positionScope?: object | undefined;
+  /** When the host's scope itself contains no issues, before any register filters. */
+  emptyMessage?: string | undefined;
 }) {
   const Title = headingLevel === 2 ? 'h2' : 'h3';
   useUndoHotkeys();
@@ -204,12 +228,17 @@ export function IssueRegister({
   const dir = useIssueView((s) => s.dir);
   const groupBy = useIssueView((s) => s.groupBy);
   const scope = useIssueView((s) => s.scope);
+  const openSeq = useWorkspace((s) => s.openSeq);
+  const [saved] = useState(() => {
+    const store = positions.get(positionScope);
+    return rememberFor && store?.seq === openSeq ? store.rooms.get(rememberFor) : undefined;
+  });
   // collapsed group keys belong to one grouping: a grouping set from outside this register
   // (the store is shared) starts with every group open, as a change made here does
   const [collapsedIn, setCollapsedIn] = useState<{
     by: IssueGroupKey;
     keys: ReadonlySet<string>;
-  }>({ by: groupBy, keys: new Set() });
+  }>({ by: groupBy, keys: saved?.by === groupBy ? saved.keys : NONE_COLLAPSED });
   if (collapsedIn.by !== groupBy) setCollapsedIn({ by: groupBy, keys: new Set() });
   const collapsed = collapsedIn.by === groupBy ? collapsedIn.keys : NONE_COLLAPSED;
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
@@ -220,13 +249,32 @@ export function IssueRegister({
     setMenu(null);
   }, []);
   const [notice, setNotice] = useState<string | null>(null);
-  const [moreFilters, setMoreFilters] = useState(false);
+  const [moreFilters, setMoreFilters] = useState(saved?.moreFilters ?? false);
   const moreId = useId();
   const listRef = useRef<HTMLDivElement>(null);
   // row ids for aria-activedescendant: unique per register, as two may be open at once
   const rowIdBase = useId();
   const rowId = (id: string) => `${rowIdBase}-row-${id}`;
-  const view = useViewport(listRef);
+  const view = useViewport(listRef, saved?.scrollTop ?? 0);
+  const lastListed = useRef(saved?.listedSelection ?? null);
+  const cursor = useRef(saved?.cursor);
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (!rememberFor || !list) return;
+    return () => {
+      const previous = positions.get(positionScope);
+      const rooms =
+        previous?.seq === openSeq ? previous.rooms : new Map<string, RegisterPosition>();
+      rooms.set(rememberFor, {
+        ...collapsedIn,
+        moreFilters,
+        scrollTop: list.scrollTop,
+        listedSelection: lastListed.current,
+        cursor: cursor.current,
+      });
+      positions.set(positionScope, { seq: openSeq, rooms });
+    };
+  }, [rememberFor, positionScope, openSeq, collapsedIn, moreFilters]);
 
   const hidden = hiddenFilterCount({ dataset, mine: mine !== null });
   const selectedId = selection?.kind === 'issue' ? selection.id : null;
@@ -318,8 +366,34 @@ export function IssueRegister({
   const shownIds = useMemo(() => visible.map((i) => i.id), [visible]);
   const visibleIds = useMemo(() => new Set(shownIds), [shownIds]);
   useLayoutEffect(() => {
-    onOrderChange?.(shownIds);
-  }, [onOrderChange, shownIds]);
+    if (!onOrderChange) return;
+    // A review can remove the current finding here or while looking at it in Scene.
+    // Keep its successor only while it still belongs to this expanded list.
+    const at = selectedId ? shownIds.indexOf(selectedId) : -1;
+    const successor =
+      at >= 0
+        ? shownIds[at + 1]
+        : cursor.current?.id === selectedId
+          ? cursor.current.nextId
+          : undefined;
+    const nextId = successor && visibleIds.has(successor) ? successor : shownIds[0];
+    cursor.current = { id: selectedId, nextId };
+    const folded =
+      selectedId && !visibleIds.has(selectedId)
+        ? groups.find((g) => collapsed.has(g.key) && g.issues.some((i) => i.id === selectedId))
+        : undefined;
+    onOrderChange(shownIds, {
+      matched: shown.length,
+      nextId,
+      selectedCollapsed: !!folded,
+      expand: () => {
+        const keys = new Set(folded ? collapsed : NONE_COLLAPSED);
+        if (folded) keys.delete(folded.key);
+        setCollapsedIn({ by: groupBy, keys });
+      },
+      focus: () => listRef.current?.focus({ preventScroll: true }),
+    });
+  }, [onOrderChange, shownIds, shown, visibleIds, selectedId, groupBy, groups, collapsed]);
 
   // Forget hidden checks, even if a filter is later cleared or a deleted issue is restored.
   const live = useMemo(() => {
@@ -331,11 +405,15 @@ export function IssueRegister({
   if (checked !== live) setChecked(live);
   if (anchor && (readOnly || !visibleIds.has(anchor))) setAnchor(null);
   if (menu && (readOnly || menu.ids.some((id) => !visibleIds.has(id)))) setMenu(null);
-  // keep the selected issue in view
-  useEffect(() => {
+  // A finding picked in another view can return to the list when a filter or group opens.
+  const listedSelection = selectedId && visibleIds.has(selectedId) ? selectedId : null;
+  useLayoutEffect(() => {
+    // Leave the restored scroll position alone if the selection stayed where it was.
+    if (lastListed.current === listedSelection) return;
+    lastListed.current = listedSelection;
     const el = listRef.current;
-    if (!selectedId || !el) return;
-    const k = rows.findIndex((r) => r.kind === 'issue' && r.issue.id === selectedId);
+    if (!listedSelection || !el) return;
+    const k = rows.findIndex((r) => r.kind === 'issue' && r.issue.id === listedSelection);
     if (k < 0) return;
     const top = win.offsetOf(k);
     const h = el.clientHeight || FALLBACK_VIEWPORT;
@@ -344,7 +422,7 @@ export function IssueRegister({
     view.setScrollTop(el.scrollTop);
     // only when the selection changes
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedId]);
+  }, [listedSelection]);
 
   const allChecked = shownIds.length > 0 && shownIds.every((id) => live.has(id));
 
@@ -380,7 +458,17 @@ export function IssueRegister({
   };
 
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (!visible.length) return;
+    if (!visible.length || e.defaultPrevented || e.nativeEvent.isComposing) return;
+    // Leave commands (Ctrl+J and Ctrl+K), group buttons and editors to their own handlers.
+    // Shift+Space still extends a range, and the selected row's tick still passes arrows on.
+    if (e.ctrlKey || e.metaKey || e.altKey || (e.shiftKey && e.key !== ' ')) return;
+    if (
+      e.target !== e.currentTarget &&
+      !(e.target instanceof Element && e.target.matches('.ann-tick'))
+    )
+      return;
+    if (document.querySelector('[aria-modal="true"], dialog[open], [role="menu"], .surface-pop'))
+      return;
     const i = selectedId ? shownIds.indexOf(selectedId) : -1;
     let next: Issue | undefined;
     if (e.key === 'ArrowDown' || e.key === 'j') next = visible[Math.min(visible.length - 1, i + 1)];
@@ -833,9 +921,10 @@ export function IssueRegister({
           <div className="ann-empty">
             {issues.length > 0
               ? 'No issue matches the filters.'
-              : readOnly
-                ? 'This package has no issues.'
-                : 'No issues yet. Draw on a photo, a video frame or the model to add one.'}
+              : (emptyMessage ??
+                (readOnly
+                  ? 'This package has no issues.'
+                  : 'No issues yet. Draw on a photo, a video frame or the model to add one.'))}
           </div>
         )}
         {rows.length > 0 && (

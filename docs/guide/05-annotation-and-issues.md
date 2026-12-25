@@ -35,6 +35,10 @@ Pick an issue anywhere: a pin or code label in 3D, a map marker, a timeline mark
 - **Recommended action** (from the severity model) and **Note**.
 - **Previous issue**, **Next issue** and **Fly to the issue**.
 
+In a confined space, use **Review**, **Photos**, **Measure**, **Location** or **Edit** to jump down the card. The buttons depend on the evidence and your editing access. To compare photos across findings, choose **Photos** once. The card keeps that section in view as you move to another finding that has it.
+
+With the card open, press **J** for the next finding or **K** for the previous one. In **Scene** the card follows code order in the current room. In **Issues** it follows the visible rows, including your filters and sort order. The card buttons and shortcuts wrap at the ends. The focused list stops at the first and last rows. If you are editing or measuring, finish that work before using the card shortcuts.
+
 ![The issue card](images/issue-card.png)
 
 ### Edit an issue

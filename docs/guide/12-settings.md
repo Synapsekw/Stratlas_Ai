@@ -134,6 +134,7 @@ The same list is in **Settings**, **Keyboard**. On a Mac, Ctrl is ⌘ (Command) 
 | H            | Whole site                                                |
 | G            | Centre on project                                         |
 | F            | Fly to the selection                                      |
+| Shift F      | Focus the scan or restore the layout                      |
 | M            | Measure on or off                                         |
 | X            | Section on or off                                         |
 | L            | Next component label mode                                 |
@@ -184,6 +185,13 @@ The same list is in **Settings**, **Keyboard**. On a Mac, Ctrl is ⌘ (Command) 
 | End   | Last issue                       |
 | Enter | Open the issue card              |
 | Space | Tick the issue for a bulk change |
+
+### Confined space finding card in Scene and Issues
+
+| Keys | Does             |
+| ---- | ---------------- |
+| J    | Next finding     |
+| K    | Previous finding |
 
 ### Datasets list
 

@@ -102,6 +102,69 @@ const key = (k: string, target: Element | null) => {
 };
 
 describe('stage keys', () => {
+  it('leaves Shift+F to a menu, a modal or an input method', async () => {
+    workspace.getState().openProject({ id: 'local', root: '/p', manifest: spacesManifest() });
+    setActiveSpace('local', 'tank-a');
+    shell.setState({ screen: 'scene', rightCollapsed: false });
+    await render();
+    const pop = document.createElement('div');
+    host.append(pop);
+    const press = (isComposing = false) => {
+      const event = new KeyboardEvent('keydown', {
+        key: 'F',
+        shiftKey: true,
+        bubbles: true,
+        cancelable: true,
+        isComposing,
+      });
+      act(() => {
+        document.body.dispatchEvent(event);
+      });
+      expect(event.defaultPrevented).toBe(false);
+      expect(shell.getState().rightCollapsed).toBe(false);
+    };
+    pop.setAttribute('role', 'menu');
+    press();
+    pop.setAttribute('role', 'alertdialog');
+    pop.setAttribute('aria-modal', 'true');
+    press();
+    pop.remove();
+    press(true);
+  });
+
+  it('Shift+F focuses an indoor scan and restores without moving the camera or taking a typed F', async () => {
+    workspace
+      .getState()
+      .openProject({ id: 'local', root: '/p', manifest: spacesManifest() }, spacesIssues());
+    setActiveSpace('local', 'tank-a');
+    workspace.getState().select({ kind: 'issue', id: 'fly-1' });
+    shell.setState({ screen: 'scene', rightCollapsed: false });
+    await render();
+    const camera = workspace.getState().camera;
+    const focus = (target: Element | null, repeat = false) => {
+      act(() => {
+        target?.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            key: 'F',
+            shiftKey: true,
+            bubbles: true,
+            cancelable: true,
+            repeat,
+          }),
+        );
+      });
+    };
+    focus(host.querySelector('input'));
+    expect(shell.getState().rightCollapsed).toBe(false);
+    focus(document.body);
+    expect(shell.getState().rightCollapsed).toBe(true);
+    focus(document.body, true);
+    expect(shell.getState().rightCollapsed).toBe(true);
+    focus(document.body);
+    expect(shell.getState().rightCollapsed).toBe(false);
+    expect(workspace.getState().camera).toBe(camera);
+  });
+
   it('F returns the selected local finding to its recorded photo position', async () => {
     const manifest = spacesManifest();
     const photo = manifest.layers.find((l) => l.kind === 'photos')?.items[0];

@@ -12,6 +12,14 @@
 .rq-panel {
   container-type: inline-size;
 }
+.rq-start .btn {
+  max-width: 100%;
+  min-height: var(--sp-7);
+  height: auto;
+  padding-block: var(--sp-2);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .rep-side > .rq-panel {
   flex: none;
   max-height: 45%;

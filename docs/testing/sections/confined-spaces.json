@@ -1421,6 +1421,31 @@
           "was": ["a90fa3e91ae7"]
         },
         {
+          "id": "cs-work-inspector",
+          "title": "Step through finding photos and focus the scan",
+          "kind": "recheck",
+          "where": "{{nav.issues}} in a room with at least two findings and a scan",
+          "do": [
+            "Open a finding, choose {{card.jump.photos}}, then press J and K.",
+            "Use {{card.jump.measure}}, {{card.jump.location}} and {{card.jump.edit}}. Type j and k in the title, remove them, and close the editor.",
+            "Choose {{card.showInScene}}. Use {{titlebar.focusScan}} and press Shift+F to return."
+          ],
+          "expect": [
+            "The code stays visible. The card moves through the filtered list and keeps the pictures in view.",
+            "Each button goes directly to its controls. Typing leaves the same finding selected.",
+            "The scan fills the scene. Restoring the layout brings back the previous panels and finding."
+          ],
+          "needs": [{ "data": "R" }],
+          "after": ["cs-work-card"],
+          "proof": [
+            {
+              "type": "e2e",
+              "spec": "confined-space-integrity.spec.ts",
+              "test": "keeps the selected photo section in view while stepping and restores the scan layout"
+            }
+          ]
+        },
+        {
           "id": "cs-work-pictures",
           "title": "Three pictures, the thermal one captioned",
           "kind": "recheck",

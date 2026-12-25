@@ -200,7 +200,7 @@ export function startEvidenceSplit(): () => void {
   const onKey = (e: KeyboardEvent) => {
     if (!isShortcut('scene.escape', e) || e.defaultPrevented || isTyping(e.target)) return;
     if (!evidence.getState().open || lightbox.getState().state) return;
-    if (shell.getState().screen !== 'scene') return;
+    if (shell.getState().screen !== 'scene' || shell.getState().scanFocus) return;
     e.preventDefault();
     closeEvidence();
   };

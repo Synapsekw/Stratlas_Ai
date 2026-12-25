@@ -126,7 +126,7 @@ function Measurement({
   if (readOnly)
     return id ? (
       <>
-        <div className="ie-field">
+        <div className="ie-field" data-finding-measure="">
           <span>{t('reviewEvidence.measurement')}</span>
           <span>{linked ? measurementText(linked, settings) : unavailable}</span>
         </div>
@@ -140,7 +140,7 @@ function Measurement({
     ) : null;
   return (
     <>
-      <label className="ie-field">
+      <label className="ie-field" data-finding-measure="">
         <span>{t('reviewEvidence.measurement')}</span>
         <select
           className="input sm"

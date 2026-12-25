@@ -80,6 +80,41 @@ describe('IssueCard reports its edit state', () => {
     expect(isIssueEditing()).toBe(false);
   });
 
+  it('opens the existing editor in one action for a local finding only', () => {
+    expect(host.querySelector('[data-testid="finding-jumps"]')).toBeNull();
+    const local = { ...manifest, crs: { local: 'flyability' } };
+    act(() => {
+      workspace.setState({
+        project: { id: 'p', root: '/p', manifest: local } as never,
+        issues: [
+          {
+            ...issue,
+            sightings: [
+              { on: 'pointcloud', layer: 'scan', geom: { type: 'point3', p: [1, 2, 3] } },
+            ],
+          },
+        ] as never,
+      });
+    });
+    const button = host.querySelector<HTMLButtonElement>('[data-testid="finding-jump-edit"]');
+    expect(button).not.toBeNull();
+    act(() => button?.click());
+    expect(host.querySelector('details.ic-edit[open] [data-testid="issue-detail"]')).not.toBeNull();
+    expect(isIssueEditing()).toBe(true);
+    expect(host.querySelector('[data-testid="finding-jump-photos"]')).toBeNull();
+    const form = host.querySelector('[data-testid="issue-detail"]');
+    const back = host.querySelector<HTMLButtonElement>('[data-testid="finding-jump-review"]');
+    act(() => {
+      back?.click();
+    });
+    expect(isIssueEditing()).toBe(false);
+    expect(host.querySelector('details.ic-edit[open]')).toBeNull();
+    act(() => {
+      button?.click();
+    });
+    expect(host.querySelector('details.ic-edit[open] [data-testid="issue-detail"]')).toBe(form);
+  });
+
   it('stops reporting when the card goes away', () => {
     toggle(true);
     expect(isIssueEditing()).toBe(true);

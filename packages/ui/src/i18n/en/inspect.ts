@@ -265,6 +265,12 @@ export const enInspect = {
 
   // Issue card (right panel, Issues side, Media side) and the full-size photo viewer
   'card.title': 'Issue',
+  'card.jumpLabel': 'Jump to finding section',
+  'card.jump.review': 'Review',
+  'card.jump.photos': 'Photos',
+  'card.jump.measure': 'Measure',
+  'card.jump.location': 'Location',
+  'card.jump.edit': 'Edit',
   'card.label': 'Issue {code}',
   'card.empty': 'Select an issue to see its photos, severity and notes.',
   'card.missing': 'Issue {id} is not in this project.',

@@ -17,12 +17,14 @@ import {
 import { issueFrame, issueLocalPlace, issueLocation, isThermalPhoto } from '@aio/project/export';
 import { DEFAULT_SPACE_ID, isLocalFrame, isLocalSpace, spacesOf, type Issue } from '@aio/schema';
 import {
+  ariaKeys,
   crsLabel,
   formatDate,
   formatEastNorth,
   formatLocal,
   Icon,
   SevChip,
+  shortcutHint,
   Switch,
   useT,
   type MessageKey,
@@ -32,6 +34,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { frameImage, type FrameImage } from '../detections/prepare';
 import { InspectionEvidence, FindingMeasurementEvidence } from './InspectionEvidence';
 import { InspectionLocator } from './InspectionLocator';
+import { FindingJumps } from './FindingJumps';
 import { ReviewDecision } from '../inspectionReview/ReviewDecision';
 import { FindingPosition } from '../flyability/FindingPosition';
 import { localFinding } from '../flyability/startPlacement';
@@ -41,6 +44,7 @@ import { openVideoAt } from '../flyability/videoOpen';
 import { LocationCheckRow } from '../flyability/LocationCheckRow';
 import { FieldsList } from '../inspect/FieldsForm';
 import { shell } from '../shell';
+import { showBench } from '../workspace/workbench/followTool';
 import { useActiveSpace } from '../spaces/activeSpace';
 import { inSpace as issueInSpace } from '../spaces/spaceModel';
 import { issueCameraContext, setEvidenceEnabled, useEvidence } from './evidence';
@@ -58,6 +62,7 @@ import {
   type VideoEvidence,
 } from './model';
 import { beginIssueEdit, openLightbox } from './state';
+import { useFindingKeys } from './useFindingKeys';
 
 export type CardPlace = 'scene' | 'issues' | 'media' | 'road';
 
@@ -393,6 +398,8 @@ export function IssueCard({
   const open = useEvidence((s) => s.open);
   const readOnly = useAnnotateReadOnly();
   const [edit, setEdit] = useState(false);
+  // A section jump folds the editor without discarding a comment draft on this finding.
+  const [foldedEditor, setFoldedEditor] = useState<string | null>(null);
   const { spaceId, spaces } = useActiveSpace();
   const belongs = useMemo(
     () => (project && spaces.length > 1 ? issueInSpace(project.manifest, spaceId) : null),
@@ -414,10 +421,30 @@ export function IssueCard({
     if (!editing) return;
     return beginIssueEdit(`${instance}:${issueId}`);
   }, [editing, issueId, instance]);
-  // a new issue starts at the top of the card
+  const jumps = !!(project && issue && place !== 'road' && localFinding(project.manifest, issue));
   useEffect(() => {
-    body.current?.scrollTo({ top: 0 });
-  }, [issueId]);
+    if (!jumps) body.current?.scrollTo({ top: 0 });
+  }, [issueId, jumps]);
+
+  const at = ownOrder.indexOf(issueId);
+  const step = (dir: 1 | -1) => {
+    const id = stepIssue(ownOrder, issueId, dir);
+    if (!id || id === issueId) return;
+    if (onStep) onStep(id);
+    else {
+      const next = workspace.getState().issues.find((i) => i.id === id);
+      if (next) focusIssue(next);
+    }
+  };
+  const findingKeys =
+    (place === 'scene' || place === 'issues') &&
+    !!project &&
+    !!issue &&
+    !offSpace &&
+    isLocalSpace(project.manifest, spaceId) &&
+    at >= 0 &&
+    ownOrder.length > 1;
+  useFindingKeys(place, issueId, body, findingKeys ? step : null);
 
   if (!project || offSpace) return null;
   if (!issue) {
@@ -436,16 +463,6 @@ export function IssueCard({
   const facts = issueFacts(m, issue);
   const model = m.severityModels.find((s) => s.id === issue.severityModelId);
   const color = severityColor(model, issue.severity);
-  const at = ownOrder.indexOf(issue.id);
-  const step = (dir: 1 | -1) => {
-    const id = stepIssue(ownOrder, issue.id, dir);
-    if (!id || id === issue.id) return;
-    if (onStep) onStep(id);
-    else {
-      const next = workspace.getState().issues.find((i) => i.id === id);
-      if (next) focusIssue(next);
-    }
-  };
   // where its pin is drawn: the sighting's date shift added (line up dates). The place is read in
   // the frame of the issue's own space: a grid position there, or plain metres in a local frame
   // (which has no grid position and no latitude and longitude).
@@ -468,7 +485,7 @@ export function IssueCard({
       aria-label={t('card.label', { code: issue.code })}
     >
       <div className="panel-h ic-h">
-        <h2>{t('card.title')}</h2>
+        <h2>{jumps ? issue.code : t('card.title')}</h2>
         <span className="sub mono" data-testid="issue-card-pos">
           {at >= 0 ? t('card.position', { index: at + 1, total: ownOrder.length }) : ''}
         </span>
@@ -477,7 +494,10 @@ export function IssueCard({
             type="button"
             className="btn icon sm ghost"
             aria-label={t('card.prev')}
-            title={t('card.prev')}
+            aria-keyshortcuts={findingKeys ? ariaKeys('finding.prev') : undefined}
+            title={
+              findingKeys ? `${t('card.prev')} (${shortcutHint('finding.prev')})` : t('card.prev')
+            }
             disabled={ownOrder.length < 2}
             onClick={() => {
               step(-1);
@@ -489,7 +509,10 @@ export function IssueCard({
             type="button"
             className="btn icon sm ghost"
             aria-label={t('card.next')}
-            title={t('card.next')}
+            aria-keyshortcuts={findingKeys ? ariaKeys('finding.next') : undefined}
+            title={
+              findingKeys ? `${t('card.next')} (${shortcutHint('finding.next')})` : t('card.next')
+            }
             disabled={ownOrder.length < 2}
             onClick={() => {
               step(1);
@@ -511,7 +534,12 @@ export function IssueCard({
             disabled={unplaced}
             onClick={() => {
               focusIssue(issue);
-              if (place !== 'scene' && place !== 'road') shell.getState().go('scene');
+              if (place !== 'scene' && place !== 'road') {
+                shell.getState().go('scene');
+                // The issue was already selected in the register. No new selection
+                // event will bring the card forward when the scene remounts.
+                if (jumps) showBench('selection');
+              }
             }}
           >
             <Icon name="target" size={14} />
@@ -529,11 +557,24 @@ export function IssueCard({
           </button>
         </div>
       </div>
-      <div className="ic-body" ref={body}>
+      {jumps && (
+        <FindingJumps
+          key={JSON.stringify([project.id, spaceId])}
+          body={body}
+          issue={issue}
+          edit={edit}
+          setEdit={(active) => {
+            setFoldedEditor(active ? null : issue.id);
+            setEdit(active);
+          }}
+          readOnly={readOnly}
+        />
+      )}
+      <div className="ic-body" ref={body} tabIndex={jumps ? -1 : undefined}>
         <div className="ic-id" style={{ ['--sev' as string]: color }}>
           <i className="ic-bar" aria-hidden="true" />
           <div className="ic-t">
-            <b className="mono">{issue.code}</b>
+            {!jumps && <b className="mono">{issue.code}</b>}
             <h3>{issue.title}</h3>
           </div>
         </div>
@@ -672,7 +713,9 @@ export function IssueCard({
             }}
           >
             <summary>{t('card.edit')}</summary>
-            {edit && <IssueDetail issueId={issue.id} embedded />}
+            {(edit || (jumps && foldedEditor === issue.id)) && (
+              <IssueDetail key={issue.id} issueId={issue.id} embedded />
+            )}
           </details>
         )}
       </div>

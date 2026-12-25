@@ -557,6 +557,41 @@ describe('IssueRegister at scale', () => {
     ui.unmount();
   });
 
+  it('resumes a room’s virtual window and filter controls, leaving bulk checks behind', () => {
+    const project = { id: 'big', root: 'r', manifest };
+    const issues = many(200);
+    workspace.getState().openProject(project, issues);
+    const room = <IssueRegister rememberFor="tank-a" />;
+    const ui = mount(room);
+    try {
+      ui.click('[data-testid="issue-filters"]');
+      ui.click('[data-id="i1"]');
+      ui.click('[data-tick="D0001"]');
+      const list = ui.q('[data-issue-list]');
+      if (!list) throw new Error('Missing list');
+      list.scrollTop = 2400;
+      ui.render(<IssueRegister key="tank-b" rememberFor="tank-b" />);
+      expect(ui.q('[data-issue-list]')?.scrollTop).toBe(0);
+      expect(ui.q('[data-testid="issue-more-filters"]')).toBeNull();
+      ui.render(room);
+      expect(ui.q('[data-issue-list]')?.scrollTop).toBe(2400);
+      expect(ui.q('[data-id="i50"]')).not.toBeNull();
+      expect(ui.q('[data-testid="issue-more-filters"]')).not.toBeNull();
+      expect(ui.q('[aria-label="Set status"]')).toBeNull();
+      ui.render(<div />);
+      workspace.getState().select({ kind: 'issue', id: 'i190' });
+      ui.render(room);
+      expect(ui.q('[data-id="i190"]')?.getAttribute('aria-selected')).toBe('true');
+      ui.render(<div />);
+      workspace.getState().openProject(project, issues);
+      ui.render(room);
+      expect(ui.q('[data-issue-list]')?.scrollTop).toBe(0);
+      expect(ui.q('[data-testid="issue-more-filters"]')).toBeNull();
+    } finally {
+      ui.unmount();
+    }
+  });
+
   it('keeps a filter when the register is left and opened again', () => {
     workspace.getState().openProject({ id: 'big', root: 'r', manifest }, many(20));
     const first = mount();
@@ -859,4 +894,36 @@ describe('Filters (n)', () => {
     expect(button()?.textContent).toBe('Filters');
     ui.unmount();
   });
+});
+
+it('leaves command keys and group controls alone while the issue list has focus', () => {
+  workspace.getState().openProject({ id: 'big', root: 'r', manifest }, many(4));
+  const ui = mount();
+  try {
+    const press = (selector: string, key: string, init: KeyboardEventInit = {}) => {
+      const target = ui.q(selector);
+      if (!target) throw new Error('Missing ' + selector);
+      const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init });
+      act(() => {
+        target.dispatchEvent(event);
+      });
+      return event.defaultPrevented;
+    };
+    const list = '[data-issue-list]';
+    ui.click('[data-id="i1"]');
+    expect(press(list, 'j', { ctrlKey: true })).toBe(false);
+    expect(press(list, 'k', { metaKey: true })).toBe(false);
+    expect(press(list, 'j', { isComposing: true })).toBe(false);
+    expect(workspace.getState().selection?.id).toBe('i1');
+    expect(press(list, 'j')).toBe(true);
+    expect(workspace.getState().selection?.id).toBe('i2');
+    ui.change('Group', 'severity');
+    expect(press('.ann-group', 'Enter')).toBe(false);
+    expect(press('.ann-group', ' ')).toBe(false);
+    expect(press('.ann-group', 'j')).toBe(false);
+    expect(workspace.getState().selection?.id).toBe('i2');
+  } finally {
+    ui.unmount();
+    workspace.getState().closeProject();
+  }
 });

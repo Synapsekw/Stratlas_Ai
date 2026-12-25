@@ -7,6 +7,7 @@ import { isSidebarFolded } from '../store';
 import { SpaceSegment } from '../spaces/SpaceSegment';
 import { crumbShown } from '../spaces/spaceModel';
 import { DatePicker } from '../workspace/DatePicker';
+import { ScanFocusButton } from '../workspace/ScanFocus';
 import { PANEL_ID, panelHandleLabel } from './PanelHandle';
 import { SidebarStatus } from './SidebarStatus';
 
@@ -180,6 +181,7 @@ export function TitleBar() {
         </ol>
       </nav>
       <span className="tb-fill" />
+      {scene && <ScanFocusButton />}
       <IconButton
         icon="search"
         label={t('titlebar.search')}

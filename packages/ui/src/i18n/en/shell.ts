@@ -34,6 +34,10 @@ export const enShell = {
   'titlebar.libraryEmpty': 'The library is empty.',
   'titlebar.project': 'Project',
   'titlebar.search': 'Search projects, layers, issues',
+  'titlebar.focusScan': 'Focus scan',
+  'titlebar.focusScanTip': 'Give the scan the full scene and keep the current layout for later',
+  'titlebar.restoreLayout': 'Restore layout',
+  'titlebar.focusBusy': 'Finish your edit or close the active tool before focusing the scan.',
   'titlebar.online': 'Online',
   'titlebar.offlineOnly': 'Offline only',
   'titlebar.onlineTip':

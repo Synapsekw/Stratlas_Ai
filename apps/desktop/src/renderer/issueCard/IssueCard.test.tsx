@@ -21,6 +21,7 @@ import { IssueCard } from './IssueCard';
 import { setActiveSpace } from '../spaces/activeSpace';
 import { videoDock } from '../workspace/video/videoDockStore';
 import { clearIssueEditing } from './state';
+import { workbench } from '../workspace/workbench/workbenchStore';
 
 vi.mock('@aio/annotate', async (importOriginal) => ({
   ...(await importOriginal<typeof Annotate>()),
@@ -171,6 +172,53 @@ describe('the card of a finding in a space', () => {
       setActiveSpace('p', 'tank-b');
     });
     expect(q('issue-card')).toBeNull();
+  });
+
+  it('keeps the code in view and follows the chosen section when stepping through photos', () => {
+    const issues = spacesIssues();
+    show(spacesManifest(), issues, 'fly-1');
+    const header = () => host.querySelector('.ic-h h2')?.textContent;
+    expect(header()).toBe(issues.find((i) => i.id === 'fly-1')?.code);
+    expect(q('finding-jump-edit')).toBeNull();
+    expect(q('finding-jump-measure')).toBeNull();
+    const photos = q('finding-jump-photos') as HTMLButtonElement;
+    expect(photos).toBeTruthy();
+    const scroll = vi.fn();
+    const body = host.querySelector<HTMLElement>('.ic-body');
+    if (!body) throw Error('Missing body');
+    body.scrollTo = scroll;
+    act(() => {
+      photos.click();
+    });
+    expect(scroll).toHaveBeenCalledOnce();
+    act(() => root?.render(<IssueCard issueId="fly-3" place="issues" />));
+    expect(header()).toBe(issues.find((i) => i.id === 'fly-3')?.code);
+    expect(scroll).toHaveBeenCalledTimes(2);
+    // The old keyed photo section was removed. Keep the app's focus recovery
+    // from jumping back to the first control at the top of the card.
+    expect(document.activeElement).toBe(host.querySelector('.ic-ev'));
+    act(() => {
+      (q('finding-jump-review') as HTMLButtonElement).click();
+    });
+    expect(scroll).toHaveBeenLastCalledWith({ top: 0 });
+  });
+
+  it('shows the finding in Selection when returning from Issues with Measure in front', () => {
+    show(spacesManifest(), spacesIssues(), 'fly-1');
+    const bench = workbench.getState();
+    try {
+      bench.open('measure');
+      expect(workbench.getState().front).toBe('measure');
+      const button = host.querySelector<HTMLButtonElement>(
+        `[aria-label="${t('card.showInScene')}"]`,
+      );
+      act(() => {
+        button?.click();
+      });
+      expect(workbench.getState().front).toBe('selection');
+    } finally {
+      bench.reset();
+    }
   });
 
   it('names the space', () => {

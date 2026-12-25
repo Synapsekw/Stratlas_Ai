@@ -33,12 +33,30 @@ interface QueueSession {
 
 const selection = createStore<{ current: QueueSession | null }>()(() => ({ current: null }));
 
-export function useReviewFilter() {
+export function useReviewSession() {
   const project = useWorkspace((s) => s.project?.id);
   const seq = useWorkspace((s) => s.openSeq);
   return useStore(selection, (s) =>
-    s.current?.project === project && s.current?.openSeq === seq ? s.current.filter : null,
+    s.current?.project === project && s.current?.openSeq === seq ? s.current : null,
   );
+}
+
+export function useReviewFilter() {
+  return useReviewSession()?.filter ?? null;
+}
+
+/** Keep the room, queue, sort and grouping. */
+export function clearRegisterFilters() {
+  setIssueView({
+    text: '',
+    sev: null,
+    classId: '',
+    status: '',
+    dataset: '',
+    scope: null,
+    location: '',
+  });
+  collabStore.setState({ mine: false });
 }
 
 export function showRoom(id: string) {
@@ -66,21 +84,15 @@ export function filterReview(filter: Filter | null, fromReports = false) {
     }
     return;
   }
-  const saved =
-    previous ??
-    (fromReports ? { view: issueView.getState(), mine: collabStore.getState().mine } : undefined);
-  if (fromReports) {
-    setIssueView({
-      text: '',
-      sev: null,
-      classId: '',
-      status: '',
-      dataset: '',
-      scope: null,
-      location: '',
-    });
-    collabStore.setState({ mine: false });
-  }
+  // Each link gets a fresh list position, even when following a second count from Reports.
+  // Keep the original filters to return to when leaving the temporary queue.
+  const saved = fromReports
+    ? {
+        view: previous?.view ?? issueView.getState(),
+        mine: previous?.mine ?? collabStore.getState().mine,
+      }
+    : previous;
+  if (fromReports) clearRegisterFilters();
   selection.setState({
     current: { project: project.id, openSeq, filter, ...(saved ? { previous: saved } : {}) },
   });

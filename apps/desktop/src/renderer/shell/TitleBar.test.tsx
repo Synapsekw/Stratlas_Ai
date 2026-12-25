@@ -4,6 +4,24 @@ import { workspace } from '@aio/workspace';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import {
+  spacesIssues,
+  spacesManifest,
+} from '../../../../../packages/project/src/export/spaceFixtures';
+import {
+  closeEvidence,
+  evidence,
+  openEvidence,
+  startEvidenceSplit,
+  stepEvidence,
+} from '../issueCard/evidence';
+import { PANEL_PREFS_KEY } from '../panelPrefs';
+import { beginIssueEdit } from '../issueCard/state';
+import { setActiveSpace } from '../spaces/activeSpace';
+import { setSpaceBusyProbe } from '../spaces/switchGuard';
+import { stagePrefs } from '../workspace/stagePrefs';
+import { timelinePref } from '../workspace/timelinePref';
+import { videoDock } from '../workspace/video/videoDockStore';
 import { shell } from '../shell';
 import { help } from '../help/store';
 import { photoUi } from '../photogrammetry/store';
@@ -145,6 +163,134 @@ describe('TitleBar', () => {
     });
     expect(q('layers-toggle')).toBeNull();
     expect(q('right-toggle')).toBeNull();
+  });
+});
+
+describe('Focus scan', () => {
+  beforeEach(() => {
+    shell.setState({ stageMode: '3d', autoFold: false });
+    workspace
+      .getState()
+      .openProject({ id: 'tanks', root: '/tanks', manifest: spacesManifest() }, spacesIssues());
+    setActiveSpace('tanks', 'tank-a');
+  });
+  afterEach(() => {
+    setSpaceBusyProbe(null);
+    act(() => {
+      closeEvidence();
+      shell.setState({ autoFold: false, layersOverlayOpen: false, windowWidth: window.innerWidth });
+      stagePrefs.setState({ byProject: {} });
+      timelinePref.setState({ byProject: {} });
+      videoDock.setState({ byProject: {} });
+    });
+  });
+
+  it('temporarily folds both panels and keeps the current split, picture and playback', () => {
+    const stop = startEvidenceSplit();
+    try {
+      expect(openEvidence('fly-1')).toBe(true);
+      stepEvidence(1, 3);
+      const photo = evidence.getState().open;
+      const split = stagePrefs.getState().byProject.tanks?.split;
+      const saved = localStorage.getItem(PANEL_PREFS_KEY);
+      videoDock.getState().popOut('tanks');
+      workspace.setState({ playing: true, nowMs: 12345 });
+      render(<TitleBar />);
+      expect(q('focus-scan')?.getAttribute('aria-keyshortcuts')).toBe('Shift+F');
+      click(q('focus-scan'));
+      expect(q('focus-scan')?.getAttribute('aria-pressed')).toBe('true');
+      expect(q('layers-toggle')?.getAttribute('aria-pressed')).toBe('false');
+      expect(q('right-toggle')?.getAttribute('aria-pressed')).toBe('false');
+      expect(localStorage.getItem(PANEL_PREFS_KEY)).toBe(saved);
+      expect(shell.getState().stageMode).toBe('split');
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
+      });
+      expect(evidence.getState().open).toBe(photo);
+      click(q('focus-scan'));
+      expect(q('layers-toggle')?.getAttribute('aria-pressed')).toBe('true');
+      expect(q('right-toggle')?.getAttribute('aria-pressed')).toBe('true');
+      expect(stagePrefs.getState().byProject.tanks?.split).toEqual(split);
+      expect(videoDock.getState().byProject.tanks).toBe('floating');
+      expect(workspace.getState()).toMatchObject({ playing: true, nowMs: 12345 });
+      expect(localStorage.getItem(PANEL_PREFS_KEY)).toBe(saved);
+    } finally {
+      stop();
+    }
+  });
+
+  it('leaves already folded panels, hidden footage and a closed player alone', () => {
+    shell.setState({
+      rightCollapsed: true,
+      settings: { ...shell.getState().settings, sidebarCollapsed: true },
+    });
+    timelinePref.getState().set('tanks', false);
+    videoDock.getState().close('tanks');
+    render(<TitleBar />);
+    click(q('focus-scan'));
+    click(q('focus-scan'));
+    expect(q('focus-scan')?.getAttribute('aria-pressed')).toBe('false');
+    expect(q('layers-toggle')?.getAttribute('aria-pressed')).toBe('false');
+    expect(q('right-toggle')?.getAttribute('aria-pressed')).toBe('false');
+    expect(timelinePref.getState().byProject.tanks).toBe(false);
+    expect(videoDock.getState().byProject.tanks).toBe('closed');
+  });
+
+  it('restores on a finding card request, opening Layers, or changing rooms', () => {
+    render(<TitleBar />);
+    click(q('focus-scan'));
+    act(() => {
+      shell.getState().setRight(false);
+    });
+    expect(q('focus-scan')?.getAttribute('aria-pressed')).toBe('false');
+    click(q('focus-scan'));
+    click(q('layers-toggle'));
+    expect(q('layers-toggle')?.getAttribute('aria-pressed')).toBe('true');
+    expect(q('focus-scan')?.getAttribute('aria-pressed')).toBe('false');
+    click(q('focus-scan'));
+    act(() => {
+      setActiveSpace('tanks', 'tank-b');
+    });
+    expect(q('focus-scan')?.getAttribute('aria-pressed')).toBe('false');
+    expect(q('right-toggle')?.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('does not hide an unfinished edit or carry through to an outdoor project', () => {
+    render(<TitleBar />);
+    setSpaceBusyProbe(() => 'measure');
+    click(q('focus-scan'));
+    expect(q('focus-scan')?.getAttribute('aria-pressed')).toBe('false');
+    setSpaceBusyProbe(null);
+    const endEdit = beginIssueEdit('form');
+    try {
+      click(q('focus-scan'));
+      expect(q('focus-scan')?.getAttribute('aria-pressed')).toBe('false');
+    } finally {
+      endEdit();
+    }
+    click(q('focus-scan'));
+    expect(q('focus-scan')?.getAttribute('aria-pressed')).toBe('true');
+    act(() => {
+      workspace.getState().openProject({ id: 'p', root: '/p', manifest });
+    });
+    expect(q('focus-scan')).toBeNull();
+    expect(q('right-toggle')?.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('restores a narrow overlay but rechecks the layout band after resizing', () => {
+    shell.setState({ autoFold: true, windowWidth: 1100, layersOverlayOpen: true });
+    render(<TitleBar />);
+    click(q('focus-scan'));
+    expect(q('layers-toggle')?.getAttribute('aria-pressed')).toBe('false');
+    click(q('focus-scan'));
+    expect(q('layers-toggle')?.getAttribute('aria-pressed')).toBe('true');
+    click(q('focus-scan'));
+    act(() => {
+      shell.getState().setWindowWidth(1366);
+    });
+    click(q('focus-scan'));
+    expect(q('layers-toggle')?.getAttribute('aria-pressed')).toBe('false');
+    expect(shell.getState().settings.sidebarCollapsed).toBe(false);
   });
 });
 

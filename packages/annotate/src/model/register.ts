@@ -111,6 +111,15 @@ export type RegisterRow =
   | { kind: 'group'; key: string; label: string; count: number; top: Severity }
   | { kind: 'issue'; issue: Issue };
 
+/** The list can distinguish a filtered selection from one hidden in a folded group. */
+export interface RegisterContext {
+  matched: number;
+  nextId: string | undefined;
+  selectedCollapsed: boolean;
+  expand: () => void;
+  focus: () => void;
+}
+
 /** Header and issue rows for the virtual list; one group means no header. */
 export function flattenGroups(
   groups: readonly IssueGroup[],

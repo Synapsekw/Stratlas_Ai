@@ -21,6 +21,7 @@ export type ShortcutScope =
   | 'cleanup'
   | 'issues'
   | 'issueList'
+  | 'finding'
   | 'tree'
   | 'photo'
   | 'videoWindow'
@@ -56,6 +57,7 @@ export const SHORTCUT_SCOPES: readonly { scope: ShortcutScope; label: MessageKey
   { scope: 'cleanup', label: 'keys.scope.cleanup' },
   { scope: 'issues', label: 'keys.scope.issues' },
   { scope: 'issueList', label: 'keys.scope.issueList' },
+  { scope: 'finding', label: 'keys.scope.finding' },
   { scope: 'tree', label: 'keys.scope.tree' },
   { scope: 'photo', label: 'keys.scope.photo' },
   { scope: 'lightbox', label: 'keys.scope.lightbox' },
@@ -78,6 +80,8 @@ export const SHORTCUT_SCOPES: readonly { scope: ShortcutScope; label: MessageKey
 export const CONCURRENT_SCOPES: readonly (readonly [ShortcutScope, ShortcutScope])[] = [
   ['scene', 'road'],
   ['scene', 'issues'],
+  ['scene', 'finding'],
+  ['issues', 'finding'],
   ['scene', 'cleanup'],
   ['road', 'issues'],
   ['cleanup', 'issues'],
@@ -119,6 +123,7 @@ export const SHORTCUTS = [
   { id: 'scene.home', scope: 'scene', keys: ['H'], label: 'keys.scene.home' },
   { id: 'scene.site', scope: 'scene', keys: ['G'], label: 'keys.scene.site' },
   { id: 'scene.flySelection', scope: 'scene', keys: ['F'], label: 'keys.scene.flySelection' },
+  { id: 'scene.focusScan', scope: 'scene', keys: ['Shift+F'], label: 'keys.scene.focusScan' },
   { id: 'scene.measure', scope: 'scene', keys: ['M'], label: 'keys.scene.measure' },
   { id: 'scene.section', scope: 'scene', keys: ['X'], label: 'keys.scene.section' },
   { id: 'scene.labels', scope: 'scene', keys: ['L'], label: 'keys.scene.labels' },
@@ -250,6 +255,10 @@ export const SHORTCUTS = [
     owner: '@aio/annotate',
     shadows: ['global.playPause'],
   },
+
+  // An open confined-space finding card. A focused issue list handles its own keys first.
+  { id: 'finding.next', scope: 'finding', keys: ['J'], label: 'keys.finding.next' },
+  { id: 'finding.prev', scope: 'finding', keys: ['K'], label: 'keys.finding.prev' },
 
   // a photo with its marks (issue detail, Media)
   {
