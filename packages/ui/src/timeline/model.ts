@@ -16,6 +16,11 @@ export interface ClipBar {
   keys?: number[];
 }
 
+/** A pointer can hit either edge of a clip. Keep the seek inside the last playable millisecond. */
+export function clipSeekTime(clip: ClipBar, atMs: number): number {
+  return Math.max(clip.startMs, Math.min(atMs, clip.endMs - 1));
+}
+
 /** Clips cut from one flight log, in time order. */
 export interface ClipGroup {
   id: string;

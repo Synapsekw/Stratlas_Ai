@@ -1,4 +1,5 @@
 import type { FrameGeom, ImageGeom, Sighting } from '@aio/schema';
+import { IconButton, useT } from '@aio/ui';
 import { issuesOnScreen, useClock, useWorkspace, workspace } from '@aio/workspace';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { fitView, type Point, type Size, type ViewTransform } from '../image/geometry';
@@ -16,6 +17,7 @@ import { severityColor } from '../tools/mesh';
 import {
   interpolateTrack,
   markRange,
+  projectMsFromVideo,
   removeKeyframe,
   setKeyframe,
   trackGeomAt,
@@ -59,23 +61,24 @@ export function VideoAnnotator({ layerId, frameSize }: { layerId: string; frameS
   const { modelById } = useTaxonomy();
   const rootRef = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState<Size>({ width: 0, height: 0 });
-  const [videoSize, setVideoSize] = useState<Size | null>(null);
+  const [video, setVideo] = useState<(Size & { duration: number }) | null>(null);
   const [picked, setActive] = useState(false);
+  const [bottom, setBottom] = useState(false);
+  const translate = useT();
   const readOnly = useAnnotateReadOnly();
-  // A read-only package never annotates.
-  const active = picked && !readOnly;
-
   const layer = project?.manifest.layers.find((l) => l.id === layerId);
   const clip = layer?.kind === 'video' ? layer : null;
   const t = clip ? Math.max(0, videoTimeS(clip, nowMs)) : 0;
   const tool: ImageTool = VIDEO_TOOLS.some((x) => x.id === storedTool) ? storedTool : 'select';
-  const aspect = clip?.lens.aspect ?? 16 / 9;
-  const frame: Size = useMemo(
-    () => frameSize ?? videoSize ?? { width: 1280, height: Math.round(1280 / aspect) },
-    [frameSize, videoSize, aspect],
-  );
+  const frame = frameSize ?? video;
+  const hasFrame =
+    !!clip &&
+    !!frame &&
+    nowMs >= projectMsFromVideo(clip, 0) &&
+    (!video || nowMs <= projectMsFromVideo(clip, video.duration));
+  const active = picked && !readOnly && hasFrame;
   const view: ViewTransform = useMemo(
-    () => (box.width && box.height ? fitView(frame, box, 0) : { scale: 1, x: 0, y: 0 }),
+    () => (frame && box.width && box.height ? fitView(frame, box, 0) : { scale: 1, x: 0, y: 0 }),
     [frame, box],
   );
   const selectedIssueId = selection?.kind === 'issue' ? selection.id : null;
@@ -87,27 +90,32 @@ export function VideoAnnotator({ layerId, frameSize }: { layerId: string; frameS
   useEffect(() => {
     const el = rootRef.current;
     if (!el) return;
+    // VideoWindow inserts the decoder in a sibling host after this overlay mounts.
+    // Capture its non-bubbling media events, including when the same host gets a new decoder.
+    const host = el.closest('[data-video-window]') ?? el.parentElement;
     const measure = () => {
       setBox({ width: el.clientWidth, height: el.clientHeight });
-      const v = el.parentElement?.querySelector('video');
-      if (v?.videoWidth && v.videoHeight) {
-        setVideoSize({ width: v.videoWidth, height: v.videoHeight });
-      }
+      const v = host?.querySelector('video');
+      setVideo(
+        v?.videoWidth && v.videoHeight && !v.error
+          ? { width: v.videoWidth, height: v.videoHeight, duration: v.duration }
+          : null,
+      );
     };
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(el);
-    const v = el.parentElement?.querySelector('video');
-    v?.addEventListener('loadedmetadata', measure);
+    const events = ['loadedmetadata', 'resize', 'durationchange', 'emptied', 'error'];
+    for (const event of events) host?.addEventListener(event, measure, true);
     return () => {
       ro.disconnect();
-      v?.removeEventListener('loadedmetadata', measure);
+      for (const event of events) host?.removeEventListener(event, measure, true);
     };
   }, []);
 
   useEffect(() => {
-    rememberImageSize(layerId, null, [frame.width, frame.height]);
-  }, [layerId, frame.width, frame.height]);
+    if (frame) rememberImageSize(layerId, null, [frame.width, frame.height]);
+  }, [layerId, frame]);
 
   /** The selected issue's track on this clip, if any. */
   const selectedTrack = useMemo(() => {
@@ -211,7 +219,7 @@ export function VideoAnnotator({ layerId, frameSize }: { layerId: string; frameS
       data-layer={layerId}
     >
       <AnnotateStyles />
-      {box.width > 0 && (
+      {hasFrame && box.width > 0 && (
         <DrawLayer
           view={view}
           size={frame}
@@ -228,7 +236,7 @@ export function VideoAnnotator({ layerId, frameSize }: { layerId: string; frameS
       )}
       <div
         className="bar"
-        style={{ pointerEvents: 'auto' }}
+        style={{ pointerEvents: 'auto', ...(active && bottom ? { top: 'auto', bottom: 8 } : {}) }}
         role="toolbar"
         aria-label="Video annotation"
       >
@@ -237,8 +245,10 @@ export function VideoAnnotator({ layerId, frameSize }: { layerId: string; frameS
             type="button"
             className="ann-btn ghost"
             aria-pressed={active}
+            disabled={!hasFrame}
             title="Annotate this clip (Esc to stop)"
             onClick={() => {
+              if (!active) workspace.getState().pause();
               setActive((a) => !a);
             }}
           >
@@ -260,8 +270,20 @@ export function VideoAnnotator({ layerId, frameSize }: { layerId: string; frameS
               {x.label}
             </button>
           ))}
+        <span className="ann-faint" style={{ padding: '0 6px', fontFamily: 'var(--f-mono)' }}>
+          {formatClock(t)}
+        </span>
+        {active && (
+          <IconButton
+            icon={bottom ? 'chevup' : 'chevdown'}
+            label={translate(bottom ? 'stage.video.toolsTop' : 'stage.video.toolsBottom')}
+            onClick={() => {
+              setBottom((b) => !b);
+            }}
+          />
+        )}
         {active && selectedTrack && (
-          <>
+          <div className="ann-track" role="group" aria-label="Keyframes and event range">
             <button
               type="button"
               className="ann-btn ghost"
@@ -299,16 +321,14 @@ export function VideoAnnotator({ layerId, frameSize }: { layerId: string; frameS
               Out
             </button>
             <span className="ann-faint" style={{ padding: '0 6px' }}>
-              {selectedTrack.issue.code} · {selectedTrack.sighting.track.length} keys
+              {selectedTrack.issue.code} · {selectedTrack.sighting.track.length}{' '}
+              {selectedTrack.sighting.track.length === 1 ? 'key' : 'keys'}
               {selectedTrack.sighting.range
                 ? ` · ${formatClock(selectedTrack.sighting.range[0])} to ${formatClock(selectedTrack.sighting.range[1])}`
                 : ''}
             </span>
-          </>
+          </div>
         )}
-        <span className="ann-faint" style={{ padding: '0 6px', fontFamily: 'var(--f-mono)' }}>
-          {formatClock(t)}
-        </span>
       </div>
       {!readOnly && <SightingPicker kinds={['video']} />}
     </div>

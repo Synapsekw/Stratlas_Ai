@@ -8,7 +8,7 @@ import {
 } from 'react';
 import { formatCount } from '../format';
 import { Icon } from '../icons/Icon';
-import type { TimelineModel } from './model';
+import { clipSeekTime, type TimelineModel } from './model';
 import {
   HideButton,
   KeyframeDiamond,
@@ -175,14 +175,14 @@ export const Timeline = memo(function Timeline(props: TimelineProps) {
                       }
                       const t = timeAt(e.clientX);
                       const hit =
-                        members.find((c) => t >= c.startMs && t <= c.endMs) ??
+                        members.find((c) => t >= c.startMs && t < c.endMs) ??
                         members.reduce((a, b) =>
                           Math.abs((a.startMs + a.endMs) / 2 - t) <=
                           Math.abs((b.startMs + b.endMs) / 2 - t)
                             ? a
                             : b,
                         );
-                      onClip(hit.layerId, Math.min(Math.max(t, hit.startMs), hit.endMs));
+                      onClip(hit.layerId, clipSeekTime(hit, t));
                     }}
                   >
                     {members.slice(1).map((c) => (
@@ -226,11 +226,7 @@ export const Timeline = memo(function Timeline(props: TimelineProps) {
                         // a click selects the clip at the clicked point (it does not play);
                         // keyboard activation (no pointer position) lets the binding pick the time
                         if (e.detail === 0) onClip(c.layerId);
-                        else
-                          onClip(
-                            c.layerId,
-                            Math.min(Math.max(timeAt(e.clientX), c.startMs), c.endMs - 250),
-                          );
+                        else onClip(c.layerId, clipSeekTime(c, timeAt(e.clientX)));
                       }}
                     >
                       {(w / 100) * width > 96 ? c.name : ''}

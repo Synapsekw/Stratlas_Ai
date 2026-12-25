@@ -88,6 +88,18 @@ function copiesOf(m: ProjectManifest): CopyRow[] {
   );
 }
 
+/** The clip a frame can open, excluding a copy awaiting replacement after a reimport. */
+export function readyVideoLayer(
+  m: ProjectManifest,
+  id: string,
+  copies = copiesOf(m),
+): VideoLayer | null {
+  const layer = m.layers.find((l) => l.id === id);
+  if (layer?.kind !== 'video') return null;
+  const row = copies.find((c) => c.layer === id);
+  return row === undefined || row.state === 'ready' ? layer : null;
+}
+
 /** The copy of the video a finding is in: the one its moment names, else its flight's main one. */
 function copyOfFinding(copies: readonly CopyRow[], ext: NonNullable<Issue['external']>) {
   return ext.video
@@ -160,18 +172,11 @@ export function videoMoment(
   const at: CopyLine = line === true ? 'running' : line === false ? null : line;
   const copies = copiesOf(m);
   const copy = copyOfFinding(copies, ext);
-  const made = (id: string | undefined): VideoLayer | null => {
-    const layer = id === undefined ? undefined : m.layers.find((l) => l.id === id);
-    if (layer?.kind !== 'video') return null;
-    // a copy the summary lists must read as made; one it does not list stands on its layer
-    const row = copies.find((c) => c.layer === id);
-    return row === undefined || row.state === 'ready' ? layer : null;
-  };
   if (ext.video) {
-    const layer = made(ext.video.layer);
+    const layer = readyVideoLayer(m, ext.video.layer, copies);
     if (layer) return { state: 'ready', layer, t: ext.video.t };
   } else if (copy) {
-    const layer = made(copy.layer);
+    const layer = readyVideoLayer(m, copy.layer, copies);
     if (layer) return { state: 'nomoment', layer };
   }
   const layerId = ext.video?.layer ?? copy?.layer;

@@ -123,6 +123,29 @@ describe('a finding picked', () => {
     expect(workspace.getState().nowMs).toBe(2000 + 49_000);
   });
 
+  it('returns to a locally drawn video finding at its first marked frame', () => {
+    const marked = (layer: string) => ({
+      id: layer,
+      code: layer,
+      source: 'human',
+      sightings: [
+        {
+          on: 'video',
+          layer,
+          track: [{ t: 9.125, geom: { type: 'box', x: 10, y: 20, w: 30, h: 40 } }],
+        },
+      ],
+    });
+    open([marked('a1'), marked('b1'), marked('lost')]);
+    workspace.getState().play();
+    expect(followFindingVideo('a1')).toBe(true);
+    expect(workspace.getState()).toMatchObject({ activeClip: 'a1', nowMs: 11_125, playing: false });
+    expect(followFindingVideo('b1')).toBe(false);
+    setActiveSpace('p', 'main');
+    expect(followFindingVideo('lost')).toBe(false);
+    expect(h.go).not.toHaveBeenCalled();
+  });
+
   it('moves nothing for a finding without a moment, of a video of another space, or for any other issue', () => {
     open([
       finding('none', { flight: 'a' }),

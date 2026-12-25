@@ -12,7 +12,7 @@ import { useApplyPreset, useStrip } from '../layout/useApplyPreset';
 import { useActiveSpace } from '../spaces/activeSpace';
 import { usesLanes } from './lanes';
 import { LayerPlaceholder } from './LayerPlaceholder';
-import { pickClip, selectClip } from './pickClip';
+import { pickClip, stepToClip } from './pickClip';
 import { Stage } from './Stage';
 import { useTimeline } from './timeline';
 import { timelineActions, useTimelineBinding } from './timelineBinding';
@@ -63,8 +63,7 @@ function WorkspaceTimeline() {
     (dir: 1 | -1) => {
       const c = neighbourClip(model, workspace.getState().activeClip, dir);
       if (!c) return;
-      selectClip(c.layerId);
-      workspace.getState().setTime(c.startMs);
+      stepToClip(c);
     },
     [model],
   );

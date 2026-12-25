@@ -17,7 +17,7 @@ interface ClipTiming {
 
 /** Project clock (UTC ms) to video seconds for a video layer. */
 export function videoTimeS(layer: ClipTiming, nowMs: number): number {
-  return (nowMs - layer.flight.startUtcMs - layer.offsetMs) / 1000;
+  return (nowMs - (layer.flight.startUtcMs + layer.offsetMs)) / 1000;
 }
 
 /** Video seconds to project clock (UTC ms). */

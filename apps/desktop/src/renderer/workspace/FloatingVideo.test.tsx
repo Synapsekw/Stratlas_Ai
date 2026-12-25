@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import type { Layer } from '@aio/schema';
 import { workspace } from '@aio/workspace';
+import { pairedCamera } from './video/pairedCamera';
 import { act, createRef, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -71,6 +72,88 @@ afterEach(() => {
   host.remove();
   workspace.getState().closeProject();
   vi.restoreAllMocks();
+});
+
+describe('inspection flight controls', () => {
+  const space = {
+    id: 'room',
+    name: 'Room',
+    crs: { local: 'flyability' },
+    origin: [0, 0, 0] as [number, number, number],
+    source: { kind: 'flyability' as const, inspectionId: 'inspection' },
+  };
+  const main = { ...clip, id: 'room-flight-video', space: space.id };
+  const thermal = { ...clip, id: 'room-flight-thermal-video', space: space.id };
+  const room = { ...manifest, spaces: [space], layers: [main, thermal] };
+
+  it('pairs older copies by stable ids only inside the same room and flight', () => {
+    expect(pairedCamera(room, main.id)).toEqual({ id: thermal.id, kind: 'thermal' });
+    expect(pairedCamera(room, thermal.id)).toEqual({ id: main.id, kind: 'main' });
+    expect(
+      pairedCamera({ ...room, layers: [main, { ...thermal, space: 'other' }] }, main.id),
+    ).toBeNull();
+    expect(pairedCamera({ ...room, layers: [main] }, main.id)).toBeNull();
+    expect(pairedCamera(manifest, 'c1')).toBeNull();
+  });
+
+  it('uses the import record for renamed cameras and excludes missing or stale copies', () => {
+    const other = { ...thermal, id: 'second-camera' };
+    const from = { flight: 'f', kind: 'main' as const, layer: main.id, state: 'ready' as const };
+    const to = { ...from, kind: 'thermal' as const, layer: other.id };
+    function withCopy(state: 'ready' | 'waiting' | 'failed', flight = from.flight) {
+      const summary = {
+        at: '2026-01-01T00:00:00Z',
+        clouds: { flights: 1, merged: 0 },
+        flightLines: 1,
+        findings: { total: 0, unrated: 0, unplaced: 0, differ: 0 },
+        pictures: { original: 0, annotated: 0, thermal: 0 },
+        leftOut: {
+          poisWithoutSnapshot: 0,
+          adjustedPictures: 0,
+          cameraFrames: 0,
+          thumbnails: 0,
+          invalidPoses: 0,
+        },
+        videos: {
+          main: 1,
+          thermal: 1,
+          bytes: 1000,
+          missing: 0,
+          copies: [from, { ...to, state, flight }],
+        },
+      };
+      return {
+        ...room,
+        layers: [main, other],
+        spaces: [{ ...space, source: { ...space.source, summary } }],
+      };
+    }
+    expect(pairedCamera(withCopy('ready'), main.id)).toEqual({ id: other.id, kind: 'thermal' });
+    expect(pairedCamera(withCopy('ready'), other.id)).toEqual({ id: main.id, kind: 'main' });
+    expect(pairedCamera(withCopy('waiting'), main.id)).toBeNull();
+    expect(pairedCamera(withCopy('failed'), other.id)).toBeNull();
+    expect(pairedCamera(withCopy('ready', 'different-flight'), main.id)).toBeNull();
+    expect(pairedCamera({ ...withCopy('ready'), layers: [main] }, main.id)).toBeNull();
+  });
+
+  it('offers the paired video, stepping and follow in both layouts without losing the selection', () => {
+    workspace.getState().openProject({ id: 'p', root: '/p', manifest: room });
+    workspace.getState().select({ kind: 'issue', id: 'finding' });
+    workspace.getState().setTime(1_700_000_008_125);
+    render(<VideoStripStart />);
+    expect(button('Switch to thermal video')).toBeDefined();
+    expect(button('Next frame')).toBeDefined();
+    act(() => button('Switch to thermal video')?.click());
+    expect(workspace.getState().activeClip).toBe(thermal.id);
+    expect(workspace.getState().selection).toMatchObject({ kind: 'issue', id: 'finding' });
+    expect(workspace.getState().nowMs).toBe(1_700_000_008_125);
+    act(() => button('Pop out the video')?.click());
+    render(<FloatingVideo layerId={thermal.id} stageRef={stageRef} />);
+    expect(button('Previous frame')).toBeDefined();
+    expect(button('Follow the drone')).toBeDefined();
+    act(() => button('Switch to main video')?.click());
+    expect(workspace.getState().activeClip).toBe(main.id);
+  });
 });
 
 describe('the docked tile in the bottom strip', () => {

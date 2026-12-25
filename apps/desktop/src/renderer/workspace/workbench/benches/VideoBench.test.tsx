@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
-import type { Layer, ProjectManifest } from '@aio/schema';
+import { ProjectManifest, type Layer } from '@aio/schema';
 import { workspace } from '@aio/workspace';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { shell } from '../../../shell';
+import { activeSpace, setActiveSpace } from '../../../spaces/activeSpace';
 import { threeDates } from '../../__fixtures__/threeDates';
 import { stagePrefs } from '../../stagePrefs';
 import { sectionStore } from '../sectionState';
@@ -67,6 +68,7 @@ function drag(input: HTMLInputElement, value: number) {
 
 beforeEach(() => {
   localStorage.clear();
+  activeSpace().setState({ byProject: {} });
   sectionStore.setState({ byBench: {} });
   stagePrefs.setState({ byProject: {} });
   shell.getState().setVideoHidden(false);
@@ -106,6 +108,14 @@ describe('VideoBench', () => {
     expect(host.querySelector('img.vb-poster')?.getAttribute('src')).toContain('posters/c1.jpg');
   });
 
+  it('keeps the far end of the scrubber inside the last frame', () => {
+    render();
+    const input = scrubber();
+    if (!input) throw new Error('no scrubber');
+    drag(input, 60_000);
+    expect(workspace.getState().nowMs).toBe(START + 59_999);
+  });
+
   it('plays and pauses the clock', () => {
     render();
     act(() => named('Play')?.click());
@@ -128,6 +138,37 @@ describe('VideoBench', () => {
     act(() => host.querySelector<HTMLElement>('[data-clip="c2"]')?.click());
     expect(workspace.getState().activeClip).toBe('c2');
     expect(host.querySelector('[data-clip="c2"]')?.getAttribute('aria-current')).toBe('true');
+  });
+
+  it('shows the clips, count and player of the space on screen as it changes', () => {
+    const rooms = ProjectManifest.parse({
+      ...manifest,
+      classCatalogues: [],
+      severityModels: [],
+      spaces: ['a', 'b'].map((id) => ({
+        id,
+        name: id,
+        crs: { local: 'flyability' },
+        origin: [0, 0, 0],
+      })),
+      layers: [
+        { ...clip('c1', 0, true), space: 'a' },
+        { ...clip('c2', 0, false), space: 'b' },
+      ],
+    });
+    workspace.getState().openProject({ id: 'p', root: '/p', manifest: rooms });
+    render();
+    const rows = () =>
+      [...host.querySelectorAll<HTMLElement>('[data-clip]')].map((r) => r.dataset.clip);
+    expect(rows()).toEqual(['c1']);
+    expect(
+      host.querySelector('[data-testid="wb-section-video-clips"] .wb-section-count')?.textContent,
+    ).toBe('1');
+    act(() => {
+      setActiveSpace('p', 'b');
+    });
+    expect(rows()).toEqual(['c2']);
+    expect(host.querySelector('.vb-name')?.textContent).toBe('Clip c2');
   });
 
   it('keeps the flight path panel and its test id, and sets the mode', () => {

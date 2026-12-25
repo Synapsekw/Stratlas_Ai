@@ -22,7 +22,11 @@ export function clockForVideoTime(t: ClipTiming, videoS: number): number {
 }
 
 export function videoTimeForClock(t: ClipTiming, nowMs: number): number {
-  return (nowMs - t.startUtcMs - t.offsetMs) / 1000;
+  // Compute both boundaries in the same order as the project clock. Subtracting the
+  // fractional offset separately can put the first or last frame just outside the clip.
+  if (Number.isFinite(t.durationS) && nowMs === clockForVideoTime(t, t.durationS))
+    return t.durationS;
+  return (nowMs - clockForVideoTime(t, 0)) / 1000;
 }
 
 export function clipWindow(t: ClipTiming): { startMs: number; endMs: number } {

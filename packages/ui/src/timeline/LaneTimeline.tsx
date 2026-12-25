@@ -12,6 +12,7 @@ import { formatDate } from '../format';
 import { t } from '../i18n';
 import { Icon } from '../icons/Icon';
 import { laneTodOf, utcAt, type Lane, type LaneClip, type LaneModel } from './lanes';
+import { clipSeekTime } from './model';
 import {
   HideButton,
   KeyframeDiamond,
@@ -119,7 +120,7 @@ export const LaneTimeline = memo(function LaneTimeline(props: LaneTimelineProps)
       return;
     }
     const at = utcIn(c, timeAt(e.clientX));
-    props.onClip(c.layerId, Math.min(Math.max(at, c.startMs), Math.max(c.startMs, c.endMs - 250)));
+    props.onClip(c.layerId, clipSeekTime(c, at));
   };
 
   const fold = (side: 'earlier' | 'later', count: number) =>

@@ -115,6 +115,52 @@ describe('Timeline', () => {
     });
     expect(p.onClip).toHaveBeenCalledWith('b');
   });
+  it('seeks inside a short clip, including its last frame, without falling into the next one', () => {
+    const clips = model.clips.map((c, i) => ({
+      ...c,
+      startMs: T0 + i * 100,
+      endMs: T0 + (i + 1) * 100,
+      estimated: false,
+    }));
+    const p = props({ model: { ...model, clips, groups: [], range: [T0, T0 + 1000] } });
+    render(p);
+    const tracks = host.querySelector('[data-testid="timeline-tracks"]');
+    if (!tracks) throw new Error('no tracks');
+    vi.spyOn(tracks, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 1000, 40));
+    const bars = host.querySelectorAll('.seg-c');
+    const click = (index: number, clientX: number) => {
+      act(() => {
+        bars[index]?.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1, clientX }));
+      });
+    };
+    click(0, 80);
+    click(0, 100);
+    click(1, 100);
+    expect(p.onClip).toHaveBeenNthCalledWith(1, 'a', T0 + 80);
+    expect(p.onClip).toHaveBeenNthCalledWith(2, 'a', T0 + 99);
+    expect(p.onClip).toHaveBeenNthCalledWith(3, 'b', T0 + 100);
+  });
+  it('a grouped flight picks the new clip at the exact boundary between two segments', () => {
+    const clips = model.clips.map((c, i) => ({
+      ...c,
+      group: 'g',
+      startMs: T0 + i * 100,
+      endMs: T0 + (i + 1) * 100,
+      estimated: false,
+    }));
+    const groups = [{ id: 'g', name: 'Flight', startMs: T0, endMs: T0 + 200, clips: ['a', 'b'] }];
+    const p = props({ model: { ...model, clips, groups, range: [T0, T0 + 1000] } });
+    render(p);
+    const tracks = host.querySelector('[data-testid="timeline-tracks"]');
+    if (!tracks) throw new Error('no tracks');
+    vi.spyOn(tracks, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 1000, 40));
+    act(() => {
+      host
+        .querySelector('.seg-c.grp')
+        ?.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1, clientX: 100 }));
+    });
+    expect(p.onClip).toHaveBeenCalledWith('b', T0 + 100);
+  });
   it('draws a playhead and a ruler, and offers hide only with onHide', () => {
     render(props());
     expect(host.querySelector('[data-testid="playhead"]')).not.toBeNull();

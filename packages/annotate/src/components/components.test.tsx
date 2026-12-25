@@ -11,7 +11,7 @@ import { IssueRegister } from './IssueRegister';
 import { PhotoViewer } from './PhotoViewer';
 import { VideoAnnotator } from './VideoAnnotator';
 import { AnnotationToolbar } from './AnnotationToolbar';
-import { setAnnotateReadOnly } from '../runtime';
+import { annotateUi, issueSaver, setAnnotateReadOnly } from '../runtime';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 // jsdom has no ResizeObserver: a stand-in that never fires.
@@ -174,6 +174,144 @@ describe('components render', () => {
       setAnnotateReadOnly(false);
     }
   });
+});
+
+describe('a finding drawn on a video frame', () => {
+  let host: HTMLDivElement;
+  let root: Root;
+  beforeEach(() => {
+    workspace.getState().openProject({ id: 'hcl', root: 'r', manifest }, []);
+    workspace.getState().setTime(12_375);
+    host = document.createElement('div');
+    document.body.append(host);
+    root = createRoot(host);
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(480);
+    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(270);
+    act(() => {
+      root.render(
+        <div data-video-window="f108">
+          <div className="decoder" />
+          <div>
+            <VideoAnnotator layerId="f108" />
+          </div>
+        </div>,
+      );
+    });
+  });
+  afterEach(() => {
+    act(() => {
+      root.unmount();
+    });
+    host.remove();
+    vi.restoreAllMocks();
+    annotateUi.setState({
+      pending: null,
+      lastClassId: null,
+      lastSeverity: null,
+      imageTool: 'select',
+    });
+    issueSaver.cancel();
+    workspace.getState().closeProject();
+  });
+
+  // VideoWindow installs the decoder in a sibling host after the overlay has mounted.
+  function loadVideo(width: number, height: number) {
+    const video = document.createElement('video');
+    host.querySelector('.decoder')?.append(video);
+    Object.defineProperties(video, {
+      videoWidth: { value: width },
+      videoHeight: { value: height },
+      duration: { value: 30 },
+    });
+    act(() => {
+      video.dispatchEvent(new Event('loadedmetadata'));
+    });
+  }
+  function click(text: string) {
+    const button = [...host.querySelectorAll('button')].find((b) => b.textContent === text);
+    if (!button) throw new Error('Missing button ' + text);
+    act(() => {
+      button.click();
+    });
+  }
+
+  it('moves the controls out of the drawing area without changing the frame or tool', () => {
+    loadVideo(160, 120);
+    click('Annotate');
+    click('Box');
+    const bar = host.querySelector<HTMLElement>('[aria-label="Video annotation"]');
+    const toggle = () => bar?.querySelector<HTMLButtonElement>('[aria-label^="Move tools"]');
+    expect(toggle()?.getAttribute('aria-label')).toBe('Move tools to the bottom');
+    act(() => {
+      toggle()?.click();
+    });
+    expect(bar?.style.bottom).toBe('8px');
+    expect(toggle()?.getAttribute('aria-label')).toBe('Move tools to the top');
+    expect(annotateUi.getState().imageTool).toBe('box');
+    expect(workspace.getState().nowMs).toBe(12_375);
+    act(() => {
+      toggle()?.click();
+    });
+    expect(bar?.style.bottom).toBe('');
+  });
+
+  it('stops on the chosen frame as soon as annotation starts', () => {
+    loadVideo(1920, 1080);
+    act(() => {
+      workspace.getState().play();
+    });
+    click('Annotate');
+    expect(workspace.getState().playing).toBe(false);
+  });
+
+  it('does not allow marking a missing frame before the clip loads or outside its duration', () => {
+    const toggle = host.querySelector<HTMLButtonElement>('[aria-label="Video annotation"] button');
+    expect(toggle?.disabled).toBe(true);
+    loadVideo(1920, 1080);
+    expect(toggle?.disabled).toBe(false);
+    for (const ms of [-100, 30_100]) {
+      act(() => {
+        workspace.getState().setTime(ms);
+      });
+      expect(toggle?.disabled).toBe(true);
+    }
+  });
+
+  it.each([
+    { width: 1920, height: 1080, x: 480, y: 216, w: 960, h: 432 },
+    // A 4:3 camera has 60 display pixels of empty space on either side.
+    { width: 640, height: 480, x: 106.7, y: 96, w: 426.7, h: 192 },
+  ])(
+    'saves the box in the original $width x $height frame at the paused second',
+    ({ width, height, x, y, w, h }) => {
+      loadVideo(width, height);
+      click('Annotate');
+      click('Box');
+      const svg = host.querySelector('svg.ann-draw');
+      if (!svg) throw new Error('Missing drawing layer');
+      svg.setPointerCapture = noop;
+      for (const [type, clientX, clientY] of [
+        ['pointerdown', 120, 54],
+        ['pointerup', 360, 162],
+      ] as const) {
+        act(() => {
+          svg.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX, clientY }));
+        });
+      }
+      act(() => host.querySelector<HTMLButtonElement>('.sev-row')?.click());
+      click('Create issue');
+      const [issue] = workspace.getState().issues;
+      expect(issue).toMatchObject({
+        status: 'draft',
+        source: 'human',
+        sightings: [
+          { on: 'video', layer: 'f108', track: [{ t: 12.375, geom: { type: 'box', x, y, w, h } }] },
+        ],
+      });
+      expect(workspace.getState().selection).toEqual({ kind: 'issue', id: issue?.id });
+      expect(issueSaver.status.state).toBe('pending');
+    },
+  );
 });
 
 describe('the photo viewer with suggestions (Inspect)', () => {

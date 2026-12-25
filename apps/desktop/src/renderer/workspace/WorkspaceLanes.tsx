@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { DatePicker } from './DatePicker';
 import { followLaneFocus, type LaneView } from './laneFocus';
 import { siteOffset } from './lanes';
-import { pickClip, selectClip } from './pickClip';
+import { pickClip, stepToClip } from './pickClip';
 import { timeline, useTimeline } from './timeline';
 import { timelineActions, useTimelineBinding } from './timelineBinding';
 
@@ -93,8 +93,7 @@ export function WorkspaceLanes() {
       if (!focusedLane) return;
       const c = laneNeighbour(focusedLane, workspace.getState().activeClip, dir);
       if (!c) return;
-      selectClip(c.layerId);
-      workspace.getState().setTime(c.startMs);
+      stepToClip(c);
     },
     [focusedLane],
   );

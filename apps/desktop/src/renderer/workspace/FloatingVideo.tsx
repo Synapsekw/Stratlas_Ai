@@ -17,6 +17,7 @@ import { SameViewButton } from './FramesPane';
 import { cornersOf, type Corner } from './overlaySlots';
 import { DateBadge } from './DatesOnScreen';
 import { videoDock } from './video/videoDockStore';
+import { FlightControls } from './video/FlightControls';
 import {
   clampVideoRect,
   defaultVideoRect,
@@ -243,6 +244,7 @@ export function FloatingVideo({ layerId, stageRef, onCorners }: Props) {
           <DateBadge layerId={layer.id} />
           <span className="mono">{meta}</span>
           <div className="acts">
+            <FlightControls layerId={layerId} />
             <SameViewButton source={{ kind: 'video', layer: layerId }} />
             <IconButton
               icon="split"

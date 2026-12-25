@@ -24,6 +24,11 @@ describe('video time', () => {
     expect(videoTimeS(layer, 1_002_500)).toBe(2);
     expect(projectMsFromVideo(layer, 2)).toBe(1_002_500);
   });
+
+  it('keeps frame zero at exactly zero with a fractional camera offset on a UTC clock', () => {
+    const clip = { flight: { startUtcMs: 1_700_000_000_000 }, offsetMs: -1750.123 };
+    expect(videoTimeS(clip, 1_699_999_998_249.877)).toBe(0);
+  });
 });
 
 describe('interpolateTrack', () => {

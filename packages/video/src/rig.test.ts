@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import type { SceneHandle } from '@aio/engine';
+import { getAdapter, type SceneHandle } from '@aio/engine';
 import type { Layer, ProjectManifest } from '@aio/schema';
 import { createWorkspace } from '@aio/workspace';
 import {
@@ -15,6 +15,8 @@ import {
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   cameraModeOf,
+  onCameraModeChange,
+  registerVideoAdapters,
   setDroneTelemetry,
   setFlightPaths,
   setFrustumOn,
@@ -74,6 +76,49 @@ const lines = (rig: VideoRig) =>
 describe('VideoRig flight paths', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  function adapterScene() {
+    const store = createWorkspace();
+    configureVideo({ store });
+    registerVideoAdapters();
+    const adapter = getAdapter('video');
+    if (!adapter) throw new Error('No video adapter');
+    const scene = handle();
+    return {
+      scene,
+      adapter,
+      url: (ref: { path: string } | { hash: string }) => ('path' in ref ? ref.path : ref.hash),
+    };
+  }
+
+  it('drops the rig when the only flight file fails to load', async () => {
+    const ctx = adapterScene();
+    vi.stubGlobal('fetch', () => Promise.resolve(new Response('', { status: 404 })));
+    await expect(ctx.adapter.create(clip(0, 'flights/missing.json'), ctx)).rejects.toThrow(/404/);
+    expect(ctx.scene.scene.getObjectByName('VideoRig')).toBeUndefined();
+  });
+
+  it('keeps the new path when a late handle from an earlier visit is disposed', async () => {
+    const ctx = adapterScene();
+    let finish: (response: Response) => void = () => {
+      throw new Error('Flight was not requested');
+    };
+    const delayed = new Promise<Response>((resolve) => {
+      finish = resolve;
+    });
+    vi.stubGlobal('fetch', (url: string) =>
+      url.endsWith('late.json') ? delayed : Promise.resolve(new Response(JSON.stringify(flight))),
+    );
+    const old = ctx.adapter.create(clip(0, 'flights/late.json'), ctx);
+    const current = await ctx.adapter.create(clip(0, 'flights/current.json'), ctx);
+    const rig = videoRig(ctx.scene);
+    finish(new Response(JSON.stringify(flight)));
+    (await old).dispose();
+    expect(rig.flightOf('v0')?.samples).toHaveLength(2);
+    expect(lines(rig)).toHaveLength(1);
+    current.dispose();
+    expect(ctx.scene.scene.getObjectByName('VideoRig')).toBeUndefined();
   });
 
   it('draws one path per flight log, however many clips were cut from it', async () => {
@@ -334,6 +379,23 @@ describe('VideoRig flight paths', () => {
     rig.dispose();
   });
 
+  it('observes camera modes across rigs without building one or keeping a closed one', () => {
+    const h = handle();
+    const seen: string[] = [];
+    const off = onCameraModeChange(h, () => seen.push(cameraModeOf(h)));
+    expect(h.scene.children).toHaveLength(0);
+    const first = videoRig(h);
+    first.setCameraMode('follow');
+    first.setCameraMode('follow');
+    first.dispose();
+    const next = videoRig(h);
+    expect(next).not.toBe(first);
+    next.setCameraMode('drone');
+    off();
+    next.dispose();
+    expect(seen).toEqual(['follow', 'free', 'drone']);
+  });
+
   it('draws the trace without its HUD plate when the app shows the telemetry elsewhere', () => {
     const h = handle();
     const rig = new VideoRig(h);
@@ -354,6 +416,138 @@ describe('VideoRig flight paths', () => {
 describe('VideoRig drone-eye', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  async function cameraScene() {
+    const layer = clip(0, 'flights/indoor.json');
+    const route = {
+      ...flight,
+      samples: [
+        { t: 0, pos: [0, -30, 0], q: [0, 0, 0, 1] },
+        { t: 1000, pos: [2, -30, 0], q: [0, 0, 0, 1] },
+      ],
+    };
+    vi.stubGlobal('fetch', () => Promise.resolve(new Response(JSON.stringify(route))));
+    const store = createWorkspace();
+    store.getState().openProject({
+      id: 'p',
+      root: 'x',
+      manifest: { layers: [layer] } as unknown as ProjectManifest,
+    });
+    configureVideo({ store, resolveUrl: (_p, ref) => ('path' in ref ? ref.path : ref.hash) });
+    const frames: ((dtMs: number) => void)[] = [];
+    const h = Object.assign(handle(frames), {
+      indoorNavigation: true,
+      controls: { target: new Vector3(4, 2, 0), enabled: true },
+    });
+    h.camera.position.set(4, 2, 8);
+    const rig = videoRig(h);
+    await rig.addLayer(layer, { scene: h, url: (r) => ('path' in r ? r.path : r.hash) });
+    const step = (ms: number) => {
+      store.getState().setTime(flight.startUtcMs + ms);
+      for (const f of frames) f(16);
+    };
+    return { rig, h, store, step };
+  }
+
+  it('keeps the lower half of the indoor camera footprint below the take-off plane', async () => {
+    const { rig, step } = await cameraScene();
+    try {
+      step(500);
+      const frustum = rig.group.getObjectByName('DroneFrustum') as Line;
+      const positions = frustum.geometry.getAttribute('position');
+      const ys = Array.from({ length: frustum.geometry.drawRange.count }, (_, i) =>
+        positions.getY(i),
+      );
+      expect(Math.min(...ys)).toBeLessThan(-30);
+      expect(Math.max(...ys)).toBeGreaterThan(-30);
+    } finally {
+      rig.dispose();
+    }
+  });
+
+  it('centres follow on the drone, keeps orbit distance and restores the original free view', async () => {
+    const { rig, h, step } = await cameraScene();
+    try {
+      rig.setCameraMode('follow');
+      step(0);
+      expect(h.controls.target.toArray()).toEqual([0, -30, 0]);
+      expect(h.camera.position.toArray()).toEqual([0, -30, 8]);
+      step(500);
+      expect(h.camera.position.toArray()).toEqual([1, -30, 8]);
+      expect(h.controls.target.toArray()).toEqual([1, -30, 0]);
+      rig.setCameraMode('free');
+      expect(h.camera.position.toArray()).toEqual([4, 2, 8]);
+      expect(h.controls.target.toArray()).toEqual([4, 2, 0]);
+    } finally {
+      rig.dispose();
+    }
+  });
+
+  it('leaves an inspected photo when the user explicitly starts following the drone', async () => {
+    const { rig, h, step } = await cameraScene();
+    const stage = Object.assign(h, {
+      inspection: null as SceneHandle['inspection'],
+      setViewPreset: vi.fn(),
+      setTool: vi.fn(),
+      setInspection: (view: SceneHandle['inspection']) => {
+        stage.inspection = view ?? null;
+      },
+      saveView: () => ({
+        position: h.camera.position.toArray(),
+        target: h.controls.target.toArray(),
+      }),
+      restoreView: vi.fn(),
+    });
+    try {
+      stage.inspection = { issueId: 'a', layer: 'photos', photo: 'frame' };
+      step(0);
+      expect(rig.group.getObjectByName('Drone')?.visible).toBe(false);
+      rig.setCameraMode('follow');
+      step(500);
+      expect(stage.inspection).toBeNull();
+      expect(rig.group.getObjectByName('Drone')?.visible).toBe(true);
+      expect(h.controls.target.toArray()).toEqual([1, -30, 0]);
+      expect(rig.cameraMode).toBe('follow');
+    } finally {
+      rig.dispose();
+    }
+  });
+
+  it('restores the orbit target and original control state when leaving drone eye', async () => {
+    const { rig, h, step } = await cameraScene();
+    h.controls.enabled = false;
+    rig.setCameraMode('drone');
+    step(500);
+    expect(h.camera.position.toArray()).toEqual([1, -30, 0]);
+    rig.setCameraMode('free');
+    expect(h.controls.target.toArray()).toEqual([4, 2, 0]);
+    expect(h.controls.enabled).toBe(false);
+    rig.setCameraMode('drone');
+    step(500);
+    rig.dispose();
+    expect(h.camera.position.toArray()).toEqual([4, 2, 8]);
+    expect(h.controls.target.toArray()).toEqual([4, 2, 0]);
+    expect(cameraModeOf(h)).toBe('free');
+  });
+
+  it('releases drone eye for a new navigation request without replacing the chosen view', async () => {
+    const { rig, h, store, step } = await cameraScene();
+    try {
+      rig.setCameraMode('drone');
+      step(500);
+      expect(h.controls.enabled).toBe(false);
+      h.camera.position.set(7, 8, 9);
+      h.controls.target.set(7, 8, 0);
+      store.getState().flyTo({ kind: 'point', p: [7, 8, 0] });
+      step(750);
+      expect(rig.cameraMode).toBe('free');
+      expect(h.controls.enabled).toBe(true);
+      expect(h.camera.position.toArray()).toEqual([7, 8, 9]);
+      expect(h.controls.target.toArray()).toEqual([7, 8, 0]);
+    } finally {
+      rig.dispose();
+    }
   });
 
   it('keeps the orbit target on the ground the drone films, not a metre ahead of the lens', async () => {

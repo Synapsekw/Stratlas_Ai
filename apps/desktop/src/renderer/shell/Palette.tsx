@@ -826,7 +826,11 @@ export function Palette() {
     }
     for (const l of project?.manifest.layers ?? []) {
       if (l.kind === 'legacy') continue;
-      if (l.kind === 'pointcloud' && spaceOfLayer(l, project?.manifest) !== spaceId) continue;
+      if (
+        (l.kind === 'pointcloud' || l.kind === 'video') &&
+        spaceOfLayer(l, project?.manifest) !== spaceId
+      )
+        continue;
       list.push({
         id: `layer:${l.id}`,
         title: l.name,

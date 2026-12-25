@@ -6,6 +6,7 @@ import {
   type SyncAction,
 } from './clock';
 import { clockOf, nowOf } from '@aio/workspace';
+import { loadFrameIndex, stepTimeMs } from './frameIndex';
 import { findVideoLayer, resolveAsset, videoStore, type VideoLayer } from './runtime';
 
 export type PlayerStatus = 'loading' | 'ready' | 'no-footage' | 'error';
@@ -20,8 +21,12 @@ export class ClipPlayer {
   readonly layer: VideoLayer;
   status: PlayerStatus = 'loading';
   error: string | null = null;
-  /** Frame rate estimated from presented frames (30 until known). */
+  /** The video's mean frame rate, estimated from presented frames without an index. */
   fps = 30;
+  private readonly lifetime = new AbortController();
+  private indexing = false;
+  private frameTimes: number[] | null | undefined;
+  private pendingSteps: (1 | -1)[] = [];
   private lastAction: SyncAction | null = null;
   private lastWrittenMs: number | null = null;
   private lastMediaTime = -1;
@@ -42,15 +47,21 @@ export class ClipPlayer {
     v.disablePictureInPicture = true;
     v.src = resolveAsset(layer.src);
     this.video = v;
-    v.addEventListener('loadedmetadata', this.onMeta);
-    v.addEventListener('ended', this.onEnded);
-    v.addEventListener('error', this.onError);
-    v.addEventListener('seeked', this.emit);
-    v.addEventListener('play', this.emit);
-    v.addEventListener('pause', this.onPause);
+    const { signal } = this.lifetime;
+    v.addEventListener('loadedmetadata', this.onMeta, { signal });
+    v.addEventListener('ended', this.onEnded, { signal });
+    v.addEventListener('error', this.onError, { signal });
+    v.addEventListener('seeked', this.onSeeked, { signal });
+    v.addEventListener('play', this.emit, { signal });
+    v.addEventListener('pause', this.onPause, { signal });
     // the clock moves every frame; of the rest of the workspace only these steer the sync
-    const offClock = clockOf(videoStore()).subscribe(this.apply);
+    const offClock = clockOf(videoStore()).subscribe(() => {
+      this.pendingSteps.length = 0;
+      this.apply();
+    });
     const offWs = videoStore().subscribe((s, p) => {
+      if (s.playing || s.activeClip !== p.activeClip || s.openSeq !== p.openSeq)
+        this.pendingSteps.length = 0;
       if (s.playing !== p.playing || s.rate !== p.rate || s.activeClip !== p.activeClip)
         this.apply();
     });
@@ -79,6 +90,45 @@ export class ClipPlayer {
     return !this.video.paused && !this.video.ended;
   }
 
+  /** Keep successive steps in order while reading the index. A seek or clip change cancels them. */
+  stepFrame(dir: 1 | -1) {
+    if (this.disposed) return;
+    videoStore().getState().pause();
+    if (this.frameTimes === undefined) {
+      this.pendingSteps.push(dir);
+      void this.loadIndex();
+    } else this.seekFrames([dir]);
+  }
+
+  private async loadIndex() {
+    if (this.indexing || this.frameTimes !== undefined || this.disposed) return;
+    this.indexing = true;
+    // Other containers and sources without range support keep the estimated-rate fallback.
+    const index = await loadFrameIndex(this.video.src, this.lifetime.signal).catch(() => null);
+    if (this.lifetime.signal.aborted) return;
+    this.indexing = false;
+    this.frameTimes =
+      index?.frameTimesMs.length && Number.isFinite(index.fps) && index.fps > 0
+        ? index.frameTimesMs
+        : null;
+    if (this.frameTimes && index) this.fps = index.fps;
+    if (this.pendingSteps.length) this.seekFrames(this.pendingSteps.splice(0));
+    this.emit();
+  }
+
+  private seekFrames(steps: readonly (1 | -1)[]) {
+    const { startMs, endMs } = this.window;
+    let t = nowOf(videoStore()) - startMs;
+    for (const dir of steps) {
+      t = this.frameTimes ? stepTimeMs(this.frameTimes, t, dir) : t + (dir * 1000) / this.fps;
+      t = Math.max(0, t);
+      if (Number.isFinite(this.video.duration)) t = Math.min(endMs - startMs, t);
+    }
+    videoStore()
+      .getState()
+      .setTime(startMs + t);
+  }
+
   subscribe(cb: () => void): () => void {
     this.listeners.add(cb);
     return () => {
@@ -99,6 +149,8 @@ export class ClipPlayer {
 
   /** Resolves once the frame for the current clock time is decoded. */
   async ready(): Promise<void> {
+    if (this.disposed) throw new Error('Video closed');
+    if (this.error) throw new Error(this.error);
     const v = this.video;
     if (v.readyState < 2 || v.seeking) {
       await new Promise<void>((resolve, reject) => {
@@ -110,16 +162,20 @@ export class ClipPlayer {
         };
         const fail = () => {
           cleanup();
-          reject(new Error(this.error ?? 'Video failed to load'));
+          reject(
+            new Error(this.disposed ? 'Video closed' : (this.error ?? 'Video failed to load')),
+          );
         };
         const cleanup = () => {
           v.removeEventListener('loadeddata', done);
           v.removeEventListener('seeked', done);
           v.removeEventListener('error', fail);
+          this.lifetime.signal.removeEventListener('abort', fail);
         };
         v.addEventListener('loadeddata', done);
         v.addEventListener('seeked', done);
         v.addEventListener('error', fail);
+        this.lifetime.signal.addEventListener('abort', fail);
       });
     }
   }
@@ -129,7 +185,14 @@ export class ClipPlayer {
   };
 
   private readonly onMeta = () => {
+    void this.loadIndex();
     this.apply();
+    this.emit();
+  };
+
+  private readonly onSeeked = () => {
+    const kind = this.lastAction?.kind;
+    if (this.video.paused && (kind === 'drive' || kind === 'follow')) this.apply();
     this.emit();
   };
 
@@ -166,9 +229,10 @@ export class ClipPlayer {
 
   /** A new frame is on screen: the master writes the clock from it (frame accurate). */
   private onFrame(mediaTime: number) {
+    if (this.disposed || this.video.seeking) return;
     const fresh = mediaTime !== this.lastMediaTime;
     const dt = mediaTime - this.lastMediaTime;
-    if (dt > 0.005 && dt < 0.1 && this.playing) {
+    if (!this.frameTimes && dt > 0.005 && dt < 0.1 && this.playing) {
       const est = 1 / dt;
       const snapped = [23.976, 24, 25, 29.97, 30, 50, 59.94, 60].reduce((a, b) =>
         Math.abs(b - est) < Math.abs(a - est) ? b : a,
@@ -238,14 +302,18 @@ export class ClipPlayer {
             this.lastWrittenMs = clockForVideoTime(this.timing, action.seekTo);
         }
         if (v.playbackRate !== s.rate) v.playbackRate = s.rate;
-        if (v.paused) v.play().catch(() => undefined);
+        // A fresh camera can present frame zero before loadedmetadata delivers the initial
+        // seek. Keep it paused until it has the shared playhead or it can rewind every view.
+        if (v.paused && v.readyState >= 1 && !v.seeking) v.play().catch(() => undefined);
         break;
     }
     if (prevStatus !== this.status) this.emit();
   };
 
   dispose() {
+    if (this.disposed) return;
     this.disposed = true;
+    this.lifetime.abort();
     this.unsub();
     const v = this.video;
     if ('cancelVideoFrameCallback' in v && this.rvfcId) v.cancelVideoFrameCallback(this.rvfcId);
@@ -286,6 +354,11 @@ export function releasePlayer(layerId: string): void {
 
 export function getPlayer(layerId: string): ClipPlayer | undefined {
   return players.get(layerId)?.player;
+}
+
+/** Pause and step the open video one frame in the requested direction. */
+export function stepVideoFrame(layerId: string, dir: 1 | -1): void {
+  getPlayer(layerId)?.stepFrame(dir);
 }
 
 /**

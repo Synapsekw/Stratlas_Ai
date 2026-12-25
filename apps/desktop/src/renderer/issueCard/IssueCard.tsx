@@ -15,7 +15,7 @@ import {
   useAnnotateReadOnly,
 } from '@aio/annotate';
 import { issueFrame, issueLocalPlace, issueLocation, isThermalPhoto } from '@aio/project/export';
-import { DEFAULT_SPACE_ID, isLocalSpace, spacesOf, type Issue } from '@aio/schema';
+import { DEFAULT_SPACE_ID, isLocalFrame, isLocalSpace, spacesOf, type Issue } from '@aio/schema';
 import {
   crsLabel,
   formatDate,
@@ -34,6 +34,8 @@ import { InspectionEvidence } from './InspectionEvidence';
 import { InspectionLocator } from './InspectionLocator';
 import { ReviewDecision } from '../inspectionReview/ReviewDecision';
 import { FindingVideoRow } from '../flyability/FindingVideoRow';
+import { readyVideoLayer } from '../flyability/videoAt';
+import { openVideoAt } from '../flyability/videoOpen';
 import { LocationCheckRow } from '../flyability/LocationCheckRow';
 import { FieldsList } from '../inspect/FieldsForm';
 import { shell } from '../shell';
@@ -212,13 +214,16 @@ function FramePreview({
 function Evidence({ issue, color }: { issue: Issue; color: string }) {
   const t = useT();
   const project = useWorkspace((s) => s.project);
+  const { spaceId } = useActiveSpace();
   const evidence = useMemo(
-    () => (project ? issueEvidence(project.manifest, issue) : []),
-    [project, issue],
+    () => (project ? issueEvidence(project.manifest, issue, spaceId) : []),
+    [project, issue, spaceId],
   );
   if (!project) return null;
-  const photos = photoEvidence(evidence);
+  // Imported pictures already have their own review panel. A user can still attach frames.
+  const photos = issue.external ? [] : photoEvidence(evidence);
   const videos = evidence.filter((e): e is VideoEvidence => e.kind === 'video');
+  if (issue.external && !videos.length) return null;
   const [first, ...rest] = photos;
   // Imported picture pairs share a base ID. Only label an original when the pair exists.
   // Preserve ordinary short filenames and keep the complete identifier on the button.
@@ -291,29 +296,43 @@ function Evidence({ issue, color }: { issue: Issue; color: string }) {
           ))}
         </div>
       )}
-      {videos.map((ev) => (
-        <div key={ev.key} className="ic-video">
-          <div className="ic-photo frame">
-            <FramePreview projectId={project.id} ev={ev} color={color} />
-            <span className="ic-cap mono">{t('card.frameAt', { time: clipTime(ev.tS) })}</span>
+      {videos.map((ev) => {
+        const layer = readyVideoLayer(project.manifest, ev.layer);
+        if (!layer)
+          return (
+            <span className="faint small" key={ev.key}>
+              {t('reviewEvidence.missingVideoFile')}
+            </span>
+          );
+        return (
+          <div key={ev.key} className="ic-video">
+            <div className="ic-photo frame">
+              <FramePreview projectId={project.id} ev={ev} color={color} />
+              <span className="ic-cap mono">{t('card.frameAt', { time: clipTime(ev.tS) })}</span>
+            </div>
+            <button
+              type="button"
+              className="btn sm"
+              onClick={() => {
+                if (isLocalFrame(project.manifest, layer)) {
+                  workspace.getState().select({ kind: 'issue', id: issue.id });
+                  openVideoAt(layer, ev.tS);
+                  return;
+                }
+                const s = issue.sightings.find(
+                  (x) => x.on === 'video' && x.layer === ev.layer && (x.track[0]?.t ?? 0) === ev.tS,
+                );
+                if (s) openSighting(issue, s, project.manifest.layers);
+                shell.getState().go('scene');
+              }}
+            >
+              <Icon name="play" size={12} />
+              {t('card.jumpTo', { time: clipTime(ev.tS) })}
+              <span className="faint">{ev.name}</span>
+            </button>
           </div>
-          <button
-            type="button"
-            className="btn sm"
-            onClick={() => {
-              const s = issue.sightings.find(
-                (x) => x.on === 'video' && x.layer === ev.layer && (x.track[0]?.t ?? 0) === ev.tS,
-              );
-              if (s) openSighting(issue, s, project.manifest.layers);
-              shell.getState().go('scene');
-            }}
-          >
-            <Icon name="play" size={12} />
-            {t('card.jumpTo', { time: clipTime(ev.tS) })}
-            <span className="faint">{ev.name}</span>
-          </button>
-        </div>
-      ))}
+        );
+      })}
     </section>
   );
 }
@@ -544,7 +563,7 @@ export function IssueCard({
         <FindingVideoRow issue={issue} />
         <LocationCheckRow issue={issue} />
         <ReviewDecision key={'review-' + issue.id} issue={issue} readOnly={readOnly} />
-        {issue.external ? (
+        {issue.external && (
           <InspectionEvidence
             key={issue.id}
             issue={issue}
@@ -552,7 +571,8 @@ export function IssueCard({
             Preview={PhotoPreview}
             color={color}
           />
-        ) : (
+        )}
+        {(!issue.external || issue.sightings.some((s) => s.on === 'video')) && (
           <Evidence issue={issue} color={color} />
         )}
         {issue.external && (

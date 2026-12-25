@@ -1,4 +1,4 @@
-import { spaceOfLayer } from '@aio/schema';
+import { isLocalFrame, spaceOfLayer } from '@aio/schema';
 import { t as translate, toast } from '@aio/ui';
 import { workspace } from '@aio/workspace';
 import { shell } from '../shell';
@@ -6,7 +6,7 @@ import { activeSpace } from '../spaces/activeSpace';
 import { activeSpaceOf } from '../spaces/spaceModel';
 import { switchSpace } from '../spaces/switchGuard';
 import { videoDock } from '../workspace/video/videoDockStore';
-import { clockAt, videoMoment, type VideoLayer } from './videoAt';
+import { clockAt, readyVideoLayer, videoMoment, type VideoLayer } from './videoAt';
 
 /** How long the scene gets to draw before the docked tile is looked for. */
 const SEEN_AFTER_MS = 200;
@@ -65,7 +65,15 @@ export function followFindingVideo(issueId: string): boolean {
   const project = ws.project;
   const issue = ws.issues.find((i) => i.id === issueId);
   if (!project || !issue) return false;
-  const at = videoMoment(project.manifest, issue, null);
+  let at = videoMoment(project.manifest, issue, null);
+  // A finding drawn on a local clip records the camera and time on its first sighting.
+  const first = issue.sightings[0];
+  if (!issue.external && first?.on === 'video' && first.track[0]) {
+    const layer = readyVideoLayer(project.manifest, first.layer);
+    if (layer && isLocalFrame(project.manifest, layer)) {
+      at = { state: 'ready', layer, t: first.track[0].t };
+    }
+  }
   if (at?.state !== 'ready') return false;
   const shown = activeSpaceOf(project.manifest, activeSpace().getState().byProject[project.id]);
   if (spaceOfLayer(at.layer, project.manifest) !== shown) return false;

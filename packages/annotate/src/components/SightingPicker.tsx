@@ -1,4 +1,4 @@
-import type { Sighting } from '@aio/schema';
+import { isLocalFrame, type Sighting } from '@aio/schema';
 import { useWorkspace } from '@aio/workspace';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -29,7 +29,8 @@ export function SightingPicker({ kinds }: { kinds: readonly Sighting['on'][] }) 
   const selectedIssue = useWorkspace((s) =>
     selection?.kind === 'issue' ? s.issues.find((i) => i.id === selection.id) : undefined,
   );
-  const { classes } = useTaxonomy();
+  const manifest = useWorkspace((s) => s.project?.manifest);
+  const { classes, classById } = useTaxonomy();
   const [attachError, setAttachError] = useState<string | null>(null);
   const open = pending !== null && kinds.includes(pending.sighting.on);
   const box = useRef<HTMLDivElement | null>(null);
@@ -73,6 +74,17 @@ export function SightingPicker({ kinds }: { kinds: readonly Sighting['on'][] }) 
   };
 
   if (!open) return null;
+  // A mixed project can list a plant catalogue before the inspection's own classes.
+  const remembered = lastClassId && classById.has(lastClassId) ? lastClassId : null;
+  const clip =
+    pending.sighting.on === 'video'
+      ? manifest?.layers.find((l) => l.id === pending.sighting.layer)
+      : undefined;
+  const inspectionClass =
+    manifest && clip && isLocalFrame(manifest, clip)
+      ? manifest.classCatalogues.find((c) => c.assetType === 'confined-space' && c.classes.length)
+          ?.classes[0]
+      : undefined;
   const at = pending.at ?? { x: window.innerWidth / 2 - 320, y: window.innerHeight / 5 };
   const left = Math.max(8, Math.min(at.x + 12, window.innerWidth - 656));
   const top = Math.max(8, Math.min(at.y + 12, window.innerHeight - 520));
@@ -97,8 +109,8 @@ export function SightingPicker({ kinds }: { kinds: readonly Sighting['on'][] }) 
       </div>
       <ClassSeverityForm
         key={shapeSeq}
-        initialClassId={lastClassId ?? classes[0]?.id ?? null}
-        initialSeverity={lastSeverity}
+        initialClassId={remembered ?? inspectionClass?.id ?? classes[0]?.id ?? null}
+        initialSeverity={remembered ? lastSeverity : null}
         confirmLabel="Create issue"
         onConfirm={confirmSighting}
         onCancel={cancelSighting}

@@ -6,27 +6,11 @@
  */
 import { IconButton, useT } from '@aio/ui';
 import { VideoWindow } from '@aio/video';
-import { useWorkspace, workspace } from '@aio/workspace';
+import { useWorkspace } from '@aio/workspace';
 import { useEffect, useRef, type ReactElement } from 'react';
 import { useVideoDock, videoDock } from './videoDockStore';
+import { FlightControls } from './FlightControls';
 import './videoDock.css';
-
-function PlayPause(): ReactElement {
-  const t = useT();
-  const playing = useWorkspace((s) => s.playing);
-  return (
-    <IconButton
-      icon={playing ? 'pause' : 'play'}
-      size="sm"
-      label={playing ? t('stage.video.pause') : t('stage.video.play')}
-      onClick={() => {
-        const ws = workspace.getState();
-        if (ws.playing) ws.pause();
-        else ws.play();
-      }}
-    />
-  );
-}
 
 /** The visible control among `ids` inside `root` (the tile hides in a narrow strip). */
 function visibleIn(root: HTMLElement | null, ids: readonly string[]): HTMLElement | null {
@@ -90,7 +74,7 @@ export function VideoStripStart({ hidden = false }: { hidden?: boolean }): React
               <VideoWindow layerId={dock.clip} className="scene-fill" />
             </div>
             <div className="vtile-bar">
-              <PlayPause />
+              <FlightControls layerId={dock.clip} docked />
               <IconButton
                 icon="maximize"
                 size="sm"

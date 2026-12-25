@@ -32,6 +32,16 @@ const base: SyncInput = {
 };
 
 describe('syncDecision', () => {
+  it('includes both clip boundaries with fractional offsets and a UTC clock', () => {
+    const clip = { startUtcMs: 1_700_000_000_000, offsetMs: 3500.2, durationS: 11.0001 };
+    const { startMs, endMs } = clipWindow(clip);
+    const at = (nowMs: number) => syncDecision({ ...base, timing: clip, nowMs });
+    expect(at(startMs)).toEqual({ kind: 'hold', seekTo: 0 });
+    expect(at(endMs)).toEqual({ kind: 'hold', seekTo: 11.0001 });
+    expect(at(startMs - 0.01)).toEqual({ kind: 'no-footage' });
+    expect(at(endMs + 0.01)).toEqual({ kind: 'no-footage' });
+  });
+
   it('holds a paused video still when it already shows the clock time', () => {
     expect(syncDecision(base)).toEqual({ kind: 'hold' });
   });

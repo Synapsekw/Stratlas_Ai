@@ -31,6 +31,7 @@ export {
   captureFrame,
   getPlayer,
   releasePlayer,
+  stepVideoFrame,
   type ClipPlayer,
   type PlayerStatus,
 } from './player';
@@ -42,6 +43,7 @@ export {
 } from './projector';
 export {
   cameraModeOf,
+  onCameraModeChange,
   registerVideoAdapters,
   setCameraMode,
   setDroneTelemetry,

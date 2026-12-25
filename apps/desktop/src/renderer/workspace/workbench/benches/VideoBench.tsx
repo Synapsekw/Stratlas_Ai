@@ -6,15 +6,17 @@
  */
 import { Button, flightGroups, Icon, IconButton, Row, Switch, useT } from '@aio/ui';
 import { telemetryAt } from '@aio/video';
-import { assetUrl, clipStartMs, nowOf, useWorkspace, workspace } from '@aio/workspace';
+import { assetUrl, clipStartMs, useWorkspace, workspace } from '@aio/workspace';
 import { useMemo } from 'react';
 import { useMedia } from '../../../media';
 import { shell, useShell } from '../../../shell';
+import { useActiveSpace } from '../../../spaces/activeSpace';
 import { useFlightPathModel } from '../../pathModel';
 import { selectClip } from '../../pickClip';
 import { useEngineStage } from '../../StageTools';
 import { toggleTelemetry, useTelemetryOn } from '../../telemetryPref';
 import { FlightPathPanel, useCameraModes } from '../../tools/video';
+import { videosOnScreen, type VideoLayer } from '../../video/videoScope';
 import { Section } from '../Section';
 import './benches.css';
 
@@ -55,7 +57,7 @@ function Poster({
 }
 
 /** Poster, play and pause, window toggle and the scrubber of the active clip. */
-function PlayerCard() {
+function PlayerCard({ clips }: { clips: readonly VideoLayer[] }) {
   const t = useT();
   const project = useWorkspace((s) => s.project);
   const activeClip = useWorkspace((s) => s.activeClip);
@@ -63,8 +65,8 @@ function PlayerCard() {
   const playing = useWorkspace((s) => s.playing);
   const videoHidden = useShell((s) => s.videoHidden);
   const { durations, flights } = useMedia(project);
-  const layer = project?.manifest.layers.find((l) => l.id === activeClip);
-  if (!project || layer?.kind !== 'video') {
+  const layer = clips.find((l) => l.id === activeClip);
+  if (!project || !layer) {
     return <p className="vb-pick">{t('bench.video.pick')}</p>;
   }
   const start = clipStartMs(layer);
@@ -87,7 +89,9 @@ function PlayerCard() {
         aria-label={t('bench.video.playhead')}
         aria-valuetext={length === undefined ? undefined : `${clock(at)} / ${clock(length)}`}
         onChange={(e) => {
-          workspace.getState().setTime(start + Number(e.currentTarget.value));
+          if (length === undefined) return;
+          const seek = Math.min(Number(e.currentTarget.value), Math.max(0, length - 1));
+          workspace.getState().setTime(start + seek);
         }}
       />
       <div className="vb-bar">
@@ -126,12 +130,12 @@ function PlayerCard() {
   );
 }
 
-/** The project's clips by flight; a click makes one the active clip. */
-function ClipList() {
+/** The current space's clips by flight; a click makes one the active clip. */
+function ClipList({ clips }: { clips: readonly VideoLayer[] }) {
   const project = useWorkspace((s) => s.project);
   const activeClip = useWorkspace((s) => s.activeClip);
   const { durations } = useMedia(project);
-  const groups = useMemo(() => flightGroups(project?.manifest.layers ?? []), [project]);
+  const groups = useMemo(() => flightGroups(clips), [clips]);
   return (
     <div className="vb-clips">
       {groups.map((g) => (
@@ -152,11 +156,6 @@ function ClipList() {
                 {...(length === undefined ? {} : { count: clock(length) })}
                 onClick={() => {
                   selectClip(c.id);
-                  const ws = workspace.getState();
-                  const begin = clipStartMs(c);
-                  const now = nowOf(workspace);
-                  if (now < begin || (length !== undefined && now > begin + length))
-                    ws.setTime(begin);
                 }}
               />
             );
@@ -195,26 +194,29 @@ export function VideoBench() {
   const t = useT();
   const paths = useFlightPathModel();
   const telemetry = useTelemetryOn();
-  const clips = useWorkspace(
-    (s) => s.project?.manifest.layers.filter((l) => l.kind === 'video').length ?? 0,
+  const project = useWorkspace((s) => s.project);
+  const { spaceId, spaces } = useActiveSpace();
+  const clips = useMemo(
+    () => (project ? videosOnScreen(project.manifest, spaceId, spaces.length > 1) : []),
+    [project, spaceId, spaces.length],
   );
   return (
     <div className="vb wb-scroll">
       <h2 className="vb-title">{t('bench.video.heading')}</h2>
-      <PlayerCard />
+      <PlayerCard clips={clips} />
       <Section
         id="video-clips"
         bench="video"
         title={t('bench.video.clips')}
-        count={clips}
+        count={clips.length}
         defaultOpen
       >
-        <ClipList />
+        <ClipList clips={clips} />
       </Section>
       <Section id="video-camera" bench="video" title={t('bench.video.camera')} defaultOpen>
         <CameraModes />
       </Section>
-      {paths && (
+      {paths && clips.length > 0 && (
         <Section id="video-paths" bench="video" title={t('bench.video.paths')} defaultOpen>
           <FlightPathPanel />
         </Section>

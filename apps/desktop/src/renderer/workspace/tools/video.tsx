@@ -4,9 +4,9 @@
  */
 import type { EngineStage } from '@aio/engine';
 import { useT, type IconName } from '@aio/ui';
-import { setCameraMode, videoRig, type CameraMode } from '@aio/video';
+import { cameraModeOf, onCameraModeChange, setCameraMode, type CameraMode } from '@aio/video';
 import { useWorkspace } from '@aio/workspace';
-import { useReducer } from 'react';
+import { useCallback, useSyncExternalStore } from 'react';
 import { PATH_MODES, setPathMode } from '../flightPaths';
 import { updateFlightPaths, useFlightPathModel } from '../pathModel';
 
@@ -51,8 +51,15 @@ export const CAMERA_MODES: { mode: CameraMode; label: string; icon: IconName }[]
 /** The camera views as the island and the Video workbench offer them, with what each does. */
 export function useCameraModes(stage: EngineStage | null) {
   const activeClip = useWorkspace((s) => s.activeClip);
-  const mode = stage && activeClip ? videoRig(stage).cameraMode : 'free';
-  const [, bump] = useReducer((n: number) => n + 1, 0);
+  const subscribe = useCallback(
+    (notify: () => void) => (stage ? onCameraModeChange(stage, notify) : () => undefined),
+    [stage],
+  );
+  const mode = useSyncExternalStore(
+    subscribe,
+    () => (stage && activeClip ? cameraModeOf(stage) : 'free'),
+    () => 'free',
+  );
   return CAMERA_MODES.map((m) => ({
     ...m,
     pressed: mode === m.mode,
@@ -60,7 +67,6 @@ export function useCameraModes(stage: EngineStage | null) {
     choose: () => {
       if (!stage) return;
       setCameraMode(stage, m.mode);
-      bump();
     },
   }));
 }

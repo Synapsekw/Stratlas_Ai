@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readMp4Tracks, readMp4VideoInfo } from './mp4';
+import { loadFrameIndex } from './frameIndex';
 
 const u32 = (n: number) => {
   const b = new Uint8Array(4);
@@ -58,6 +59,30 @@ const reader = (b: Uint8Array) => (offset: number, length: number) =>
   Promise.resolve(b.subarray(offset, offset + length));
 
 describe('readMp4VideoInfo', () => {
+  it('reads frame times using only ranged index requests, skipping the video payload', async () => {
+    const b = movie({ frames: 4, delta: 117, timescale: 1000 });
+    const fetchRange = (_url: string, options: RequestInit) => {
+      if (options.method === 'HEAD')
+        return Promise.resolve(
+          new Response(null, { headers: { 'Content-Length': String(b.length) } }),
+        );
+      const bytes = new Headers(options.headers).get('Range') ?? '';
+      const match = /^bytes=(\d+)-(\d+)$/.exec(bytes);
+      const start = Number(match?.[1]);
+      const end = Number(match?.[2]);
+      // 16 byte ftyp, then a 72 byte mdat. Only the mdat header probe may enter it.
+      if (!(end < 32 || start >= 88)) throw new Error('Unexpected payload read');
+      return Promise.resolve(new Response(b.slice(start, end + 1), { status: 206 }));
+    };
+    const info = await loadFrameIndex(
+      'aio://project/p/video/movie.mp4',
+      new AbortController().signal,
+      fetchRange,
+    );
+    expect(info.frameTimesMs).toEqual([0, 117, 234, 351]);
+    expect(info.fps).toBeCloseTo(8.547, 3);
+  });
+
   it('reads size, codec, frame count and every frame time (moov after mdat)', async () => {
     const b = movie({ frames: 270, delta: 1001, timescale: 30000 });
     const info = await readMp4VideoInfo(reader(b), b.length);

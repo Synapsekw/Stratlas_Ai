@@ -9,7 +9,7 @@ import {
 } from 'react';
 import { videoTimeForClock } from './clock';
 import type { Flight } from './flight';
-import { acquirePlayer, releasePlayer, type ClipPlayer } from './player';
+import { acquirePlayer, releasePlayer, stepVideoFrame, type ClipPlayer } from './player';
 import { findVideoLayer, loadLayerFlight, videoStore } from './runtime';
 import { formatTimecode, telemetryAt } from './telemetry';
 
@@ -35,12 +35,6 @@ const chip: CSSProperties = {
   padding: '3px 7px',
   whiteSpace: 'nowrap',
 };
-
-function stepFrame(player: ClipPlayer, dir: 1 | -1) {
-  const s = videoStore().getState();
-  s.pause();
-  s.setTime(nowOf(videoStore()) + (dir * 1000) / player.fps);
-}
 
 /**
  * A video window synced to the project clock, with the Mission telemetry HUD (altitude, speed,
@@ -82,10 +76,13 @@ export function VideoWindow({ layerId, className, children }: VideoWindowProps) 
       setTick((n) => n + 1);
     };
     const off = player.subscribe(bump);
+    let live = true;
     queueMicrotask(() => {
+      if (!live) return;
+      setError(null);
+      setFlight(null);
       setPlayer(player);
     });
-    let live = true;
     loadLayerFlight(layer)
       .then((f) => {
         if (live) setFlight(f);
@@ -106,7 +103,15 @@ export function VideoWindow({ layerId, className, children }: VideoWindowProps) 
 
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
     // modified keys are app shortcuts (Alt+Left / Alt+Right step the survey date), not the player's
-    if (!player || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (!player || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (
+      e.target instanceof Element &&
+      (!e.currentTarget.contains(e.target) ||
+        e.target.closest(
+          'input, textarea, select, button, dialog, [role="dialog"], [contenteditable]:not([contenteditable="false"])',
+        ))
+    )
+      return;
     const s = videoStore().getState();
     const k = e.key.toLowerCase();
     if (k === 'k' || k === ' ') {
@@ -122,10 +127,10 @@ export function VideoWindow({ layerId, className, children }: VideoWindowProps) 
       if (s.playing && s.rate > 1) s.setRate(s.rate / 2);
       else {
         s.pause();
-        s.setTime(nowOf(videoStore()) - 1000);
+        s.setTime(Math.max(player.window.startMs, nowOf(videoStore()) - 1000));
       }
-    } else if (k === ',' || k === 'arrowleft') stepFrame(player, -1);
-    else if (k === '.' || k === 'arrowright') stepFrame(player, 1);
+    } else if (k === ',' || k === 'arrowleft') stepVideoFrame(layerId, -1);
+    else if (k === '.' || k === 'arrowright') stepVideoFrame(layerId, 1);
     else return;
     e.preventDefault();
   };

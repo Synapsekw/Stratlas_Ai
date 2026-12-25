@@ -19,6 +19,7 @@ import {
 } from '../../../../../packages/project/src/export/spaceFixtures';
 import { IssueCard } from './IssueCard';
 import { setActiveSpace } from '../spaces/activeSpace';
+import { videoDock } from '../workspace/video/videoDockStore';
 import { clearIssueEditing } from './state';
 
 vi.mock('@aio/annotate', async (importOriginal) => ({
@@ -57,6 +58,56 @@ const show = (manifest: object, issues: readonly { id: string }[], issueId: stri
 const q = (testId: string) => host.querySelector(`[data-testid="${testId}"]`);
 
 describe('the card of a finding in a space', () => {
+  it.each(['new', 'imported'])(
+    'Jump to restores the marked camera and frame for %s findings',
+    (kind) => {
+      const manifest = spacesManifest();
+      manifest.layers.push({
+        kind: 'video',
+        id: 'thermal',
+        name: 'Thermal',
+        visible: true,
+        space: 'tank-a',
+        src: { path: 'video/thermal.mp4' },
+        flight: { src: { path: 'flights/thermal.json' }, startUtcMs: 50_000 },
+        lens: { model: 'ftheta', hfovDeg: 114, aspect: 4 / 3 },
+        offsetMs: -1_500,
+      });
+      const [issue] = spacesIssues();
+      if (!issue) throw new Error('Missing fixture issue');
+      if (kind === 'new') {
+        delete issue.external;
+        issue.source = 'human';
+        issue.sightings = [];
+      }
+      issue.sightings = [
+        ...issue.sightings,
+        {
+          on: 'video',
+          layer: 'thermal',
+          track: [{ t: 5.125, geom: { type: 'box', x: 10, y: 20, w: 15, h: 10 } }],
+        },
+      ];
+      workspace.getState().openProject({ id: 'p', root: '/p', manifest }, [issue]);
+      workspace.getState().setLayerVisible('thermal', false);
+      workspace.getState().play();
+      videoDock.getState().popOut('p');
+      videoDock.getState().close('p');
+      root = createRoot(host);
+      act(() => root?.render(<IssueCard issueId={issue.id} place="issues" />));
+      const jump = host.querySelector<HTMLButtonElement>('.ic-video button');
+      expect(jump?.textContent).toContain('Thermal');
+      act(() => jump?.click());
+      expect(workspace.getState()).toMatchObject({
+        activeClip: 'thermal',
+        playing: false,
+        nowMs: 53_625,
+      });
+      expect(workspace.getState().hidden.thermal).toBeFalsy();
+      expect(videoDock.getState().byProject.p).toBe('floating');
+    },
+  );
+
   it('offers the recorded photo view after a pan and uses it for Fly to the issue', () => {
     const manifest = spacesManifest();
     const photo = manifest.layers.find((l) => l.kind === 'photos')?.items[0];

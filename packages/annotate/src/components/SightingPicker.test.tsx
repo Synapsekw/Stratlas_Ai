@@ -5,7 +5,7 @@ import { act, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { annotateUi, beginSighting, cancelSighting } from '../runtime';
-import { catalogue, photoSighting, strictModel, tankModel } from '../testing';
+import { catalogue, photoSighting, strictModel, tankModel, videoSighting } from '../testing';
 import { SightingPicker } from './SightingPicker';
 import { registerClassCreator, registerSeverityCreator } from './NewClassRow';
 
@@ -54,6 +54,56 @@ afterEach(() => {
 });
 
 describe('SightingPicker', () => {
+  it.each([
+    { local: true, previous: null, expected: 'Finding', grade: null },
+    { local: true, previous: 'gone', expected: 'Finding', grade: null },
+    { local: true, previous: 'blister', expected: 'Coating blister', grade: 'Low' },
+    { local: false, previous: null, expected: 'Crack', grade: null },
+  ])(
+    'defaults a video mark to $expected (local: $local, previous: $previous)',
+    ({ local, previous, expected, grade }) => {
+      const project: ProjectManifest = {
+        ...manifest,
+        spaces: [{ id: 'tank', name: 'Tank', crs: { local: 'flyability' }, origin: [0, 0, 0] }],
+        layers: [
+          {
+            kind: 'video',
+            id: 'f108',
+            name: 'Flight',
+            visible: true,
+            src: { path: 'video/flight.mp4' },
+            flight: { src: { path: 'flights/flight.json' }, startUtcMs: 0 },
+            lens: { model: 'ftheta', hfovDeg: 114, aspect: 16 / 9 },
+            offsetMs: 0,
+            ...(local ? { space: 'tank' } : {}),
+          },
+        ],
+        classCatalogues: [
+          catalogue,
+          {
+            id: 'inside',
+            name: 'Inspection',
+            assetType: 'confined-space',
+            classes: [
+              { id: 'found', label: 'Finding', color: '#e5484d', severityModel: strictModel.id },
+            ],
+          },
+        ],
+      };
+      workspace.getState().openProject({ id: 'p', root: 'r', manifest: project }, []);
+      if (previous) annotateUi.setState({ lastClassId: previous, lastSeverity: 2 });
+      const el = render(<SightingPicker kinds={['video']} />);
+      act(() => {
+        beginSighting(videoSighting);
+      });
+      expect(el.querySelector('.cls[aria-pressed="true"] .cls-name')?.textContent).toBe(expected);
+      expect(el.querySelector('.sev-row[aria-pressed="true"] .lab')?.textContent ?? null).toBe(
+        grade,
+      );
+      expect(el.querySelectorAll('.cls')).toHaveLength(4);
+    },
+  );
+
   it('shows the classes and the selected scale by name, and filters the list', () => {
     workspace.getState().openProject({ id: 'p', root: 'r', manifest }, []);
     const el = render(<SightingPicker kinds={['image']} />);

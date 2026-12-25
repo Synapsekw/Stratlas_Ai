@@ -90,6 +90,17 @@ afterEach(() => {
 });
 
 describe('palette tools and the space on screen', () => {
+  it('offers video layers from the current space only', () => {
+    mount();
+    expect(cmd('layer:tank-1')).toBeDefined();
+    expect(cmd('layer:site')).toBeUndefined();
+    act(() => {
+      setActiveSpace('p', 'main');
+    });
+    expect(cmd('layer:site')).toBeDefined();
+    expect(cmd('layer:tank-1')).toBeUndefined();
+  });
+
   it('lists only the current room scans and restores its flight selection when colouring them', () => {
     workspace.getState().replaceManifest(
       ProjectManifest.parse({

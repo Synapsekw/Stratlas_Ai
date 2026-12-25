@@ -93,6 +93,19 @@ const telemetryChoice = new WeakMap<SceneHandle, DroneTelemetryOptions>();
 /** The view footprint switch per scene (the drone's frustum drawn), kept across rigs. */
 const frustumChoice = new WeakMap<SceneHandle, boolean>();
 
+const modeListeners = new WeakMap<SceneHandle, Set<() => void>>();
+
+/** Observe the scene without creating a video rig. The subscription survives a rig rebuild. */
+export function onCameraModeChange(handle: SceneHandle, listener: () => void): () => void {
+  const listeners = modeListeners.get(handle) ?? new Set<() => void>();
+  listeners.add(listener);
+  modeListeners.set(handle, listeners);
+  return () => {
+    listeners.delete(listener);
+    if (listeners.size === 0) modeListeners.delete(handle);
+  };
+}
+
 const PATH_START = new Color('#5ab0ff');
 const PATH_END = new Color('#ff5a5a');
 
@@ -238,8 +251,15 @@ export class VideoRig {
   /** The logged (unbiased) pose of the active clip at the current time. */
   private readonly logPose = { pos: new Vector3(), q: new Quaternion(), flightMs: 0 };
   private mode: CameraMode = 'free';
-  private saved: { pos: Vector3; quat: Quaternion; up: Vector3; fov: number; near: number } | null =
-    null;
+  private saved: {
+    pos: Vector3;
+    quat: Quaternion;
+    up: Vector3;
+    fov: number;
+    near: number;
+    target: Vector3 | undefined;
+    enabled: boolean | undefined;
+  } | null = null;
   private lastPos: Vector3 | null = null;
   private readonly followStep = new Vector3();
   private playerOff: (() => void) | null = null;
@@ -338,6 +358,9 @@ export class VideoRig {
     );
     this.offs.push(
       videoStore().subscribe((s, p) => {
+        // A new camera request owns the view, including a room change or photo inspection.
+        if (s.lastCamera !== p.lastCamera || s.openSeq !== p.openSeq || !s.project)
+          this.changeCameraMode('free', false);
         if (s.activeClip !== p.activeClip) this.syncActive();
         if (
           s.activeClip !== p.activeClip ||
@@ -371,10 +394,33 @@ export class VideoRig {
     return box.isEmpty() ? null : box;
   }
 
-  async addLayer(layer: VideoLayer, ctx: AdapterContext): Promise<void> {
+  async addLayer(layer: VideoLayer, ctx: AdapterContext): Promise<LayerHandle> {
     const shift = ctx.shiftOf?.(layer.id) ?? null;
     const entry: ClipEntry = { layer, flight: null, pathKey: null, visible: true, shift };
+    this.removeLayer(layer.id);
     this.clips.set(layer.id, entry);
+    // LayerSync can dispose a late handle after the same id has already been reloaded.
+    const handle: LayerHandle = {
+      setVisible: (visible) => {
+        if (this.clips.get(layer.id) === entry) this.setLayerVisible(layer.id, visible);
+      },
+      dispose: () => {
+        if (this.clips.get(layer.id) !== entry) return;
+        this.removeLayer(layer.id);
+        if (!this.size) this.dispose();
+      },
+    };
+    try {
+      await this.loadLayer(entry, ctx);
+      return handle;
+    } catch (error) {
+      handle.dispose();
+      throw error;
+    }
+  }
+
+  private async loadLayer(entry: ClipEntry, ctx: AdapterContext) {
+    const { layer, shift } = entry;
     const flight = await loadFlight(ctx.url(layer.flight.src));
     if (this.clips.get(layer.id) !== entry) return;
     entry.flight = flight;
@@ -466,32 +512,49 @@ export class VideoRig {
   }
 
   setCameraMode(mode: CameraMode) {
+    this.changeCameraMode(mode, true);
+  }
+
+  private changeCameraMode(mode: CameraMode, restoreView: boolean) {
     if (mode === this.mode) return;
     const cam = this.handle.camera;
     const controls = controlsOf(this.handle);
-    if (this.mode === 'drone' && this.saved) {
-      cam.position.copy(this.saved.pos);
-      cam.quaternion.copy(this.saved.quat);
-      cam.up.copy(this.saved.up);
-      cam.fov = this.saved.fov;
-      cam.near = this.saved.near;
-      cam.updateProjectionMatrix();
-      if (controls) controls.enabled = true;
+    if (this.saved) {
+      if (restoreView) {
+        cam.position.copy(this.saved.pos);
+        cam.quaternion.copy(this.saved.quat);
+        if (this.saved.target) controls?.target.copy(this.saved.target);
+      }
+      if (this.mode === 'drone') {
+        cam.up.copy(this.saved.up);
+        cam.fov = this.saved.fov;
+        cam.near = this.saved.near;
+        cam.updateProjectionMatrix();
+        if (controls && this.saved.enabled !== undefined) controls.enabled = this.saved.enabled;
+      }
       this.saved = null;
     }
-    if (mode === 'drone') {
+    if (mode !== 'free') {
+      if (isEngineStage(this.handle)) {
+        // An explicit camera choice takes over from a photo and any in-progress fly-to.
+        if (this.handle.inspection) this.handle.setInspection(null, null);
+        this.handle.restoreView(this.handle.saveView());
+      }
       this.saved = {
         pos: cam.position.clone(),
         quat: cam.quaternion.clone(),
         up: cam.up.clone(),
         fov: cam.fov,
         near: cam.near,
+        target: controls?.target.clone(),
+        enabled: controls?.enabled,
       };
-      if (controls) controls.enabled = false;
+      if (controls && mode === 'drone') controls.enabled = false;
     }
     this.mode = mode;
     this.lastPos = null;
     this.handle.requestRender();
+    for (const listener of modeListeners.get(this.handle) ?? []) listener();
   }
 
   get cameraMode(): CameraMode {
@@ -650,6 +713,8 @@ export class VideoRig {
     const want = id && this.clips.get(id)?.flight ? id : null;
     if (want === this.activeId) return;
     if (this.activeId) {
+      if (!want || this.clips.get(this.activeId)?.layer.space !== this.clips.get(want)?.layer.space)
+        this.changeCameraMode('free', false);
       this.texture?.dispose();
       this.texture = null;
       this.projector.setTexture(null);
@@ -660,6 +725,7 @@ export class VideoRig {
       this.player = null;
     }
     this.activeId = want;
+    this.pose.valid = false;
     this.stylePaths();
     this.trace.invalidateGround();
     const entry = want ? this.clips.get(want) : undefined;
@@ -820,13 +886,16 @@ export class VideoRig {
 
     // camera modes
     if (inspecting) {
+      this.changeCameraMode('free', false);
       this.lastPos = null;
       return;
     }
     const controls = controlsOf(this.handle);
     if (this.mode === 'follow') {
-      if (this.lastPos) {
-        const d = this.followStep.copy(this.pose.pos).sub(this.lastPos);
+      // Start centred, then preserve any pan or orbit the operator makes while following.
+      const from = this.lastPos ?? controls?.target;
+      if (from) {
+        const d = this.followStep.copy(this.pose.pos).sub(from);
         cam.position.add(d);
         controls?.target.add(d);
       }
@@ -875,7 +944,7 @@ export class VideoRig {
     ] as const) {
       const d = new Vector3(sx * tx, sy * ty, -1).applyQuaternion(this.pose.q);
       // the corner at axis depth L is o + d * L; it stays above y = 0
-      if (d.y < -1e-6) L = Math.min(L, (0.98 * o.y) / -d.y);
+      if (!this.handle.indoorNavigation && d.y < -1e-6) L = Math.min(L, (0.98 * o.y) / -d.y);
     }
     L = Math.max(0.3, L);
     plane.position.copy(o).addScaledVector(fwd, L);
@@ -891,7 +960,8 @@ export class VideoRig {
     const pts = this.frustumRays.map((r) => {
       const d = r.clone().applyQuaternion(this.pose.q);
       let L = len;
-      if (d.y < -1e-3) L = Math.min(L, o.y / -d.y);
+      // Inside a room y = 0 is the take-off reference. The flight may be entirely below it.
+      if (!this.handle.indoorNavigation && d.y < -1e-3) L = Math.min(L, o.y / -d.y);
       return o.clone().addScaledVector(d, Math.max(0, L));
     });
     let k = 0;
@@ -914,10 +984,13 @@ export class VideoRig {
   }
 
   dispose() {
+    this.setCameraMode('free');
+    if (rigs.get(this.handle) === this) rigs.delete(this.handle);
     for (const off of this.offs) off();
     this.offs.length = 0;
     this.playerOff?.();
     if (this.activeId) releasePlayer(this.activeId);
+    this.clips.clear();
     this.texture?.dispose();
     this.beacon?.material.map?.dispose();
     this.beacon?.material.dispose();
@@ -1039,21 +1112,7 @@ export function registerVideoAdapters(): void {
   registerAdapter({
     kind: 'video',
     create(layer, ctx): Promise<LayerHandle> {
-      const rig = videoRig(ctx.scene);
-      const ready = rig.addLayer(layer, ctx);
-      const handle: LayerHandle = {
-        setVisible: (v) => {
-          rig.setLayerVisible(layer.id, v);
-        },
-        dispose: () => {
-          rig.removeLayer(layer.id);
-          if (rig.size === 0) {
-            rig.dispose();
-            rigs.delete(ctx.scene);
-          }
-        },
-      };
-      return ready.then(() => handle);
+      return videoRig(ctx.scene).addLayer(layer, ctx);
     },
   });
 }

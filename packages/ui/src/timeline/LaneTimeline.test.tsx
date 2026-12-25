@@ -245,4 +245,26 @@ describe('LaneTimeline', () => {
     click(q('lane-d6')?.querySelector('[data-testid="lane-clip"]'));
     expect(p.onClip).toHaveBeenCalledWith('s1', at(d6, 9));
   });
+  it('can seek into the final frames of a short clip on a dated lane', () => {
+    const start = at(d6, 9);
+    const short = buildLaneModel(
+      { ...tm, clips: [{ ...clip('s1', start), endMs: start + 100 }] },
+      { ...index, of: { s1: 'd6' } },
+      'd6',
+      OFF,
+    );
+    const tod = 9 * 3_600_000;
+    const p = props({ model: { ...short, range: [tod, tod + 1000] }, activeClip: null });
+    render(p);
+    const tracks = q('timeline-tracks');
+    if (!tracks) throw new Error('no tracks');
+    vi.spyOn(tracks, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 1000, 40));
+    const bar = q('lane-d6')?.querySelector('[data-testid="lane-clip"]');
+    act(() => {
+      bar?.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1, clientX: 80 }));
+      bar?.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1, clientX: 100 }));
+    });
+    expect(p.onClip).toHaveBeenNthCalledWith(1, 's1', start + 80);
+    expect(p.onClip).toHaveBeenNthCalledWith(2, 's1', start + 99);
+  });
 });

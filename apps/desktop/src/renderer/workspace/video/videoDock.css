@@ -58,6 +58,16 @@
   background: var(--ov-dim);
   color: var(--fg-0);
 }
+/* In the 112px strip all seven flight actions share 197px. Keep 24px icon targets. */
+@media (width < 1280px) {
+  .vtile-bar:has(.flight-camera) {
+    gap: 0;
+    padding: 0;
+  }
+  .vtile-bar .btn.flight-camera {
+    padding-inline: var(--sp-1);
+  }
+}
 /* the strip's start: the tile, or one slim button */
 .vdock {
   flex: none;

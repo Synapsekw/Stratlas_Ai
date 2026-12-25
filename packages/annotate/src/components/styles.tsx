@@ -165,7 +165,11 @@ button.ann-tick[data-on='true']::after { content: ''; position: absolute; left: 
 .ann-grade .sw { grid-row: span 2; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 4px; background: var(--sev); color: var(--bg-0); font: 600 var(--t-12)/1 var(--f-mono); }
 .ann-grade .crit { grid-column: 2; }
 .ann-video { position: absolute; inset: 0; z-index: 3; }
-.ann-video .bar { position: absolute; left: 8px; bottom: 8px; display: flex; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: var(--r-6); background: var(--scrim); align-items: center; }
+.ann-video .bar { position: absolute; left: 8px; bottom: 8px; display: flex; max-width: calc(100% - 16px); flex-wrap: wrap; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: var(--r-6); background: var(--scrim); align-items: center; }
+.ann-video .bar .ann-btn { flex: none; padding-inline: 5px; white-space: nowrap; }
+.ann-video .ann-track { display: flex; align-items: center; max-width: 100%; gap: 2px; }
+.ann-video .ann-track .ann-faint { min-width: 0; overflow-wrap: anywhere; }
+.ann-video .ann-draw:active ~ .bar { visibility: hidden; }
 `;
 
 /** Renders the stylesheet once per document (React 19 hoists and dedupes by href). */
