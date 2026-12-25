@@ -209,6 +209,36 @@ def _flight(root: Path, folder: str, data: dict) -> None:
     (root / "flights" / folder / "flight.json").write_text(json.dumps(data), "utf-8")
 
 
+def test_flight_clock_needs_two_elapsed_time_checks_before_using_end_stamp(tmp_path: Path) -> None:
+    from aio_pipelines.flyability.pipeline import _captured_at
+
+    syn = make_export(tmp_path / "x")
+    stamp = 1_700_000_000
+    base = {
+        "inspection_id": syn.inspection_id,
+        "datetime_utc": stamp,
+        "audit": {"created_date": stamp - 63},
+        "time_sync": {"phase_start_time": 7_000_000, "phase_end_time": 72_500_000},
+        "duration": 60_000_000,
+    }
+    for name, changed in {
+        "end": {},
+        "start": {"audit": {"created_date": stamp}},
+        "different-duration": {"duration": 40_000_000},
+        "missing": {"audit": {}},
+        "invalid": {"audit": {"created_date": "unavailable"}},
+        "no-phase": {"time_sync": {"phase_start_time": 7_000_000}},
+        "different-phase": {"time_sync": {"phase_start_time": 7_000_000, "phase_end_time": 93_000_000}},
+    }.items():
+        _flight(syn.root, name, {**base, **changed})
+    flights = {f.id: f for f in _flights(read_export(syn.root)) if f.id not in syn.flight_ids}
+    assert flights["end"].datetime_utc == stamp  # stable raw ordering
+    assert _captured_at(flights["end"], 12_500_000) == "2023-11-14T22:12:20Z"
+    for key, flight in flights.items():
+        if key != "end":
+            assert _captured_at(flight, 12_500_000) == "2023-11-14T22:13:25Z"
+
+
 def test_flight_ids_and_order_match_the_scan(tmp_path: Path) -> None:
     # The same rules as packages/project/src/builder/flyability/scan.ts: a flight with no id is
     # named by its folder; order is datetime_utc (whole seconds), then name, then id, by code point.

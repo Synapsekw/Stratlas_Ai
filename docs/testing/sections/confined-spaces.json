@@ -3602,11 +3602,13 @@
           "do": [
             "When the copies are made, play the main and thermal video of two flights.",
             "Include a flight whose video came in two files.",
-            "Click {{fly.video.open}} on five findings."
+            "Click {{fly.video.open}} on five findings.",
+            "Compare the capture time printed for a finding with the original camera time. Check a 4:3 picture and a widescreen picture when both are available."
           ],
           "expect": [
             "One item per flight and camera, also when a video came in two files.",
-            "Each finding opens its video at the moment of its picture."
+            "Each finding opens its video at the moment of its picture.",
+            "The printed time agrees with the camera clock to within its precision. Both pictures keep their original proportions."
           ],
           "asks": "Does any finding open its video at the wrong moment?",
           "needs": [
@@ -3903,7 +3905,8 @@
           "expect": [
             "Nothing is doubled.",
             "Ratings, approvals and moved points are kept.",
-            "The video copies of the earlier import are kept."
+            "The video copies of the earlier import are kept.",
+            "Open a finding again. Its video still seeks to the same frame and the capture time agrees with the updated flight clock."
           ],
           "needs": [
             {

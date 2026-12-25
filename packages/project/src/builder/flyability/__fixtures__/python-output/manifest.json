@@ -94,7 +94,7 @@
         {
           "id": "c5db956e-2ec2-4fa5-b99d-b6559031fb3e",
           "lens": {
-            "aspect": 1.778,
+            "aspect": 1.333,
             "hfovDeg": 114,
             "model": "ftheta"
           },
@@ -112,12 +112,12 @@
           "src": {
             "path": "imports/flyability/fly-bbdc79ef/photos/c5db956e-2ec2-4fa5-b99d-b6559031fb3e.jpg"
           },
-          "takenAt": "2024-11-26T05:48:30Z"
+          "takenAt": "2024-11-26T05:47:30Z"
         },
         {
           "id": "c5db956e-2ec2-4fa5-b99d-b6559031fb3e-annotated",
           "lens": {
-            "aspect": 1.778,
+            "aspect": 1.333,
             "hfovDeg": 114,
             "model": "ftheta"
           },
@@ -135,7 +135,7 @@
           "src": {
             "path": "imports/flyability/fly-bbdc79ef/photos/c5db956e-2ec2-4fa5-b99d-b6559031fb3e-annotated.jpg"
           },
-          "takenAt": "2024-11-26T05:48:30Z"
+          "takenAt": "2024-11-26T05:47:30Z"
         },
         {
           "id": "c5db956e-2ec2-4fa5-b99d-b6559031fb3e-thermal",
@@ -153,13 +153,13 @@
           "src": {
             "path": "imports/flyability/fly-bbdc79ef/photos/c5db956e-2ec2-4fa5-b99d-b6559031fb3e-thermal.jpg"
           },
-          "takenAt": "2024-11-26T05:48:30Z",
+          "takenAt": "2024-11-26T05:47:30Z",
           "thermal": true
         },
         {
           "id": "abdc9cc7-df83-4fa0-a0c4-d484f5ce5038",
           "lens": {
-            "aspect": 1.778,
+            "aspect": 1.333,
             "hfovDeg": 114,
             "model": "ftheta"
           },
@@ -182,7 +182,7 @@
         {
           "id": "abdc9cc7-df83-4fa0-a0c4-d484f5ce5038-annotated",
           "lens": {
-            "aspect": 1.778,
+            "aspect": 1.333,
             "hfovDeg": 114,
             "model": "ftheta"
           },
@@ -224,7 +224,7 @@
         {
           "id": "3d581895-9d1f-4841-8daf-9df15c1216c8",
           "lens": {
-            "aspect": 1.778,
+            "aspect": 1.333,
             "hfovDeg": 114,
             "model": "ftheta"
           },
@@ -247,7 +247,7 @@
         {
           "id": "3d581895-9d1f-4841-8daf-9df15c1216c8-annotated",
           "lens": {
-            "aspect": 1.778,
+            "aspect": 1.333,
             "hfovDeg": 114,
             "model": "ftheta"
           },
@@ -289,7 +289,7 @@
         {
           "id": "28c9ad96-6c67-4ad3-8abd-5d711b2641b3",
           "lens": {
-            "aspect": 1.778,
+            "aspect": 1.333,
             "hfovDeg": 114,
             "model": "ftheta"
           },
@@ -312,7 +312,7 @@
         {
           "id": "28c9ad96-6c67-4ad3-8abd-5d711b2641b3-annotated",
           "lens": {
-            "aspect": 1.778,
+            "aspect": 1.333,
             "hfovDeg": 114,
             "model": "ftheta"
           },
@@ -442,7 +442,7 @@
               "durationS": 60.0,
               "id": "e969650a-1b9f-42f3-a895-9ad6a19e2f62",
               "name": "Flight #2",
-              "startedAt": "2024-11-26T05:48:20Z"
+              "startedAt": "2024-11-26T05:47:20Z"
             }
           ],
           "leftOut": {

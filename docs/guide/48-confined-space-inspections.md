@@ -354,6 +354,7 @@ Import an export a second time when the inspector has added findings, when you w
 - Nothing is doubled: point clouds, flight lines, pictures and findings that are already there are kept.
 - Every edit you made to a finding stays: its severity, its note, its status.
 - A finding you moved with **Move point** stays where you put it and keeps "Moved by hand".
+- Reimporting with the updated processing tools refreshes the picture proportions and corrects capture times for flights stamped at the end of recording. The moment within the video stays the same. Compare the time with a camera original. If an issued report has changed, review and issue a new revision.
 - Other findings get the location line by the current rule, and the thermal picture if they had none.
 - **What arrived** is replaced by the new list.
 - Video copies that are made are kept; the missing ones are prepared.

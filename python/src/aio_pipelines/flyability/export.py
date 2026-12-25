@@ -79,6 +79,12 @@ class Flight:
     main_videos: tuple[Path, ...] = ()  # the main camera's files, in the order they play
     thermal_video: Path | None = None
     video_offset_us: int | None = None  # time_sync.video_offset: the video's start, since boot
+    phase_utc_shift_us: int = 0
+
+    @property
+    def start_utc(self) -> float | None:
+        """Phase start in seconds. Keep the original stamp separately for stable ordering."""
+        return None if self.datetime_utc is None else self.datetime_utc - self.phase_utc_shift_us / 1e6
 
 
 @dataclass(frozen=True)
@@ -165,6 +171,34 @@ def _quat(pose: Any) -> np.ndarray:
 def _number(v: Any) -> float | None:
     ok = isinstance(v, int | float) and not isinstance(v, bool) and math.isfinite(v)
     return float(v) if ok else None
+
+
+def _phase_utc_shift_us(f: dict, stamp: float | None, phase: float | None, duration: float | None) -> int:
+    """Some exports stamp the end. As in scan.ts, require corroboration by both durations.
+
+    Creation and flight stamps have second precision and can lag recording slightly.
+    Leave the legacy start convention alone on short, incomplete or contradictory records.
+    """
+    audit, sync = f.get("audit"), f.get("time_sync")
+    created = _number(audit.get("created_date")) if isinstance(audit, dict) else None
+    end = _number(sync.get("phase_end_time")) if isinstance(sync, dict) else None
+    if (
+        stamp is None
+        or created is None
+        or created <= 0
+        or phase is None
+        or phase < 0
+        or end is None
+        or end <= phase
+        or duration is None
+        or duration <= 0
+    ):
+        return 0
+    elapsed = int(stamp) - created
+    span = end - phase
+    if elapsed > 3 and abs(elapsed - span / 1e6) <= 3 and abs(elapsed - duration / 1e6) <= 3:
+        return round(span)
+    return 0
 
 
 def _str_list(v: Any) -> list[str]:
@@ -327,6 +361,7 @@ def read_export(root: Path) -> Export:
                 main_videos=main_videos,
                 thermal_video=thermal_video,
                 video_offset_us=None if offset is None else int(offset),
+                phase_utc_shift_us=_phase_utc_shift_us(f, stamp, phase, duration),
             )
         )
         flight_insp[fid] = iid

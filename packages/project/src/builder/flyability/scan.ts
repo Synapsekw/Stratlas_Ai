@@ -175,11 +175,39 @@ async function videosOf(dir: string): Promise<{ main: number; thermal: number; b
 const finite = (v: unknown): number | null =>
   typeof v === 'number' && Number.isFinite(v) ? v : null;
 
-/** When a flight started (`datetime_utc`, seconds) and how long it lasted (`duration`, µs). */
+/** Some exports stamp the end of the flight. Only shift the display clock when both
+ * durations agree with the elapsed time since creation. Keep the raw stamp for ordering. */
+function flightStart(f: Json, stamp: number, durationUs: number | null): number {
+  const created = finite((f.audit as Json | null)?.created_date);
+  const sync = f.time_sync as Json | null;
+  const start = finite(sync?.phase_start_time);
+  const end = finite(sync?.phase_end_time);
+  if (
+    created === null ||
+    created <= 0 ||
+    start === null ||
+    start < 0 ||
+    end === null ||
+    end <= start ||
+    durationUs === null ||
+    durationUs <= 0
+  )
+    return stamp;
+  const elapsed = stamp - created;
+  const span = (end - start) / 1_000_000;
+  return elapsed > 3 &&
+    Math.abs(elapsed - span) <= 3 &&
+    Math.abs(elapsed - durationUs / 1_000_000) <= 3
+    ? Math.trunc(stamp - span)
+    : stamp;
+}
+
+/** When a flight started and how long it lasted (`duration`, µs). */
 function flightTimes(f: Json): { startedAt?: string; durationS?: number } {
   const at = finite(f.datetime_utc);
   const us = finite(f.duration);
-  const started = at !== null && at > 0 ? new Date(Math.trunc(at) * 1000) : null;
+  const started =
+    at !== null && at > 0 ? new Date(flightStart(f, Math.trunc(at), us) * 1000) : null;
   return {
     ...(started && !Number.isNaN(started.getTime()) ? { startedAt: started.toISOString() } : {}),
     ...(us !== null && us > 0 ? { durationS: us / 1_000_000 } : {}),

@@ -325,6 +325,25 @@ def test_merge_leaves_the_place_of_a_finding_moved_by_hand(tmp_path: Path) -> No
     assert kept["sightings"] == [*moved["sightings"], _thermal(f"{snap}-thermal")]
 
 
+def test_reimport_refreshes_the_same_snapshot_clock_even_after_a_manual_move(tmp_path: Path) -> None:
+    _, _, _, issues = _issues(tmp_path)
+    saved = copy.deepcopy(issues[0])
+    saved["updatedAt"] = "2026-11-01T09:00:00Z"
+    saved["note"] = "Checked on site"
+    saved["external"].update(flight="flight-one", locationCheck="moved", capturedAt="2026-11-01T08:10:00Z")
+    fresh = copy.deepcopy(saved)
+    fresh["external"].update(locationCheck="agrees", capturedAt="2026-11-01T08:04:00Z")
+    before = copy.deepcopy(saved)
+    merged, _ = merge_issues([saved], [fresh])
+    assert merged[0]["external"]["capturedAt"] == fresh["external"]["capturedAt"]
+    assert merged[0]["external"]["locationCheck"] == "moved"
+    assert merged[0]["note"] == saved["note"] and saved == before
+    for change in ({"flight": "other"}, {"snapshots": ["another-picture"]}):
+        other = {**fresh, "external": {**fresh["external"], **change}}
+        kept, _ = merge_issues([saved], [other])
+        assert kept == [before]
+
+
 def test_merge_adds_no_other_picture_to_an_edited_finding(tmp_path: Path) -> None:
     _, _, _, issues = _issues(tmp_path)
     p1 = issues[0]

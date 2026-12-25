@@ -819,7 +819,14 @@ def test_videos_left_out_of_an_import_again_keep_the_copies_that_stand(
     layer = fv.read_plan(root, sid)[0]["layer"]
     moments = _moments(root)
     assert any(m and m["layer"] == layer for m in moments.values())
+    # Simulate a copy whose earlier plan used an end stamp as the flight start.
+    plan = fv.read_plan(root, sid)
+    expected_start = plan[0]["startUtcMs"]
+    plan[0]["startUtcMs"] += 60_000
+    fv.write_plan(root, sid, plan)
     _import(root, syn, "j2", inspections=[{"id": syn.inspection_id, "videos": False}])
+    assert fv.read_plan(root, sid)[0]["startUtcMs"] == expected_start
+    assert _video_layers(root)[0]["flight"]["startUtcMs"] == expected_start
     # the copy stands: its layer, its plan record and its findings' moments stay
     assert [v["id"] for v in _video_layers(root)] == [layer]
     assert "done" in fv.read_plan(root, sid)[0]

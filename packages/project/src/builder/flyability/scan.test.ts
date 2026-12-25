@@ -276,6 +276,68 @@ describe('scanInspectorExport, what will arrive', () => {
     expect(fb && 'durationS' in fb).toBe(false);
   });
 
+  it('uses the full phase span for a confirmed end stamp and keeps the recorded order', async () => {
+    const { inspectionId, flightIds } = await writeInspectorFixture(dir);
+    const [a = '', b = ''] = flightIds;
+    const stamp = 1_732_684_613;
+    await writeFile(
+      join(dir, 'flights', a, 'flight.json'),
+      JSON.stringify({ id: a, inspection_id: inspectionId, datetime_utc: stamp - 10 }),
+    );
+    await writeFile(
+      join(dir, 'flights', b, 'flight.json'),
+      JSON.stringify({
+        id: b,
+        inspection_id: inspectionId,
+        datetime_utc: stamp + 0.9,
+        audit: { created_date: stamp - 63, created_by: FIXTURE_EMAIL },
+        duration: 60_000_000,
+        time_sync: { phase_start_time: 1_000_000, phase_end_time: 66_250_000 },
+      }),
+    );
+    const scan = await scanInspectorExport(dir, null);
+    const flights = scan.inspections[0]?.flights;
+    expect(flights?.map((f) => f.id)).toEqual([a, b]);
+    expect(flights?.[1]).toMatchObject({ startedAt: '2024-11-27T05:15:47.000Z', durationS: 60 });
+    expect(JSON.stringify(scan)).not.toContain(FIXTURE_EMAIL);
+    expect(flights?.[1]).not.toHaveProperty('audit');
+  });
+
+  it('keeps start stamps and ambiguous or incomplete flight clocks unchanged', async () => {
+    const { inspectionId } = await writeInspectorFixture(dir);
+    const stamp = 1_732_684_613;
+    const base = {
+      inspection_id: inspectionId,
+      datetime_utc: stamp,
+      duration: 60_000_000,
+      audit: { created_date: stamp - 60 },
+      time_sync: { phase_start_time: 0, phase_end_time: 60_000_000 },
+    };
+    const cases = {
+      start: { audit: { created_date: stamp } },
+      short: {
+        audit: { created_date: stamp - 3 },
+        duration: 3_000_000,
+        time_sync: { phase_start_time: 0, phase_end_time: 3_000_000 },
+      },
+      durationMismatch: { duration: 56_999_999 },
+      phaseMismatch: { time_sync: { phase_start_time: 0, phase_end_time: 63_000_001 } },
+      noPhase: { time_sync: undefined },
+      noAudit: { audit: undefined },
+      noDuration: { duration: undefined },
+    };
+    for (const [id, extra] of Object.entries(cases)) {
+      await mkdir(join(dir, 'flights', id));
+      await writeFile(
+        join(dir, 'flights', id, 'flight.json'),
+        JSON.stringify({ id, ...base, ...extra }),
+      );
+    }
+    const flights = (await scanInspectorExport(dir, null)).inspections[0]?.flights;
+    for (const id of Object.keys(cases))
+      expect(flights?.find((f) => f.id === id)?.startedAt, id).toBe('2024-11-27T05:16:53.000Z');
+  });
+
   it('an inspection without a description has none', async () => {
     await writeInspectorFixture(dir);
     const insp = (await scanInspectorExport(dir, null)).inspections[0];

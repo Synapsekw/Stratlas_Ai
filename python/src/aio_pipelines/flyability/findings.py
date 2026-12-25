@@ -38,7 +38,7 @@ class FindingContext:
     cloud), `hit_m` the cast distance (m) from each snapshot's camera to the cloud (nan = no hit)
     and `scene_point` the scene-frame point to pin (None = none). `existing_codes` maps issue id to
     issue code for every code in use; `build_issue` adds the codes it hands out. `flight_datetime`
-    is the flight's `datetime_utc` (seconds) and `phase_start_us` its `phase_start_us`
+    is the flight's phase start in UTC seconds and `phase_start_us` its `phase_start_us`
     (microseconds), both by flight id; both are needed for a capture time. `class_of` is the POI
     id to class id map of `category_classes`. `now` is the import time (ISO, `...Z`). `video`
     maps a flight id to the layer of its main camera video and the video's start on the
@@ -53,7 +53,7 @@ class FindingContext:
     now: str
     existing_codes: dict[str, str] = field(default_factory=dict)
     class_of: dict[str, str] = field(default_factory=dict)
-    flight_datetime: dict[str, int] = field(default_factory=dict)
+    flight_datetime: dict[str, float] = field(default_factory=dict)
     phase_start_us: dict[str, int] = field(default_factory=dict)
     video: dict[str, tuple[str, int]] = field(default_factory=dict)
     inspection_id: str | None = None
@@ -309,13 +309,14 @@ def keep_location(saved: dict, fresh: dict) -> None:
 
 def _refresh_edited(saved: dict, fresh: dict, thermal: Collection[str]) -> dict:
     """A finding a person edited, as it is kept over a later import: every edit stays (its title,
-    rating, status, note, its sightings and their order, ``updatedAt``), and two things the import
+    rating, status, note, its sightings and their order, ``updatedAt``), and details the import
     alone knows are brought up to date. The thermal original of each snapshot (``thermal``: their
     photo ids) is appended as a sighting when the finding has none of it, so a finding edited
     before the thermal pictures arrived shows them too; no other picture is added, since a
     sighting a person deleted stays deleted. The location check (the two distances and the
     verdict) is the fresh one, so the finding is not left on the rule of an older import; a
     finding moved by hand keeps its own, because the check says nothing of the place it has now.
+    The source clock can be corrected even on a moved pin for the very same flight and snapshots.
     The saved issue is not changed in place."""
     out = saved
     have = {s.get("photo") for s in saved.get("sightings") or [] if isinstance(s, dict)}
@@ -328,8 +329,18 @@ def _refresh_edited(saved: dict, fresh: dict, thermal: Collection[str]) -> dict:
     if more:
         out = {**out, "sightings": [*saved["sightings"], *more]}
     ext, new = saved.get("external"), fresh.get("external")
-    if isinstance(ext, dict) and isinstance(new, dict) and ext.get("locationCheck") != "moved":
-        checked = {**ext, **{k: new[k] for k in _CHECK_KEYS if k in new}}
+    if isinstance(ext, dict) and isinstance(new, dict):
+        checked = dict(ext)
+        if ext.get("locationCheck") != "moved":
+            checked.update({k: new[k] for k in _CHECK_KEYS if k in new})
+        if (
+            new.get("capturedAt")
+            and ext.get("flight")
+            and ext["flight"] == new.get("flight")
+            and ext.get("snapshots")
+            and ext["snapshots"] == new.get("snapshots")
+        ):
+            checked["capturedAt"] = new["capturedAt"]
         if checked != ext:
             out = {**out, "external": checked}
     return out

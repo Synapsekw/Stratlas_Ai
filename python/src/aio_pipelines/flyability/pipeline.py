@@ -235,9 +235,9 @@ def _points(ctx: StepContext, src: Path, matrix=None):
 def _captured_at(flight, time_us: int) -> str | None:
     from datetime import UTC, datetime
 
-    if flight is None or flight.datetime_utc is None or flight.phase_start_us is None:
+    if flight is None or flight.start_utc is None or flight.phase_start_us is None:
         return None
-    seconds = flight.datetime_utc + (time_us - flight.phase_start_us) / 1e6
+    seconds = flight.start_utc + (time_us - flight.phase_start_us) / 1e6
     return datetime.fromtimestamp(seconds, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
@@ -250,6 +250,14 @@ def _picture_size(path: Path) -> tuple[int, int] | None:
             return im.size
     except (OSError, ValueError):
         return None
+
+
+def _photo_lens(image: Path) -> dict[str, Any]:
+    """The main camera saves both 4:3 and widescreen stills. Its video aspect is only a fallback."""
+    size = _picture_size(image)
+    if size and min(size) > 0:
+        return {**LENS, "aspect": round(size[0] / size[1], 4)}
+    return dict(LENS)
 
 
 def new_space_name(manifest: dict[str, Any], name: str, folder: str | None) -> str:
@@ -325,7 +333,7 @@ def _summary(
     listed = []
     for f in flights[:1000]:
         entry: dict[str, Any] = {"id": f.id, "name": f.name}
-        started = _started_at(f.datetime_utc)
+        started = _started_at(f.start_utc)
         if started is not None:
             entry["startedAt"] = started
         if f.duration_s is not None and f.duration_s > 0:
@@ -620,9 +628,9 @@ class FlyabilityImport:
                             }
                         )
                     start_ms = 0
-                    if f.datetime_utc is not None:
+                    if f.start_utc is not None:
                         shift = 0.0 if f.phase_start_us is None else t0 - f.phase_start_us / 1e6
-                        start_ms = round((f.datetime_utc + shift) * 1000)
+                        start_ms = round((f.start_utc + shift) * 1000)
                     f8 = f.id[:8]
                     staged = f"poses/{sid}/{f8}.flight.json"
                     atomic_write_json(
@@ -704,7 +712,11 @@ class FlyabilityImport:
                                     # The record says it is the thermal picture (`thermal` on a
                                     # PhotoRef in @aio/schema), since a long id is shortened and
                                     # then no longer ends in "-thermal"; the caption reads this.
-                                    **({"thermal": True} if kind == "thermal" else {"lens": dict(LENS)}),
+                                    **(
+                                        {"thermal": True}
+                                        if kind == "thermal"
+                                        else {"lens": _photo_lens(image)}
+                                    ),
                                 }
                             )
             return {"photos": list(layers.values())}
@@ -719,15 +731,24 @@ class FlyabilityImport:
             lines = {(p["space"], p["flight"]): p for p in ctx.outputs("paths")["paths"]}
             out: dict[str, Any] = {}
             poses: list[list[str]] = []
+            retained_clocks: dict[str, int] = {}
             for sp, insp, flights in selection(ctx, export):
                 sid = sp["id"]
-                if not sp.get("videos", True) or sid in out:
+                if sid in out:
                     continue
+                # A retained copy must follow its refreshed pose clock even when the operator
+                # opted out of preparing videos. Never queue another copy in that case.
+                prepare = sp.get("videos", True)
+                retained = (
+                    set() if prepare else {i["flight"] for i in fv.read_plan(ctx.project, sid) if "done" in i}
+                )
                 order = {f.id: i + 1 for i, f in enumerate(insp.flights)}
                 items: list[dict[str, Any]] = []
                 with_main = 0
                 for f in flights:
                     ctx.check()
+                    if not prepare and f.id not in retained:
+                        continue
                     if not f.main_videos:
                         ctx.log(f"{f.name or f.id} has no main camera video in the export.", "warn")
                     if not f.main_videos and f.thermal_video is None:
@@ -745,7 +766,7 @@ class FlyabilityImport:
                         # flight's clock, so it still plays and a finding still opens its moment
                         boot_us = f.phase_start_us if f.phase_start_us is not None else f.video_offset_us
                         boot_s = (boot_us or 0) / 1e6
-                        start_ms = 0 if f.datetime_utc is None else int(f.datetime_utc) * 1000
+                        start_ms = 0 if f.start_utc is None else round(f.start_utc * 1000)
                         staged = f"poses/{sid}/{f.id[:8]}.video.flight.json"
                         rel = f"{_imports(sid)}/poses/{f.id[:8]}.video.flight.json"
                         atomic_write_json(
@@ -758,13 +779,18 @@ class FlyabilityImport:
                             },
                         )
                         poses.append([staged, rel])
+                    if not prepare:
+                        retained_clocks[rel] = start_ms
+                        continue
                     items += fv.plan_items(root, sid, f, order[f.id], rel, start_ms, boot_s)
+                if not prepare:
+                    continue
                 out[sid] = {"items": items, "flights": len(flights), "withMain": with_main}
                 ctx.log(
                     f"Space {sid}: {len(items)} flight videos planned from {len(flights)} flights; "
                     "their smaller copies are made after the import."
                 )
-            return {"spaces": out, "poses": poses}
+            return {"spaces": out, "poses": poses, "retainedClocks": retained_clocks}
 
         # -------------------------------------------------------------------------------- locate
         def locate(ctx: StepContext) -> dict[str, Any]:
@@ -860,9 +886,7 @@ class FlyabilityImport:
                     now=now,
                     existing_codes=codes,
                     class_of=class_of,
-                    flight_datetime={
-                        f.id: f.datetime_utc for f in insp.flights if f.datetime_utc is not None
-                    },
+                    flight_datetime={f.id: f.start_utc for f in insp.flights if f.start_utc is not None},
                     phase_start_us={
                         f.id: f.phase_start_us for f in insp.flights if f.phase_start_us is not None
                     },
@@ -1027,6 +1051,7 @@ class FlyabilityImport:
                 # A copy that is there keeps its layer; the others get theirs when they are made,
                 # and a layer of an earlier copy that no longer stands (its original changed) goes.
                 planned = video_out.get("spaces") or {}
+                retained_clocks = video_out.get("retainedClocks") or {}
                 video_summary: dict[str, dict[str, Any]] = {}
                 # where the export is, kept inside the project: a project moved, copied or restored
                 # from backup still finds it for Prepare the videos (2 Dec 2026)
@@ -1076,6 +1101,8 @@ class FlyabilityImport:
                     for item in fresh_items:
                         lid = item["layer"]
                         if fv.copy_done(ctx.project, root, item):
+                            if plan is None and item["pose"] in retained_clocks:
+                                item["startUtcMs"] = retained_clocks[item["pose"]]
                             states[lid] = "ready"
                             put(fv.video_layer(sid, item))
                             if plan is None:

@@ -208,7 +208,8 @@ def test_import_one_space_per_inspection(tmp_path, exports):
     for item in photos["items"]:
         assert (root / item["src"]["path"]).is_file()
         if not item["id"].endswith("-thermal"):
-            assert item["lens"] == {"model": "ftheta", "hfovDeg": 114, "aspect": 1.7778}
+            # These are 8 x 6 JPEGs even though the flight video is 16:9.
+            assert item["lens"] == {"model": "ftheta", "hfovDeg": 114, "aspect": 1.3333}
         assert len(item["pos"]) == 3 and len(item["q"]) == 4
     for layer in m["layers"]:
         if "src" in layer:
@@ -223,7 +224,12 @@ def test_import_one_space_per_inspection(tmp_path, exports):
     pose = json.loads((root / path_b["src"]["path"]).read_text("utf-8"))
     assert pose["schema"] == "aio.flight/1"
     assert pose["lens"] == {"model": "ftheta", "hfovDeg": 114, "aspect": 1.7778}
-    assert pose["samples"][0]["t"] == 0 and pose["startUtcMs"] == (1732600000 + 100) * 1000
+    assert pose["samples"][0]["t"] == 0 and pose["startUtcMs"] == (1732600000 + 40) * 1000
+    # Flight B is stamped at phase end. All clocks use its start, even for a later sighting.
+    flight_b = next(i for i in _issues(root) if i["external"].get("flight") == syn.flight_ids[1])
+    ext = flight_b["external"]
+    photo = next(item for item in photos["items"] if item["id"] == ext["snapshots"][0])
+    assert ext["capturedAt"] == photo["takenAt"] == _iso(1732600040 + 10)
     # findings: one per POI, every sighting layer exists
     issues = _issues(root)
     assert {i["id"] for i in issues} == {f"fly-{p}" for p in syn.poi_ids}
@@ -1084,7 +1090,7 @@ def test_the_result_counts_what_arrived_and_what_was_left_out(tmp_path, exports)
         "flightLines": 2,
         "flights": [
             {"id": syn.flight_ids[0], "name": "Flight #1", "startedAt": _iso(1732600000), "durationS": 60},
-            {"id": syn.flight_ids[1], "name": "Flight #2", "startedAt": _iso(1732600100), "durationS": 60},
+            {"id": syn.flight_ids[1], "name": "Flight #2", "startedAt": _iso(1732600040), "durationS": 60},
         ],
         "findings": {"total": 3, "unrated": 1, "unplaced": 1, "differ": 1},
         "pictures": {"original": 4, "annotated": 4, "thermal": 4},
