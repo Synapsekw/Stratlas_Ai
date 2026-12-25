@@ -10,6 +10,7 @@ import { useWorkspace, workspace } from '@aio/workspace';
 import { useMemo } from 'react';
 import { openCleanupPanel } from '../../../pointcloud/cleanupActions';
 import { cleanup, useCleanup } from '../../../pointcloud/cleanupStore';
+import { useSpaceElevationOrigin } from '../../../spaces/activeSpace';
 import { openQaPanel, useQa } from '../../../survey/qaStore';
 import { useCloudLayers } from '../../tools/cloud';
 import { Section } from '../Section';
@@ -57,6 +58,7 @@ function CloudEye({ layer }: { layer: Extract<Layer, { kind: 'pointcloud' }> }) 
 export function CloudBench() {
   const t = useT();
   const clouds = useClouds();
+  const origin = useSpaceElevationOrigin();
   const { shown, many, toggle } = useCloudLayers();
   const cleanupOpen = useCleanup((s) => s.panelOpen);
   const qaOpen = useQa((s) => s.panel === 'qa');
@@ -77,7 +79,7 @@ export function CloudBench() {
       </Section>
       <Section id="cloud-colour" bench={BENCH} title={t('bench.cloud.colour')} defaultOpen>
         <div className="wb-controls" data-testid="cloud-panel">
-          <PointCloudControls className="pop-form" />
+          <PointCloudControls className="pop-form" toElevation={(y) => origin + y} />
         </div>
       </Section>
       <Section

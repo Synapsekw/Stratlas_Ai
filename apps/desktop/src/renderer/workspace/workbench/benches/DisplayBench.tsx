@@ -1,11 +1,10 @@
 /**
- * The Display workbench (stage island D12): Labels, Issue pins (the severity filter and heat map),
- * Layers by kind with an eye each, and the Street map. Labels and Pins start open (D16). The
- * controls are the ones the island's full set had; this lays them out as sections.
+ * The Display workbench: labels, photo cameras, issue pins, layers by kind and the street map.
+ * The 3D camera eye is independent of the Photos layer eye and the issue pin filters.
  */
 import { PinControls, pinDisplay, usePinDisplay } from '@aio/annotate';
 import { Button, EmptyState, IconButton, Row, useT } from '@aio/ui';
-import { useWorkspace } from '@aio/workspace';
+import { useWorkspace, workspace } from '@aio/workspace';
 import { CoverageGroup } from '../../../rf/CoverageGroup';
 import { shell, useShell } from '../../../shell';
 import { useStreetMapButton } from '../../StreetMapTool';
@@ -63,6 +62,36 @@ function Labels() {
       </div>
       <p className="wb-note">{t('bench.display.labelsNote', { hint })}</p>
     </div>
+  );
+}
+
+function PhotoCameras() {
+  const t = useT();
+  const layers = useWorkspace((s) => s.project?.manifest.layers);
+  const visible = useWorkspace((s) => s.photoCamerasVisible);
+  if (!layers?.some((l) => l.kind === 'photos' && l.items.some((p) => p.pos))) return null;
+  return (
+    <Section
+      id="display-photo-cameras"
+      bench={BENCH}
+      title={t('bench.display.cameras')}
+      defaultOpen
+      actions={
+        <IconButton
+          icon={visible ? 'eye' : 'eye-off'}
+          label={visible ? t('bench.display.hideCameras') : t('bench.display.showCameras')}
+          pressed={visible}
+          data-testid="display-photo-cameras-toggle"
+          onClick={() => {
+            workspace.getState().setPhotoCamerasVisible(!visible);
+          }}
+        />
+      }
+    >
+      <div className="wb-controls">
+        <p className="wb-note">{t('bench.display.camerasNote')}</p>
+      </div>
+    </Section>
   );
 }
 
@@ -148,6 +177,7 @@ export function DisplayBench() {
           <Labels />
         </Section>
       )}
+      {!map && <PhotoCameras />}
       <Section id="display-pins" bench={BENCH} title={t('bench.display.pins')} defaultOpen>
         <Pins />
       </Section>

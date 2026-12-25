@@ -7,8 +7,9 @@
  */
 import type { EngineStage } from '@aio/engine';
 import {
+  cloudColourMode,
   pointcloudSettings,
-  usePointcloudCounts,
+  useActiveCloudCounts,
   usePointcloudSettings,
   type ColourMode,
 } from '@aio/pointcloud';
@@ -233,10 +234,9 @@ const CLOUD_COLOURS: readonly { value: ColourMode; label: MessageKey }[] = [
 function CloudColour() {
   const t = useT();
   const mode = usePointcloudSettings((s) => s.colourMode);
-  const counts = usePointcloudCounts();
-  // as the workbench's controls: an intensity-only cloud draws the RGB choice as intensity
+  const counts = useActiveCloudCounts();
   const hasRgb = counts.layers === 0 || counts.rgb;
-  const shown = mode === 'rgb' && !hasRgb ? 'intensity' : mode;
+  const shown = cloudColourMode(mode, !!counts.indoor, hasRgb);
   return (
     <Choice
       label={t('island.tile.colour')}

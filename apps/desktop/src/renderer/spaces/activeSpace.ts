@@ -88,6 +88,13 @@ export function mapAvailableNow(): boolean {
   return mapAvailable(project.manifest, activeSpaceOf(project.manifest, pref));
 }
 
+/** Local cloud heights are relative to the active space, which can have a different datum. */
+export function useSpaceElevationOrigin(): number {
+  const { spaceId, spaces } = useActiveSpace();
+  const fallback = useWorkspace((s) => s.project?.manifest.origin[2] ?? 0);
+  return spaces.find((s) => s.id === spaceId)?.origin[2] ?? fallback;
+}
+
 /** The open project's active space, whether the map can show it, and all its spaces. */
 export function useActiveSpace(): { spaceId: string; mapAvailable: boolean; spaces: Space[] } {
   const project = useWorkspace((s) => s.project);

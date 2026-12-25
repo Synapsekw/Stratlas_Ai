@@ -1897,6 +1897,55 @@ button.chip-status:hover {
   min-width: 0;
   max-width: 100%;
 }
+/* Give the identifiers the space left by the controls. Below that, the controls move
+   together onto a second line, even when the Split divider is all the way across. */
+.pane-bar.photo-bar {
+  flex: none;
+  flex-wrap: wrap;
+  height: auto;
+  min-height: 36px;
+  padding-block: var(--sp-2);
+  row-gap: var(--sp-1);
+}
+.photo-caption,
+.photo-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-inline-size: 0;
+}
+.photo-caption {
+  flex: 1 1 16ch;
+}
+.photo-caption > b,
+.pane-photo-id {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.photo-caption > b {
+  flex: none;
+  max-inline-size: 40%;
+}
+.pane-photo-id {
+  user-select: all;
+  cursor: text;
+}
+.photo-id-tip {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.photo-actions {
+  margin-inline-start: auto;
+}
+.photo-actions > button {
+  flex: none;
+}
+.photo-actions > .faint {
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .pane-empty {
   margin: auto;
   padding: 24px;
@@ -2519,6 +2568,15 @@ html[dir='rtl'] .stage-slot[data-slot='br'] {
   z-index: 4;
   pointer-events: none;
   background: var(--scrim);
+}
+.elev-legend.elev-indoor {
+  bottom: 104px;
+  display: grid;
+  justify-items: center;
+}
+.elev-indoor > .btn {
+  pointer-events: auto;
+  margin: 0 var(--sp-2) var(--sp-2);
 }
 .class-legend {
   pointer-events: auto;

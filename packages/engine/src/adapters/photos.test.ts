@@ -69,6 +69,44 @@ const click = (canvas: HTMLCanvasElement, x: number, y: number) => {
 };
 
 describe('photo frustums', () => {
+  it('hides camera shapes, markers and hit targets without losing the photo layer bounds', async () => {
+    const store = createWorkspace();
+    const host = document.createElement('div');
+    const canvas = document.createElement('canvas');
+    canvas.getBoundingClientRect = () => new DOMRect(0, 0, 200, 200);
+    host.append(canvas);
+    const h = handle(canvas);
+    let bounds: (() => Box3 | null) | undefined;
+    h.addContentBounds = (read) => {
+      bounds = read;
+      return () => undefined;
+    };
+    const adapter = createPhotosAdapter(store);
+    const view = await adapter.create(layer, { url: () => '', scene: h });
+    const group = h.scene.getObjectByName('photos:photos');
+    const markers = host.querySelector<HTMLElement>('[data-markers=photo]');
+    expect(group?.visible).toBe(true);
+    store.getState().setPhotoCamerasVisible(false);
+    expect(group?.visible).toBe(false);
+    expect(markers?.style.display).toBe('none');
+    click(canvas, 100, 100);
+    expect(store.getState().selection).toBeNull();
+    expect(bounds?.()?.max.x).toBe(2);
+    view.dispose();
+
+    // A room change or a layer reload must honour the current choice on the first frame.
+    const next = await adapter.create(layer, { url: () => '', scene: h });
+    expect(h.scene.getObjectByName('photos:photos')?.visible).toBe(false);
+    next.setVisible(false);
+    store.getState().setPhotoCamerasVisible(true);
+    expect(h.scene.getObjectByName('photos:photos')?.visible).toBe(false);
+    expect(bounds?.()).toBeNull();
+    next.setVisible(true);
+    expect(host.querySelector<HTMLElement>('[data-markers=photo]')?.style.display).toBe('');
+    expect(h.scene.getObjectByName('photos:photos')?.visible).toBe(true);
+    next.dispose();
+  });
+
   it('hides camera graphics and their click targets during inspection, respecting the layer eye', async () => {
     const store = createWorkspace();
     const canvas = document.createElement('canvas');
@@ -93,6 +131,17 @@ describe('photo frustums', () => {
     state.inspection = { issueId: 'check', photo: 'p1', layer: 'photos' };
     changed();
     expect(group?.visible).toBe(false);
+    store.getState().setPhotoCamerasVisible(false);
+    store.getState().setPhotoCamerasVisible(true);
+    expect(group?.visible).toBe(false);
+    store.getState().setPhotoCamerasVisible(false);
+    state.inspection = null;
+    changed();
+    expect(group?.visible).toBe(false);
+    store.getState().setPhotoCamerasVisible(true);
+    expect(group?.visible).toBe(true);
+    state.inspection = { issueId: 'check', photo: 'p1', layer: 'photos' };
+    changed();
     view.setVisible(false);
     state.inspection = null;
     changed();

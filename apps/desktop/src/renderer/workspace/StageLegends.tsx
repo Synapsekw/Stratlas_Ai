@@ -13,11 +13,13 @@ import {
   pointcloudSettings,
   useClassificationLegend,
   useElevationRange,
+  usePointcloudCounts,
 } from '@aio/pointcloud';
-import { localToProject, t } from '@aio/ui';
+import { t } from '@aio/ui';
 import { useWorkspace } from '@aio/workspace';
 import { useStore } from 'zustand';
 import { cleanup, useCleanup } from '../pointcloud/cleanupStore';
+import { useSpaceElevationOrigin } from '../spaces/activeSpace';
 
 interface LegendProps {
   view?: EngineStage | null | undefined;
@@ -26,13 +28,38 @@ interface LegendProps {
 /** The elevation ramp and its range in metres while the clouds are coloured by elevation. */
 export function StageElevationLegend({ view }: LegendProps) {
   const range = useElevationRange(pointcloudSettings, view);
-  const origin = useWorkspace((s) => s.project?.manifest.origin);
+  const origin = useSpaceElevationOrigin();
+  const { indoor, inspectionHeight } = usePointcloudCounts(view);
+  const scope = useStore(pointcloudSettings, (s) => s.elevationScope);
+  const custom = useStore(pointcloudSettings, (s) => s.heightRange !== null);
+  if (!range) return null;
+  const elev = (y: number) => y + origin;
+  if (!indoor)
+    return <ElevationLegend className="elev-legend overlay-box" range={range} toElevation={elev} />;
+  const inspecting = inspectionHeight != null;
+  const finding = inspecting && !custom && scope === 'finding';
   return (
-    <ElevationLegend
-      className="elev-legend overlay-box"
-      range={range}
-      toElevation={(y) => (origin ? localToProject(origin, [0, y, 0])[2] : y)}
-    />
+    <div className="elev-legend overlay-box elev-indoor">
+      <ElevationLegend
+        range={range}
+        toElevation={elev}
+        scopeLabel={custom ? 'Custom' : finding ? 'Finding ±3 m' : 'Whole room'}
+      />
+      {(inspecting || custom) && (
+        <button
+          type="button"
+          className="btn sm"
+          data-testid="elevation-scope"
+          onClick={() => {
+            const settings = pointcloudSettings.getState();
+            if (custom) settings.setHeightRange(null);
+            else settings.setElevationScope(finding ? 'room' : 'finding');
+          }}
+        >
+          {custom ? 'Reset range' : finding ? 'Whole room' : 'Finding ±3 m'}
+        </button>
+      )}
+    </div>
   );
 }
 

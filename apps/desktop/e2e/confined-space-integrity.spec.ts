@@ -48,6 +48,26 @@ test.describe('Confined space review integrity', () => {
       await win.mouse.click(rect.x + rect.width / 2, rect.y + rect.height / 2);
       await expect(photo).toHaveAttribute('data-issue', issue.id);
       await expect(card).toHaveAttribute('data-issue', issue.id);
+      // A UUID must not push actions under the workbench at the smallest desktop size.
+      const actions = photo.locator('.photo-actions button');
+      await expect(actions).toHaveCount(4);
+      await expect
+        .poll(() =>
+          actions.evaluateAll((buttons) =>
+            buttons.every((button) => {
+              const r = button.getBoundingClientRect();
+              return button.contains(
+                document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2),
+              );
+            }),
+          ),
+        )
+        .toBe(true);
+      const id = photo.getByTestId('evidence-photo-id');
+      await id.focus();
+      expect(await win.evaluate(() => window.getSelection()?.toString())).toBe(
+        await id.textContent(),
+      );
       await showSpace(win, to);
       await expect(photo).toHaveCount(0);
       await expect(card).toHaveCount(0);
@@ -66,6 +86,13 @@ test.describe('Confined space review integrity', () => {
     await card.getByRole('button', { name: 'Show in the scene' }).click();
     const overview = win.getByTestId('inspection-overview');
     await expect(overview).toBeVisible();
+    const legend = win.locator('[data-component="elevation-legend"]');
+    await expect(legend).toContainText('Finding ±3 m');
+    const scale = win.getByTestId('elevation-scope');
+    await scale.click();
+    await expect(legend).toContainText('Whole room');
+    await scale.click();
+    await expect(legend).toContainText('Finding ±3 m');
     // The requested camera must win over the overview saved on leaving Scene.
     const cloud = (await issuesOf(rootOfChamber))
       .find((i) => i.code === 'F01')

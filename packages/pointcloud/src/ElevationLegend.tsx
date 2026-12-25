@@ -2,7 +2,7 @@ import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 import { elevationColour, elevationGradient } from './ramp';
 import { pointcloudSettings, type PointcloudSettings } from './settings';
-import { usePointcloudCounts } from './stats';
+import { cloudColourMode, elevationRange, usePointcloudCounts } from './stats';
 
 export { elevationColour, elevationGradient };
 
@@ -12,13 +12,14 @@ export interface ElevationLegendProps {
   /** Local Y to the elevation shown (metres in the project's vertical datum). */
   toElevation?: (y: number) => number;
   className?: string;
+  scopeLabel?: string;
 }
 
 const s = {
   root: {
     display: 'grid',
     gridTemplateColumns: 'auto auto',
-    columnGap: 'var(--s2, 8px)',
+    columnGap: 'var(--sp-4, 8px)',
     alignItems: 'stretch',
     padding: '8px 10px',
     font: 'var(--t-11, 11px) var(--f-ui, system-ui)',
@@ -48,6 +49,7 @@ export function ElevationLegend({
   range,
   toElevation = (y) => y,
   className,
+  scopeLabel,
 }: ElevationLegendProps) {
   if (!range) return null;
   const lo = toElevation(range[0]);
@@ -57,10 +59,18 @@ export function ElevationLegend({
       className={className}
       style={s.root}
       role="img"
-      aria-label={`Elevation colour ramp from ${metres(lo)} to ${metres(hi)}`}
+      aria-label={`Elevation colour ramp from ${metres(lo)} to ${metres(hi)}${scopeLabel ? ', ' + scopeLabel : ''}`}
       data-component="elevation-legend"
     >
-      <span style={s.title}>Elevation</span>
+      <span style={s.title}>
+        Elevation
+        {scopeLabel && (
+          <>
+            <br />
+            {scopeLabel}
+          </>
+        )}
+      </span>
       <span style={s.bar} aria-hidden />
       <span style={s.ticks}>
         <span>{metres(hi)}</span>
@@ -72,9 +82,7 @@ export function ElevationLegend({
 }
 
 /**
- * The range the legend shows while the clouds are coloured by elevation: the hand-set range, else
- * the clouds' automatic one (1st to 99th percentile of their heights). The same range the shader
- * uses.
+ * Match the shader's manual, finding-centred or automatic whole-cloud range.
  */
 export function useElevationRange(
   store: StoreApi<PointcloudSettings> = pointcloudSettings,
@@ -83,7 +91,13 @@ export function useElevationRange(
 ): readonly [number, number] | null {
   const mode = useStore(store, (x) => x.colourMode);
   const manual = useStore(store, (x) => x.heightRange);
+  const elevationScope = useStore(store, (x) => x.elevationScope);
   const counts = usePointcloudCounts(view);
-  if (mode !== 'height' || counts.loaded === 0) return null;
-  return manual ?? counts.heightRange;
+  if (counts.loaded === 0 || cloudColourMode(mode, !!counts.indoor, counts.rgb) !== 'height')
+    return null;
+  return elevationRange(
+    { heightRange: manual, elevationScope },
+    counts.heightRange,
+    counts.inspectionHeight,
+  );
 }

@@ -1,5 +1,6 @@
 import { installIssueOverlay } from '@aio/annotate';
 import type { EngineStage } from '@aio/engine';
+import { pointcloudSettings } from '@aio/pointcloud';
 import { isLocalSpace, layersOfSpace, spaceOfLayer } from '@aio/schema';
 import { useWorkspace, workspace } from '@aio/workspace';
 import { useEffect, useRef, useState } from 'react';
@@ -81,6 +82,8 @@ export function SpacesMount({ stage }: { stage: EngineStage | null }): null {
     const key = `${projectId}:${String(openSeq)}`;
     const prev = roomScope?.key === key ? roomScope : null;
     if (prev?.space === spaceId) return;
+    if (prev && pointcloudSettings.getState().heightRange)
+      pointcloudSettings.getState().setHeightRange(null);
     const cur = workspace.getState().hidden;
     // first scope of a project: every space remembers what is hidden in it now (saved `visible:
     // false`, timeline dates), so what this scope hides in the others is not mistaken for that

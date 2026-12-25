@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { pointcloudSettings } from '@aio/pointcloud';
+import { setActiveScene, type SceneHandle } from '@aio/engine';
+import { pointcloudSettings, pointcloudStats } from '@aio/pointcloud';
 import { volumetric } from '@aio/volumetric';
 import { workspace } from '@aio/workspace';
 import { act } from 'react';
@@ -98,6 +99,34 @@ describe('the Point cloud switches (Tools > Point cloud)', () => {
     });
     expect(pointcloudSettings.getState().colourMode).toBe('height');
     expect(pressed('Colour')).toBe('Elevation');
+  });
+
+  it('shows the active room colour even when another date has RGB', () => {
+    const main = {} as SceneHandle;
+    const other = {};
+    const stats = pointcloudStats.getState();
+    const c = {
+      indoor: true,
+      loaded: 1,
+      total: 1,
+      layers: 1,
+      loading: 0,
+      rgb: false,
+      heightRange: [0, 1] as const,
+    };
+    setActiveScene(main);
+    stats.setCounts(main, c);
+    stats.setCounts(other, { ...c, rgb: true });
+    try {
+      renderControls('pointcloud');
+      expect(pressed('Colour')).toBe('Elevation');
+    } finally {
+      act(() => {
+        stats.forget(main);
+        stats.forget(other);
+        setActiveScene(null);
+      });
+    }
   });
 
   it('presses none while the cloud is coloured another way (classification)', () => {

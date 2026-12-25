@@ -1,5 +1,5 @@
 import type { AdapterContext, SceneHandle } from '@aio/engine';
-import { clearAdapters, getAdapter } from '@aio/engine';
+import { clearAdapters, getAdapter, setActiveScene } from '@aio/engine';
 import { emptyCleanup, ProjectManifest, type Layer } from '@aio/schema';
 import { workspace } from '@aio/workspace';
 import type { BufferGeometry, Vector2, Box3 } from 'three';
@@ -153,6 +153,89 @@ describe('pointcloud adapter', () => {
     registerPointcloudAdapters();
     registerPointcloudAdapters();
     expect(getAdapter('pointcloud')?.kind).toBe('pointcloud');
+  });
+
+  it('uses room elevation for an uncoloured indoor scan and follows the actual inspected height', async () => {
+    const { handle, frame } = fakeHandle();
+    const view = Object.assign(handle, {
+      indoorNavigation: true,
+      inspectionHeight: null as number | null,
+    });
+    const d = fakeDecoder();
+    const settings = createPointcloudSettings(null);
+    const st = settings.getState();
+    st.setEdl(false);
+    const adapter = createPointcloudAdapter({ decoder: () => d.decoder, settings });
+    const layer = await adapter.create(kitLayer('a'), { scene: handle, url: () => 'a' });
+    frame();
+    d.finishAll();
+    await flush();
+    frame();
+    const uniforms = () => drawn(handle)[0]?.material.uniforms;
+    const range = () => uniforms()?.uHeight.value.toArray();
+    const stats = () => pointcloudStats.getState().byScene.get(handle);
+    expect(uniforms()?.uMode.value).toBe(2);
+    expect(settings.getState().colourMode).toBe('rgb');
+    const room = range();
+    expect(room).toEqual(stats()?.heightRange);
+    view.inspectionHeight = -44;
+    frame();
+    expect(range()).toEqual([-47, -41]);
+    expect(stats()?.inspectionHeight).toBe(-44);
+    st.setElevationScope('room');
+    frame();
+    expect(range()).toEqual(room);
+    st.setElevationScope('finding');
+    frame();
+    expect(range()).toEqual([-47, -41]);
+    st.setHeightRange([-45, -43]);
+    frame();
+    expect(range()).toEqual([-45, -43]);
+    view.inspectionHeight = 0;
+    frame();
+    expect(range()).toEqual([-3, 3]);
+    st.setColourMode('intensity');
+    frame();
+    expect(uniforms()?.uMode.value).toBe(1);
+    view.inspectionHeight = null;
+    frame();
+    expect(range()).toEqual(room);
+    expect(uniforms()?.uMode.value).toBe(1);
+    st.setColourMode('rgb');
+    view.indoorNavigation = false;
+    frame();
+    expect(uniforms()?.uMode.value).toBe(0);
+    layer.dispose();
+  });
+
+  it('keeps a hand-set band when a second date opens or closes, and clears it on a new finding at the same height', async () => {
+    const main = fakeHandle();
+    const other = fakeHandle();
+    const view = Object.assign(main.handle, {
+      indoorNavigation: true,
+      inspectionHeight: 2,
+      inspection: { issueId: 'i', layer: 'p', photo: 'a' },
+    });
+    Object.assign(other.handle, { indoorNavigation: true, inspectionHeight: 2 });
+    const settings = createPointcloudSettings(null);
+    const adapter = createPointcloudAdapter({ decoder: () => fakeDecoder().decoder, settings });
+    setActiveScene(view);
+    try {
+      const a = await adapter.create(kitLayer('a'), { scene: view, url: () => 'a' });
+      main.frame();
+      settings.getState().setHeightRange([1, 2]);
+      const b = await adapter.create(kitLayer('b'), { scene: other.handle, url: () => 'b' });
+      other.frame();
+      expect(settings.getState().heightRange).toEqual([1, 2]);
+      b.dispose();
+      expect(settings.getState().heightRange).toEqual([1, 2]);
+      view.inspection = { ...view.inspection, issueId: 'new' };
+      main.frame();
+      expect(settings.getState().heightRange).toBeNull();
+      a.dispose();
+    } finally {
+      setActiveScene(null);
+    }
   });
 
   it('loads a kit-packed layer in the decoder and requests a render when it lands', async () => {

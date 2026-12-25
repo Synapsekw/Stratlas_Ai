@@ -1,7 +1,9 @@
-import type { SavedView } from '../types';
+import type { EngineStage, SavedView } from '../types';
 
 /** What a camera link needs of a stage (EngineStage has it all). */
-export interface LinkableStage {
+export interface LinkableStage extends Partial<
+  Pick<EngineStage, 'inspection' | 'inspectionHeight' | 'setInspection' | 'onStateChange'>
+> {
   readonly controls: {
     addEventListener(type: 'change' | 'start', listener: () => void): void;
     removeEventListener(type: 'change' | 'start', listener: () => void): void;
@@ -69,7 +71,13 @@ export class CameraLink {
       };
       self.controls.addEventListener('change', change);
       self.controls.addEventListener('start', start);
+      // A photo change or an exit can leave the camera still. Do not copy the pose on
+      // unrelated state changes, such as another layer loading in the second view.
+      const off = self.onStateChange?.(() => {
+        this.follow(self, other, true);
+      });
       this.offs.push(() => {
+        off?.();
         self.controls.removeEventListener('change', change);
         self.controls.removeEventListener('start', start);
       });
@@ -90,12 +98,19 @@ export class CameraLink {
   }
 
   /** Copy `from`'s view to `to` (no echo back). */
-  private follow(from: LinkableStage, to: LinkableStage): void {
+  private follow(from: LinkableStage, to: LinkableStage, inspectionOnly = false): void {
     if (!this.on || this.syncing) return;
-    const view = from.saveView();
-    if (sameView(view, to.saveView())) return;
     this.syncing = true;
     try {
+      // Set the orbit minimum before restoring a close camera, including on relink.
+      if (
+        from.inspection !== undefined &&
+        (from.inspection !== to.inspection || from.inspectionHeight !== to.inspectionHeight)
+      )
+        to.setInspection?.(from.inspection, from.inspectionHeight ?? null);
+      if (inspectionOnly) return;
+      const view = from.saveView();
+      if (sameView(view, to.saveView())) return;
       to.restoreView(view);
       to.requestRender();
     } finally {

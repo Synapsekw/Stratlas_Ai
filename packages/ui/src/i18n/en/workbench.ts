@@ -97,6 +97,11 @@ export const enWorkbench = {
   'wb.tab.cutaway': 'Cutaway',
   // Display bench
   'bench.display.labels': 'Labels',
+  'bench.display.cameras': 'Photo cameras',
+  'bench.display.hideCameras': 'Hide photo cameras',
+  'bench.display.showCameras': 'Show photo cameras',
+  'bench.display.camerasNote':
+    'Hide camera outlines and markers in 3D without hiding photos or issue pins. Cameras stay hidden during inspection.',
   'bench.display.pins': 'Issue pins',
   'bench.display.layers': 'Layers',
   'bench.display.streetMap': 'Street map',

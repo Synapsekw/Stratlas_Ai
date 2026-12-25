@@ -50,6 +50,8 @@ export interface PointcloudSettingsState {
    * (1st to 99th percentile of their heights). Kept for the session only: it belongs to a site.
    */
   heightRange: readonly [number, number] | null;
+  /** When a finding is in view, follow its elevation or keep the entire room. Session only. */
+  elevationScope: 'room' | 'finding';
   /**
    * Change colour mode: points of a change cloud closer than this to the earlier date are hidden,
    * metres (0 shows every point). Kept for the session only.
@@ -71,6 +73,7 @@ export interface PointcloudSettingsActions {
   showAllClasses(): void;
   /** Set the elevation ramp range by hand (ordered, at least 1 cm apart), or null for automatic. */
   setHeightRange(range: readonly [number, number] | null): void;
+  setElevationScope(scope: 'room' | 'finding'): void;
   /** Hide change points closer than this, metres (0 or less shows them all). */
   setChangeThreshold(metres: number): void;
   /** Full colour from this distance, metres; null (or 0 or less) follows the cloud. */
@@ -89,6 +92,7 @@ const defaults: PointcloudSettingsState = {
   maxPixels: 24,
   hiddenClasses: [],
   heightRange: null,
+  elevationScope: 'finding',
   changeThreshold: 0,
   changeRange: null,
 };
@@ -182,6 +186,9 @@ export function createPointcloudSettings(
     },
     setHeightRange: (r) => {
       set({ heightRange: r ? orderedRange(r) : null });
+    },
+    setElevationScope: (elevationScope) => {
+      set({ elevationScope, heightRange: null });
     },
     setChangeThreshold: (m) => {
       set({ changeThreshold: Number.isFinite(m) && m > 0 ? m : 0 });

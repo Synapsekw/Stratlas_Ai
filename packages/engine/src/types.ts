@@ -57,6 +57,12 @@ export interface Viewport {
  * docs/architecture/data-conventions.md (Y up, X east, Z south, metres).
  */
 export interface SceneHandle {
+  /** The current view is inside a local inspection space. */
+  readonly indoorNavigation?: boolean;
+  /** Fixed Y of the inspected point. Panning the orbit target must not recolour the scan. */
+  readonly inspectionHeight?: number | null;
+  /** Identity for scene-local display overrides, including two findings at the same height. */
+  readonly inspection?: InspectionView | null;
   readonly scene: Scene;
   readonly camera: PerspectiveCamera;
   readonly renderer: WebGLRenderer;
@@ -185,6 +191,8 @@ export interface EngineStage extends SceneHandle {
   /** Indoor rooms permit free orbits, including looking straight at the ceiling. */
   setIndoorNavigation(enabled: boolean): void;
   readonly inspection: InspectionView | null;
+  /** Mirror a linked camera's inspection without flying or moving the orbit target. */
+  setInspection(view: InspectionView | null, height: number | null): void;
   setViewPreset(preset: ViewPreset | 'home'): void;
   readonly tool: StageTool;
   setTool(tool: StageTool): void;

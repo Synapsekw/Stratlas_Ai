@@ -331,7 +331,7 @@ export function createPhotosAdapter(
       const stage = isEngineStage(scene) ? scene : null;
       let layerVisible = true;
       const syncGraphics = () => {
-        const visible = layerVisible && !stage?.inspection;
+        const visible = layerVisible && store.getState().photoCamerasVisible && !stage?.inspection;
         if (group.visible === visible) return;
         group.visible = visible;
         markers.setVisible(visible);
@@ -365,6 +365,7 @@ export function createPhotosAdapter(
       };
       paint();
       const unsub = store.subscribe((s, prev) => {
+        if (s.photoCamerasVisible !== prev.photoCamerasVisible) syncGraphics();
         if (s.selection !== prev.selection) paint();
       });
 

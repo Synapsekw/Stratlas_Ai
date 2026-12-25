@@ -272,6 +272,7 @@ export class Stage implements EngineStage {
   private _section: SectionState = { ...DEFAULT_SECTION };
   private indoor = false;
   private inspectionView: InspectionView | null = null;
+  private inspectionY: number | null = null;
   private normalMinDistance = 0.05;
   /**
    * The section as it is drawn while the programs of a newer one are made: the planes and the
@@ -933,6 +934,14 @@ export class Stage implements EngineStage {
     this.need = true;
   }
 
+  get indoorNavigation(): boolean {
+    return this.indoor;
+  }
+
+  get inspectionHeight(): number | null {
+    return this.inspectionY;
+  }
+
   get inspection(): InspectionView | null {
     return this.inspectionView;
   }
@@ -940,14 +949,18 @@ export class Stage implements EngineStage {
   setIndoorNavigation(enabled: boolean): void {
     if (this.indoor === enabled) return;
     this.indoor = enabled;
+    this.overlay.setLocalCompass(enabled);
     this.controls.maxPolarAngle = enabled ? Math.PI : MAX_POLAR;
-    if (!enabled) this.setInspection(null);
     this.need = true;
+    // Clearing an inspection already notifies the comparison view.
+    if (!enabled && this.inspectionView) this.setInspection(null);
+    else this.emitState();
   }
 
-  private setInspection(view: InspectionView | null): void {
-    if (view === this.inspectionView) return;
+  setInspection(view: InspectionView | null, height: number | null = null): void {
+    if (view === this.inspectionView && height === this.inspectionY) return;
     this.inspectionView = view;
+    this.inspectionY = height;
     this.controls.minDistance = view ? 0.05 : this.normalMinDistance;
     this.need = true;
     this.emitState();
@@ -1612,7 +1625,8 @@ export class Stage implements EngineStage {
     const current: CameraPose = { position: this.camera.position, target: this.controls.target };
     const t = req.target;
     if (t.kind === 'home' && !t.preserveSection) this.roomOverview();
-    else this.setInspection(t.kind === 'point' ? (t.inspection ?? null) : null);
+    else if (t.kind === 'point' && t.inspection) this.setInspection(t.inspection, t.p[1]);
+    else this.setInspection(null);
     let pose: CameraPose | null = null;
     if (t.kind === 'home') {
       const sphere = this.contentSphere();

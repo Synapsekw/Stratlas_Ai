@@ -8,7 +8,7 @@ import {
   pointcloudSettings,
   type PointcloudSettings,
 } from './settings';
-import { usePointcloudCounts } from './stats';
+import { cloudColourMode, elevationRange, useActiveCloudCounts } from './stats';
 
 export interface PointCloudControlsProps {
   className?: string;
@@ -27,7 +27,7 @@ export interface PointCloudControlsProps {
   toElevation?: (y: number) => number;
 }
 
-export const NO_RGB_HINT = 'This point cloud has no colour (RGB), only intensity';
+export const NO_RGB_HINT = 'This point cloud has no colour (RGB). Choose Elevation or Intensity.';
 export const NO_CLASS_HINT = 'These point clouds have no classification (COPC and LAS clouds do)';
 
 const millions = (n: number) => `${(n / 1e6).toFixed(n >= 1e7 || n % 1e6 === 0 ? 0 : 1)} M`;
@@ -35,11 +35,11 @@ const millions = (n: number) => `${(n / 1e6).toFixed(n >= 1e7 || n % 1e6 === 0 ?
 const s = {
   root: {
     display: 'grid',
-    gap: 'var(--s3, 12px)',
+    gap: 'var(--sp-5, 12px)',
     font: 'var(--t-12, 12px) var(--f-ui, system-ui)',
     color: 'var(--fg-1, #d6dbe3)',
   },
-  row: { display: 'grid', gap: 'var(--s1, 4px)' },
+  row: { display: 'grid', gap: 'var(--sp-2, 4px)' },
   label: { color: 'var(--fg-3, #8a94a6)' },
   seg: { display: 'flex', gap: 2, flexWrap: 'wrap' as const },
   btn: (on: boolean, disabled = false) => ({
@@ -52,7 +52,7 @@ const s = {
     cursor: disabled ? 'not-allowed' : 'pointer',
     font: 'inherit',
   }),
-  inline: { display: 'flex', alignItems: 'center', gap: 'var(--s2, 8px)' },
+  inline: { display: 'flex', alignItems: 'center', gap: 'var(--sp-4, 8px)' },
   readout: { color: 'var(--fg-3, #8a94a6)', fontFamily: 'var(--f-mono, monospace)' },
 };
 
@@ -70,12 +70,11 @@ export function PointCloudControls({
   const budget = useStore(store, (x) => x.budget);
   const cap = useStore(store, (x) => x.budgetCap);
   const edl = useStore(store, (x) => x.edl);
-  const counts = usePointcloudCounts();
+  const counts = useActiveCloudCounts();
   const st = store.getState();
   const hasRgb = rgb ?? (counts.layers === 0 || counts.rgb);
   const hasClass = classes ?? (counts.classes !== null && counts.classes !== undefined);
-  // intensity-only clouds draw the RGB choice as their intensity view
-  const shown = colourMode === 'rgb' && !hasRgb ? 'intensity' : colourMode;
+  const shown = cloudColourMode(colourMode, !!counts.indoor, hasRgb);
   const auto =
     heights !== undefined
       ? heights
@@ -113,7 +112,12 @@ export function PointCloudControls({
         </div>
       </div>
       {shown === 'height' && auto && (
-        <ElevationRange store={store} auto={auto} toElevation={toElevation} />
+        <ElevationRange
+          store={store}
+          auto={auto}
+          toElevation={toElevation}
+          inspectionHeight={counts.inspectionHeight}
+        />
       )}
       <label style={s.row}>
         <span style={s.label}>Point size</span>
@@ -175,15 +179,20 @@ function ElevationRange({
   store,
   auto,
   toElevation,
+  inspectionHeight,
 }: {
+  inspectionHeight: number | null | undefined;
   store: StoreApi<PointcloudSettings>;
   auto: { range: readonly [number, number]; extent: readonly [number, number] };
   toElevation: ((y: number) => number) | undefined;
 }) {
   const manual = useStore(store, (x) => x.heightRange);
+  const elevationScope = useStore(store, (x) => x.elevationScope);
   const originH = useWorkspace((w) => w.project?.manifest.origin[2] ?? 0);
   const elev = toElevation ?? ((y: number) => originH + y);
-  const [lo, hi] = manual ?? auto.range;
+  const [lo, hi] =
+    elevationRange({ heightRange: manual, elevationScope }, auto.range, inspectionHeight) ??
+    auto.range;
   // the sliders span every sampled height (and a hand-set range beyond it), in 10 cm steps
   const min = Math.floor(Math.min(auto.extent[0], lo) * 10) / 10;
   const max = Math.ceil(Math.max(auto.extent[1], hi) * 10) / 10;
@@ -210,19 +219,37 @@ function ElevationRange({
   );
   return (
     <div style={s.row} role="group" aria-label="Elevation range" data-testid="elevation-range">
-      <span style={{ ...s.inline, justifyContent: 'space-between' }}>
+      <span style={{ ...s.inline, justifyContent: 'space-between', flexWrap: 'wrap' }}>
         <span style={s.label}>Elevation range</span>
-        <button
-          type="button"
-          aria-pressed={!manual}
-          title="Fit the ramp to the clouds: 1st to 99th percentile of their heights"
-          style={s.btn(!manual)}
-          onClick={() => {
-            st.setHeightRange(null);
-          }}
-        >
-          Auto
-        </button>
+        {inspectionHeight == null ? (
+          <button
+            type="button"
+            aria-pressed={!manual}
+            title="Fit the ramp to the clouds: 1st to 99th percentile of their heights"
+            style={s.btn(!manual)}
+            onClick={() => {
+              st.setHeightRange(null);
+            }}
+          >
+            Auto
+          </button>
+        ) : (
+          <span style={s.seg}>
+            {(['room', 'finding'] as const).map((scope) => (
+              <button
+                key={scope}
+                type="button"
+                aria-pressed={!manual && scope === elevationScope}
+                style={s.btn(!manual && scope === elevationScope)}
+                onClick={() => {
+                  st.setElevationScope(scope);
+                }}
+              >
+                {scope === 'room' ? 'Room' : 'Finding ±3 m'}
+              </button>
+            ))}
+          </span>
+        )}
       </span>
       {slider('top', hi)}
       {slider('bottom', lo)}

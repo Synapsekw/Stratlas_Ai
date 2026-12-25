@@ -16,6 +16,7 @@ import {
   type WebGLRenderer,
 } from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CameraLink, sameView } from '../camera/cameraLink';
 import type { LayerAdapter, LayerHandle, StageTool } from '../types';
 import type { Environment } from './environment';
 import { fakeWarmRenderer } from './fakeWarmRenderer';
@@ -742,6 +743,46 @@ describe('Stage', () => {
     stage.dispose();
   });
 
+  it('publishes changes of compass frame to a linked comparison even without an inspection', () => {
+    const { stage } = make();
+    const frames: boolean[] = [];
+    stage.onStateChange(() => frames.push(stage.indoorNavigation));
+    stage.setIndoorNavigation(true);
+    stage.setIndoorNavigation(true);
+    stage.setIndoorNavigation(false);
+    expect(frames).toEqual([true, false]);
+  });
+
+  it('shows headings from local +Y in a room and restores north on leaving', () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    const { stage, resize } = make();
+    resize(800, 600);
+    stage.addContentBounds(() => new Box3(new Vector3(-5, 0, -5), new Vector3(5, 5, 5)));
+    const compass = container.querySelector('svg[role="button"]');
+    if (!compass) throw new Error('Missing compass');
+    const labels = () => Array.from(compass.querySelectorAll('text'), (el) => el.textContent);
+    // Looking along +X is a quarter turn clockwise from the room's +Y (scene -Z).
+    stage.restoreView({ position: [-10, 2, 0], target: [0, 2, 0] });
+    stage.renderNow();
+    expect(labels()).toEqual(['N', '090°']);
+    expect(compass.getAttribute('aria-label')).toMatch(/north-up/i);
+
+    stage.setIndoorNavigation(true);
+    expect(labels()).toEqual(['Local +Y', '090°']);
+    expect(compass.getAttribute('aria-label')).toMatch(/clockwise from (the )?local \+Y axis/i);
+    expect(compass.getAttribute('aria-label')).not.toMatch(/north/i);
+    expect(compass.querySelector('title')?.textContent).toMatch(/\+Y up/i);
+    compass.dispatchEvent(new MouseEvent('click'));
+    stage.renderNow();
+    expect(labels()).toEqual(['Local +Y', '000°']);
+    expect(stage.camera.position.y).toBeGreaterThan(stage.controls.target.y);
+
+    stage.setIndoorNavigation(false);
+    expect(labels()).toEqual(['N', '000°']);
+    expect(compass.getAttribute('aria-label')).toMatch(/north-up/i);
+    expect(compass.querySelector('title')?.textContent).toMatch(/north-up/i);
+  });
+
   it('allows indoor orbits right up to the roof and resets the limit on leaving the room', async () => {
     vi.stubGlobal('matchMedia', () => ({ matches: true }));
     const { stage, store, resize } = make();
@@ -777,20 +818,85 @@ describe('Stage', () => {
       .flyTo({ kind: 'point', p: [0, 3, 0], dir: [1, 0, 0], distance: 2, inspection });
     expect(stage.section.enabled).toBe(true);
     expect(stage.inspection).toEqual(inspection);
+    expect(stage.indoorNavigation).toBe(true);
+    expect(stage.inspectionHeight).toBe(3);
     store
       .getState()
       .flyTo({ kind: 'point', p: [0, 8, 0], dir: [1, 0, 0], distance: 2, inspection });
     expect(stage.section.enabled).toBe(false);
     expect(stage.saveView().target).toEqual([0, 8, 0]);
+    stage.controls.target.y = 4;
+    expect(stage.inspectionHeight).toBe(8);
     stage.setSection({ enabled: true });
     store.getState().flyTo({ kind: 'home' });
     expect(stage.inspection).toBeNull();
+    expect(stage.inspectionHeight).toBeNull();
     expect(stage.section.enabled).toBe(false);
     expect(stage.saveView().target).toEqual([0, 5, 0]);
     stage.setIndoorNavigation(false);
     stage.setSection({ enabled: true });
     store.getState().flyTo({ kind: 'home' });
     expect(stage.section.enabled).toBe(true);
+  });
+
+  it('links the inspection and fixed height even when the camera does not move', () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    const a = make();
+    const b = make();
+    const box = new Box3(new Vector3(-100, -10, -10), new Vector3(100, 10, 10));
+    b.stage.addContentBounds(() => box);
+    const normalMin = b.stage.controls.minDistance;
+    const link = new CameraLink(a.stage, b.stage);
+    const inspection = { issueId: 'i1', layer: 'photos', photo: 'source' };
+    const point = {
+      kind: 'point' as const,
+      p: [0, 4, 0] as [number, number, number],
+      distance: 0.1,
+    };
+    a.store.getState().flyTo({ ...point, inspection });
+    expect(b.stage.inspection).toEqual(inspection);
+    expect(b.stage.inspectionHeight).toBe(4);
+    expect(b.stage.controls.minDistance).toBeLessThan(normalMin);
+    a.stage.controls.update();
+    expect(sameView(a.stage.saveView(), b.stage.saveView())).toBe(true);
+    const other = { ...inspection, photo: 'thermal' };
+    a.store.getState().flyTo({ ...point, inspection: other });
+    expect(b.stage.inspection).toEqual(other);
+    a.store.getState().flyTo({ ...point, inspection: other, p: [0, 0, 0] });
+    expect(b.stage.inspectionHeight).toBe(0);
+    a.store.getState().flyTo({ ...point, p: [0, 0, 0] });
+    expect(b.stage.inspection).toBeNull();
+    expect(b.stage.inspectionHeight).toBeNull();
+    expect(b.stage.controls.minDistance).toBe(normalMin);
+    link.dispose();
+    a.store.getState().flyTo({ ...point, inspection });
+    expect(b.stage.inspection).toBeNull();
+  });
+
+  it('keeps inspections separate until relink and takes the leader’s inspection at equal poses', () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    const a = make();
+    const b = make();
+    const inspection = { issueId: 'i1', layer: 'photos', photo: 'source' };
+    a.store.getState().flyTo({ kind: 'point', p: [0, 3, 0], inspection });
+    const link = new CameraLink(a.stage, b.stage);
+    expect(b.stage.inspection).toEqual(inspection);
+    link.setLinked(false);
+    const other = { ...inspection, photo: 'thermal' };
+    b.store.getState().flyTo({ kind: 'point', p: [1, 7, 0], inspection: other });
+    expect(a.stage.inspection).toEqual(inspection);
+    expect(a.stage.inspectionHeight).toBe(3);
+    b.stage.restoreView(a.stage.saveView());
+    link.setLinked(true, b.stage);
+    expect(a.stage.inspection).toEqual(other);
+    expect(a.stage.inspectionHeight).toBe(7);
+    link.setLinked(false);
+    a.stage.setViewPreset('home');
+    expect(b.stage.inspection).toEqual(other);
+    link.setLinked(true, a.stage);
+    expect(b.stage.inspection).toBeNull();
+    expect(b.stage.inspectionHeight).toBeNull();
+    link.dispose();
   });
 
   it('keeps a short recorded eye distance across scan updates and restores the limit on exit', () => {

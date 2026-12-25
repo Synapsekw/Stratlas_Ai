@@ -1,4 +1,4 @@
-import type { SceneHandle } from '@aio/engine';
+import { getActiveScene, type SceneHandle } from '@aio/engine';
 import type { PointcloudCleanup, PointcloudScalar } from '@aio/schema';
 import {
   BufferAttribute,
@@ -44,7 +44,7 @@ import {
 import type { Decoder } from './pool';
 import type { DecodedChunk } from './protocol';
 import { effectiveBudget, type PointcloudSettings } from './settings';
-import { pointcloudStats, type ScalarSummary } from './stats';
+import { cloudColourMode, elevationRange, pointcloudStats, type ScalarSummary } from './stats';
 import { IntervalGate, LOD_INTERVAL_MS, STATS_INTERVAL_MS, UploadQueue } from './stream';
 
 type V3 = readonly [number, number, number];
@@ -349,9 +349,43 @@ export class CloudManager {
     this.statsDirty = true;
   }
 
+  private indoor = false;
+  private inspectionHeight: number | null = null;
+  private inspectionId: string | undefined;
+
+  /** Secondary date panes share settings but must never clear a primary view's range. */
+  private resetCustomRange(): void {
+    const primary = getActiveScene();
+    if (primary && primary !== this.handle) return;
+    const settings = this.settings.getState();
+    if (settings.heightRange) settings.setHeightRange(null);
+  }
+
+  /** A hidden colour layer from another room must not affect the visible scan. */
+  private hasRgb(): boolean {
+    for (const l of this.layers.values()) {
+      if (this.indoor && !l.visible) continue;
+      if (l.material ? l.hasRgb : l.rgbHint) return true;
+    }
+    return false;
+  }
+
   /** Runs before every rendered frame. */
   private frame(): void {
     const now = performance.now();
+    const indoor = this.handle.indoorNavigation ?? false;
+    const y = indoor ? (this.handle.inspectionHeight ?? null) : null;
+    const issueId = indoor ? this.handle.inspection?.issueId : undefined;
+    const changed =
+      this.indoor !== indoor || this.inspectionHeight !== y || issueId !== this.inspectionId;
+    if (changed) {
+      this.indoor = indoor;
+      this.inspectionHeight = y;
+      this.inspectionId = issueId;
+      // A custom band for one close-up cannot describe the next finding or overview.
+      this.resetCustomRange();
+      this.statsDirty = true;
+    }
     const s = this.settings.getState();
     // a second 3D view takes part of the budget (budgetShare.ts)
     const share = budgetShareOf(this.handle);
@@ -401,8 +435,9 @@ export class CloudManager {
     this.loadWanted();
     if (this.sizesDirty) this.updateSizes();
 
-    // one range for every node of every cloud: the user's, else the clouds' robust range
-    const [hMin, hMax] = s.heightRange ?? this.heightRange() ?? [0, 10];
+    // Every node, including the coarse overview, must use one colour scale.
+    const mode = indoor ? cloudColourMode(s.colourMode, true, this.hasRgb()) : s.colourMode;
+    const [hMin, hMax] = elevationRange(s, this.heightRange(), y) ?? [0, 10];
     // colouring by change: clouds without the change field step aside while a change cloud shows
     let changeShown = false;
     if (s.colourMode === 'change')
@@ -421,13 +456,13 @@ export class CloudManager {
       m.uniforms.uScale.value = s.sizeScale;
       m.uniforms.uPxPerM.value = pxPerM;
       m.uniforms.uMaxPx.value = maxPx;
-      m.uniforms.uMode.value = MODE_INDEX[s.colourMode];
+      m.uniforms.uMode.value = MODE_INDEX[mode];
       m.uniforms.uHeight.value.set(hMin, hMax);
     }
     if (this.edl) this.edl.strength = s.edlStrength;
 
     const busy = this.ready.size > 0 || this.inflight > 0;
-    if (this.statsDirty && (!busy || this.statsGate.due(now))) {
+    if (this.statsDirty && (changed || !busy || this.statsGate.due(now))) {
       this.statsGate.mark(now);
       this.updateStats();
     }
@@ -960,11 +995,9 @@ export class CloudManager {
     let loaded = 0;
     let total = 0;
     const loading = this.inflight + this.ready.size;
-    let rgb = false;
     let classes: Record<number, number> | null = null;
     let scalar: ScalarSummary | null = null;
     for (const l of this.layers.values()) {
-      if (l.material ? l.hasRgb : l.rgbHint) rgb = true;
       if (l.visible && l.hasScalar && l.loaded.size > 0) scalar = addScalar(scalar, l.scalar);
       if (l.copc) total += l.copc.source.pointCount;
       else for (const c of l.chunks) total += c.points;
@@ -982,7 +1015,9 @@ export class CloudManager {
       total,
       loading,
       layers: this.layers.size,
-      rgb,
+      rgb: this.hasRgb(),
+      indoor: this.indoor,
+      inspectionHeight: this.inspectionHeight,
       heightRange: this.heightRange(),
       heightExtent: this.heightStats()?.extent ?? null,
       classes,
@@ -995,7 +1030,7 @@ export class CloudManager {
     for (const id of [...this.layers.keys()]) this.removeLayer(id);
     for (const u of this.unsubscribers) u();
     // a hand-set elevation range belongs to this site
-    if (this.settings.getState().heightRange) this.settings.getState().setHeightRange(null);
+    this.resetCustomRange();
     this.edl?.dispose();
     this.root.removeFromParent();
     this.decoder?.dispose();

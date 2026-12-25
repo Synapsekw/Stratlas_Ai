@@ -90,6 +90,8 @@ export interface WorkspaceState {
   activeClip: string | null;
   selection: Selection | null;
   hidden: Record<string, true>;
+  /** Draw 3D photo cameras and markers for visible layers, except during inspection. */
+  photoCamerasVisible: boolean;
   /**
    * The open project's survey dates and their layers (the capture index), set by the app; null
    * until it is known. Views read it with `hidden` to leave out the annotations of a date that is
@@ -145,6 +147,8 @@ export interface WorkspaceActions {
   setRate(rate: number): void;
   setActiveClip(layerId: string | null): void;
   select(selection: Selection | null): void;
+  /** A display choice for this project session, independent of layer and survey visibility. */
+  setPhotoCamerasVisible(visible: boolean): void;
   setLayerVisible(layerId: string, visible: boolean): void;
   /** Show or hide many layers in one update (the master and group eyes of the layer tree). */
   setLayersVisible(layerIds: readonly string[], visible: boolean): void;
@@ -182,6 +186,7 @@ const initial: WorkspaceState = {
   activeClip: null,
   selection: null,
   hidden: {},
+  photoCamerasVisible: true,
   dates: null,
   focusedWindow: null,
   camera: null,
@@ -267,6 +272,9 @@ export function createWorkspace(): StoreApi<Workspace> {
       if (oldPhoto && (selection?.kind !== 'issue' || selection.id !== oldPhoto.issueId))
         set({ selection, camera: null });
       else set({ selection });
+    },
+    setPhotoCamerasVisible: (photoCamerasVisible) => {
+      set({ photoCamerasVisible });
     },
     setLayerVisible: (layerId, visible) => {
       const hidden = Object.fromEntries(

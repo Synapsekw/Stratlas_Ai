@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { pinDisplay } from '@aio/annotate';
-import { workspace } from '@aio/workspace';
+import { captureIndex, issueOnScreen, workspace } from '@aio/workspace';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -87,6 +87,60 @@ describe('DisplayBench', () => {
     });
     render();
     expect(section('display-layers')?.textContent).toContain('No layers yet');
+    expect(q('[data-testid="display-photo-cameras-toggle"]')).toBeNull();
+  });
+
+  it('hides 3D cameras independently of a dated photo finding, the layer eye and pin filters', () => {
+    workspace.getState().replaceManifest({
+      ...threeDates,
+      layers: [
+        ...threeDates.layers,
+        {
+          kind: 'photos',
+          id: 'photos-sep',
+          name: 'Photos',
+          visible: true,
+          capture: 'sep',
+          items: [{ id: 'p1', src: { path: 'p1.jpg' }, pos: [1, 2, 3] }],
+        },
+      ],
+    });
+    const project = workspace.getState().project;
+    if (!project) throw new Error('No project');
+    const index = captureIndex(project.manifest);
+    const findingShown = () =>
+      issueOnScreen(
+        {
+          sightings: [
+            {
+              on: 'image',
+              layer: 'photos-sep',
+              photo: 'p1',
+              geom: { type: 'box', x: 0, y: 0, w: 5, h: 5 },
+            },
+            { on: 'mesh', layer: 'site', geom: { type: 'spoint', p: [1, 0, 2], n: [0, 1, 0] } },
+          ],
+        },
+        index,
+        workspace.getState().hidden,
+      );
+    render();
+    const toggle = () => q('[data-testid="display-photo-cameras-toggle"]');
+    expect(toggle()?.getAttribute('aria-pressed')).toBe('true');
+    act(() => toggle()?.click());
+    expect(workspace.getState().photoCamerasVisible).toBe(false);
+    expect(toggle()?.getAttribute('aria-pressed')).toBe('false');
+    expect(findingShown()).toBe(true);
+    expect(pinDisplay.getState().filter).toBe('all');
+    act(() => q('[data-testid="display-kind-photos"] button')?.click());
+    expect(findingShown()).toBe(false);
+    act(() => toggle()?.click());
+    expect(workspace.getState().photoCamerasVisible).toBe(true);
+    expect(findingShown()).toBe(false);
+    act(() => {
+      shell.getState().setStageMode('map');
+    });
+    expect(toggle()).toBeNull();
   });
 
   it('turns the issue pins off and on', () => {

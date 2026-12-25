@@ -1,6 +1,8 @@
-import { useMemo } from 'react';
+import { getActiveScene, onActiveScene } from '@aio/engine';
+import { useMemo, useSyncExternalStore } from 'react';
 import { useStore } from 'zustand';
 import { createStore } from 'zustand/vanilla';
+import type { ColourMode, PointcloudSettingsState } from './settings';
 
 /** The change field of the shown change clouds (cloud change, M8). */
 export interface ScalarSummary {
@@ -12,6 +14,9 @@ export interface ScalarSummary {
 }
 
 export interface CloudCounts {
+  /** Local inspection room and the linked finding's Y, per view. */
+  indoor?: boolean;
+  inspectionHeight?: number | null;
   /** Points on screen (visible layers). */
   loaded: number;
   /** Points known across every chunk of every layer. */
@@ -74,6 +79,8 @@ export const pointcloudStats = createStore<StatsState>()((set) => ({
         prev.loading === c.loading &&
         prev.layers === c.layers &&
         prev.rgb === c.rgb &&
+        prev.indoor === c.indoor &&
+        prev.inspectionHeight === c.inspectionHeight &&
         sameRange(prev.heightRange, c.heightRange) &&
         sameRange(prev.heightExtent ?? null, c.heightExtent ?? null) &&
         sameClasses(prev.classes, c.classes) &&
@@ -111,6 +118,10 @@ export function totalCounts(byScene: Map<object, CloudCounts>): CloudCounts {
     scalar: null,
   };
   for (const c of byScene.values()) {
+    if (c.indoor) {
+      out.indoor = true;
+      out.inspectionHeight ??= c.inspectionHeight ?? null;
+    }
     if (c.scalar)
       out.scalar = out.scalar
         ? {
@@ -143,6 +154,24 @@ export function totalCounts(byScene: Map<object, CloudCounts>): CloudCounts {
   return out;
 }
 
+/** Preserve the saved colour preference for RGB surveys and for other projects. */
+export function cloudColourMode(mode: ColourMode, indoor: boolean, rgb: boolean): ColourMode {
+  if (mode !== 'rgb' || rgb) return mode;
+  return indoor ? 'height' : 'intensity';
+}
+
+/** Shader, legend and controls all use this range in local Y metres. */
+export function elevationRange(
+  settings: Pick<PointcloudSettingsState, 'heightRange' | 'elevationScope'>,
+  room: CloudCounts['heightRange'],
+  y: number | null | undefined,
+): CloudCounts['heightRange'] {
+  if (settings.heightRange) return settings.heightRange;
+  if (settings.elevationScope === 'finding' && y != null && Number.isFinite(y))
+    return [y - 3, y + 3];
+  return room;
+}
+
 /**
  * The counts of one 3D view (`view`: its scene handle; null while it is not there yet), or of
  * every view together when none is named.
@@ -153,10 +182,13 @@ export function countsOf(byScene: Map<object, CloudCounts>, view?: object | null
   return totalCounts(new Map(own && view ? [[view, own]] : []));
 }
 
-/**
- * Live counts for the controls and legends. A legend drawn on one view of several (two survey
- * dates side by side) names its `view` and reads that view's clouds only.
- */
+/** Colour controls reflect the primary scene, even if another date has different channels. */
+export function useActiveCloudCounts(): CloudCounts {
+  const active = useSyncExternalStore(onActiveScene, getActiveScene, getActiveScene);
+  return usePointcloudCounts(active ?? undefined);
+}
+
+/** A legend drawn on one view of several reads that view's clouds only. */
 export function usePointcloudCounts(view?: object | null): CloudCounts {
   const byScene = useStore(pointcloudStats, (s) => s.byScene);
   return useMemo(() => countsOf(byScene, view), [byScene, view]);

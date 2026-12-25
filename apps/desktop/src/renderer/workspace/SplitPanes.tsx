@@ -380,6 +380,47 @@ function VideoPane() {
   );
 }
 
+/** Only the painted text is shortened. Focus selects the whole id for Ctrl+C, and Esc still
+ * reaches the stage (it leaves input fields alone). */
+function PhotoCaption({
+  id,
+  testId,
+  children,
+}: {
+  id: string;
+  testId?: string;
+  children: ReactNode;
+}) {
+  const t = useT();
+  return (
+    <div className="photo-caption">
+      {children}
+      <Tip
+        content={
+          <>
+            <span className="mono photo-id-tip">{id}</span>
+            {t('stage.pane.copyPhotoId')}
+          </>
+        }
+      >
+        <span
+          className="mono pane-photo-id"
+          data-testid={testId}
+          role="textbox"
+          aria-readonly="true"
+          aria-label={t('stage.pane.photoId')}
+          tabIndex={0}
+          onFocus={(event) => {
+            window.getSelection()?.selectAllChildren(event.currentTarget);
+          }}
+        >
+          {id}
+        </span>
+      </Tip>
+    </div>
+  );
+}
+
 /**
  * The photos of an issue picked in 3D, its boxes and masks drawn: previous and next step through
  * the issue's photos, the x (or Esc) puts the stage back as it was.
@@ -398,47 +439,47 @@ function EvidencePhotos({ open }: { open: EvidenceOpen }) {
   if (!issue || !ev) return <p className="pane-empty">{t('stage.pane.noPhoto')}</p>;
   return (
     <div className="pane-col" data-testid="evidence-photo" data-issue={issue.id}>
-      <div className="pane-bar">
-        <b className="mono">{issue.code}</b>
-        <IconButton
-          icon="back"
-          label={t('lightbox.prev')}
-          disabled={photos.length < 2}
-          onClick={() => {
-            stepEvidence(-1, photos.length);
-          }}
-        />
-        <span className="mono" data-testid="evidence-photo-id">
-          {ev.photo}
-        </span>
-        <span className="mono faint">
-          {t('stage.pane.photoCount', { n: index + 1, total: photos.length })}
-        </span>
-        <IconButton
-          icon="fwd"
-          label={t('lightbox.next')}
-          disabled={photos.length < 2}
-          onClick={() => {
-            stepEvidence(1, photos.length);
-          }}
-        />
-        <span className="grow" />
-        <IconButton
-          icon="maximize"
-          label={t('evidence.full')}
-          onClick={() => {
-            openLightbox(issue.id, index, open.spaceId);
-          }}
-        />
-        <IconButton
-          icon="x"
-          label={t('evidence.close')}
-          tip={`${t('evidence.close')} (Esc)`}
-          data-testid="evidence-close"
-          onClick={() => {
-            closeEvidence();
-          }}
-        />
+      <div className="pane-bar photo-bar">
+        <PhotoCaption id={ev.photo} testId="evidence-photo-id">
+          <b className="mono">{issue.code}</b>
+        </PhotoCaption>
+        <div className="photo-actions">
+          <IconButton
+            icon="back"
+            label={t('lightbox.prev')}
+            disabled={photos.length < 2}
+            onClick={() => {
+              stepEvidence(-1, photos.length);
+            }}
+          />
+          <span className="mono faint">
+            {t('stage.pane.photoCount', { n: index + 1, total: photos.length })}
+          </span>
+          <IconButton
+            icon="fwd"
+            label={t('lightbox.next')}
+            disabled={photos.length < 2}
+            onClick={() => {
+              stepEvidence(1, photos.length);
+            }}
+          />
+          <IconButton
+            icon="maximize"
+            label={t('evidence.full')}
+            onClick={() => {
+              openLightbox(issue.id, index, open.spaceId);
+            }}
+          />
+          <IconButton
+            icon="x"
+            label={t('evidence.close')}
+            tip={`${t('evidence.close')} (Esc)`}
+            data-testid="evidence-close"
+            onClick={() => {
+              closeEvidence();
+            }}
+          />
+        </div>
       </div>
       <PhotoViewer
         key={ev.key}
@@ -487,28 +528,31 @@ function SetPhotoPane() {
   };
   return (
     <div className="pane-col">
-      <div className="pane-bar">
-        <DateBadge layerId={set.id} />
-        <IconButton
-          icon="back"
-          label={t('stage.pane.prevPhoto')}
-          onClick={() => {
-            go(-1);
-          }}
-        />
-        <span className="mono">{photo.id}</span>
-        <span className="mono faint">
-          {t('stage.pane.photoCount', { n: index + 1, total: set.items.length })}
-        </span>
-        <IconButton
-          icon="fwd"
-          label={t('stage.pane.nextPhoto')}
-          onClick={() => {
-            go(1);
-          }}
-        />
-        <SameViewButton source={{ kind: 'photo', layer: set.id, photo: photo.id }} />
-        <SpotHistoryButton open={{ item: { kind: 'photo', layer: set.id, photo: photo.id } }} />
+      <div className="pane-bar photo-bar">
+        <PhotoCaption id={photo.id}>
+          <DateBadge layerId={set.id} />
+        </PhotoCaption>
+        <div className="photo-actions">
+          <IconButton
+            icon="back"
+            label={t('stage.pane.prevPhoto')}
+            onClick={() => {
+              go(-1);
+            }}
+          />
+          <span className="mono faint">
+            {t('stage.pane.photoCount', { n: index + 1, total: set.items.length })}
+          </span>
+          <IconButton
+            icon="fwd"
+            label={t('stage.pane.nextPhoto')}
+            onClick={() => {
+              go(1);
+            }}
+          />
+          <SameViewButton source={{ kind: 'photo', layer: set.id, photo: photo.id }} />
+          <SpotHistoryButton open={{ item: { kind: 'photo', layer: set.id, photo: photo.id } }} />
+        </div>
       </div>
       <PhotoViewer layerId={set.id} photoId={photo.id} className="fill-col" />
     </div>

@@ -41,7 +41,14 @@ export {
   type ColourMode,
   type PointcloudSettings,
 } from './settings';
-export { countsOf, pointcloudStats, usePointcloudCounts, type CloudCounts } from './stats';
+export {
+  cloudColourMode,
+  countsOf,
+  useActiveCloudCounts,
+  pointcloudStats,
+  usePointcloudCounts,
+  type CloudCounts,
+} from './stats';
 export {
   DEFAULT_CHANGE_RANGE,
   FLIGHT_PALETTE,

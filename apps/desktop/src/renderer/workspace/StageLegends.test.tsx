@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
-import { pointcloudCleanup, pointcloudSettings } from '@aio/pointcloud';
-import { emptyCleanup } from '@aio/schema';
+import { pointcloudCleanup, pointcloudSettings, pointcloudStats } from '@aio/pointcloud';
+import { emptyCleanup, ProjectManifest } from '@aio/schema';
 import { workspace } from '@aio/workspace';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup } from '../pointcloud/cleanupStore';
-import { StageClassLegend } from './StageLegends';
+import { StageClassLegend, StageElevationLegend } from './StageLegends';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -59,6 +59,61 @@ afterEach(() => {
   });
   host.remove();
   workspace.setState({ hidden: {} });
+});
+
+it('switches the legend between a local finding and the room without writing a new colour preference', () => {
+  const key = {};
+  const manifest = ProjectManifest.parse({
+    schema: 'aio.project/1',
+    id: 'site',
+    name: 'Site',
+    crs: { epsg: 32640 },
+    origin: [0, 0, 250],
+    spaces: [{ id: 'a', name: 'Room', crs: { local: 'flyability' }, origin: [0, 0, 0] }],
+    layers: [],
+    captures: [],
+    severityModels: [],
+    classCatalogues: [],
+  });
+  workspace.setState({ project: { id: 'site', root: '/site', manifest } });
+  pointcloudSettings.setState({ colourMode: 'rgb', heightRange: null, elevationScope: 'finding' });
+  const counts = {
+    indoor: true,
+    inspectionHeight: -10,
+    loaded: 100,
+    total: 100,
+    layers: 1,
+    loading: 0,
+    rgb: false,
+    heightRange: [-80, 10] as const,
+  };
+  pointcloudStats.getState().setCounts(key, counts);
+  root = createRoot(host);
+  act(() => {
+    root.render(<StageElevationLegend />);
+  });
+  try {
+    expect(host.textContent).toContain('Finding');
+    expect(host.textContent).toContain('-13.0 m');
+    expect(host.textContent).toContain('-7.0 m');
+    press(0);
+    expect(host.textContent).toContain('-80.0 m');
+    press(0);
+    act(() => {
+      pointcloudStats.getState().setCounts(key, { ...counts, inspectionHeight: 0 });
+    });
+    expect(host.textContent).toContain('3.0 m');
+    expect(host.textContent).toContain('-3.0 m');
+    expect(pointcloudSettings.getState().colourMode).toBe('rgb');
+    act(() => {
+      pointcloudSettings.getState().setColourMode('intensity');
+    });
+    expect(host.textContent).toBe('');
+  } finally {
+    act(() => {
+      pointcloudStats.getState().forget(key);
+    });
+  }
 });
 
 describe('StageClassLegend', () => {

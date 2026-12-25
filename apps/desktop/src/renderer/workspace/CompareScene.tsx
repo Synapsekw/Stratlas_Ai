@@ -43,7 +43,7 @@ function sameSection(a: object, b: object): boolean {
 
 /**
  * Follow the main view in what is not about the date: backdrop, sun time and water, callout mode,
- * section planes and graphics quality.
+ * compass frame, section planes and graphics quality.
  */
 function mirror(from: EngineStage, to: EngineStage) {
   const e = from.environment;
@@ -56,6 +56,8 @@ function mirror(from: EngineStage, to: EngineStage) {
   )
     to.setEnvironment({ mode: e.mode, timeMs: e.timeMs, water: e.water, waterLevel: e.waterLevel });
   if (from.labelMode !== to.labelMode) to.setLabelMode(from.labelMode);
+  if (from.indoorNavigation !== to.indoorNavigation)
+    to.setIndoorNavigation(from.indoorNavigation ?? false);
   if (!sameSection(from.section, to.section)) to.setSection({ ...from.section });
   const q = from.quality;
   if (!sameSection(q, to.quality)) to.setQuality(q);

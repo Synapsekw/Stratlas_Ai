@@ -134,6 +134,8 @@ export const enStage = {
   'stage.pane.noPhoto': 'This project has no photos.',
   'stage.pane.prevPhoto': 'Previous photo',
   'stage.pane.nextPhoto': 'Next photo',
+  'stage.pane.photoId': 'Photo ID',
+  'stage.pane.copyPhotoId': 'Select the ID and press Ctrl+C to copy it.',
   'stage.pane.photoCount': '{n} of {total}',
   'stage.pane.whichRaster': 'Raster layer',
   'stage.pane.drawings': 'Drawings',

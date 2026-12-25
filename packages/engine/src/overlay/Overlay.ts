@@ -59,6 +59,13 @@ export class Overlay {
   private readonly obstacles = new Set<() => Iterable<Vector3>>();
   private readonly compass: SVGSVGElement;
   private readonly compassRose: SVGGElement;
+  private readonly compassTitle = svg('title', {});
+  private readonly compassAxis = svg('text', {
+    x: 32,
+    y: 30,
+    'text-anchor': 'middle',
+    fill: PALETTE.ovCss,
+  });
   private readonly compassText: SVGTextElement;
   private readonly perf: HTMLDivElement;
   private readonly v = new Vector3();
@@ -86,7 +93,7 @@ export class Overlay {
     host.appendChild(root);
     this.root = root;
 
-    // compass, bottom right; click for the north-up top view
+    // Compass, bottom right. Click to put the reference axis at the top of the screen.
     this.compass = svg('svg', { width: 56, height: 56, viewBox: '0 0 64 64' });
     Object.assign(this.compass.style, {
       position: 'absolute',
@@ -96,11 +103,11 @@ export class Overlay {
       cursor: 'pointer',
     });
     this.compass.setAttribute('role', 'button');
-    this.compass.setAttribute('aria-label', 'Compass. Click for a north-up top view');
     this.compass.addEventListener('click', () => {
       hooks.onCompassClick();
     });
     this.compass.append(
+      this.compassTitle,
       svg('circle', {
         cx: 32,
         cy: 32,
@@ -125,12 +132,8 @@ export class Overlay {
       );
     }
     this.compassRose.append(
-      svg('path', { d: 'M32 9 L36 19 L32 17 L28 19 Z', fill: PALETTE.accCss }),
+      svg('path', { d: 'M32 7 L36 14 L32 12 L28 14 Z', fill: PALETTE.accCss }),
     );
-    const n = svg('text', { x: 32, y: 30, 'text-anchor': 'middle', fill: PALETTE.ovCss });
-    n.style.font = `600 9px ${FONT_MONO}`;
-    n.textContent = 'N';
-    this.compassRose.append(n);
     this.compassText = svg('text', {
       x: 32,
       y: 46,
@@ -139,6 +142,7 @@ export class Overlay {
     });
     this.compassText.style.font = `500 9px ${FONT_MONO}`;
     this.compass.append(this.compassRose, this.compassText);
+    this.setLocalCompass(false);
     root.append(this.compass);
 
     this.perf = document.createElement('div');
@@ -157,6 +161,27 @@ export class Overlay {
     this.perf.setAttribute('role', 'status');
     this.perf.setAttribute('aria-label', 'Performance');
     root.append(this.perf);
+  }
+
+  /** The room's +Y in survey coordinates and grid north both point along scene -Z. */
+  setLocalCompass(local: boolean) {
+    const label = local
+      ? 'Heading clockwise from the local +Y axis. Click for a top view with +Y up.'
+      : 'Compass. Click for a north-up top view';
+    this.compass.setAttribute('aria-label', label);
+    this.compassTitle.textContent = label;
+    this.compassAxis.textContent = local ? 'Local +Y' : 'N';
+    this.compassAxis.style.font = `600 9px ${local ? FONT_UI : FONT_MONO}`;
+    if (local) {
+      // Keep the longer label upright and clear of the rotating needle at every angle.
+      this.compassAxis.setAttribute('textLength', '31');
+      this.compassAxis.setAttribute('lengthAdjust', 'spacingAndGlyphs');
+      this.compass.insertBefore(this.compassAxis, this.compassText);
+    } else {
+      this.compassAxis.removeAttribute('textLength');
+      this.compassAxis.removeAttribute('lengthAdjust');
+      this.compassRose.append(this.compassAxis);
+    }
   }
 
   setCallouts(specs: readonly CalloutSpec[]) {
@@ -365,7 +390,7 @@ export class Overlay {
       }
     }
 
-    // compass: the rose turns so N points at north on screen
+    // The rose points along the current frame's reference axis.
     if (Math.abs(headingDeg - this.lastHeading) > 0.2 || Number.isNaN(this.lastHeading)) {
       this.lastHeading = headingDeg;
       this.compassRose.setAttribute('transform', `rotate(${(-headingDeg).toFixed(1)} 32 32)`);

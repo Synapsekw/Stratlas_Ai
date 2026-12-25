@@ -18,7 +18,7 @@ export function nextLabelMode(m: LabelMode): LabelMode {
 export const KINDS: { kinds: Layer['kind'][]; label: string; icon: IconName }[] = [
   { kinds: ['mesh'], label: 'Models', icon: 'scene' },
   { kinds: ['pointcloud'], label: 'Point clouds', icon: 'cloud' },
-  { kinds: ['photos'], label: 'Photo cameras', icon: 'photo' },
+  { kinds: ['photos'], label: 'Photos', icon: 'photo' },
   { kinds: ['raster', 'basemap'], label: 'Maps and rasters', icon: 'raster' },
   { kinds: ['video'], label: 'Video clips', icon: 'video' },
 ];
