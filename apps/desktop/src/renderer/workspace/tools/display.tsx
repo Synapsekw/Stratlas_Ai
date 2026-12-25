@@ -3,6 +3,7 @@ import type { LabelMode } from '@aio/engine';
 import type { Layer } from '@aio/schema';
 import type { IconName } from '@aio/ui';
 import { useWorkspace, workspace } from '@aio/workspace';
+import { setCloudsVisible, useSpaceLayers } from './cloud';
 
 export const LABEL_MODES: { mode: LabelMode; label: string; hint: string }[] = [
   { mode: 'off', label: 'Off', hint: 'All model labels hidden, including selection and hover' },
@@ -25,19 +26,16 @@ export const KINDS: { kinds: Layer['kind'][]; label: string; icon: IconName }[] 
 
 /** The project's layers of these kinds, and one switch for all of them (the Layers eyes). */
 export function useKindLayers(kinds: readonly Layer['kind'][]) {
-  const joined = useWorkspace((s) =>
-    (s.project?.manifest.layers ?? [])
-      .filter((l) => kinds.includes(l.kind))
-      .map((l) => l.id)
-      .join('|'),
-  );
-  const ids = joined ? joined.split('|') : [];
+  const ids = useSpaceLayers()
+    .filter((l) => kinds.includes(l.kind))
+    .map((l) => l.id);
   const visible = useWorkspace((s) => ids.some((id) => !s.hidden[id]));
   return {
     ids,
     visible,
     toggle: () => {
-      for (const id of ids) workspace.getState().setLayerVisible(id, !visible);
+      if (kinds.includes('pointcloud')) setCloudsVisible(!visible);
+      else workspace.getState().setLayersVisible(ids, !visible);
     },
   };
 }

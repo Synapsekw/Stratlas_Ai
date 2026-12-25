@@ -27,6 +27,7 @@ vi.mock('../builder/alignSession', async (orig) => ({
 import { builder } from '../builder/state';
 import { shell } from '../shell';
 import { activeSpace, setActiveSpace } from '../spaces/activeSpace';
+import { setCloudsVisible } from '../workspace/tools/cloud';
 import { Palette } from './Palette';
 
 const video = (id: string, startUtcMs: number, space?: string) => ({
@@ -88,7 +89,36 @@ afterEach(() => {
   });
 });
 
-describe('palette video tools and the space on screen', () => {
+describe('palette tools and the space on screen', () => {
+  it('lists only the current room scans and restores its flight selection when colouring them', () => {
+    workspace.getState().replaceManifest(
+      ProjectManifest.parse({
+        ...mixed,
+        layers: ['merged', 'flight', 'outside'].map((id) => ({
+          kind: 'pointcloud',
+          id,
+          name: id,
+          format: 'copc',
+          src: { path: id + '.copc.laz' },
+          visible: id === 'merged',
+          ...(id === 'outside' ? {} : { space: 's-a' }),
+        })),
+      }),
+    );
+    workspace.getState().applyVisibility(['flight'], ['merged']);
+    setCloudsVisible(false);
+    mount();
+    expect(cmd('layer:flight')).toBeDefined();
+    expect(cmd('layer:outside')).toBeUndefined();
+    act(() => cmd('cloud-colour:height')?.run());
+    expect(workspace.getState().hidden).toEqual({ merged: true, outside: true });
+    act(() => {
+      setActiveSpace('p', 'main');
+    });
+    expect(cmd('layer:flight')).toBeUndefined();
+    expect(cmd('layer:outside')).toBeDefined();
+  });
+
   it('greys Calibrate and Align camera with the reason while a space with its own frame is on screen', () => {
     // the tank is the first listed space: it is on screen
     mount();

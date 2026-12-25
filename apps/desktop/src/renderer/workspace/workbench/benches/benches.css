@@ -45,6 +45,11 @@
 .wb-eye-row .row-acts {
   visibility: visible;
 }
+.wb-cloud-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
 
 /* ----------------------------------------------------------------------- Road */
 /* the road's legend under the overlay choice: plain rows, not the map's floating box */

@@ -8,6 +8,7 @@ import { useWorkspace, workspace } from '@aio/workspace';
 import { CoverageGroup } from '../../../rf/CoverageGroup';
 import { shell, useShell } from '../../../shell';
 import { useStreetMapButton } from '../../StreetMapTool';
+import { useSpaceLayers } from '../../tools/cloud';
 import { KINDS, LABEL_MODES, useKindLayers } from '../../tools/display';
 import { Section } from '../Section';
 import './benches.css';
@@ -67,9 +68,9 @@ function Labels() {
 
 function PhotoCameras() {
   const t = useT();
-  const layers = useWorkspace((s) => s.project?.manifest.layers);
+  const layers = useSpaceLayers();
   const visible = useWorkspace((s) => s.photoCamerasVisible);
-  if (!layers?.some((l) => l.kind === 'photos' && l.items.some((p) => p.pos))) return null;
+  if (!layers.some((l) => l.kind === 'photos' && l.items.some((p) => p.pos))) return null;
   return (
     <Section
       id="display-photo-cameras"
@@ -118,11 +119,7 @@ function Pins() {
 
 /** How many of the project's layers the kind rows cover. */
 function useLayerCount(): number {
-  return useWorkspace(
-    (s) =>
-      (s.project?.manifest.layers ?? []).filter((l) => KINDS.some((k) => k.kinds.includes(l.kind)))
-        .length,
-  );
+  return useSpaceLayers().filter((l) => KINDS.some((k) => k.kinds.includes(l.kind))).length;
 }
 
 function Layers({ count }: { count: number }) {

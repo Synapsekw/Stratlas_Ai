@@ -19,7 +19,7 @@ export interface CloudCounts {
   inspectionHeight?: number | null;
   /** Points on screen (visible layers). */
   loaded: number;
-  /** Points known across every chunk of every layer. */
+  /** Source points across visible scans indoors, or every layer in a survey. */
   total: number;
   /** Chunks being decoded. */
   loading: number;

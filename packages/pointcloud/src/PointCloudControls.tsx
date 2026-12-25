@@ -164,7 +164,9 @@ export function PointCloudControls({
       </label>
       {counts.layers > 0 && (
         <span style={s.readout} aria-live="polite">
-          {millions(counts.loaded)} of {millions(counts.total)} points shown
+          {counts.indoor && counts.total === 0 && !counts.loading
+            ? 'No scans visible'
+            : `${millions(counts.loaded)} of ${millions(counts.total)} points shown`}
           {counts.loading > 0 ? `, loading ${counts.loading}` : ''}
         </span>
       )}

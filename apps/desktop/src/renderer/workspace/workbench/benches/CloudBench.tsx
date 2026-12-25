@@ -7,7 +7,6 @@ import { PointCloudControls } from '@aio/pointcloud';
 import type { Layer } from '@aio/schema';
 import { Button, EmptyState, IconButton, Row, useT } from '@aio/ui';
 import { useWorkspace, workspace } from '@aio/workspace';
-import { useMemo } from 'react';
 import { openCleanupPanel } from '../../../pointcloud/cleanupActions';
 import { cleanup, useCleanup } from '../../../pointcloud/cleanupStore';
 import { useSpaceElevationOrigin } from '../../../spaces/activeSpace';
@@ -18,19 +17,13 @@ import './benches.css';
 
 const BENCH = 'clouds';
 
-/** The project's point cloud layers (the manifest's own objects, filtered once per manifest). */
-function useClouds(): Extract<Layer, { kind: 'pointcloud' }>[] {
-  const layers = useWorkspace((s) => s.project?.manifest.layers);
-  return useMemo(
-    () =>
-      (layers ?? []).filter(
-        (l): l is Extract<Layer, { kind: 'pointcloud' }> => l.kind === 'pointcloud',
-      ),
-    [layers],
-  );
-}
-
-function CloudEye({ layer }: { layer: Extract<Layer, { kind: 'pointcloud' }> }) {
+function CloudEye({
+  layer,
+  isolate,
+}: {
+  layer: Extract<Layer, { kind: 'pointcloud' }>;
+  isolate: ((id: string) => void) | undefined;
+}) {
   const t = useT();
   const visible = useWorkspace((s) => !s.hidden[layer.id]);
   return (
@@ -41,15 +34,29 @@ function CloudEye({ layer }: { layer: Extract<Layer, { kind: 'pointcloud' }> }) 
       icon="cloud"
       label={layer.name}
       actions={
-        <IconButton
-          icon={visible ? 'eye' : 'eye-off'}
-          label={t('bench.cloud.eye', { name: layer.name })}
-          pressed={visible}
-          data-testid={`cloud-eye-${layer.id}`}
-          onClick={() => {
-            workspace.getState().setLayerVisible(layer.id, !visible);
-          }}
-        />
+        <>
+          {isolate && (
+            <Button
+              variant="quiet"
+              aria-label={t('bench.cloud.isolate', { name: layer.name })}
+              data-testid={`cloud-isolate-${layer.id}`}
+              onClick={() => {
+                isolate(layer.id);
+              }}
+            >
+              {t('bench.cloud.only')}
+            </Button>
+          )}
+          <IconButton
+            icon={visible ? 'eye' : 'eye-off'}
+            label={t('bench.cloud.eye', { name: layer.name })}
+            pressed={visible}
+            data-testid={`cloud-eye-${layer.id}`}
+            onClick={() => {
+              workspace.getState().setLayerVisible(layer.id, !visible);
+            }}
+          />
+        </>
       }
     />
   );
@@ -57,9 +64,8 @@ function CloudEye({ layer }: { layer: Extract<Layer, { kind: 'pointcloud' }> }) 
 
 export function CloudBench() {
   const t = useT();
-  const clouds = useClouds();
   const origin = useSpaceElevationOrigin();
-  const { shown, many, toggle } = useCloudLayers();
+  const { clouds, shown, compare, toggle, isolate, showAll } = useCloudLayers();
   const cleanupOpen = useCleanup((s) => s.panelOpen);
   const qaOpen = useQa((s) => s.panel === 'qa');
   if (clouds.length === 0)
@@ -71,10 +77,20 @@ export function CloudBench() {
   return (
     <div className="wb-bench wb-scroll" data-testid="cloud-bench">
       <Section id="cloud-show" bench={BENCH} title={t('bench.cloud.show')} defaultOpen>
-        <div className="wb-controls">
-          <Button icon="cloud" pressed={shown} data-testid="cloud-show-all" onClick={toggle}>
-            {many ? t('bench.cloud.showMany') : t('bench.cloud.showAll')}
+        <div className="wb-controls wb-cloud-actions">
+          <Button
+            icon={shown ? 'eye-off' : 'eye'}
+            pressed={shown}
+            data-testid="cloud-show-all"
+            onClick={toggle}
+          >
+            {shown ? t('bench.cloud.hide') : t('bench.cloud.restore')}
           </Button>
+          {compare && (
+            <Button variant="quiet" data-testid="cloud-view-all" onClick={showAll}>
+              {t('bench.cloud.viewAll')}
+            </Button>
+          )}
         </div>
       </Section>
       <Section id="cloud-colour" bench={BENCH} title={t('bench.cloud.colour')} defaultOpen>
@@ -89,7 +105,7 @@ export function CloudBench() {
         count={clouds.length}
       >
         {clouds.map((c) => (
-          <CloudEye key={c.id} layer={c} />
+          <CloudEye key={c.id} layer={c} isolate={compare ? isolate : undefined} />
         ))}
       </Section>
       <Section id="cloud-cleanup" bench={BENCH} title={t('bench.cloud.cleanup')}>

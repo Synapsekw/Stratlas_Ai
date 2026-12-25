@@ -185,6 +185,7 @@ export class CloudManager {
   private readonly lodGate = new IntervalGate(LOD_INTERVAL_MS);
   private readonly statsGate = new IntervalGate(STATS_INTERVAL_MS);
   private sizesDirty = false;
+  private previousScan: string | null = null;
   private statsDirty = true;
   /** Parent chunk of each octree chunk (null at the root), resolved once. */
   private readonly parents = new WeakMap<ChunkState, ChunkState | null>();
@@ -317,6 +318,8 @@ export class CloudManager {
   setVisible(id: string, visible: boolean): void {
     const l = this.layers.get(id);
     if (!l) return;
+    if (this.indoor && l.visible && !visible && l.copc && l.loaded.size > 1) this.previousScan = id;
+    if (visible && id === this.previousScan) this.previousScan = null;
     l.visible = visible;
     l.group.visible = visible;
     this.structureChanged();
@@ -332,6 +335,7 @@ export class CloudManager {
     this.disposeMaterials(l);
     l.group.removeFromParent();
     this.layers.delete(id);
+    if (id === this.previousScan) this.previousScan = null;
     this.structureChanged();
     this.heightsDirty = true;
     this.updateStats();
@@ -411,7 +415,8 @@ export class CloudManager {
     this.viewProj.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
     // while the camera moves the selection is redone every LOD_INTERVAL_MS, not every frame
     const moved = !matricesClose(this.viewProj, this.lastView);
-    if (this.dirty || (moved && this.lodGate.due(now))) {
+    const reselect = this.dirty || (moved && this.lodGate.due(now));
+    if (reselect) {
       this.dirty = false;
       this.lodGate.mark(now);
       this.lastView.copy(this.viewProj);
@@ -433,6 +438,9 @@ export class CloudManager {
       this.handle.requestRender();
     }
     this.loadWanted();
+    if (this.previousScan && (reselect || this.sizesDirty || changed)) {
+      this.trimPreviousScan(effectiveBudget(s) * this.share);
+    }
     if (this.sizesDirty) this.updateSizes();
 
     // Every node, including the coarse overview, must use one colour scale.
@@ -542,6 +550,37 @@ export class CloudManager {
     return depth;
   }
 
+  /**
+   * Switching rooms can otherwise re-decode millions of unchanged points on every return.
+   * Keep at most one hidden scan's detail, only in unused budget. Drop it as the visible
+   * scan fills, on a budget reduction, or when all scans are switched off. As before,
+   * hidden roots stay available for first paint and never enter selection or picking.
+   */
+  private trimPreviousScan(budget: number): void {
+    const previous = this.layers.get(this.previousScan ?? '');
+    if (!previous || previous.visible) return;
+    let visible = false;
+    let total = 0;
+    let detail = 0;
+    for (const l of this.layers.values()) {
+      if (l.visible) visible = true;
+      for (const c of l.loaded) {
+        total += c.points;
+        if (l === previous && c.lod > 0) detail += c.points;
+      }
+    }
+    // Leave at least half for visible detail. Evict only the excess, finest nodes first.
+    const available = this.indoor && visible ? Math.min(budget / 2, budget - total + detail) : 0;
+    if (detail <= available) return;
+    const nodes = [...previous.loaded].filter((c) => c.lod > 0).sort((a, b) => b.lod - a.lod);
+    for (const c of nodes) {
+      this.unloadChunk(c);
+      detail -= c.points;
+      if (detail <= available) break;
+    }
+    if (detail === 0) this.previousScan = null;
+  }
+
   /** The LOD inputs for the current chunk set, rebuilt only when it changed. */
   private lodInputs(): LodCache {
     if (this.lod?.version === this.version) return this.lod;
@@ -549,11 +588,13 @@ export class CloudManager {
     const nodes: LodNode[] = [];
     const owner = new Map<string, CloudLayerState>();
     for (const l of this.layers.values()) {
-      for (const c of l.chunks) {
-        if (!l.visible) {
-          if (c.lod > 0 && c.object) this.unloadChunk(c);
-          continue;
+      if (!l.visible) {
+        if (l.id !== this.previousScan) {
+          for (const c of l.loaded) if (c.lod > 0) this.unloadChunk(c);
         }
+        continue;
+      }
+      for (const c of l.chunks) {
         if (c.failed) continue;
         owner.set(c.key, l);
         const n: LodNode = {
@@ -985,6 +1026,8 @@ export class CloudManager {
     c.object.removeFromParent();
     c.object.geometry.dispose();
     c.object = null;
+    // The next decode restores the original classes. Do not pin a byte per evicted point.
+    delete c.baseClass;
     this.layerOf(c)?.loaded.delete(c);
     this.sizesDirty = true;
     this.statsDirty = true;
@@ -999,6 +1042,8 @@ export class CloudManager {
     let scalar: ScalarSummary | null = null;
     for (const l of this.layers.values()) {
       if (l.visible && l.hasScalar && l.loaded.size > 0) scalar = addScalar(scalar, l.scalar);
+      // Skip hidden rooms and any source flights already represented by the merged scan.
+      if (this.indoor && !l.visible) continue;
       if (l.copc) total += l.copc.source.pointCount;
       else for (const c of l.chunks) total += c.points;
       if (!l.visible) continue;

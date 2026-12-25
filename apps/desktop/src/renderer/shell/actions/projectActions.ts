@@ -1,3 +1,4 @@
+import { spaceOfLayer } from '@aio/schema';
 import {
   defineAction,
   registerActions,
@@ -17,6 +18,7 @@ import { runExportAction } from '../../exports/exports';
 import { isInspectorUiOn, openInspectorPicker } from '../../flyability/pickerStore';
 import { pickAndScanPanos } from '../../panos/panos';
 import { bridge, shell } from '../../shell';
+import { activeSpaceNow } from '../../spaces/activeSpace';
 import { isSidebarFolded } from '../../store';
 import { addDateMenu } from '../AddSurveyDate';
 import { layerProps } from '../LayerProperties';
@@ -24,7 +26,10 @@ import { editBlocked } from './reasons';
 
 /** The layers the show and hide all items count: everything but the retired viewers. */
 function datasetIds(ctx: ActionCtx): string[] {
-  return ctx.manifest.layers.filter((l) => l.kind !== 'legacy').map((l) => l.id);
+  const space = activeSpaceNow();
+  return ctx.manifest.layers
+    .filter((l) => l.kind !== 'legacy' && (!space || spaceOfLayer(l, ctx.manifest) === space))
+    .map((l) => l.id);
 }
 
 /** An item of the project menu that changes the project: greyed, not hidden, when it cannot. */

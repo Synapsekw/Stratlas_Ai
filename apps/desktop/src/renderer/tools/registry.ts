@@ -40,6 +40,7 @@ import { useDockClip } from '../workspace/video/videoDockStore';
 import { telemetryOn, toggleTelemetry, useTelemetryOn } from '../workspace/telemetryPref';
 import { toggleTimeline, useTimelineShown } from '../workspace/timelinePref';
 import { toggleMeasure, toggleSection } from '../workspace/tools/measure';
+import { setCloudsVisible, useCloudLayers } from '../workspace/tools/cloud';
 import {
   annotateStage,
   FORWARD as mapDraw,
@@ -614,29 +615,22 @@ const VOLUME_TOOLS: readonly ToolDef[] = [
 
 // --- Point cloud
 
-const pointcloudIds = () =>
-  (workspace.getState().project?.manifest.layers ?? [])
-    .filter((l) => l.kind === 'pointcloud')
-    .map((l) => l.id);
-
 const POINTCLOUD_TOOLS: readonly ToolDef[] = [
   {
     id: 'pointcloud.show',
     group: 'pointcloud',
     labelKey: 'island.tile.cloudShow',
     nameKey: 'island.tile.cloudShowName',
+    nameOnKey: 'bench.cloud.hide',
     icon: 'cloud',
     available: (c) => needs(c.data.pointcloud, 'toolReg.reason.needsPointcloud'),
     start: () => {
-      for (const id of pointcloudIds()) workspace.getState().setLayerVisible(id, true);
+      setCloudsVisible(true);
     },
     stop: () => {
-      for (const id of pointcloudIds()) workspace.getState().setLayerVisible(id, false);
+      setCloudsVisible(false);
     },
-    useOn: () =>
-      useWorkspace((s) =>
-        (s.project?.manifest.layers ?? []).some((l) => l.kind === 'pointcloud' && !s.hidden[l.id]),
-      ),
+    useOn: () => useCloudLayers().shown,
   },
   {
     id: 'pointcloud.cleanUp',

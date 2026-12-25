@@ -384,6 +384,7 @@ export function DateTree(props: DateTreeProps) {
                   layerIds={f.layerIds}
                   hidden={hidden}
                   onSet={props.onSetVisible}
+                  selectionEye={props.selectionEye}
                   labels={{
                     all: t('tree.eye.hideDate', { date: f.label }),
                     none: t('tree.eye.showDate', { date: f.label }),

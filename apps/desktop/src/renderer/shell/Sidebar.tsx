@@ -85,6 +85,7 @@ import { walkFilesMissing, walkRecordKey } from '../walks/walkStore';
 import { useCaptureIndex } from '../workspace/compare';
 import { flightPathShown, toggleFlightPath } from '../workspace/flightPaths';
 import { useActiveSpace } from '../spaces/activeSpace';
+import { setCloudsVisible, useCloudLayers } from '../workspace/tools/cloud';
 import {
   issuesInSpace,
   measurementsInSpace,
@@ -213,6 +214,7 @@ export function Datasets() {
   );
   // the Measurements group: rows from the measurement store, their eyes remembered per project
   const { spaceId } = useActiveSpace();
+  const { clouds, compare } = useCloudLayers();
   // with more than one space the tree lists, counts and marks only the measurements made in the
   // space on screen, as the views draw only those; one without a space is in `main`
   const everyMeasureFile = useMeasure((s) => s.file);
@@ -801,8 +803,15 @@ export function Datasets() {
       ? (selection.layer ?? selection.id)
       : null;
 
+  // Only a group of room scans switches the chosen subset. Mixed dataset groups retain
+  // their explicit Show all action, and an individual row still changes just its layer.
+  const restoreCloudSelection = (ids: readonly string[]) =>
+    compare && ids.length > 1 && ids.every((id) => clouds.some((l) => l.id === id));
+  const selectionEye = (ids: readonly string[], shown: boolean) =>
+    restoreCloudSelection(ids) ? t(shown ? 'bench.cloud.hide' : 'bench.cloud.restore') : undefined;
   const setVisible = (ids: string[], visible: boolean) => {
-    workspace.getState().setLayersVisible(ids, visible);
+    if (restoreCloudSelection(ids)) setCloudsVisible(visible, ids);
+    else workspace.getState().setLayersVisible(ids, visible);
   };
 
   const onSelect = (it: TreeItem) => {
@@ -1116,6 +1125,7 @@ export function Datasets() {
             layerIds={treeLayerIds(groups)}
             hidden={hidden}
             onSet={setVisible}
+            selectionEye={selectionEye}
             labels={{
               all: t('tree.eye.hideAll'),
               none: t('tree.eye.showAll'),
@@ -1197,6 +1207,7 @@ export function Datasets() {
           activeClip={activeClip}
           onToggleVisible={onToggleVisible}
           onSetVisible={setVisible}
+          selectionEye={selectionEye}
           onSelect={onSelect}
           flightPath={flightPath}
           annotationsEye={annotationsEye}
@@ -1234,6 +1245,7 @@ export function Datasets() {
           collapsed={false}
           onToggleVisible={onToggleVisible}
           onSetVisible={setVisible}
+          selectionEye={selectionEye}
           flightPath={flightPath}
           annotationsEye={annotationsEye}
           onLayerSettings={onLayerSettings}

@@ -149,6 +149,37 @@ const kitLayer = (id: string): CloudLayer => ({
 describe('pointcloud adapter', () => {
   afterEach(clearAdapters);
 
+  it('counts just the visible scans in a room, including when every scan is hidden', async () => {
+    const { handle, frame } = fakeHandle();
+    const view = Object.assign(handle, { indoorNavigation: true });
+    const d = fakeDecoder();
+    const adapter = createPointcloudAdapter({
+      decoder: () => d.decoder,
+      settings: createPointcloudSettings(null),
+    });
+    const ctx = { scene: view, url: () => 'scan' };
+    const a = await adapter.create(kitLayer('merged'), ctx);
+    const b = await adapter.create(kitLayer('flight'), ctx);
+    const stats = () => pointcloudStats.getState().byScene.get(handle);
+    frame();
+    d.finishAll();
+    await flush();
+    frame();
+    expect(stats()).toMatchObject({ loaded: 20, total: 20 });
+    b.setVisible(false);
+    frame();
+    expect(stats()).toMatchObject({ loaded: 10, total: 10 });
+    a.setVisible(false);
+    frame();
+    expect(stats()).toMatchObject({ loaded: 0, total: 0 });
+    view.indoorNavigation = false;
+    a.setVisible(true);
+    frame();
+    expect(stats()).toMatchObject({ loaded: 10, total: 20 });
+    a.dispose();
+    b.dispose();
+  });
+
   it('registers once for the pointcloud kind', () => {
     registerPointcloudAdapters();
     registerPointcloudAdapters();
@@ -681,6 +712,89 @@ describe('COPC layers', () => {
     await flush();
     frame();
     expect(d.jobs.map((j) => (j.kind === 'copc' ? j.node.pointDataOffset : 0))).toContain(3000);
+  });
+
+  it('reuses the previous indoor scan within budget without counting it in the new room', async () => {
+    const nodes = {
+      '0-0-0-0': info(500, 1000),
+      '1-0-0-0': info(300, 2000),
+      '2-0-0-0': info(100, 3000),
+    };
+    const { handle, frame, layer, adapter, ctx, settings, d } = await open(
+      { 10: { nodes, pages: {} } },
+      [32, 80, 32],
+    );
+    Object.assign(handle, { indoorNavigation: true });
+    const other = await adapter.create({ ...copcLayer, id: 'next' }, ctx);
+    other.setVisible(false);
+    const settle = async () => {
+      frame();
+      await flush();
+      frame();
+      frame();
+    };
+    await settle();
+    const child = (id: string) =>
+      getCloudManager(handle)
+        ?.layers.get(id)
+        ?.chunks.find((c) => c.lod === 1);
+    const original = child('full')?.object;
+    expect(original).toBeTruthy();
+    layer.setVisible(false);
+    other.setVisible(true);
+    await settle();
+    expect(child('full')?.object).toBe(original);
+    expect(pointcloudStats.getState().byScene.get(handle)?.loaded).toBe(900);
+    const decodes = d.jobs.length;
+    other.setVisible(false);
+    layer.setVisible(true);
+    await settle();
+    expect(child('full')?.object).toBe(original);
+    expect(d.jobs).toHaveLength(decodes);
+    const fine = getCloudManager(handle)
+      ?.layers.get('next')
+      ?.chunks.find((c) => c.lod === 2);
+    expect(fine?.object).toBeTruthy();
+    settings.getState().setBudgetCap(1700);
+    frame();
+    expect(fine?.object).toBeNull();
+    expect(child('next')?.object).toBeTruthy();
+    settings.getState().setBudgetCap(1000);
+    frame();
+    expect(child('next')?.object).toBeNull();
+    expect(child('full')?.object).toBe(original);
+    layer.setVisible(false);
+    frame();
+    expect(child('full')?.object).toBeNull();
+    layer.dispose();
+    other.dispose();
+  });
+
+  it('releases evicted COPC classes and restores them when the layer is shown again', async () => {
+    const nodes = { '0-0-0-0': info(500, 1000), '1-0-0-0': info(3, 2000) };
+    const { handle, frame, layer } = await open({ 10: { nodes, pages: {} } }, [32, 80, 32]);
+    frame();
+    await flush();
+    frame();
+    frame(); // the upload budget may spread the two nodes over two frames
+    const child = getCloudManager(handle)
+      ?.layers.get('full')
+      ?.chunks.find((c) => c.lod === 1);
+    expect(child?.baseClass).toEqual(Uint8Array.of(2, 2, 2));
+
+    layer.setVisible(false);
+    frame();
+    expect(child?.object).toBeNull();
+    expect(child?.baseClass).toBeUndefined();
+
+    layer.setVisible(true);
+    frame();
+    await flush();
+    frame();
+    expect(child?.baseClass).toEqual(Uint8Array.of(2, 2, 2));
+    expect(child?.object?.geometry.getAttribute('aClass').array).toEqual(Uint8Array.of(2, 2, 2));
+    expect(pointcloudStats.getState().byScene.get(handle)?.classes).toEqual({ 2: 503 });
+    layer.dispose();
   });
 
   it('publishes the classes of the loaded points for the legend', async () => {

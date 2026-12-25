@@ -122,6 +122,39 @@ afterEach(() => {
 });
 
 describe('Layers column', () => {
+  it('hides and restores a mixed room cloud selection from the group and dataset eyes', () => {
+    const room = ProjectManifest.parse({
+      ...manifest,
+      crs: { local: 'flyability' },
+      layers: ['merged', 'first', 'second'].map((id) => ({
+        kind: 'pointcloud',
+        id,
+        name: id,
+        format: 'copc',
+        src: { path: id + '.copc.laz' },
+        visible: id === 'merged',
+      })),
+    });
+    render(null, room);
+    const group = q(
+      'tree-group-toggle-pointclouds',
+    )?.parentElement?.querySelector<HTMLButtonElement>('.eye');
+    const datasets = host.querySelector<HTMLButtonElement>('.tree-h-end .eye[data-visibility]');
+    expect(group?.getAttribute('aria-label')).toMatch(/hide/i);
+    act(() => group?.click());
+    expect(group?.getAttribute('aria-label')).toBe('Show point clouds');
+    expect(workspace.getState().hidden).toEqual({ merged: true, first: true, second: true });
+    act(() => group?.click());
+    expect(workspace.getState().hidden).toEqual({ first: true, second: true });
+    act(() => {
+      workspace.getState().applyVisibility(['second'], ['merged']);
+    });
+    act(() => datasets?.click());
+    expect(workspace.getState().hidden).toEqual({ merged: true, first: true, second: true });
+    act(() => group?.click());
+    expect(workspace.getState().hidden).toEqual({ merged: true, first: true });
+  });
+
   it('shows the dataset tree only on the Scene', () => {
     render(null);
     expect(q('tree-row-walk-a')).not.toBeNull();

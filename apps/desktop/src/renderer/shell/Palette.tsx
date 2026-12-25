@@ -1,6 +1,6 @@
 import { pinDisplay, useAnnotateReadOnly } from '@aio/annotate';
 import { COLOUR_MODES, pointcloudSettings } from '@aio/pointcloud';
-import type { Layer } from '@aio/schema';
+import { spaceOfLayer, type Layer } from '@aio/schema';
 import {
   CommandPalette,
   formatDate,
@@ -35,6 +35,7 @@ import { chooseStage, resetLayout } from '../layout/useApplyPreset';
 import { useToolCtx } from '../tools/useToolCtx';
 import { inLocalFrame, noMapToolsReason } from '../tools/localFrame';
 import { useActiveSpace } from '../spaces/activeSpace';
+import { setCloudsVisible } from '../workspace/tools/cloud';
 import { clipOnScreen } from '../workspace/video/videoScope';
 import { GROUP_TAB } from '../workspace/island/islandBench';
 import { showBench } from '../workspace/workbench/followTool';
@@ -547,7 +548,10 @@ export function Palette() {
             toggleTimeline(project);
           }),
         );
-      const clouds = layers.filter((l) => l.kind === 'pointcloud');
+      const clouds = layers.filter(
+        (l): l is Extract<Layer, { kind: 'pointcloud' }> =>
+          l.kind === 'pointcloud' && spaceOfLayer(l, project.manifest) === spaceId,
+      );
       if (clouds.length > 0) {
         const rgb = clouds.some((l) => l.format === 'png-packed');
         for (const m of COLOUR_MODES) {
@@ -562,8 +566,7 @@ export function Palette() {
             run: scene(() => {
               pointcloudSettings.getState().setColourMode(m.id);
               // a hidden cloud would show nothing: bring it in
-              if (clouds.every((l) => hidden[l.id]))
-                for (const l of clouds) ws.setLayerVisible(l.id, true);
+              if (clouds.every((l) => hidden[l.id])) setCloudsVisible(true);
             }),
           });
         }
@@ -823,6 +826,7 @@ export function Palette() {
     }
     for (const l of project?.manifest.layers ?? []) {
       if (l.kind === 'legacy') continue;
+      if (l.kind === 'pointcloud' && spaceOfLayer(l, project?.manifest) !== spaceId) continue;
       list.push({
         id: `layer:${l.id}`,
         title: l.name,

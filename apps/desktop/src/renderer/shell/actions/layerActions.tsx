@@ -24,6 +24,7 @@ import type { CompareContext, CompareRequest } from '../../workspace/compareWith
 import { layerCapture } from '../../workspace/framesModel';
 import { DEFAULT_SPLIT } from '../../workspace/splitModel';
 import { stagePrefs } from '../../workspace/stagePrefs';
+import { setCloudsVisible } from '../../workspace/tools/cloud';
 import { appBoundsDeps } from '../appBounds';
 import { boundsOf, padBox } from '../layerBounds';
 import { layerProps } from '../LayerProperties';
@@ -140,14 +141,25 @@ export function registerLayerActions(): () => void {
   return registerActions([
     defineAction<'layers' | 'group'>({
       id: 'layer.show',
-      label: 'actions.layer.show',
+      label: (target, ctx) =>
+        target.kind === 'group' &&
+        target.group === 'pointclouds' &&
+        idsOf(target).some((id) => shown(id, ctx))
+          ? t('bench.cloud.viewAll')
+          : t('actions.layer.show'),
       section: 'view',
       targets: ['layers', 'group'],
       multi: true,
       appliesTo: (target, ctx) =>
         everyLayer(target, ctx, () => true) && idsOf(target).some((id) => !shown(id, ctx)),
-      run: (target) => {
-        workspace.getState().setLayersVisible(idsOf(target), true);
+      run: (target, ctx) => {
+        if (
+          target.kind === 'group' &&
+          target.group === 'pointclouds' &&
+          idsOf(target).every((id) => !shown(id, ctx))
+        )
+          setCloudsVisible(true, idsOf(target));
+        else workspace.getState().setLayersVisible(idsOf(target), true);
       },
     }),
     defineAction<'layers' | 'group'>({
@@ -159,7 +171,9 @@ export function registerLayerActions(): () => void {
       appliesTo: (target, ctx) =>
         everyLayer(target, ctx, () => true) && idsOf(target).some((id) => shown(id, ctx)),
       run: (target) => {
-        workspace.getState().setLayersVisible(idsOf(target), false);
+        if (target.kind === 'group' && target.group === 'pointclouds')
+          setCloudsVisible(false, idsOf(target));
+        else workspace.getState().setLayersVisible(idsOf(target), false);
       },
     }),
     defineAction<'group'>({

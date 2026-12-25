@@ -43,6 +43,8 @@ export interface DatasetTreeProps {
    * over its layers.
    */
   onSetVisible?: ((layerIds: string[], visible: boolean) => void) | undefined;
+  /** An action label opts the group into hiding and restoring its visible subset. */
+  selectionEye?: ((ids: readonly string[], shown: boolean) => string | undefined) | undefined;
   onSelect: (item: TreeItem) => void;
   /** Called when a group is activated in rail mode (expand the sidebar and open the group). */
   onRailGroup?: (kind: TreeGroupKind) => void;
@@ -291,7 +293,7 @@ function isAnnotationRow(it: TreeItem): it is TreeItem & { id: AnnotationRow } {
 
 /**
  * An eye over many layers: open when all show, crossed when none do, half-filled when some do.
- * A click hides them all when all show, else shows them all.
+ * A mixed group normally shows all on click. A selection eye hides the visible subset instead.
  */
 export function VisibilityEye({
   layerIds,
@@ -300,6 +302,7 @@ export function VisibilityEye({
   labels,
   className,
   testId,
+  selectionEye,
 }: {
   layerIds: readonly string[];
   hidden: Readonly<Record<string, true>>;
@@ -308,21 +311,24 @@ export function VisibilityEye({
   labels: Record<Visibility, string>;
   className?: string;
   testId?: string;
+  selectionEye?: DatasetTreeProps['selectionEye'];
 }) {
   if (layerIds.length === 0) return null;
   const v = visibilityOf(layerIds, hidden);
+  const action = selectionEye?.(layerIds, v !== 'none');
+  const label = action ?? labels[v];
   return (
     <button
       type="button"
       className={`eye${v === 'all' ? '' : v === 'none' ? ' off' : ' mixed'}${className ? ` ${className}` : ''}`}
-      aria-label={labels[v]}
+      aria-label={label}
       aria-pressed={v === 'all' ? true : v === 'none' ? false : 'mixed'}
-      title={labels[v]}
+      title={label}
       data-visibility={v}
       data-testid={testId}
       onClick={(e) => {
         e.stopPropagation();
-        onSet([...layerIds], eyeTarget(v));
+        onSet([...layerIds], action !== undefined ? v === 'none' : eyeTarget(v));
       }}
     >
       <Icon name={EYE_ICON[v]} size={14} />
@@ -1382,6 +1388,7 @@ export function DatasetTree(props: DatasetTreeProps) {
                   layerIds={groupLayerIds(g)}
                   hidden={hidden}
                   onSet={props.onSetVisible}
+                  selectionEye={props.selectionEye}
                   labels={{
                     all: t('tree.eye.hideGroup', { group: g.label }),
                     none: t('tree.eye.showGroup', { group: g.label }),

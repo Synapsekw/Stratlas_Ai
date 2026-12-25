@@ -28,15 +28,25 @@ export function layerData(
 }
 
 export function usePanelData(): PanelData {
+  const { spaceId } = useActiveSpace();
   const kindsKey = useWorkspace((s) =>
-    [...new Set((s.project?.manifest.layers ?? []).map((l) => l.kind))].sort().join(','),
+    [
+      ...new Set(
+        (s.project?.manifest.layers ?? [])
+          .filter(
+            (l) => l.kind !== 'pointcloud' || spaceOfLayer(l, s.project?.manifest) === spaceId,
+          )
+          .map((l) => l.kind),
+      ),
+    ]
+      .sort()
+      .join(','),
   );
   const captureIx = useCaptureIndex();
   const dated = captureIx !== null && canCompare(captureIx);
   const kit = useKitVolumes();
   const piles = useHasVolumeMeasurements();
   const road = useIsRoad();
-  const { spaceId } = useActiveSpace();
   // any flight line in the active space, whatever the project type
   const flightlines = useWorkspace((s) =>
     (s.project?.manifest.layers ?? []).some(
