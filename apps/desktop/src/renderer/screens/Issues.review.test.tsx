@@ -103,7 +103,13 @@ afterEach(() => {
 
 describe('the confined space review queue', () => {
   it('keeps the current room counts alongside a prior PDF and opens exactly its unrated rows', () => {
-    setIssueView({ text: 'unrelated', status: 'closed', dir: 'desc', groupBy: 'status' });
+    setIssueView({
+      text: 'unrelated',
+      status: 'closed',
+      dir: 'desc',
+      groupBy: 'status',
+      location: 'moved',
+    });
     show('reports');
     expect(document.body.textContent).toContain('Previous review');
     expect(get('review-count-unrated')?.textContent).toContain('2');
@@ -113,9 +119,13 @@ describe('the confined space review queue', () => {
     expect(shell.getState().screen).toBe('issues');
     show('issues');
     expect(rows()).toEqual(['fly-3']);
-    expect(issueView.getState()).toMatchObject({ dir: 'desc', groupBy: 'status' });
+    expect(issueView.getState()).toMatchObject({ dir: 'desc', groupBy: 'status', location: '' });
     click('review-clear');
-    expect(issueView.getState()).toMatchObject({ text: 'unrelated', status: 'closed' });
+    expect(issueView.getState()).toMatchObject({
+      text: 'unrelated',
+      status: 'closed',
+      location: 'moved',
+    });
   });
 
   it('keeps all-space matches in separate rooms and switches to the first matching room', () => {

@@ -87,7 +87,7 @@ export function layersOfSpace(m: ProjectManifest, spaceId: string): Layer[] {
  * finding stays in its space when the layer it was seen on is deleted.
  */
 export function spaceOfIssue(
-  m: ProjectManifest,
+  m: Pick<ProjectManifest, 'layers' | 'spaces'>,
   issue: Pick<Issue, 'sightings' | 'space'>,
 ): string {
   for (const s of issue.sightings) {

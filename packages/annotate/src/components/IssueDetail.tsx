@@ -16,6 +16,7 @@ import { sightingAnchor, severityColor } from '../tools/mesh';
 import { projectMsFromVideo } from '../video/track';
 import { SeverityBadge, kindLabel, sevStyle, sightingLabel, useTaxonomy } from './common';
 import { IssueHistory } from './historySlot';
+import { IssueClassSelect } from './IssueClassSelect';
 import { AnnotateStyles } from './styles';
 
 /** Jump the views to one sighting: open the photo, seek the clip, or fly to the 3D point. */
@@ -70,7 +71,7 @@ export function IssueDetail({
   const issue = useWorkspace((s) => s.issues.find((i) => i.id === issueId));
   const issues = useWorkspace((s) => s.issues);
   const project = useWorkspace((s) => s.project);
-  const { classes, classById, modelById } = useTaxonomy();
+  const { classById, modelById } = useTaxonomy();
   const { lastError } = useIssueEditorState();
   const readOnly = useAnnotateReadOnly();
   const initialsOf = useAuthorInitials();
@@ -165,21 +166,7 @@ export function IssueDetail({
                 }}
               />
             </label>
-            <label className="ann-field">
-              <span>Class</span>
-              <select
-                className="ann-select"
-                value={issue.classId}
-                onChange={(e) => issueEditor.update(issue.id, { classId: e.target.value })}
-              >
-                {!cls && <option value={issue.classId}>{issue.classId}</option>}
-                {classes.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.label}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <IssueClassSelect issues={[issue]} />
             <div className="ann-field">
               <span>Severity</span>
               <div className="ann-seg" role="group" aria-label="Severity">

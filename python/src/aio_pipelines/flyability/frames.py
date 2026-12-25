@@ -7,6 +7,7 @@ camera looks along its own +x (negative pitch looks down).
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from typing import Literal
 
 import numpy as np
@@ -24,6 +25,8 @@ _GRID_ABOVE = 5_000_000
 _STEP_M = 0.02
 _START_M = 0.1
 _FINE_STEP_M = 0.005
+_NEAR_LIMIT_M = 30.0
+_DISTANT_RADIUS_M = 0.05
 
 # The drone's wall_distance reading is taken from a point behind the camera: on two real
 # chambers (196 snapshots with both readings) the median of (cast distance from the camera
@@ -89,19 +92,62 @@ def _grid_subsample(points: np.ndarray, cell: float = 0.01) -> np.ndarray:
     return points[np.sort(idx)]
 
 
+def _distant_hit(tree: cKDTree, origin: np.ndarray, axis: np.ndarray, max_m: float) -> float:
+    """Beyond the normal cast, accept only a compact patch straddling the camera ray."""
+    # Overlapping balls cover a fixed 5 cm tube. Filter their union by the exact axial and
+    # lateral distances so sample spacing cannot turn a nearby edge into a hit.
+    radius = _DISTANT_RADIUS_M
+    steps = np.arange(_NEAR_LIMIT_M, max_m + 2 * radius, 2 * radius)
+    groups = tree.query_ball_point(origin + steps[:, None] * axis, math.sqrt(2) * radius)
+    indices = np.unique(np.concatenate(groups).astype(np.intp))
+    if len(indices) < 5:
+        return math.nan
+    delta = tree.data[indices] - origin
+    depth = delta @ axis
+    lateral = delta - depth[:, None] * axis
+    keep = (depth > _NEAR_LIMIT_M) & (depth <= max_m) & (np.linalg.norm(lateral, axis=1) <= radius)
+    order = np.flatnonzero(keep)[np.argsort(depth[keep])]
+    # Only the foreground group is eligible. Never look through a sparse first return to a
+    # better sampled wall behind it, or pin a grazing ray that runs along a wall for metres.
+    gaps = np.flatnonzero(np.diff(depth[order]) > 0.15)
+    if gaps.size:
+        order = order[: gaps[0] + 1]
+    if len(order) < 5 or np.ptp(depth[order]) > 0.4:
+        return math.nan
+    # Require a return within one grid cell of the ray, plus four distinct neighbours.
+    # A ring alone may be the lip of a hole. An empty half-circle in the transverse
+    # plane means all the neighbours lie to one side.
+    side = lateral[order]
+    central = np.linalg.norm(side, axis=1) <= 0.01
+    if not central.any():
+        return math.nan
+    side = np.unique(side[~central], axis=0)
+    if len(side) < 4:
+        return math.nan
+    u = np.cross(axis, np.eye(3)[np.argmin(np.abs(axis))])
+    v = np.cross(axis, u)
+    angles = np.sort(np.arctan2(side @ v, side @ u))
+    if np.max(np.diff(np.r_[angles, angles[0] + 2 * math.pi])) >= math.pi:
+        return math.nan
+    return float(np.median(depth[order]))
+
+
 def cast(
     points: np.ndarray,
     origins: np.ndarray,
     dirs: np.ndarray,
-    max_m: float = 30.0,
+    max_m: float = 100.0,
+    *,
+    allow_distant: Sequence[bool] | None = None,
 ) -> np.ndarray:
     """First-hit distance per ray through a point cloud, nan for no hit.
 
     Marches each ray from 0.1 m in 0.02 m steps; a step hits when a point lies within
     0.03 + 0.005 * t of it. The ball reaches up to its radius ahead of the surface, so the
     distance is refined to the mean along-ray position of the points found (clamped to
-    t +/- radius). A zero-length direction gives nan. Clouds over 5 M points are first
-    thinned to a 1 cm grid.
+    t +/- radius). After 30 m the widening search stops. For an eligible ray with no hit,
+    only a supported patch close to the centre line counts. A zero-length direction gives
+    nan. Clouds over 5 M points are first thinned to a 1 cm grid.
     """
     points = np.asarray(points, dtype=float)
     origins = np.asarray(origins, dtype=float).reshape(-1, 3)
@@ -112,7 +158,7 @@ def cast(
     if len(points) > _GRID_ABOVE:
         points = _grid_subsample(points)
     tree = cKDTree(points)
-    ts = np.arange(_START_M, max_m + 1e-9, _STEP_M)
+    ts = np.arange(_START_M, min(max_m, _NEAR_LIMIT_M) + 1e-9, _STEP_M)
     radii = 0.03 + 0.005 * ts
     for i, (o, d) in enumerate(zip(origins, dirs, strict=True)):
         n = np.linalg.norm(d)
@@ -141,6 +187,8 @@ def cast(
             near = points[tree.query_ball_point(samples[j], radii[j])]
             along = (near - o) @ (d / n)
             out[i] = float(np.clip(along.mean(), ts[j] - radii[j], ts[j] + radii[j]))
+        elif max_m > _NEAR_LIMIT_M and (allow_distant is None or allow_distant[i]):
+            out[i] = _distant_hit(tree, o, d / n, max_m)
     return out
 
 

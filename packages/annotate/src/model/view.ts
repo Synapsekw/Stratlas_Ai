@@ -1,4 +1,9 @@
-import type { Issue, IssueStatus } from '@aio/schema';
+import {
+  findingLocationState,
+  type FindingLocationState,
+  type Issue,
+  type IssueStatus,
+} from '@aio/schema';
 import { workspace } from '@aio/workspace';
 import { useStore } from 'zustand';
 import { createStore, type StoreApi } from 'zustand/vanilla';
@@ -17,6 +22,7 @@ export interface IssueViewState {
   classId: string;
   status: IssueStatus | '';
   dataset: DatasetKind | '';
+  location: FindingLocationState | '';
   sort: IssueSortKey;
   dir: 'asc' | 'desc';
   groupBy: IssueGroupKey;
@@ -30,6 +36,7 @@ export const DEFAULT_ISSUE_VIEW: IssueViewState = {
   classId: '',
   status: '',
   dataset: '',
+  location: '',
   sort: 'code',
   dir: 'asc',
   groupBy: 'none',
@@ -54,14 +61,22 @@ export function useIssueView<T>(selector: (s: IssueViewState) => T): T {
 
 /**
  * The scope and the filters, in the register's order: only the scoped issues (an id that is gone
- * is ignored), then severity, class, status and dataset. No text search and no sort.
+ * is ignored), then severity, class, status, dataset and location. No text search and no sort.
  */
 export function filterInView(
   issues: readonly Issue[],
-  v: Pick<IssueViewState, 'sev' | 'classId' | 'status' | 'dataset' | 'scope'>,
+  v: Pick<IssueViewState, 'sev' | 'classId' | 'status' | 'dataset' | 'scope' | 'location'>,
 ): Issue[] {
   const scoped = v.scope ? new Set(v.scope.ids) : null;
-  return filterIssues(scoped ? issues.filter((i) => scoped.has(i.id)) : issues, {
+  const within =
+    scoped || v.location
+      ? issues.filter(
+          (i) =>
+            (!scoped || scoped.has(i.id)) &&
+            (!v.location || findingLocationState(i) === v.location),
+        )
+      : issues;
+  return filterIssues(within, {
     ...(v.sev !== null ? { severities: [v.sev] } : {}),
     ...(v.classId ? { classIds: [v.classId] } : {}),
     ...(v.status ? { statuses: [v.status] } : {}),

@@ -175,6 +175,22 @@ function setup(
 }
 
 describe('the placement offer', () => {
+  it('never offers or projects a finding onto the scan of another room', async () => {
+    const room: ProjectManifest = {
+      ...manifest,
+      spaces: [{ id: 'room', name: 'Room', crs: { local: 'Room' }, origin: [0, 0, 0] }],
+      layers: manifest.layers.map((l) =>
+        l.id === 'photos-d2' || l.id === 'cloud-d2' ? { ...l, space: 'room' } : l,
+      ),
+    };
+    const { store, deps, editor } = setup({}, {}, room);
+    store.getState().offerIds(['a'], 'menu');
+    expect(store.getState().layerId).toBe('cloud-d2');
+    const result = await store.getState().placeIds(['a'], 'model-d2');
+    expect(result?.placed ?? 0).toBe(0);
+    expect(deps.place).not.toHaveBeenCalled();
+    expect(editor.commitIssues).not.toHaveBeenCalled();
+  });
   it('offers the issues with a photo shape, on a layer of their date first, and merges offers', () => {
     const { store } = setup();
     store.getState().offerIds(['a', 'c'], 'detections');

@@ -1,7 +1,7 @@
 import type { ProjectManifest } from '@aio/schema';
 import { workspace } from '@aio/workspace';
 import { afterEach, describe, expect, it } from 'vitest';
-import { makeIssue } from '../testing';
+import { makeIssue, videoSighting } from '../testing';
 import { DEFAULT_ISSUE_VIEW, issueView, issuesInView, resetIssueView, setIssueView } from './view';
 
 const manifest = (id: string): ProjectManifest => ({
@@ -36,12 +36,28 @@ describe('the issue register view', () => {
       classId: '',
       status: '',
       dataset: '',
+      location: '',
       sort: 'code',
       dir: 'asc',
       groupBy: 'none',
       scope: null,
     });
     expect(DEFAULT_ISSUE_VIEW).toEqual(issueView.getState());
+  });
+
+  it('intersects a location filter with the requested scope and actual video placements', () => {
+    const draft = makeIssue({ id: 'draft', sightings: [videoSighting] });
+    const placed = makeIssue({
+      id: 'placed',
+      sightings: [
+        videoSighting,
+        { on: 'pointcloud', layer: 'room', geom: { type: 'point3', p: [0, 0, 0] } },
+      ],
+    });
+    const list = [draft, placed, { ...draft, id: 'outside' }];
+    const view = { ...DEFAULT_ISSUE_VIEW, scope: { label: 'Two', ids: ['placed', 'draft'] } };
+    expect(issuesInView(list, { ...view, location: 'unplaced' })).toEqual([draft]);
+    expect(issuesInView(list, { ...view, location: 'moved' })).toEqual([placed]);
   });
 
   it('sets part of the view and resets it', () => {

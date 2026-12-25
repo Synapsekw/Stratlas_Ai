@@ -1,4 +1,4 @@
-import type { Issue, ProjectManifest } from '@aio/schema';
+import { spaceOfIssue, spaceOfLayer, type Issue, type ProjectManifest } from '@aio/schema';
 
 /** A layer a finding can be placed on, for the picker. */
 export interface LayerChoice {
@@ -11,10 +11,13 @@ export interface LayerChoice {
 
 /** The project's mesh and point-cloud layers, those of the photos' dates first (spec section 6). */
 export function layerChoices(
-  manifest: Pick<ProjectManifest, 'layers'>,
+  manifest: Pick<ProjectManifest, 'layers' | 'spaces'>,
   dates: { of: Readonly<Record<string, string>> } | null,
   issues: readonly Issue[],
 ): LayerChoice[] {
+  // Separate rooms can have identical coordinates but unrelated scans.
+  const spaces = new Set(issues.map((i) => spaceOfIssue(manifest, i)));
+  if (spaces.size > 1) return [];
   const photoDates = new Set<string>();
   for (const i of issues)
     for (const s of i.sightings) {
@@ -25,6 +28,7 @@ export function layerChoices(
   const all: LayerChoice[] = [];
   for (const l of manifest.layers) {
     if (l.kind !== 'mesh' && l.kind !== 'pointcloud') continue;
+    if (spaces.size && !spaces.has(spaceOfLayer(l, manifest))) continue;
     const d = dates?.of[l.id];
     all.push({
       id: l.id,

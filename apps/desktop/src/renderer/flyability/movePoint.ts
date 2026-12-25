@@ -1,5 +1,5 @@
-import { issueEditor, moveFindingPoint } from '@aio/annotate';
-import { spaceOfIssue, spaceOfLayer, unshiftLocal, type Vec3 } from '@aio/schema';
+import { issueEditor, moveFindingPoint, restoreFindingPoint } from '@aio/annotate';
+import { spaceOfIssue, spaceOfLayer, unshiftLocal, type Issue, type Vec3 } from '@aio/schema';
 import { dismissToast, t, toast } from '@aio/ui';
 import { dateShiftOf, workspace } from '@aio/workspace';
 import { createStore } from 'zustand';
@@ -9,11 +9,17 @@ import { createStore } from 'zustand';
  * `MovePointMount` arms the 3D pick while it is open. The move is one undo step of the issue
  * editor, offered back on a toast for as long as it is still the latest step.
  */
-export const moveSession = createStore<{ issueId: string | null }>()(() => ({ issueId: null }));
+export const moveSession = createStore<{ issueId: string | null; openSeq: number }>()(() => ({
+  issueId: null,
+  openSeq: -1,
+}));
 
 export function startMovePoint(issueId: string): void {
   dismissToast('fly-move-hit');
-  moveSession.setState({ issueId });
+  const ws = workspace.getState();
+  if (ws.selection?.kind !== 'issue' || ws.selection.id !== issueId)
+    ws.select({ kind: 'issue', id: issueId });
+  moveSession.setState({ issueId, openSeq: ws.openSeq });
 }
 
 export function cancelMovePoint(): void {
@@ -41,7 +47,13 @@ export function applyMovePoint(
   const ws = workspace.getState();
   const manifest = ws.project?.manifest;
   const issue = id === null ? undefined : ws.issues.find((i) => i.id === id);
-  if (!manifest || !issue) {
+  if (
+    !manifest ||
+    !issue ||
+    moveSession.getState().openSeq !== ws.openSeq ||
+    ws.selection?.kind !== 'issue' ||
+    ws.selection.id !== id
+  ) {
     cancelMovePoint();
     return 'no-issue';
   }
@@ -49,23 +61,49 @@ export function applyMovePoint(
     toast(t('fly.move.noHit'), { tone: 'warn', id: 'fly-move-hit', testId: 'fly-move-hit' });
     return result;
   };
-  if (!hit) return miss('no-hit');
+  if (!hit?.point.every(Number.isFinite)) return miss('no-hit');
   const layer = manifest.layers.find((l) => l.id === hit.layerId);
   if (
     layer?.kind !== 'pointcloud' ||
+    ws.hidden[layer.id] ||
     spaceOfLayer(layer, manifest) !== spaceOfIssue(manifest, issue)
   ) {
     return miss('not-cloud');
   }
   const stored = unshiftLocal(hit.point, dateShiftOf(manifest, layer.id));
   const label = t('fly.move.undoLabel', { code: issue.code });
-  const r = issueEditor.commitIssues([moveFindingPoint(issue, layer.id, stored, now)], label);
+  return commitPoint(moveFindingPoint(issue, layer.id, stored, now), label, t('fly.move.done'));
+}
+
+/** Only an existing scan in this room can supply the restored pin. */
+export function restoreImportedPoint(issueId: string, now: string): void {
+  const { project, issues } = workspace.getState();
+  const issue = issues.find((i) => i.id === issueId);
+  if (!project || !issue) return;
+  const original = issue.external?.originalLocation;
+  if (original) {
+    const layer = project.manifest.layers.find((l) => l.id === original.layer);
+    if (
+      layer?.kind !== 'pointcloud' ||
+      spaceOfLayer(layer, project.manifest) !== spaceOfIssue(project.manifest, issue)
+    ) {
+      toast(t('fly.move.scanMissing'), { tone: 'warn', id: 'fly-move-hit' });
+      return;
+    }
+  }
+  const restored = restoreFindingPoint(issue, now);
+  if (restored)
+    commitPoint(restored, t('fly.move.restoreLabel', { code: issue.code }), t('fly.move.restored'));
+}
+
+function commitPoint(next: Issue, label: string, done: string): MoveResult {
+  const r = issueEditor.commitIssues([next], label);
   if (!r.ok) {
     toast(r.error, { tone: 'error', id: 'fly-move-hit' });
     return 'no-hit';
   }
   cancelMovePoint();
-  toast(t('fly.move.done'), {
+  toast(done, {
     tone: 'ok',
     id: 'fly-move',
     action: {

@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
-import type { Issue, ProjectManifest } from '@aio/schema';
+import { Issue, ProjectManifest } from '@aio/schema';
 import { workspace } from '@aio/workspace';
 import { act, type ReactElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setIssueView, issueView } from '../model/view';
-import { issueEditor, setAnnotateReadOnly, setIssueListActions } from '../runtime';
-import { catalogue, makeIssue, strictModel, tankModel } from '../testing';
+import { issueEditor, issueSaver, setAnnotateReadOnly, setIssueListActions } from '../runtime';
+import { addClass } from '../model/catalogueOps';
+import { IssueDetail } from './IssueDetail';
+import { catalogue, makeIssue, strictModel, tankModel, videoSighting } from '../testing';
 import { hiddenFilterCount, IssueRegister } from './IssueRegister';
 import { NEW_CLASS_OPTION, registerClassCreator } from './NewClassRow';
 
@@ -87,13 +89,240 @@ describe('IssueRegister at scale', () => {
     workspace.getState().closeProject();
   });
 
+  it('classifies local videos and imports on their own scale, saves, reopens and filters the result', async () => {
+    const model = { ...tankModel, id: 'room-scale' };
+    const mixed: ProjectManifest = {
+      ...manifest,
+      crs: { local: 'flyability' },
+      severityModels: [...manifest.severityModels, model],
+      classCatalogues: [
+        ...manifest.classCatalogues,
+        {
+          id: 'room',
+          name: 'Room',
+          assetType: 'confined-space',
+          classes: [{ id: 'finding', label: 'Finding', color: '#abcdef', severityModel: model.id }],
+        },
+      ],
+    };
+    const draft = makeIssue({
+      id: 'clip',
+      classId: 'finding',
+      severityModelId: model.id,
+      severity: 'uncertain',
+      sightings: [videoSighting],
+    });
+    const imported = makeIssue({
+      ...draft,
+      id: 'imported',
+      code: 'F02',
+      severity: 3,
+      source: 'import',
+      external: {
+        source: 'flyability',
+        poi: '1',
+        snapshots: ['photo'],
+        wallDistanceM: null,
+        hitDistanceM: null,
+        locationCheck: 'no-hit',
+      },
+    });
+    let savedManifest = JSON.stringify(mixed);
+    let savedIssues = JSON.stringify([draft, imported]);
+    const reopen = () => {
+      workspace
+        .getState()
+        .openProject(
+          { id: 'big', root: 'r', manifest: ProjectManifest.parse(JSON.parse(savedManifest)) },
+          Issue.array().parse(JSON.parse(savedIssues)),
+        );
+    };
+    reopen();
+    const off = registerClassCreator((label, extra) => {
+      const m = ProjectManifest.parse(JSON.parse(savedManifest));
+      const r = addClass(m.classCatalogues, m.severityModels, { ...extra, label });
+      if (!r.ok) throw new Error(r.error);
+      const next = { ...m, classCatalogues: r.value.catalogues };
+      savedManifest = JSON.stringify(next);
+      workspace.getState().replaceManifest(next);
+      return Promise.resolve(r.value.cls);
+    });
+    const ui = mount(<IssueDetail issueId="clip" embedded />);
+    try {
+      const select = ui.q('[aria-label="Finding class"]');
+      expect(select).not.toBeNull();
+      expect(select?.textContent).not.toContain('Pothole');
+      const preset = [...(select?.querySelectorAll('option') ?? [])].find(
+        (o) => o.textContent === 'Spalling',
+      );
+      if (!preset) throw new Error('No spalling option');
+      await act(async () => {
+        ui.change('Finding class', preset.value);
+        await Promise.resolve();
+      });
+      expect(workspace.getState().issues[0]).toMatchObject({
+        classId: 'spalling',
+        severity: 'uncertain',
+        severityModelId: model.id,
+      });
+      expect(workspace.getState().project?.manifest.classCatalogues[0]).toEqual(catalogue);
+      expect(workspace.getState().project?.manifest.classCatalogues[1]?.classes.at(-1)?.id).toBe(
+        'spalling',
+      );
+      ui.render(<IssueRegister />);
+      expect(ui.q('select[aria-label="Class"]')?.textContent).not.toContain('Pothole');
+      ui.click('[data-tick="F02"]');
+      expect(ui.q('[aria-label="Set class"]')?.textContent).not.toContain('Pothole');
+      ui.change('Set class', 'spalling');
+      expect(workspace.getState().issues[1]).toMatchObject({
+        classId: 'spalling',
+        severity: 3,
+        severityModelId: model.id,
+        external: imported.external,
+      });
+      act(() => {
+        issueEditor.undo();
+      });
+      expect(workspace.getState().issues[1]?.classId).toBe('finding');
+      vi.stubGlobal('aio', {
+        invoke: (_channel: string, req: { issues: Issue[] }) => {
+          savedIssues = JSON.stringify(req.issues);
+          return Promise.resolve({ ok: true });
+        },
+      });
+      await act(async () => {
+        await issueSaver.flush();
+      });
+      vi.unstubAllGlobals();
+      act(() => {
+        workspace.getState().closeProject();
+        reopen();
+      });
+      ui.change('Class', 'spalling');
+      expect(ui.rows()).toBe(1);
+      expect(ui.q('.ann-row')?.getAttribute('data-id')).toBe('clip');
+      expect(ui.q('.ann-row')?.textContent).toContain('Spalling');
+    } finally {
+      ui.unmount();
+      off();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('never reclassifies a new selection after an inspection preset fails or finishes late', async () => {
+    const local: ProjectManifest = {
+      ...manifest,
+      crs: { local: 'flyability' },
+      classCatalogues: [{ ...catalogue, assetType: 'confined-space' }],
+    };
+    workspace.getState().openProject({ id: 'big', root: 'r', manifest: local }, many(2));
+    let finish: () => void = noop;
+    const wait = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    let reject = true;
+    const off = registerClassCreator(async () => {
+      if (reject) throw new Error('No space left');
+      await wait;
+      return { id: 'crack', label: 'Crack', severityModel: tankModel.id, color: '#e5484d' };
+    });
+    const ui = mount(<IssueDetail issueId="i0" embedded />);
+    try {
+      const preset = [
+        ...ui.el.querySelectorAll<HTMLOptionElement>('[aria-label="Finding class"] option'),
+      ].find((o) => o.textContent === 'Spalling');
+      if (!preset) throw new Error('No spalling option');
+      await act(async () => {
+        ui.change('Finding class', preset.value);
+        await Promise.resolve();
+      });
+      expect(ui.q('[role="alert"]')?.textContent).toContain('No space left');
+      expect(workspace.getState().issues[0]?.classId).toBe('blister');
+      reject = false;
+      ui.change('Finding class', preset.value);
+      ui.render(<IssueDetail issueId="i1" embedded />);
+      await act(async () => {
+        finish();
+        await wait;
+      });
+      expect(workspace.getState().issues.map((i) => i.classId)).toEqual(['blister', 'crack']);
+    } finally {
+      ui.unmount();
+      off();
+    }
+  });
+
   it('renders only the rows in view for 2,115 issues', () => {
     workspace.getState().openProject({ id: 'big', root: 'r', manifest }, many(2115));
     const ui = mount();
     expect(ui.el.textContent).toContain('2115');
     expect(ui.rows()).toBeGreaterThan(5);
     expect(ui.rows()).toBeLessThan(60);
+    expect(ui.q('[aria-label="Finding location"]')).toBeNull();
     ui.unmount();
+  });
+
+  it('counts and groups current placements within the room, and limits ticks and navigation to matches', () => {
+    const video = makeIssue({ id: 'clip', code: 'F01', sightings: [videoSighting] });
+    const pinned = makeIssue({
+      id: 'manual',
+      code: 'F02',
+      sightings: [{ on: 'pointcloud', layer: 'cloud', geom: { type: 'point3', p: [0, 0, 0] } }],
+    });
+    const imported = makeIssue({
+      ...pinned,
+      id: 'imported',
+      code: 'F03',
+      source: 'import',
+      external: {
+        source: 'flyability',
+        poi: '1',
+        snapshots: ['s'],
+        wallDistanceM: null,
+        hitDistanceM: 1.5,
+        locationCheck: 'unchecked',
+      },
+    });
+    const local: ProjectManifest = { ...manifest, crs: { local: 'flyability' } };
+    workspace
+      .getState()
+      .openProject({ id: 'big', root: 'r', manifest: local }, [
+        video,
+        pinned,
+        imported,
+        { ...video, id: 'elsewhere', code: 'F04' },
+      ]);
+    let order: readonly string[] = [];
+    const ui = mount(
+      <IssueRegister
+        issueFilter={(i) => i.id !== 'elsewhere'}
+        onOrderChange={(ids) => {
+          order = ids;
+        }}
+      />,
+    );
+    try {
+      const location = ui.q('[aria-label="Finding location"]');
+      expect(location?.textContent).toContain('Unplaced (1)');
+      expect(location?.textContent).toContain('Unchecked (1)');
+      expect(location?.textContent).toContain('Manually placed (1)');
+      ui.change('Group', 'location');
+      expect(ui.el.querySelectorAll('.ann-group')).toHaveLength(3);
+      ui.click('[aria-label="Select all shown"]');
+      ui.change('Finding location', 'unplaced');
+      expect(order).toEqual(['clip']);
+      expect(ui.el.textContent).toContain('1 selected');
+      ui.change('Finding location', 'unchecked');
+      expect(order).toEqual(['imported']);
+      expect(ui.q('[aria-label="Set status"]')).toBeNull();
+      ui.change('Finding location', 'moved');
+      expect(order).toEqual(['manual']);
+      expect(ui.q('.ann-row')?.textContent).toContain('Manually placed');
+      ui.change('Finding location', '');
+      expect(order).toHaveLength(3);
+    } finally {
+      ui.unmount();
+    }
   });
 
   it('groups by severity with headers that collapse', () => {
@@ -517,8 +746,8 @@ describe('IssueRegister right-click menu', () => {
       document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
     });
     expect(item()).toBeNull();
-    off();
     ui.unmount();
+    off();
   });
 
   it('a right-click asks the issue menu hook when one is set', () => {
@@ -536,8 +765,8 @@ describe('IssueRegister right-click menu', () => {
     expect([...(ids ?? [])].sort()).toEqual(['i1', 'i2']);
     expect(clicked).toBe('i2');
     expect(document.querySelector('[data-testid="issue-place-on-model"]')).toBeNull();
-    off();
     ui.unmount();
+    off();
   });
 
   it('issueFilter leaves other issues out of the list', () => {
@@ -558,9 +787,9 @@ describe('IssueRegister right-click menu', () => {
       expect(rightClick(ui, 'D0001').defaultPrevented).toBe(false);
       expect(document.querySelector('[data-testid="issue-row-menu"]')).toBeNull();
     } finally {
+      ui.unmount();
       setAnnotateReadOnly(false);
       off();
-      ui.unmount();
     }
   });
 

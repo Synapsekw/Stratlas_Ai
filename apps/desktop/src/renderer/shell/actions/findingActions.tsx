@@ -1,12 +1,8 @@
 import { findingPoint } from '@aio/annotate';
-import { spaceOfIssue } from '@aio/schema';
-import { defineAction, registerActions, t, toast, type Action } from '@aio/ui';
+import { defineAction, registerActions, t, type Action } from '@aio/ui';
 import { workspace } from '@aio/workspace';
-import { shell } from '../../shell';
-import { activeSpaceNow } from '../../spaces/activeSpace';
-import { switchSpace } from '../../spaces/switchGuard';
+import { localFinding, openFindingScan } from '../../flyability/startPlacement';
 import { isInspectorUiOn } from '../../flyability/flag';
-import { startMovePoint } from '../../flyability/movePoint';
 import { offerPlacement } from '../../placement';
 import { editBlocked } from './reasons';
 
@@ -41,32 +37,14 @@ const actions: readonly Action[] = [
     appliesTo: (tg) => {
       const issue = clickedIssue(tg.clicked);
       if (issue === undefined) return false;
-      // an imported finding always; any cloud-point finding only while the inspector UI is on
-      if (issue.external != null) return true;
+      // Local inspection findings also include drafts drawn on a photo or video.
+      const m = workspace.getState().project?.manifest;
+      if (issue.external != null || (m && localFinding(m, issue))) return true;
       return isInspectorUiOn() && findingPoint(issue) !== null;
     },
     disabled: (_tg, ctx) => editBlocked(ctx),
     run: (tg) => {
-      // the pick needs the 3D view, showing the space the finding is in. A finding of another
-      // space than the one on screen asks for a switch, which waits while a tool is open here
-      const ws = workspace.getState();
-      const issue = clickedIssue(tg.clicked);
-      if (ws.project && issue) {
-        const space = spaceOfIssue(ws.project.manifest, issue);
-        if (space !== activeSpaceNow() && !switchSpace(ws.project.id, space)) {
-          toast(t('fly.space.busy'), {
-            tone: 'warn',
-            id: 'fly-space-busy',
-            testId: 'fly-space-busy',
-          });
-          return;
-        }
-      }
-      shell.getState().go('scene');
-      // the pick arms only on the 3D pane: from the map view switch the stage to 3D first
-      const sh = shell.getState();
-      if (sh.stageMode === 'map') sh.setStageMode('3d');
-      startMovePoint(tg.clicked);
+      openFindingScan(tg.clicked);
     },
   }),
 ];

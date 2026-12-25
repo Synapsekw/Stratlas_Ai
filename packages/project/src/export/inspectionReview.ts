@@ -1,8 +1,8 @@
-import type {
-  ExternalFinding,
-  InspectionReviewDecision,
-  InspectionReviewKind,
-  Issue,
+import {
+  findingLocationState,
+  type InspectionReviewDecision,
+  type InspectionReviewKind,
+  type Issue,
 } from '@aio/schema';
 
 export interface InspectionException {
@@ -16,11 +16,6 @@ export interface InspectionFiles {
   missingPhotos: ReadonlySet<string>;
   unavailableVideos: ReadonlySet<string>;
 }
-
-type ReadLocation = (
-  finding: ExternalFinding,
-  length: (m: number) => string,
-) => { text: string; tone: 'plain' | 'warn'; note?: string };
 
 function evidence(issue: Issue, kind: InspectionReviewKind) {
   const ext = issue.external;
@@ -52,6 +47,23 @@ function evidence(issue: Issue, kind: InspectionReviewKind) {
         issue.sightings.flatMap((s) =>
           s.on === 'pointcloud' && s.geom.type === 'point3' ? [[s.layer, s.geom.p]] : [],
         ),
+        // A POI can move to a different observation while the saved coordinates stay the same.
+        // A package may intentionally omit the recording, so bind to the source observation.
+        ext?.flight,
+        ext?.snapshots,
+        ext?.capturedAt,
+        ext?.locationSourceChanged === true,
+        ext?.locationSourceFingerprint,
+        ext?.originalLocation === undefined
+          ? []
+          : ext.originalLocation === null
+            ? null
+            : [
+                ext.originalLocation.layer,
+                ext.originalLocation.p,
+                ext.originalLocation.locationCheck,
+                ext.originalLocation.hitDistanceM,
+              ],
       ];
   }
 }
@@ -79,13 +91,8 @@ export function canVerifyException(kind: InspectionReviewKind): boolean {
   return kind !== 'draft' && kind !== 'unrated';
 }
 
-/** The Issues register, report preview and printed register use the same evidence checks.
- * Pass the card's locationLine so old distance comparisons read exactly as they do on screen. */
-export function reviewExceptions(
-  issue: Issue,
-  files: InspectionFiles,
-  locationLine: ReadLocation,
-): InspectionException[] {
+/** The register, report preview and delivery must all classify the pin in the same way. */
+export function reviewExceptions(issue: Issue, files: InspectionFiles): InspectionException[] {
   const entries: InspectionException[] = [];
   const add = (kind: InspectionReviewKind) => {
     const subject = inspectionSubject(issue, kind);
@@ -104,16 +111,8 @@ export function reviewExceptions(
   if (ext?.source !== 'flyability') return entries;
   if (!issue.sightings.some((s) => s.on === 'image') || files.missingPhotos.has(issue.id))
     add('missing-photo');
-  const line = locationLine(ext, String);
-  if (
-    !issue.sightings.some((s) => s.on === 'pointcloud' && s.geom.type === 'point3') ||
-    line.text === 'fly.check.noHit'
-  )
-    add('unplaced');
-  else if (ext.locationCheck === 'moved') add('moved');
-  else if (line.tone === 'warn') add('conflict');
-  else if (line.text === 'fly.check.unchecked' || line.note === 'fly.check.differs')
-    add('unchecked');
+  const location = findingLocationState(issue);
+  if (location !== 'agrees') add(location);
   if (!ext.video || files.unavailableVideos.has(issue.id)) add('video');
   return entries;
 }

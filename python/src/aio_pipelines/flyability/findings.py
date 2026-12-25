@@ -9,6 +9,7 @@ and every snapshot becomes photo sightings. The cloud sighting is the worst snap
 from __future__ import annotations
 
 import hashlib
+import json
 import math
 import re
 from collections.abc import Collection
@@ -297,14 +298,69 @@ def _untouched(i: dict[str, Any]) -> bool:
 
 #: What the location check records on a finding; a finding a person moved keeps its own.
 _CHECK_KEYS = ("wallDistanceM", "hitDistanceM", "locationCheck")
+_SOURCE_WARNING = ("locationSourceChanged", "locationSourceFingerprint")
+
+
+def same_observation(saved: dict, fresh: dict) -> bool:
+    """Only a matching inspection observation can supply its clock, recording and pictures."""
+    old, new = saved.get("external"), fresh.get("external")
+    return (
+        isinstance(old, dict)
+        and isinstance(new, dict)
+        and (not saved.get("space") or saved["space"] == fresh.get("space"))
+        and bool(old.get("snapshots"))
+        and all(old.get(k) == new.get(k) for k in ("source", "poi", "flight", "snapshots"))
+    )
+
+
+def _pin(issue: dict) -> dict | None:
+    for sighting in issue["sightings"]:
+        if isinstance(sighting, dict) and sighting.get("on") == "pointcloud":
+            geom = sighting.get("geom")
+            if isinstance(geom, dict) and geom.get("type") == "point3":
+                return {"layer": sighting.get("layer"), "p": geom.get("p")}
+    return None
+
+
+def _same_location(saved: dict, fresh: dict) -> bool:
+    """Compare the imported points, never the user's correction. A missing baseline is legacy."""
+    ext = saved["external"]
+    if ext.get("locationCheck") == "moved":
+        if "originalLocation" not in ext or fresh["external"].get("locationCheck") == "moved":
+            return True
+        old = ext["originalLocation"]
+    else:
+        old = _pin(saved)
+    new = _pin(fresh)
+    if old is None or new is None:
+        return old is new
+    if not isinstance(old, dict) or old.get("layer") != new["layer"]:
+        return False
+    try:
+        return len(old["p"]) == len(new["p"]) == 3 and math.dist(old["p"], new["p"]) <= 0.001
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
+def _changed_source(saved: dict, fresh: dict) -> dict:
+    # A second different mismatch must reopen a decision about the first one. Keep only a
+    # fingerprint of the incoming observation so no unselected source identifiers escape.
+    ext = fresh["external"]
+    keys = ("source", "poi", "flight", "snapshots", "capturedAt", "video", *_CHECK_KEYS)
+    data = [fresh.get("space"), _pin(fresh), *(ext.get(k) for k in keys)]
+    fingerprint = hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
+    previous = {**saved["external"], "locationSourceChanged": True, "locationSourceFingerprint": fingerprint}
+    return {**saved, "external": previous}
 
 
 def keep_location(saved: dict, fresh: dict) -> None:
     """A partial import with no cloud for this flight cannot replace its pin or measurements."""
+    if not same_observation(saved, fresh):
+        return
     pins = [s for s in saved.get("sightings") or [] if isinstance(s, dict) and s.get("on") == "pointcloud"]
     fresh["sightings"] = [*pins, *(s for s in fresh["sightings"] if s["on"] != "pointcloud")]
     ext = saved["external"]
-    fresh["external"].update({k: ext[k] for k in _CHECK_KEYS if k in ext})
+    fresh["external"].update({k: ext[k] for k in (*_CHECK_KEYS, *_SOURCE_WARNING) if k in ext})
 
 
 def _refresh_edited(saved: dict, fresh: dict, thermal: Collection[str]) -> dict:
@@ -317,7 +373,12 @@ def _refresh_edited(saved: dict, fresh: dict, thermal: Collection[str]) -> dict:
     verdict) is the fresh one, so the finding is not left on the rule of an older import; a
     finding moved by hand keeps its own, because the check says nothing of the place it has now.
     The source clock can be corrected even on a moved pin for the very same flight and snapshots.
-    The saved issue is not changed in place."""
+    A different observation or cast leaves the saved evidence intact and reopens review."""
+    ext, new = saved.get("external"), fresh.get("external")
+    if not isinstance(ext, dict) or not isinstance(new, dict):
+        return saved
+    if not same_observation(saved, fresh) or not _same_location(saved, fresh):
+        return _changed_source(saved, fresh)
     out = saved
     have = {s.get("photo") for s in saved.get("sightings") or [] if isinstance(s, dict)}
     more = [
@@ -328,21 +389,16 @@ def _refresh_edited(saved: dict, fresh: dict, thermal: Collection[str]) -> dict:
     ]
     if more:
         out = {**out, "sightings": [*saved["sightings"], *more]}
-    ext, new = saved.get("external"), fresh.get("external")
-    if isinstance(ext, dict) and isinstance(new, dict):
-        checked = dict(ext)
-        if ext.get("locationCheck") != "moved":
-            checked.update({k: new[k] for k in _CHECK_KEYS if k in new})
-        if (
-            new.get("capturedAt")
-            and ext.get("flight")
-            and ext["flight"] == new.get("flight")
-            and ext.get("snapshots")
-            and ext["snapshots"] == new.get("snapshots")
-        ):
-            checked["capturedAt"] = new["capturedAt"]
-        if checked != ext:
-            out = {**out, "external": checked}
+    checked = dict(ext)
+    if not new.get("locationSourceChanged"):
+        for key in _SOURCE_WARNING:
+            checked.pop(key, None)
+    if ext.get("locationCheck") != "moved":
+        checked.update({k: new[k] for k in _CHECK_KEYS if k in new})
+    if new.get("capturedAt") and ext.get("flight"):
+        checked["capturedAt"] = new["capturedAt"]
+    if checked != ext:
+        out = {**out, "external": checked}
     return out
 
 

@@ -16,6 +16,8 @@ import {
 import { issueDate, suggestMatches, trackPair } from '@aio/change';
 import {
   encodeSelection,
+  spaceOfIssue,
+  spaceOfLayer,
   unshiftLocal,
   type DateShift,
   type Issue,
@@ -217,6 +219,14 @@ export function createPlacementStore(deps: PlacementDeps): StoreApi<PlacementSta
       const open = deps.workspace.getState().project;
       const layer = open?.manifest.layers.find((l) => l.id === layerId);
       if (!open || !layer || !current()) return null;
+      const room = spaceOfLayer(layer, open.manifest);
+      if (
+        ids.some((id) => {
+          const issue = issueById(id);
+          return issue && spaceOfIssue(open.manifest, issue) !== room;
+        })
+      )
+        return null;
       try {
         const ready = await deps.ready(layerId);
         const outcomes = new Map<string, PlaceOutcome>();
@@ -225,6 +235,7 @@ export function createPlacementStore(deps: PlacementDeps): StoreApi<PlacementSta
           if (!current()) return null;
           const issue = issueById(id);
           if (!issue) continue;
+          if (spaceOfIssue(open.manifest, issue) !== room) return null;
           if (!ready) {
             outcomes.set(id, { id, code: issue.code, ok: false, reason: 'layer-not-loaded' });
             continue;
@@ -274,7 +285,16 @@ export function createPlacementStore(deps: PlacementDeps): StoreApi<PlacementSta
           const o = outcomes.get(c.id);
           const same =
             now !== undefined && JSON.stringify(now.sightings[c.from] ?? null) === c.source;
-          if (!now || !same) {
+          const live = deps.workspace.getState().project?.manifest;
+          const target = live?.layers.find((l) => l.id === layer.id);
+          if (
+            !now ||
+            !same ||
+            !live ||
+            !target ||
+            spaceOfLayer(target, live) !== room ||
+            spaceOfIssue(live, now) !== room
+          ) {
             outcomes.set(c.id, {
               id: c.id,
               code: now?.code ?? o?.code ?? c.id,

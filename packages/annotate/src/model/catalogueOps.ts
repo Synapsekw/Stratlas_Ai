@@ -23,6 +23,8 @@ const MAX_LABEL = 80;
 
 export interface NewClass {
   label: string;
+  /** An inspection picker must never fall back to another asset's catalogue. */
+  catalogueId?: string;
   color?: string;
   hotkey?: string;
   severityModel?: string;
@@ -116,7 +118,23 @@ export function addClass(
   const bad = labelProblem(label);
   if (bad) return err(bad);
   const all = allClasses(catalogues);
+  const target =
+    input.catalogueId !== undefined
+      ? catalogues.find((c) => c.id === input.catalogueId)
+      : (catalogues.find((c) => c.assetType === 'road') ?? catalogues[0]);
+  if (input.catalogueId !== undefined && !target)
+    return err('The selected class catalogue is no longer available.');
   const same = all.find((c) => sameLabel(c.label, label));
+  if (
+    same &&
+    input.catalogueId !== undefined &&
+    (!target?.classes.includes(same) ||
+      (input.severityModel && same.severityModel !== input.severityModel))
+  ) {
+    return err(
+      `The name "${same.label}" is in use in another catalogue or severity scale. Choose a different name.`,
+    );
+  }
   if (same) return ok({ catalogues: [...catalogues], cls: same, created: false });
   const severityModel = input.severityModel ?? defaultSeverityModel(catalogues, models);
   if (!severityModel) return err('The project has no severity model, so it cannot take a class.');
@@ -134,7 +152,6 @@ export function addClass(
     severityModel,
     ...(hotkey ? { hotkey } : {}),
   };
-  const target = catalogues.find((c) => c.assetType === 'road') ?? catalogues[0];
   if (!target) {
     return ok({ catalogues: [{ ...DEFAULT_CATALOGUE, classes: [cls] }], cls, created: true });
   }

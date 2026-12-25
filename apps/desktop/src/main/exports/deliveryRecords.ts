@@ -29,7 +29,6 @@ import {
 } from '@aio/project/export';
 import { dateShiftOf } from '@aio/workspace';
 import { readIssues, readManifest } from '../project';
-import { locationLine } from '../../renderer/flyability/locationCheck';
 
 export interface DeliveryDeps {
   root: (projectId: string) => string | undefined;
@@ -177,7 +176,7 @@ function authorise(issues: Issue[], missingPhotos: Set<string>, unavailableVideo
       i.severity === 'uncertain'
     )
       throw Error(i.code + ' must be a rated, approved inspection finding.');
-    for (const e of reviewExceptions(i, { missingPhotos, unavailableVideos }, locationLine)) {
+    for (const e of reviewExceptions(i, { missingPhotos, unavailableVideos })) {
       if (!e.decision || e.kind === 'missing-photo')
         throw Error(
           i.code +

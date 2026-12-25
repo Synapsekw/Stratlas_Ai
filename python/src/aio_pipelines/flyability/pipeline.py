@@ -297,7 +297,11 @@ def _disagrees(issue: dict[str, Any]) -> bool:
     marked by the rule of an older import with the cloud farther away reads plain on the card and
     is not counted."""
     ext = issue.get("external")
-    if not isinstance(ext, dict) or ext.get("locationCheck") != "disagrees":
+    if (
+        not isinstance(ext, dict)
+        or ext.get("locationSourceChanged")
+        or ext.get("locationCheck") != "disagrees"
+    ):
         return False
     wall, hit = ext.get("wallDistanceM"), ext.get("hitDistanceM")
     if not isinstance(wall, (int, float)) or not isinstance(hit, (int, float)):
@@ -828,7 +832,14 @@ class FlyabilityImport:
                     pos, q = apply_pose(f.transform if f else None, s.camera_pos, s.camera_q)
                     origins.append(pos)
                     dirs.append(view_axis(q))
-                hits = cast(pts, np.array(origins).reshape(-1, 3), np.array(dirs).reshape(-1, 3))
+                # A sensor return can indicate an obstruction missing from the scan. Never
+                # extend a missed cast to a distant surface past such a reading.
+                hits = cast(
+                    pts,
+                    np.array(origins).reshape(-1, 3),
+                    np.array(dirs).reshape(-1, 3),
+                    allow_distant=[s.wall_distance is None for s in placed],
+                )
                 hit_m: dict[str, float | None] = {}
                 scene: dict[str, list[float] | None] = {}
                 hit_layer: dict[str, str] = {}
@@ -1186,7 +1197,11 @@ class FlyabilityImport:
                 moments = {i["id"]: i["external"]["video"] for i in imported if "video" in i["external"]}
                 for i in issues:
                     ext = i.get("external")
-                    if i.get("id") not in fresh_ids or not isinstance(ext, dict):
+                    if (
+                        i.get("id") not in fresh_ids
+                        or not isinstance(ext, dict)
+                        or ext.get("locationSourceChanged")
+                    ):
                         continue
                     was = prior.get(i["id"], {}).get("external", {}).get("video") or {}
                     if i["id"] in moments:

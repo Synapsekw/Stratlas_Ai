@@ -21,12 +21,14 @@ export function locationNote(row: Pick<ReportRow, 'location'>): string | null {
           ? t('inspectionPrint.hit', { distance: length(hit) })
           : '';
   if (line.text !== 'fly.check.distances') {
-    const note = t(line.text, line.vars);
+    const note = [t(line.text, line.vars), line.note ? t(line.note) : ''].filter(Boolean).join(' ');
     if (!reading) return note;
     // A manual placement keeps the source measurements. They never describe the new pin.
     return [
       note,
-      locationCheck === 'moved' ? t('inspectionPrint.original', { reading }) : reading,
+      locationCheck === 'moved' || row.location.locationSourceChanged
+        ? t('inspectionPrint.original', { reading })
+        : reading,
     ].join(' ');
   }
   const explanation =

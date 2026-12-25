@@ -65,6 +65,38 @@ def test_cast_hits_wall() -> None:
     assert math.isnan(hits[1])
 
 
+def test_deep_shaft_reaches_the_floor_without_moving_nearer_hits() -> None:
+    # The floor surrounds the centre ray. Camera coordinates are in a translated, Z-up frame.
+    floor = _plane(46.0, half=0.2, n=21)[:, [1, 2, 0]]
+    floor[:, 2] *= -1
+    camera = np.array([[3.0, -2.0, 8.0]])
+    down = np.array([[0.0, 0.0, -2.0]])
+    hits = frames.cast(camera + floor, camera, down)
+    assert abs(hits[0] - 46.0) < 0.001
+    assert frames.location_check(hits[0], None) == "unchecked"
+    assert math.isnan(frames.cast(camera + floor, camera, down, max_m=40.0)[0])
+    ledge = floor + np.array([0.0, 0.0, 42.0])
+    assert abs(frames.cast(camera + np.vstack([floor, ledge]), camera, down)[0] - 4.0) < 0.001
+
+
+def test_distant_cast_rejects_sparse_one_sided_and_grazing_returns() -> None:
+    o, d = np.zeros((1, 3)), np.array([[1.0, 0.0, 0.0]])
+    wall = _plane(45.0, half=0.2, n=21)
+    centre = np.array([[45.0, 0.0, 0.0]])
+    line = np.linspace(33.0, 37.0, 201)
+    grazing = np.column_stack([line, 0.02 * np.sin(line * 20), 0.02 * np.cos(line * 20)])
+    for cloud in (
+        np.repeat([[35.0, 0.0, 0.0]], 20, axis=0),
+        np.vstack([centre, wall[wall[:, 1] > 0.0]]),
+        wall[np.linalg.norm(wall[:, 1:], axis=1) > 0.1],
+        wall[np.linalg.norm(wall[:, 1:], axis=1) > 0.025],
+        np.vstack([[[35.0, 0.0, 0.0]], grazing]),
+        np.vstack([[[35.0, 0.0, 0.0]], wall]),
+    ):
+        # Extending the old, ever-widening search radius picked a point in each of these.
+        assert math.isnan(frames.cast(cloud, o, d, max_m=60.0)[0])
+
+
 def test_location_check() -> None:
     assert frames.location_check(5.0, 5.2) == "agrees"
     assert frames.location_check(math.nan, 3.0) == "no-hit"

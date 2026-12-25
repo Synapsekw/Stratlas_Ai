@@ -9,7 +9,6 @@ import type { InspectionReviewDecision, InspectionReviewKind, Issue } from '@aio
 import { formatDate, useT } from '@aio/ui';
 import { useWorkspace, workspace } from '@aio/workspace';
 import { useState } from 'react';
-import { locationLine } from '../flyability/locationCheck';
 import { useInspectionAvailability } from './availability';
 import { inspectionProject, useReviewFilter } from './queue';
 import './review.css';
@@ -145,7 +144,7 @@ export function ReviewDecision({ issue, readOnly }: { issue: Issue; readOnly: bo
     filter: typeof filter;
   } | null>(null);
   if (!manifest || !inspectionProject(manifest, [issue])) return null;
-  const entries = reviewExceptions(issue, files, locationLine);
+  const entries = reviewExceptions(issue, files);
   if (readOnly) {
     const recorded = entries.flatMap(({ kind, decision }) =>
       decision && !(files.checking && (kind === 'missing-photo' || kind === 'video'))

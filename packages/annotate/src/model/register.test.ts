@@ -123,6 +123,16 @@ describe('register rows', () => {
 });
 
 describe('createSearch', () => {
+  it('finds local maintenance references independently of the imported title and note', () => {
+    const issue = makeIssue({
+      inspectionReview: {
+        locator: { component: 'Sump pump', landmark: 'North ladder', station: 'ST-04' },
+      },
+    });
+    const search = createSearch((id) => id);
+    for (const q of ['sump', 'north ladder', 'st-04']) expect(search([issue], q)).toEqual([issue]);
+  });
+
   it('matches code, title, note, author and class label, case-insensitively', () => {
     const search = createSearch((id) => (id === 'crack' ? 'Crack' : id));
     const a = makeIssue({ id: 'a', code: 'D0001', title: 'Bleeding', note: 'km 7' });

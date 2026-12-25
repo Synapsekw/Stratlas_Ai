@@ -1,5 +1,12 @@
 import { MineFilter, useMineIssueIds } from '@aio/collab/ui';
-import type { Issue, IssueStatus } from '@aio/schema';
+import {
+  findingLocationState,
+  isLocalSpace,
+  spaceOfIssue,
+  type FindingLocationState,
+  type Issue,
+  type IssueStatus,
+} from '@aio/schema';
 import { Icon, shortcutHint, t } from '@aio/ui';
 import { useWorkspace } from '@aio/workspace';
 import {
@@ -43,10 +50,11 @@ import {
 import { severityColor } from '../tools/mesh';
 import { SeverityBadge, kindLabel, sevStyle, useTaxonomy } from './common';
 import { IssueRowMenu } from './IssueRowMenu';
-import { NEW_CLASS_OPTION, NewClassRow, useNewClass } from './NewClassRow';
+import { IssueClassSelect } from './IssueClassSelect';
 import { AnnotateStyles } from './styles';
 
 const DATASETS: DatasetKind[] = ['mesh', 'image', 'video', 'pointcloud', 'map', 'pano'];
+const LOCATIONS: FindingLocationState[] = ['unplaced', 'unchecked', 'conflict', 'moved', 'agrees'];
 const GROUPS: { key: IssueGroupKey; label: string }[] = [
   { key: 'none', label: 'No grouping' },
   { key: 'severity', label: 'By severity' },
@@ -173,6 +181,7 @@ export function IssueRegister({
   const Title = headingLevel === 2 ? 'h2' : 'h3';
   useUndoHotkeys();
   const allIssues = useWorkspace((s) => s.issues);
+  const manifest = useWorkspace((s) => s.project?.manifest);
   const issues = useMemo(
     () => (issueFilter ? allIssues.filter(issueFilter) : allIssues),
     [allIssues, issueFilter],
@@ -189,6 +198,7 @@ export function IssueRegister({
   const classId = useIssueView((s) => s.classId);
   const status = useIssueView((s) => s.status);
   const dataset = useIssueView((s) => s.dataset);
+  const location = useIssueView((s) => s.location);
   const mine = useMineIssueIds();
   const sort = useIssueView((s) => s.sort);
   const dir = useIssueView((s) => s.dir);
@@ -210,8 +220,6 @@ export function IssueRegister({
     setMenu(null);
   }, []);
   const [notice, setNotice] = useState<string | null>(null);
-  const { create, disabledReason } = useNewClass();
-  const [newClassFor, setNewClassFor] = useState<ReadonlySet<string> | null>(null);
   const [moreFilters, setMoreFilters] = useState(false);
   const moreId = useId();
   const listRef = useRef<HTMLDivElement>(null);
@@ -233,27 +241,69 @@ export function IssueRegister({
   const firstModel = issues[0] ? modelById.get(issues[0].severityModelId) : undefined;
 
   const search = useMemo(() => createSearch((id) => classById.get(id)?.label ?? id), [classById]);
+  // A local video draft can have no import record or point. Ordinary survey issues have
+  // no inspection location state, even when their project also contains inspection rooms.
+  const placements = useMemo(() => {
+    const states = new Map<string, FindingLocationState>();
+    for (const i of issues) {
+      if (i.external || (manifest && isLocalSpace(manifest, spaceOfIssue(manifest, i)))) {
+        states.set(i.id, findingLocationState(i));
+      }
+    }
+    return states;
+  }, [issues, manifest]);
+  const withLocations = placements.size > 0 || !!location || groupBy === 'location';
+  const filterClasses = useMemo(() => {
+    if (!placements.size) return classes;
+    // A room may share a project with other asset types. Keep a now-empty active choice
+    // visible so a reviewer can clear it after assigning the last finding to another class.
+    const ids = new Set(issues.map((i) => i.classId));
+    if (classId) ids.add(classId);
+    return [...ids]
+      .map((id) => ({ id, label: classById.get(id)?.label ?? id }))
+      .sort((a, b) => a.label.localeCompare(b.label));
+  }, [placements, issues, classId, classes, classById]);
+  const matching = useMemo(
+    () =>
+      search(
+        filterInView(mine ? issues.filter((i) => mine.has(i.id)) : issues, {
+          sev,
+          classId,
+          status,
+          dataset,
+          location: '',
+          scope,
+        }),
+        query,
+      ),
+    [issues, mine, search, query, sev, classId, status, dataset, scope],
+  );
+  const locationCounts = useMemo(() => {
+    const totals = new Map<FindingLocationState, number>();
+    for (const i of matching) {
+      const state = placements.get(i.id);
+      if (state) totals.set(state, (totals.get(state) ?? 0) + 1);
+    }
+    return totals;
+  }, [matching, placements]);
   const shown = useMemo(
     () =>
       sortIssues(
-        search(
-          filterInView(mine ? issues.filter((i) => mine.has(i.id)) : issues, {
-            sev,
-            classId,
-            status,
-            dataset,
-            scope,
-          }),
-          query,
-        ),
+        location ? matching.filter((i) => placements.get(i.id) === location) : matching,
         sort,
         dir,
       ),
-    [issues, mine, search, query, sev, classId, status, dataset, sort, dir, scope],
+    [matching, location, placements, sort, dir],
   );
   const groups = useMemo(
-    () => groupIssues(shown, groupBy, (id) => classById.get(id)?.label ?? id),
-    [shown, groupBy, classById],
+    () =>
+      groupIssues(
+        shown,
+        groupBy,
+        (id) => classById.get(id)?.label ?? id,
+        (i) => t(`issues.location.${placements.get(i.id) ?? 'other'}`),
+      ),
+    [shown, groupBy, classById, placements],
   );
   const rows = useMemo(() => flattenGroups(groups, collapsed), [groups, collapsed]);
   const win = rowWindow(rows, {
@@ -281,16 +331,6 @@ export function IssueRegister({
   if (checked !== live) setChecked(live);
   if (anchor && (readOnly || !visibleIds.has(anchor))) setAnchor(null);
   if (menu && (readOnly || menu.ids.some((id) => !visibleIds.has(id)))) setMenu(null);
-  if (newClassFor && newClassFor !== live) setNewClassFor(null);
-  // A pending class creation may finish after the selection changed or the register closed.
-  const classTarget = useRef<ReadonlySet<string> | null>(null);
-  useLayoutEffect(() => {
-    classTarget.current = newClassFor;
-    return () => {
-      classTarget.current = null;
-    };
-  }, [newClassFor]);
-
   // keep the selected issue in view
   useEffect(() => {
     const el = listRef.current;
@@ -402,6 +442,7 @@ export function IssueRegister({
     }
     const i = r.issue;
     const on = live.has(i.id);
+    const state = placements.get(i.id);
     return (
       <div
         key={i.id}
@@ -468,8 +509,8 @@ export function IssueRegister({
           <span className="it">{i.title}</span>
           <SeverityBadge model={modelById.get(i.severityModelId)} severity={i.severity} />
           <span className="im">
-            {label(i.classId)} · {issueDatasets(i).map(kindLabel).join(', ')} ·{' '}
-            <span className="st">{i.status}</span> ·{' '}
+            {label(i.classId)} · {state && <>{t(`issues.location.${state}`)} · </>}
+            {issueDatasets(i).map(kindLabel).join(', ')} · <span className="st">{i.status}</span> ·{' '}
             <span className="ann-ini" title={i.author} data-testid="issue-initials">
               {initialsOf(i.author)}
             </span>
@@ -563,13 +604,30 @@ export function IssueRegister({
         <input
           className="ann-input grow"
           type="search"
-          placeholder="Search code, title, note"
+          placeholder={withLocations ? t('issues.location.search') : 'Search code, title, note'}
           aria-label="Search issues"
           value={text}
           onChange={(e) => {
             setIssueView({ text: e.target.value });
           }}
         />
+        {withLocations && (
+          <select
+            className="ann-select"
+            aria-label={t('issues.location.filter')}
+            value={location}
+            onChange={(e) => {
+              setIssueView({ location: e.target.value as FindingLocationState | '' });
+            }}
+          >
+            <option value="">{t('issues.location.all')}</option>
+            {LOCATIONS.map((state) => (
+              <option key={state} value={state}>
+                {t(`issues.location.${state}`)} ({locationCounts.get(state) ?? 0})
+              </option>
+            ))}
+          </select>
+        )}
       </div>
       <div className="ann-filter">
         <select
@@ -581,7 +639,7 @@ export function IssueRegister({
           }}
         >
           <option value="">All classes</option>
-          {classes.map((c) => (
+          {filterClasses.map((c) => (
             <option key={c.id} value={c.id}>
               {c.label}
             </option>
@@ -656,6 +714,7 @@ export function IssueRegister({
               {g.label}
             </option>
           ))}
+          {withLocations && <option value="location">{t('issues.location.group')}</option>}
         </select>
       </div>
       {moreFilters && (
@@ -713,44 +772,12 @@ export function IssueRegister({
                   </option>
                 ))}
               </select>
-              <select
-                className="ann-select"
-                aria-label="Set class"
-                value=""
-                onChange={(e) => {
-                  const to = e.target.value;
-                  if (!to) return;
-                  if (to === NEW_CLASS_OPTION) {
-                    setNewClassFor(live);
-                    return;
-                  }
-                  report(`Set to ${label(to)}:`, issueEditor.setClassMany([...live], to));
+              <IssueClassSelect
+                issues={visible.filter((i) => live.has(i.id))}
+                onAssign={(cls) => {
+                  report(`Set to ${cls.label}:`, issueEditor.setClassMany([...live], cls.id));
                 }}
-              >
-                <option value="">Set class</option>
-                {classes.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.label}
-                  </option>
-                ))}
-                {create && <option value={NEW_CLASS_OPTION}>+ New class...</option>}
-              </select>
-              {newClassFor && create && (
-                <NewClassRow
-                  startOpen
-                  onCreate={create}
-                  disabledReason={disabledReason}
-                  testId="register-new-class"
-                  onCancel={() => {
-                    setNewClassFor(null);
-                  }}
-                  onCreated={(cls) => {
-                    if (classTarget.current !== live) return;
-                    setNewClassFor(null);
-                    report(`Set to ${cls.label}:`, issueEditor.setClassMany([...live], cls.id));
-                  }}
-                />
-              )}
+              />
               <button
                 type="button"
                 className="ann-btn"

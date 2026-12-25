@@ -33,6 +33,8 @@ import { frameImage, type FrameImage } from '../detections/prepare';
 import { InspectionEvidence } from './InspectionEvidence';
 import { InspectionLocator } from './InspectionLocator';
 import { ReviewDecision } from '../inspectionReview/ReviewDecision';
+import { FindingPosition } from '../flyability/FindingPosition';
+import { localFinding } from '../flyability/startPlacement';
 import { FindingVideoRow } from '../flyability/FindingVideoRow';
 import { readyVideoLayer } from '../flyability/videoAt';
 import { openVideoAt } from '../flyability/videoOpen';
@@ -562,6 +564,9 @@ export function IssueCard({
         {unplaced && <span className="faint small">{t('card.unplaced')}</span>}
         <FindingVideoRow issue={issue} />
         <LocationCheckRow issue={issue} />
+        {localFinding(m, issue) && (
+          <FindingPosition issue={issue} manifest={m} readOnly={readOnly} />
+        )}
         <ReviewDecision key={'review-' + issue.id} issue={issue} readOnly={readOnly} />
         {issue.external && (
           <InspectionEvidence

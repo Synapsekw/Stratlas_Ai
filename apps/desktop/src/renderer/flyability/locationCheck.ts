@@ -22,11 +22,19 @@ export interface LocationLine {
  * same plain way.
  */
 export function locationLine(
-  ext: Pick<ExternalFinding, 'locationCheck' | 'hitDistanceM' | 'wallDistanceM'>,
+  ext: Pick<
+    ExternalFinding,
+    'locationCheck' | 'hitDistanceM' | 'wallDistanceM' | 'locationSourceChanged'
+  >,
   length: (m: number) => string,
 ): LocationLine {
   const wall = ext.wallDistanceM;
   const hit = ext.hitDistanceM;
+  if (ext.locationSourceChanged) {
+    return ext.locationCheck === 'moved'
+      ? { text: 'fly.check.moved', vars: {}, tone: 'warn', note: 'fly.check.sourceChanged' }
+      : { text: 'fly.check.sourceChanged', vars: {}, tone: 'warn' };
+  }
   if (ext.locationCheck === 'no-hit') return { text: 'fly.check.noHit', vars: {}, tone: 'warn' };
   if (ext.locationCheck === 'moved') return { text: 'fly.check.moved', vars: {}, tone: 'plain' };
   if (wall === null || hit === null) {

@@ -19,10 +19,47 @@ export function moveFindingPoint(issue: Issue, layer: string, p: Vec3, now: stri
   const at = issue.sightings.findIndex(isCloudPoint);
   const sightings =
     at < 0 ? [...issue.sightings, next] : issue.sightings.map((s, i) => (i === at ? next : s));
+  const moved = { ...issue, sightings, updatedAt: now };
+  const ext = issue.external;
+  if (!ext) return moved;
+  const previous = findingPoint(issue);
+  const originalLocation =
+    ext.locationCheck === 'moved'
+      ? ext.originalLocation
+      : previous
+        ? { ...previous, locationCheck: ext.locationCheck, hitDistanceM: ext.hitDistanceM }
+        : null;
+  return {
+    ...moved,
+    external: { ...ext, originalLocation, locationCheck: 'moved', hitDistanceM: null },
+  };
+}
+
+/** Restore only the imported point and its check, preserving subsequent edits to the finding. */
+export function restoreFindingPoint(issue: Issue, now: string): Issue | null {
+  const ext = issue.external;
+  if (ext?.locationCheck !== 'moved' || ext.originalLocation === undefined) return null;
+  const { originalLocation: original, ...source } = ext;
+  const at = issue.sightings.findIndex(isCloudPoint);
+  if (at < 0 || (original === null && issue.sightings.length === 1)) return null;
+  const sightings = [...issue.sightings];
+  if (original) {
+    sightings[at] = {
+      on: 'pointcloud',
+      layer: original.layer,
+      geom: { type: 'point3', p: original.p },
+    };
+  } else {
+    sightings.splice(at, 1);
+  }
   return {
     ...issue,
     sightings,
     updatedAt: now,
-    ...(issue.external ? { external: { ...issue.external, locationCheck: 'moved' as const } } : {}),
+    external: {
+      ...source,
+      locationCheck: original?.locationCheck ?? 'no-hit',
+      hitDistanceM: original?.hitDistanceM ?? null,
+    },
   };
 }

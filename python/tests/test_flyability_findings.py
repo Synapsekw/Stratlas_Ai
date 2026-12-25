@@ -17,6 +17,7 @@ from aio_pipelines.flyability.findings import (
     FindingContext,
     build_issue,
     category_classes,
+    keep_location,
     merge_issues,
     worst,
 )
@@ -242,6 +243,15 @@ def test_issue_json_shape(tmp_path: Path) -> None:
             assert s["on"] in {"pointcloud", "image"} and s["layer"]
 
 
+def _assert_changed(kept: dict, saved: dict) -> str:
+    assert kept["external"]["locationSourceChanged"] is True
+    fingerprint = kept["external"]["locationSourceFingerprint"]
+    assert re.fullmatch(r"[a-f0-9]{64}", fingerprint)
+    changed = {**saved["external"], "locationSourceChanged": True, "locationSourceFingerprint": fingerprint}
+    assert kept == {**saved, "external": changed}
+    return fingerprint
+
+
 def test_merge_keeps_edits_and_missing(tmp_path: Path) -> None:
     syn, _, _, issues = _issues(tmp_path)
     p1, p2, p3 = issues
@@ -252,7 +262,7 @@ def test_merge_keeps_edits_and_missing(tmp_path: Path) -> None:
     gone = {**copy.deepcopy(p3), "id": "fly-gone", "code": "F09"}
     human = {**copy.deepcopy(p3), "id": "h1", "source": "human", "code": "F10"}
     merged, counts = merge_issues([edited, stale_p2, gone, human], issues)
-    assert merged[0] == edited
+    _assert_changed(merged[0], edited)
     assert merged[1] == p2 and merged[1]["title"] != "old title"
     assert merged[2] == p3  # new
     assert [m["id"] for m in merged[3:]] == ["fly-gone", "h1"]
@@ -266,6 +276,75 @@ def _thermal(photo: str) -> dict:
         "photo": photo,
         "geom": {"type": "box", "x": 0, "y": 0, "w": 8, "h": 6},
     }
+
+
+@pytest.mark.parametrize("change", ["flight", "snapshots", "point", "layer", "lost-pin", "new-pin"])
+def test_reimport_never_applies_a_new_observations_check_to_a_saved_pin(tmp_path, change):
+    _, _, _, issues = _issues(tmp_path)
+    saved = copy.deepcopy(issues[0])
+    saved["updatedAt"] = "2027-01-01T00:00:00Z"
+    fresh = copy.deepcopy(saved)
+    fresh["external"].update(wallDistanceM=5, hitDistanceM=1, locationCheck="disagrees")
+    if change == "flight":
+        fresh["external"]["flight"] = "another-flight"
+    elif change == "snapshots":
+        fresh["external"]["snapshots"] = ["another-shot"]
+        fresh["sightings"].append(_thermal("another-shot-thermal"))
+    elif change == "point":
+        fresh["sightings"][0]["geom"]["p"][0] += 0.002
+    elif change == "layer":
+        fresh["sightings"][0]["layer"] = "another-cloud"
+    elif change == "lost-pin":
+        fresh["sightings"].pop(0)
+        fresh["external"].update(locationCheck="no-hit", hitDistanceM=None)
+    else:
+        saved["sightings"].pop(0)
+        saved["external"].update(locationCheck="no-hit", hitDistanceM=None)
+    before = copy.deepcopy(saved)
+    merged, _ = merge_issues([saved], [fresh], {"another-shot-thermal"})
+    assert saved == before
+    fingerprint = _assert_changed(merged[0], saved)
+    assert merge_issues(merged, [fresh])[0] == merged
+    fresh["external"]["wallDistanceM"] += 1
+    (updated,), _ = merge_issues(merged, [fresh])
+    assert _assert_changed(updated, saved) != fingerprint
+
+
+def test_only_a_matching_cast_clears_a_previous_source_warning(tmp_path):
+    _, _, _, issues = _issues(tmp_path)
+    saved = copy.deepcopy(issues[0])
+    saved["updatedAt"] = "2027-01-01T00:00:00Z"
+    saved["external"].update(locationSourceChanged=True, locationCheck="unchecked")
+    partial = copy.deepcopy(issues[0])
+    partial["sightings"].pop(0)
+    keep_location(saved, partial)
+    assert merge_issues([saved], [partial])[0] == [saved]
+    fresh = copy.deepcopy(issues[0])
+    fresh["sightings"][0]["geom"]["p"][1] += 0.0009
+    (restored,), _ = merge_issues([saved], [fresh])
+    assert restored["external"] == fresh["external"]
+    assert restored["sightings"] == saved["sightings"]
+
+
+def test_a_manual_move_compares_the_reimport_with_its_original_cloud_point(tmp_path):
+    _, _, _, issues = _issues(tmp_path)
+    fresh = issues[0]
+    moved = copy.deepcopy(fresh)
+    moved["updatedAt"] = "2027-01-01T00:00:00Z"
+    original = fresh["sightings"][0]
+    moved["external"]["originalLocation"] = {
+        "layer": original["layer"],
+        "p": original["geom"]["p"],
+        "locationCheck": "agrees",
+        "hitDistanceM": fresh["external"]["hitDistanceM"],
+    }
+    moved["external"]["locationCheck"] = "moved"
+    moved["sightings"][0]["geom"]["p"] = [3, 4, 5]
+    assert merge_issues([moved], [fresh])[0] == [moved]
+    changed = copy.deepcopy(fresh)
+    changed["sightings"][0]["geom"]["p"][0] += 1
+    (kept,), _ = merge_issues([moved], [changed])
+    _assert_changed(kept, moved)
 
 
 def test_merge_brings_an_edited_finding_the_thermal_picture_and_the_fresh_check(tmp_path: Path) -> None:
@@ -341,7 +420,7 @@ def test_reimport_refreshes_the_same_snapshot_clock_even_after_a_manual_move(tmp
     for change in ({"flight": "other"}, {"snapshots": ["another-picture"]}):
         other = {**fresh, "external": {**fresh["external"], **change}}
         kept, _ = merge_issues([saved], [other])
-        assert kept == [before]
+        _assert_changed(kept[0], before)
 
 
 def test_merge_adds_no_other_picture_to_an_edited_finding(tmp_path: Path) -> None:

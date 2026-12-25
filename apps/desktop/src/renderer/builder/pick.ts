@@ -1,4 +1,4 @@
-import { getActiveScene } from '@aio/engine';
+import { getActiveScene, type SceneHandle } from '@aio/engine';
 import type { Vec3 } from '@aio/schema';
 import { workspace } from '@aio/workspace';
 import { useEffect, useRef } from 'react';
@@ -56,6 +56,7 @@ export function terrainHeightAt(x: number, z: number): number | null {
 export function useStagePick(
   armed: boolean,
   onPick: (hit: Intersection | null, client: { x: number; y: number }) => void,
+  surfacePick?: (stage: SceneHandle, x: number, y: number) => Intersection | null,
 ): void {
   const cb = useRef(onPick);
   useEffect(() => {
@@ -67,6 +68,8 @@ export function useStagePick(
     if (!pane) return;
     let down: { x: number; y: number } | null = null;
     const pd = (e: PointerEvent) => {
+      down = null;
+      if (surfacePick && e.target !== pane.querySelector('canvas')) return;
       if (e.button === 0) down = { x: e.clientX, y: e.clientY };
     };
     const pu = (e: PointerEvent) => {
@@ -78,7 +81,8 @@ export function useStagePick(
       const x = ((e.clientX - r.left) / r.width) * 2 - 1;
       const y = -(((e.clientY - r.top) / r.height) * 2 - 1);
       const before = workspace.getState().selection;
-      const hit = getActiveScene()?.raycast(x, y) ?? null;
+      const stage = getActiveScene();
+      const hit = stage ? (surfacePick ? surfacePick(stage, x, y) : stage.raycast(x, y)) : null;
       cb.current(hit, { x: e.clientX, y: e.clientY });
       // the stage selects on the same click (its own pointerup runs after this capture
       // listener); put the selection back once it has
@@ -97,7 +101,7 @@ export function useStagePick(
       pane.style.cursor = cursor;
       delete pane.dataset.picking;
     };
-  }, [armed]);
+  }, [armed, surfacePick]);
 }
 
 export interface Marker {

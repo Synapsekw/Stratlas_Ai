@@ -1,7 +1,9 @@
 import { useT } from '@aio/ui';
 import { useEffect, useState } from 'react';
 import { useStore } from 'zustand';
-import { hitLayer, useStagePick } from '../builder/pick';
+import { useWorkspace } from '@aio/workspace';
+import { useStagePick } from '../builder/pick';
+import { hitPick, inspectionHit } from '../survey/measureScene';
 import { useToastNotice } from '../exports/useToastNotice';
 import { useShell } from '../shell';
 import { applyMovePoint, cancelMovePoint, moveSession } from './movePoint';
@@ -41,16 +43,33 @@ function usePaneReady(wanted: boolean): boolean {
  */
 export function MovePointMount() {
   const t = useT();
-  const open = useStore(moveSession, (s) => s.issueId !== null);
+  const id = useStore(moveSession, (s) => s.issueId);
+  const open = id !== null;
+  const code = useWorkspace((s) => (id ? s.issues.find((i) => i.id === id)?.code : undefined));
   const screen = useShell((s) => s.screen);
+  const selected = useWorkspace((s) => (s.selection?.kind === 'issue' ? s.selection.id : null));
   const ready = usePaneReady(open);
-  useStagePick(ready, (hit) => {
-    const layerId = hit ? hitLayer(hit) : null;
-    applyMovePoint(
-      hit && layerId !== null ? { layerId, point: hit.point.toArray() } : null,
-      new Date().toISOString(),
-    );
-  });
+  useEffect(() => {
+    if (!open || selected === id) return;
+    // The scene can briefly select the picked layer before useStagePick restores the finding.
+    const timer = window.setTimeout(() => {
+      cancelMovePoint();
+    }, 50);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [open, selected, id]);
+  useStagePick(
+    ready,
+    (hit) => {
+      const layerId = hit ? hitPick(hit.object).layer : null;
+      applyMovePoint(
+        hit && layerId !== null ? { layerId, point: hit.point.toArray() } : null,
+        new Date().toISOString(),
+      );
+    },
+    inspectionHit,
+  );
   useEffect(
     () => () => {
       cancelMovePoint();
@@ -76,7 +95,7 @@ export function MovePointMount() {
     'fly-move-prompt',
     open
       ? {
-          message: t('fly.move.prompt'),
+          message: code ? t('fly.move.onScan', { code }) : t('fly.move.prompt'),
           ttlMs: 0,
           onDismiss: cancelMovePoint,
           testId: 'fly-move-prompt',

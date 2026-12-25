@@ -1,5 +1,6 @@
 import type { Issue } from '@aio/schema';
 import {
+  findingLocationState,
   isLocalSpace,
   MeasurementsFile,
   ProjectManifest,
@@ -255,6 +256,10 @@ function selectedIssue(
     // A snapshot ID identifies the source observation, not a file to follow.
     result.external = {
       ...ext,
+      originalLocation:
+        ext.originalLocation && included(ext.originalLocation.layer)?.kind !== 'pointcloud'
+          ? undefined
+          : ext.originalLocation,
       snapshots: snapshots.length ? snapshots : ext.snapshots.slice(0, 1),
       video: ext.video && included(ext.video.layer)?.kind === 'video' ? ext.video : undefined,
     };
@@ -324,8 +329,8 @@ function roomSummary(sel: Selection, layers: Layer[], members: Map<string, ZipMe
         findings: {
           total: issues.length,
           unrated: issues.filter((i) => i.severity === 'uncertain').length,
-          unplaced: issues.filter((i) => !i.sightings.some((s) => s.on === 'pointcloud')).length,
-          differ: issues.filter((i) => i.external?.locationCheck === 'disagrees').length,
+          unplaced: issues.filter((i) => findingLocationState(i) === 'unplaced').length,
+          differ: issues.filter((i) => findingLocationState(i) === 'conflict').length,
         },
         pictures,
         videos: copies.length

@@ -2,6 +2,20 @@ import { describe, expect, it } from 'vitest';
 import { captureTime, flightLine, locationNote } from './flightLine';
 
 describe('flightLine', () => {
+  it('labels stale readings as original and never claims agreement after the source changed', () => {
+    const location = {
+      locationCheck: 'agrees',
+      wallDistanceM: 3,
+      hitDistanceM: 3.1,
+      locationSourceChanged: true,
+    } as const;
+    expect(locationNote({ location })).toMatch(/changed.*Original.*3\.00 m/i);
+    expect(locationNote({ location })).not.toMatch(/distances agree/i);
+    expect(locationNote({ location: { ...location, locationCheck: 'moved' } })).toMatch(
+      /Moved by hand.*changed.*Original/i,
+    );
+  });
+
   it('carries the card location check into print, respecting older sensor readings', () => {
     const location = { locationCheck: 'disagrees', hitDistanceM: 2, wallDistanceM: 3 } as const;
     expect(locationNote({ location })).toContain('does not match');

@@ -135,6 +135,23 @@ export const ExternalFinding = z.object({
   wallDistanceM: z.number().nullable(),
   hitDistanceM: z.number().nullable(),
   locationCheck: z.enum(['agrees', 'disagrees', 'no-hit', 'unchecked', 'moved']),
+  /** Retained evidence differs from the latest import and needs another location review. */
+  locationSourceChanged: z.boolean().optional(),
+  locationSourceFingerprint: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/)
+    .optional(),
+  /** First imported location before a manual correction. Null means the scan had no hit.
+   * Absent on untouched findings and on older manual edits whose origin is not known. */
+  originalLocation: z
+    .object({
+      layer: Id,
+      p: Vec3,
+      locationCheck: z.enum(['agrees', 'disagrees', 'unchecked', 'no-hit']),
+      hitDistanceM: z.number().nullable(),
+    })
+    .nullable()
+    .optional(),
   /**
    * The moment of the flight's video the finding was taken at (29 Nov 2026): the video layer of
    * the flight's main camera and the second in it. Absent when no video of the flight was

@@ -154,7 +154,7 @@ export function issuesCsv(ctx: ExportContext): string {
       component: review?.locator?.component ?? '',
       landmark: review?.locator?.landmark ?? '',
       station: review?.locator?.station ?? '',
-      location_check: ext?.locationCheck ?? '',
+      location_check: ext?.locationSourceChanged ? 'source-changed' : (ext?.locationCheck ?? ''),
       wall_distance_m: fixed(ext?.wallDistanceM, 3),
       hit_distance_m: fixed(ext?.hitDistanceM, 3),
       flight: flight?.name ?? '',

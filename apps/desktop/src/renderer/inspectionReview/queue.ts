@@ -13,7 +13,6 @@ import { useWorkspace, workspace } from '@aio/workspace';
 import { useMemo } from 'react';
 import { useStore } from 'zustand';
 import { createStore } from 'zustand/vanilla';
-import { locationLine } from '../flyability/locationCheck';
 import { useShell } from '../shell';
 import { activeSpaceNow } from '../spaces/activeSpace';
 import { switchSpace } from '../spaces/switchGuard';
@@ -61,8 +60,8 @@ export function filterReview(filter: Filter | null, fromReports = false) {
   if (!filter) {
     selection.setState({ current: null });
     if (previous) {
-      const { text, sev, classId, status, dataset, scope } = previous.view;
-      setIssueView({ text, sev, classId, status, dataset, scope });
+      const { text, sev, classId, status, dataset, scope, location } = previous.view;
+      setIssueView({ text, sev, classId, status, dataset, scope, location });
       collabStore.setState({ mine: previous.mine });
     }
     return;
@@ -71,7 +70,15 @@ export function filterReview(filter: Filter | null, fromReports = false) {
     previous ??
     (fromReports ? { view: issueView.getState(), mine: collabStore.getState().mine } : undefined);
   if (fromReports) {
-    setIssueView({ text: '', sev: null, classId: '', status: '', dataset: '', scope: null });
+    setIssueView({
+      text: '',
+      sev: null,
+      classId: '',
+      status: '',
+      dataset: '',
+      scope: null,
+      location: '',
+    });
     collabStore.setState({ mine: false });
   }
   selection.setState({
@@ -99,7 +106,7 @@ export function useReviewIndex(issues: readonly Issue[], state: ReviewState) {
     return issues.map((issue) => ({
       id: issue.id,
       space: spaceOfIssue(manifest, issue),
-      kinds: reviewExceptions(issue, { missingPhotos, unavailableVideos }, locationLine)
+      kinds: reviewExceptions(issue, { missingPhotos, unavailableVideos })
         .filter((e) => (e.decision?.outcome ?? 'open') === state)
         .map((e) => e.kind),
     }));

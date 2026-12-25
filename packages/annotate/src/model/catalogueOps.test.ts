@@ -31,6 +31,24 @@ describe('classSlug', () => {
 });
 
 describe('addClass', () => {
+  it('targets the requested catalogue without borrowing another catalogue or severity scale', () => {
+    const confined: ClassCatalogue = {
+      id: 'inspection',
+      name: 'Inspection',
+      assetType: 'confined-space',
+      classes: [],
+    };
+    const input = { catalogueId: confined.id, severityModel: strictModel.id, label: 'Spalling' };
+    const added = value(addClass([catalogue, confined], models, input));
+    expect(added.catalogues[0]).toEqual(catalogue);
+    expect(added.catalogues[1]?.classes).toEqual([
+      expect.objectContaining({ label: 'Spalling', severityModel: strictModel.id }),
+    ]);
+    expect(value(addClass(added.catalogues, models, input)).created).toBe(false);
+    expect(addClass([catalogue], models, input).ok).toBe(false);
+    expect(addClass([catalogue, confined], models, { ...input, label: 'crack' }).ok).toBe(false);
+  });
+
   it('adds to the first catalogue with an id from the label and the next free colour', () => {
     const r = value(addClass([catalogue], models, { label: '  Spalling  ' }));
     expect(r.created).toBe(true);

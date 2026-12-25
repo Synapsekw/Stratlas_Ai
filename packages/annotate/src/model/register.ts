@@ -1,4 +1,4 @@
-import type { Issue } from '@aio/schema';
+import { findingLocationState, type Issue } from '@aio/schema';
 import { STATUS_ORDER, type Severity } from './ops';
 
 // Register at scale: zones, grouping, flattened rows, the virtual row window and an indexed
@@ -31,7 +31,7 @@ export function issueZone(issue: Issue): string {
   return 'No zone';
 }
 
-export type IssueGroupKey = 'none' | 'class' | 'zone' | 'severity' | 'status';
+export type IssueGroupKey = 'none' | 'class' | 'zone' | 'severity' | 'status' | 'location';
 
 export interface IssueGroup {
   key: string;
@@ -52,6 +52,7 @@ export function groupIssues(
   issues: readonly Issue[],
   by: IssueGroupKey,
   classLabel: (classId: string) => string,
+  locationLabel: (issue: Issue) => string = findingLocationState,
 ): IssueGroup[] {
   const keyOf = (i: Issue): [string, string] => {
     switch (by) {
@@ -59,6 +60,10 @@ export function groupIssues(
         return ['all', 'All issues'];
       case 'class':
         return [`class:${i.classId}`, classLabel(i.classId)];
+      case 'location': {
+        const state = locationLabel(i);
+        return [`location:${state}`, state];
+      }
       case 'zone': {
         const z = issueZone(i);
         return [`zone:${z}`, z];
@@ -92,6 +97,7 @@ export function groupIssues(
           STATUS_ORDER.indexOf(first(b)?.status ?? 'draft'),
       );
     case 'class':
+    case 'location':
     case 'zone':
       return groups.sort((a, b) =>
         a.label.localeCompare(b.label, undefined, { numeric: true, sensitivity: 'base' }),
@@ -174,7 +180,7 @@ export function rowWindow(rows: readonly RegisterRow[], m: RowMetrics, overscan 
 }
 
 /**
- * Free-text search over code, title, note, author and class label. Haystacks are built once
+ * Free-text search over code, title, note, author, class label and maintenance references. Haystacks are built once
  * per issue object (issues are immutable, so an edit gets a fresh entry).
  */
 export function createSearch(
@@ -184,7 +190,19 @@ export function createSearch(
   const of = (i: Issue) => {
     let h = hay.get(i);
     if (h === undefined) {
-      h = [i.code, i.title, i.note, i.author, classLabel(i.classId)].join('\n').toLowerCase();
+      const locator = i.inspectionReview?.locator;
+      h = [
+        i.code,
+        i.title,
+        i.note,
+        i.author,
+        classLabel(i.classId),
+        locator?.component,
+        locator?.landmark,
+        locator?.station,
+      ]
+        .join('\n')
+        .toLowerCase();
       hay.set(i, h);
     }
     return h;

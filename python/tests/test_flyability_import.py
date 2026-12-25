@@ -310,13 +310,33 @@ def test_reimport_keeps_edits(tmp_path, exports):
     (root / "issues.json").write_text(json.dumps({"schema": "aio.issues/1", "issues": issues}), "utf-8")
     out = _run(root, _params(syn), job_id="j2")
     again = _issues(root)
-    assert next(i for i in again if i["id"] == p1_id) == edited
+    kept = next(i for i in again if i["id"] == p1_id)
+    assert kept["external"].pop("locationSourceChanged") is True
+    assert kept["external"].pop("locationSourceFingerprint")
+    assert kept == edited
     assert [layer["id"] for layer in _manifest(root)["layers"]] == layers_before
     assert len(_manifest(root)["spaces"]) == 1
     assert out["findings"]["kept_edited"] == 1 and out["findings"]["refreshed"] == 2
     assert (root / "issues.json.bak").is_file() and (root / "manifest.json.bak").is_file()
     codes = sorted(i["code"] for i in again)
     assert codes == sorted(set(codes))  # no code handed out twice
+
+
+def test_reimport_keeps_the_video_moment_of_an_edited_finding_from_another_snapshot(tmp_path, exports):
+    syn = exports()
+    root = _project(tmp_path)
+    _run(root, _params(syn))
+    path = root / "issues.json"
+    doc = json.loads(path.read_text("utf-8"))
+    saved = next(i for i in doc["issues"] if i["external"]["poi"] == syn.poi_ids[1])
+    saved["updatedAt"] = "2027-01-01T00:00:00Z"
+    saved["external"]["snapshots"] = ["prior-shot"]
+    saved["external"]["video"]["t"] = 12
+    path.write_text(json.dumps(doc), "utf-8")
+    _run(root, _params(syn), job_id="j2")
+    kept = next(i for i in _issues(root) if i["id"] == saved["id"])
+    assert kept["external"]["video"] == saved["external"]["video"]
+    assert kept["external"]["locationSourceChanged"] is True
 
 
 def test_reimport_brings_an_edited_older_finding_the_thermal_picture_and_the_fresh_check(tmp_path, exports):

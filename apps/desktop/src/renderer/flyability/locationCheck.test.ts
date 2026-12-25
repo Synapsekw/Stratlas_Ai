@@ -16,6 +16,16 @@ const metres = (m: number) => `${m.toFixed(1)} m`;
 const feet = (m: number) => `${(m / 0.3048).toFixed(1)} ft`;
 
 describe('locationLine', () => {
+  it('warns that an older reading belongs to a different import, including on a moved pin', () => {
+    expect(locationLine(ext({ locationSourceChanged: true }), metres)).toMatchObject({
+      text: 'fly.check.sourceChanged',
+      tone: 'warn',
+    });
+    expect(
+      locationLine(ext({ locationSourceChanged: true, locationCheck: 'moved' }), metres),
+    ).toMatchObject({ text: 'fly.check.moved', note: 'fly.check.sourceChanged', tone: 'warn' });
+  });
+
   it('an agreeing finding states the two distances, plain', () => {
     expect(locationLine(ext({}), metres)).toEqual({
       text: 'fly.check.distances',

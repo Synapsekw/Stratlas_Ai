@@ -72,6 +72,25 @@ describe('the place of a finding in a local frame', () => {
     expect(row?.photoCandidates?.[0]).toEqual(row?.photo);
     expect(row?.photoCandidates?.length).toBeGreaterThan(1);
   });
+  it('prints the original hit distance of a correction without attributing it to the new pin in CSV', () => {
+    const [issue] = spacesIssues();
+    if (!issue?.external) throw new Error('fixture');
+    issue.external.originalLocation = {
+      layer: 'cloud-a',
+      p: [1, 2, 3],
+      locationCheck: 'unchecked',
+      hitDistanceM: 1.8,
+    };
+    issue.external.locationCheck = 'moved';
+    issue.external.hitDistanceM = null;
+    const manifest = spacesManifest();
+    expect(model(manifest, [issue]).rows[0]?.location).toMatchObject({
+      locationCheck: 'moved',
+      hitDistanceM: 1.8,
+    });
+    const [head, row] = parseCsv(issuesCsv({ manifest, issues: [issue] }));
+    expect(row?.[head?.indexOf('hit_distance_m') ?? -1]).toBe('');
+  });
   it('has no easting, northing, latitude or longitude', () => {
     const m = spacesManifest();
     for (const issue of spacesIssues()) expect(issueLocation(m, issue)).toBeNull();
@@ -329,6 +348,20 @@ describe('the issues CSV of a project with local frames', () => {
       hit_distance_m: '0.820',
       inspector_action: 'Recheck seal',
       photo_count: '3',
+    });
+  });
+
+  it('marks a stale source in both print models and CSV without discarding the saved readings', () => {
+    const [first] = spacesIssues();
+    if (!first?.external) throw new Error('fixture');
+    const issues = [{ ...first, external: { ...first.external, locationSourceChanged: true } }];
+    const manifest = spacesManifest();
+    expect(model(manifest, issues).rows[0]?.location?.locationSourceChanged).toBe(true);
+    expect(cells({ manifest, issues })[0]).toMatchObject({
+      location_check: 'source-changed',
+      wall_distance_m: '0.800',
+      hit_distance_m: '0.820',
+      local_x: '1.500',
     });
   });
 

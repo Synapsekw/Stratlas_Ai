@@ -157,6 +157,39 @@ async function sample() {
 }
 
 describe('inspection delivery archive', () => {
+  it('includes the original location of a moved pin only when its own scan is included', async () => {
+    const { m, issue } = await sample();
+    if (!issue.external) throw new Error('fixture');
+    issue.external.locationCheck = 'moved';
+    issue.external.hitDistanceM = null;
+    issue.external.originalLocation = {
+      layer: 'cloud-a',
+      p: [7, 8, 9],
+      locationCheck: 'unchecked',
+      hitDistanceM: 3.4,
+    };
+    const full = await buildInspectionPackage(root, m, [issue], scope);
+    expect(issuesFrom(full.members)[0]?.external?.originalLocation).toEqual(
+      issue.external.originalLocation,
+    );
+    const limited = await buildInspectionPackage(root, m, [issue], { ...scope, clouds: false });
+    expect(issuesFrom(limited.members)[0]?.external?.originalLocation).toBeUndefined();
+    issue.external.originalLocation.layer = 'cloud-b';
+    const otherRoom = await buildInspectionPackage(root, m, [issue], scope);
+    expect(issuesFrom(otherRoom.members)[0]?.external?.originalLocation).toBeUndefined();
+    expect(otherRoom.members.map((m) => m.name)).not.toContain('clouds/cloud-b.copc.laz');
+  });
+
+  it('excludes stale source readings from the current conflict count', async () => {
+    const { m, issue } = await sample();
+    if (!issue.external) throw new Error('fixture');
+    issue.external.locationCheck = 'disagrees';
+    issue.external.locationSourceChanged = true;
+    issue.external.hitDistanceM = 0.1;
+    const plan = await buildInspectionPackage(root, m, [issue], scope);
+    expect(plan.manifest.spaces?.[0]?.source?.summary?.findings.differ).toBe(0);
+  });
+
   it('rebuilds shared records and includes exactly the chosen finding, its approved pictures, linked measurement and flight', async () => {
     const { m, issue } = await sample();
     const original = JSON.stringify([m, issue]);

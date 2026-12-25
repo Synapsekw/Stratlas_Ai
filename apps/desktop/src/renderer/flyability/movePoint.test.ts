@@ -29,7 +29,7 @@ const manifest = {
     },
   ],
   layers: [
-    { id: 'cloud-a', kind: 'pointcloud' },
+    { id: 'cloud-a', kind: 'pointcloud', visible: true },
     { id: 'mesh-a', kind: 'mesh' },
   ],
   crs: { kind: 'local' },
@@ -79,6 +79,23 @@ afterEach(() => {
 });
 
 describe('move point', () => {
+  it('refuses invalid coordinates, a hidden scan, and clicks from a previously open project', () => {
+    expect(applyMovePoint({ layerId: 'cloud-a', point: [NaN, 1, 1] }, NOW)).toBe('no-hit');
+    workspace.getState().setLayerVisible('cloud-a', false);
+    expect(applyMovePoint(hit, NOW)).toBe('not-cloud');
+    workspace.getState().openProject({ id: 'p2', root: '/p2', manifest }, [issue()]);
+    expect(applyMovePoint(hit, NOW)).toBe('no-issue');
+    expect(pointOf()?.p).toEqual([1, 2, 3]);
+  });
+  it('cancels a pending move after selecting another issue', () => {
+    workspace.getState().select({ kind: 'issue', id: 'i1' });
+    startMovePoint('i1');
+    workspace.getState().select({ kind: 'issue', id: 'i2' });
+    expect(applyMovePoint(hit, NOW)).toBe('no-issue');
+    expect(pointOf()?.p).toEqual([1, 2, 3]);
+    expect(moveSession.getState().issueId).toBeNull();
+  });
+
   it('move point writes the moved issue', () => {
     const commit = vi.spyOn(issueEditor, 'commitIssues');
     expect(applyMovePoint(hit, '2026-10-02T00:00:00.000Z')).toBe('moved');

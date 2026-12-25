@@ -6,7 +6,6 @@ import {
 } from '@aio/project/export';
 import type { Issue, ProjectManifest } from '@aio/schema';
 import { t } from '@aio/ui';
-import { locationLine } from '../flyability/locationCheck';
 import { videoMoment } from '../flyability/videoAt';
 import { captureTime } from '../issueCard/flightLine';
 import type { LocatorImages } from './snapshots';
@@ -117,7 +116,7 @@ export async function prepareInspection(
     missingPhotos: new Set(sources.missingPhotos || photos.some((p) => !p.src) ? [issue.id] : []),
     unavailableVideos: new Set(sources.videoAvailable ? [] : [issue.id]),
   };
-  for (const { kind, decision } of reviewExceptions(issue, files, locationLine)) {
+  for (const { kind, decision } of reviewExceptions(issue, files)) {
     if (!decision) continue;
     const heading = `${t(`reviewPrint.check.${kind}`)} · ${t(`reviewPrint.${decision.outcome}`)}`;
     details.push([heading, decision.reason]);

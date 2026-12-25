@@ -11,7 +11,6 @@ import { useT } from '@aio/ui';
 import { assetUrl } from '@aio/workspace';
 import { useMemo, useState } from 'react';
 import { ALL_SPACES } from '../exports/exportModel';
-import { locationLine } from '../flyability/locationCheck';
 import { useInspectionAvailability } from '../inspectionReview/availability';
 
 export function deliveryRooms(m: ProjectManifest) {
@@ -60,7 +59,7 @@ export function useDeliveryScope(manifest: ProjectManifest, issues: Issue[], ini
   const checks = useMemo(
     () =>
       selected.flatMap((i) =>
-        reviewExceptions(i, files, locationLine)
+        reviewExceptions(i, files)
           .filter((entry) => {
             // The review queue checks every sighting. Only missing print selections block issue.
             if (entry.kind !== 'missing-photo') return true;

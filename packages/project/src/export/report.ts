@@ -74,7 +74,7 @@ export interface ReportRow {
   inspectionAction?: string;
   location?: Pick<
     NonNullable<Issue['external']>,
-    'locationCheck' | 'wallDistanceM' | 'hitDistanceM'
+    'locationCheck' | 'wallDistanceM' | 'hitDistanceM' | 'locationSourceChanged'
   >;
   /** Local frame position for the 3D snapshot. */
   position: Vec3 | null;
@@ -399,8 +399,13 @@ export function reportModel(
         ? {
             location: {
               locationCheck: issue.external.locationCheck,
+              locationSourceChanged: issue.external.locationSourceChanged,
               wallDistanceM: issue.external.wallDistanceM,
-              hitDistanceM: issue.external.hitDistanceM,
+              // The printed note labels this reading as original on manual placements.
+              hitDistanceM:
+                issue.external.locationCheck === 'moved' && issue.external.originalLocation
+                  ? issue.external.originalLocation.hitDistanceM
+                  : issue.external.hitDistanceM,
             },
           }
         : {}),
