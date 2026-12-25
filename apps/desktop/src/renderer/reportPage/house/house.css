@@ -692,6 +692,20 @@ ol.contents li.sub {
 .inspection .ip-view img {
   object-fit: contain;
 }
+.ip-review {
+  display: grid;
+  grid-template-columns: 48mm minmax(0, 1fr);
+  gap: 1.2mm 3mm;
+  align-items: baseline;
+  overflow-wrap: anywhere;
+}
+.ip-review .review-label,
+.ip-review .review-text {
+  margin: 0;
+}
+.ip-review .small {
+  grid-column: 1 / -1;
+}
 .ip-head {
   display: flex;
   align-items: flex-end;

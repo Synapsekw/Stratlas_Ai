@@ -1,6 +1,6 @@
 import { issueRevision, inspectionSubject } from '@aio/project/export';
-import { openPackage } from '@aio/project/package';
-import { Issue, type InspectionDeliveryOptions } from '@aio/schema';
+import { openPackage, openZip, writeZip } from '@aio/project/package';
+import { Issue, PackageHeader, type InspectionDeliveryOptions } from '@aio/schema';
 import { mkdtemp, mkdir, readFile, rm, writeFile, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
@@ -9,7 +9,12 @@ import {
   spacesIssues,
   spacesManifest,
 } from '../../../../../packages/project/src/export/spaceFixtures';
-import { createDelivery, packageCsvFiles, type DeliveryDeps } from './delivery';
+import {
+  createDelivery,
+  packageAttachments,
+  savePackageAttachment,
+  type DeliveryDeps,
+} from './delivery';
 
 let base: string, root: string;
 const options: InspectionDeliveryOptions = {
@@ -118,14 +123,19 @@ describe('inspection revision and handover', () => {
     );
     expect(opened.value.header.exports).toEqual(['report-pdf']);
     expect(opened.value.manifest.spaces?.map((s) => s.id)).toEqual(['tank-a']);
-    expect(packageCsvFiles(opened.value)).toEqual([]);
+    expect(packageAttachments(opened.value)).toEqual([
+      'IN-5-R01-Tank-A-Register.pdf',
+      'IN-5-R01-Tank-A-Report.pdf',
+    ]);
     const permitted = {
       ...opened.value,
       header: { ...opened.value.header, exports: ['issues-csv' as const] },
     };
-    expect(packageCsvFiles(permitted)).toEqual([a.revision.files.find((f) => f.endsWith('.csv'))]);
+    expect(packageAttachments(permitted)).toEqual([
+      a.revision.files.find((f) => f.endsWith('.csv')),
+    ]);
     expect(
-      packageCsvFiles({ ...permitted, header: { ...permitted.header, delivery: undefined } }),
+      packageAttachments({ ...permitted, header: { ...permitted.header, delivery: undefined } }),
     ).toEqual([]);
   });
   it('keeps old files intact but refuses a changed or superseded issue and a cancelled save', async () => {
@@ -251,7 +261,7 @@ describe('inspection revision and handover', () => {
       editPolicy: 'forbid',
       exports: [],
     });
-    expect(packageCsvFiles(opened.value)).toEqual([]);
+    expect(packageAttachments(opened.value)).toEqual([]);
   });
 
   it('never publishes half an issue or one whose input files changed while printing', async () => {
@@ -267,5 +277,68 @@ describe('inspection revision and handover', () => {
     });
     expect((await service.issue(await request())).ok).toBe(false);
     expect(await service.list({ projectId: 'tanks' })).toEqual({ ok: true, revisions: [] });
+  });
+});
+
+describe('Player inspection attachments', () => {
+  const report = 'IN-5-R01-Tank-A-Report.pdf';
+  const register = 'IN-5-R01-Tank-A-Register.pdf';
+  const findings = 'IN-5-R01-Tank-A-Findings.csv';
+  const measurements = 'IN-5-R01-Tank-A-Measurements.csv';
+  async function delivery() {
+    const path = join(base, 'issued.aio');
+    const issuedAt = '2026-04-05T08:00:00Z';
+    const header = PackageHeader.parse({
+      schema: 'aio.package/1',
+      projectId: 'tanks',
+      createdAt: issuedAt,
+      delivery: {
+        reportId: 'IN-5',
+        revision: 1,
+        issuedAt,
+        photos: true,
+        videos: false,
+        paths: false,
+        measurements: true,
+        clouds: true,
+        omitted: [],
+      },
+    });
+    const files = [report, register, findings, measurements, 'other.pdf', 'nested/' + report];
+    await writeZip(
+      path,
+      files.map((name) => ({ name: 'report/' + name, data: Buffer.from('issued ' + name) })),
+    );
+    return { header, archive: await openZip(path) };
+  }
+
+  it('lists and saves both original PDFs and the findings CSV under default permissions', async () => {
+    const pkg = await delivery();
+    expect(packageAttachments(pkg)).toEqual([findings, register, report]);
+    for (const file of [report, register, findings]) {
+      const path = join(base, file);
+      const saved = await savePackageAttachment(pkg, file, (name, ext) => {
+        expect([name, ext]).toEqual([file, file === findings ? 'csv' : 'pdf']);
+        return Promise.resolve(path);
+      });
+      expect(saved).toMatchObject({ ok: true, canceled: false, path });
+      expect(await readFile(path)).toEqual(Buffer.from('issued ' + file));
+    }
+  });
+
+  it('checks the permission for each issued file again before offering a save path', async () => {
+    const pkg = await delivery();
+    const filesOnly = { ...pkg, header: { ...pkg.header, exports: ['files' as const] } };
+    expect(packageAttachments(filesOnly)).toEqual([measurements]);
+    const choose = vi.fn<DeliveryDeps['choose']>(() => Promise.resolve(null));
+    for (const file of [report, register, findings])
+      expect((await savePackageAttachment(filesOnly, file, choose)).ok).toBe(false);
+    for (const file of [measurements, 'other.pdf', 'nested/' + report, '../' + report])
+      expect((await savePackageAttachment(pkg, file, choose)).ok).toBe(false);
+    expect(choose).not.toHaveBeenCalled();
+    expect(await savePackageAttachment(pkg, report, choose)).toEqual({ ok: true, canceled: true });
+    choose.mockResolvedValueOnce(join(base, 'wrong.csv'));
+    expect((await savePackageAttachment(pkg, report, choose)).ok).toBe(false);
+    expect(await readdir(base)).toEqual(['issued.aio']);
   });
 });

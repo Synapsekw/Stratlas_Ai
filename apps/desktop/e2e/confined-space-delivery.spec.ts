@@ -127,10 +127,14 @@ test.describe('Confined space delivery', () => {
       });
       await nav(page, 'Reports').click();
       await expect(page.getByTestId('prepare-delivery')).toHaveCount(0);
-      await expect(page.getByTestId('delivery-player')).toContainText('Inspection-01 · Rev 1');
+      const panel = page.getByTestId('delivery-player');
+      await expect(panel).toContainText('Inspection-01 · Rev 1');
       await expect(page.getByTestId('delivery-player-omitted')).toBeVisible();
-      await page.getByTestId('delivery-player-save-0').click();
-      await expect(page.getByTestId('delivery-player')).toContainText('Saved to');
+      for (const suffix of ['-Report.pdf', '-Register.pdf', '-Findings.csv']) {
+        await panel.getByRole('button').filter({ hasText: suffix }).click();
+        await expect(panel.getByRole('status')).toContainText(suffix);
+        await expect(panel.getByRole('status')).toContainText('Saved to');
+      }
       const csv = (await readdir(out)).find((name) => name.endsWith('-Findings.csv'));
       if (!csv) throw new Error('No issued CSV saved');
       const contents = await readFile(join(out, csv), 'utf8');

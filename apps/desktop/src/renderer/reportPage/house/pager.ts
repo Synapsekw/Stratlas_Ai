@@ -73,6 +73,18 @@ export class Pager {
     return this.body ?? this.newPage();
   }
 
+  /** Try a group on this page before flowing its children separately. */
+  addIfFits(group: HTMLElement): boolean {
+    const body = this.current();
+    body.appendChild(group);
+    if (this.opts.overflows(body)) {
+      group.remove();
+      return false;
+    }
+    this.held = [];
+    return true;
+  }
+
   /**
    * Add a block. `keep`: keep this block on the page of the next one (a heading). Returns the
    * page number the block landed on.

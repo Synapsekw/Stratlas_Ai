@@ -917,7 +917,7 @@ ${location}`;
         r.inspectionAction ?? extra.action,
       ],
     ]);
-    return `${heading}${inspectionGallery(img.inspection)}${text}<p class="faint small">${txt(extra.disclaimer)}</p>`;
+    return `${heading}${inspectionGallery(img.inspection)}<div class="ip-review">${text}<p class="faint small">${txt(extra.disclaimer)}</p></div>`;
   }
   // the thermal picture of an imported finding says so, as its card does
   const source = [
@@ -954,7 +954,17 @@ export function layoutIssuePage(
   for (const block of [...content.content.children]) {
     if (block instanceof HTMLElement) {
       if (block.matches('.ip-head, .ip-top')) block.classList.add('inspection');
-      pager.add(block, block.tagName === 'H3');
+      if (block.matches('.ip-review')) {
+        // Short decisions fit beside their labels. Keep the normal paragraph
+        // breaks (including very long notes) when the group needs more room.
+        if (!pager.addIfFits(block)) {
+          for (const child of [...block.children]) {
+            if (child instanceof HTMLElement) pager.add(child, child.tagName === 'H3');
+          }
+        }
+      } else {
+        pager.add(block);
+      }
     }
   }
   for (let i = first; i < pager.pages.length; i++) {

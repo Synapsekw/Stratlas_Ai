@@ -60,7 +60,7 @@ import {
 } from './demo';
 import { createExportJobs, hasStockpileVolume, VOLUMETRIC_NONE } from './exports/jobs';
 import { printReport, reportModel } from './exports/reportWindow';
-import { createDelivery, packageCsvFiles, savePackageCsv } from './exports/delivery';
+import { createDelivery, packageAttachments, savePackageAttachment } from './exports/delivery';
 import { hasSurveyMeasurements, surveyRunIds, surveySurfaceIds } from './exports/survey';
 import { readNarrative, readPackageNarrative, writeNarrative } from './narrative';
 import { readPackageReportText, readReportText, writeReportText } from './reportText';
@@ -2632,11 +2632,11 @@ function registerIpc(): void {
   handle('delivery:export', (req) => delivery.export(req));
   handle('delivery:attachments', ({ projectId }) => {
     const pkg = registry.package(projectId);
-    return Promise.resolve({ ok: true as const, files: pkg ? packageCsvFiles(pkg) : [] });
+    return Promise.resolve({ ok: true as const, files: pkg ? packageAttachments(pkg) : [] });
   });
   handle('delivery:save', (req) => {
     const pkg = registry.package(req.projectId);
-    return pkg ? savePackageCsv(pkg, req.file, deliveryPath) : delivery.save(req);
+    return pkg ? savePackageAttachment(pkg, req.file, deliveryPath) : delivery.save(req);
   });
   const servers = teamServers({
     userData: () => app.getPath('userData'),

@@ -29,28 +29,40 @@ import {
 export type { DeliveryDeps } from './deliveryRecords';
 import type { PackageSource } from '../project';
 type AttachmentSource = Pick<PackageSource, 'archive' | 'header'>;
-export function packageCsvFiles(pkg: AttachmentSource) {
+const attachmentPermissions = [
+  ['-Report.pdf', 'report-pdf'],
+  ['-Register.pdf', 'report-pdf'],
+  ['-Findings.csv', 'issues-csv'],
+  ['-Measurements.csv', 'files'],
+] as const;
+
+export function packageAttachments(pkg: AttachmentSource) {
   if (!pkg.header.delivery) return [];
   const files: string[] = [];
   for (const name of pkg.archive.entries.keys()) {
-    const match = /^report\/([^/\\:]+-(Findings|Measurements)\.csv)$/.exec(name);
-    if (match?.[1] && pkg.header.exports.includes(match[2] === 'Findings' ? 'issues-csv' : 'files'))
-      files.push(match[1]);
+    const file = /^report\/([^/\\:]+)$/.exec(name)?.[1];
+    if (!file) continue;
+    const permission = attachmentPermissions.find(
+      ([suffix]) => file.length > suffix.length && file.endsWith(suffix),
+    );
+    if (permission && pkg.header.exports.includes(permission[1])) files.push(file);
   }
   return files.sort();
 }
 
-export async function savePackageCsv(
+export async function savePackageAttachment(
   pkg: AttachmentSource,
   file: string,
   choose: DeliveryDeps['choose'],
 ): Promise<IpcResponse<'delivery:save'>> {
   try {
-    if (!packageCsvFiles(pkg).includes(file))
+    if (!packageAttachments(pkg).includes(file))
       throw Error('Saving this attachment is not permitted.');
-    const path = await choose(file, 'csv');
+    const extension = extname(file).slice(1);
+    const path = await choose(file, extension);
     if (!path) return { ok: true, canceled: true };
-    if (extname(path).toLowerCase() !== '.csv') throw Error('Choose a CSV file.');
+    if (extname(path).toLowerCase() !== '.' + extension)
+      throw Error('Choose a file ending in .' + extension + '.');
     const tmp = join(dirname(path), '.attachment-' + randomUUID() + '.tmp');
     try {
       await pkg.archive.copyTo('report/' + file, tmp);

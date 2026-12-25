@@ -28,6 +28,7 @@ import {
   frameHtml,
   issuePageHtml,
   layoutAppendices,
+  layoutIssuePage,
   layoutRegister,
   layoutScope,
   layoutSite,
@@ -105,6 +106,68 @@ function ctx(company?: string): HouseContext {
 }
 
 describe('local inspection report', () => {
+  it('keeps short inspection decisions, grade and disclaimer on the evidence page', () => {
+    const root = document.createElement('div');
+    const pager = new Pager({
+      root,
+      frame: () => {
+        const page = document.createElement('div');
+        root.appendChild(page);
+        return { page, body: page };
+      },
+      // The remaining space fits rows with labels beside their values. A stack
+      // of full-width headings pushes the grade onto an otherwise empty page.
+      overflows: (body) => body.querySelectorAll(':scope > .review-label').length > 3,
+    });
+    const images = {
+      inspection: {
+        photos: [{ src: 'photo.jpg', caption: 'Original' }],
+        details: [
+          ['Flight video', '1:45'],
+          ['Location deferred', 'Verify during the next visit.'],
+        ] as [string, string][],
+      },
+    };
+    const first = layoutIssuePage(pager, { ...row, note: 'Surface wear' }, images, {
+      ...extra,
+      actionIsCriteria: true,
+      action: 'Monitor the coating.',
+      disclaimer: 'Visual only.',
+    });
+    expect(first).toBe(1);
+    expect(pager.pages).toHaveLength(1);
+    expect(root.querySelector('.review-gallery')).not.toBeNull();
+    expect(root.textContent).toContain('Verify during the next visit.');
+    expect(root.textContent).toContain('Monitor the coating.');
+    expect(root.textContent).toContain('Visual only.');
+  });
+
+  it('falls back to paged paragraphs when the review does not fit alongside the evidence', () => {
+    const root = document.createElement('div');
+    const pager = new Pager({
+      root,
+      frame: () => {
+        const page = document.createElement('div');
+        root.appendChild(page);
+        return { page, body: page };
+      },
+      overflows: (body) =>
+        !!body.querySelector('.review-gallery') && body.textContent.includes('Long note'),
+    });
+    layoutIssuePage(
+      pager,
+      { ...row, note: 'Long note from an inspector' },
+      {
+        inspection: { photos: [{ src: 'photo.jpg', caption: 'Source' }], details: [] },
+      },
+      { ...extra, disclaimer: 'Visual only.' },
+    );
+    expect(pager.pages).toHaveLength(2);
+    expect(pager.pages[1]?.querySelector('h3')?.textContent).toBe('Assessment note');
+    expect(pager.pages[1]?.textContent).toContain('Visual only.');
+    expect(root.textContent.match(/Long note/g)).toHaveLength(1);
+  });
+
   const branding = resolveReportBranding(undefined, 'Quadrion AI');
   const report = (manifest = spacesManifest(), issues = spacesIssues()) => {
     const h = houseReportModel({ manifest, issues, branding });
