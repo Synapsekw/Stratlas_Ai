@@ -8,12 +8,12 @@
  *
  * On by default; the card has a switch to turn it off, remembered on this machine.
  */
-import { bestAnchor, shiftOfManifest } from '@aio/annotate';
-import { layersOfSpace, spaceOfIssue } from '@aio/schema';
+import { issueCameraTarget, setIssueCameraContext, type IssueCameraContext } from '@aio/annotate';
+import { isLocalSpace, spaceOfIssue, type Issue } from '@aio/schema';
 import { activeSpace, activeSpaceNow } from '../spaces/activeSpace';
 import { outsideHeld } from '../spaces/outsideHeld';
 import { isShortcut } from '@aio/ui';
-import { workspace } from '@aio/workspace';
+import { workspace, type OpenProject } from '@aio/workspace';
 import { useStore } from 'zustand';
 import { createStore } from 'zustand/vanilla';
 import { shell } from '../shell';
@@ -24,6 +24,7 @@ import {
   evidenceKind,
   evidenceStart,
   issueEvidence,
+  photoEvidence,
   splitWithEvidence,
   type EvidenceKind,
 } from './model';
@@ -70,6 +71,46 @@ export function setEvidenceEnabled(on: boolean): void {
   }
 }
 
+/** Only a photo still open on this finding, in this project and room, can steer the view. */
+export function issueCameraContext(
+  project: OpenProject,
+  issue: Issue,
+  spaceId: string,
+  open: EvidenceOpen | null,
+): IssueCameraContext {
+  if (
+    open?.kind !== 'photo' ||
+    open.projectId !== project.id ||
+    open.spaceId !== spaceId ||
+    open.issueId !== issue.id
+  )
+    return { spaceId };
+  const photos = photoEvidence(issueEvidence(project.manifest, issue, spaceId));
+  return { spaceId, photo: photos[Math.min(open.index, photos.length - 1)] };
+}
+
+/** F and the matching tool refocus a local finding without reselecting it or reopening evidence. */
+export function flyToSceneSelection(): void {
+  const ws = workspace.getState();
+  const { project, selection } = ws;
+  if (!selection) return;
+  const spaceId = activeSpaceNow();
+  if (
+    selection.kind !== 'issue' ||
+    !project ||
+    !spaceId ||
+    !isLocalSpace(project.manifest, spaceId)
+  ) {
+    ws.flyTo({ kind: 'selection', selection });
+    return;
+  }
+  const issue = ws.issues.find((i) => i.id === selection.id);
+  if (!issue) return;
+  const context = issueCameraContext(project, issue, spaceId, evidence.getState().open);
+  const target = issueCameraTarget(project.manifest, issue, ws.orientation, context);
+  if (target) ws.flyTo(target);
+}
+
 /** Open (or move) the evidence of an issue beside the 3D view. Returns false when it has none. */
 export function openEvidence(issueId: string): boolean {
   const ws = workspace.getState();
@@ -92,6 +133,11 @@ export function openEvidence(issueId: string): boolean {
   const sides = resolveSplit(saved, paneOptions(project.manifest.layers, 1));
   // two survey dates side by side (compare): the evidence replaces the comparison
   const compared = saved !== undefined && saved.left === saved.right;
+  const target = issueCameraTarget(project.manifest, issue, ws.orientation, { spaceId });
+  const source = target?.inspection;
+  const index = source
+    ? photoEvidence(list).findIndex((e) => e.layer === source.layer && e.photo === source.photo)
+    : -1;
   stagePrefs.getState().update(project.id, { split: splitWithEvidence(sides, kind, compared) });
   evidence.setState({
     open: {
@@ -99,7 +145,7 @@ export function openEvidence(issueId: string): boolean {
       spaceId,
       issueId,
       kind,
-      index: evidenceStart(project.manifest, issue, list),
+      index: index < 0 ? evidenceStart(project.manifest, issue, list) : index,
       restore,
     },
   });
@@ -111,13 +157,7 @@ export function openEvidence(issueId: string): boolean {
       ws.setTime(clip.atMs);
     }
   }
-  // the 3D side looks at the issue
-  const roomLayers = new Set(layersOfSpace(project.manifest, spaceId).map((l) => l.id));
-  const located = project.manifest.spaces?.length
-    ? { ...issue, sightings: issue.sightings.filter((s) => roomLayers.has(s.layer)) }
-    : issue;
-  const p = bestAnchor(located, shiftOfManifest(project.manifest));
-  if (p) ws.flyTo({ kind: 'point', p, distance: 4 });
+  if (target) ws.flyTo(target);
   return true;
 }
 
@@ -150,6 +190,13 @@ const isTyping = (t: EventTarget | null) =>
  * Returns an unsubscribe function.
  */
 export function startEvidenceSplit(): () => void {
+  const stopCamera = setIssueCameraContext((issue) => {
+    const project = workspace.getState().project;
+    const spaceId = activeSpaceNow();
+    return project && spaceId
+      ? issueCameraContext(project, issue, spaceId, evidence.getState().open)
+      : null;
+  });
   const onKey = (e: KeyboardEvent) => {
     if (!isShortcut('scene.escape', e) || e.defaultPrevented || isTyping(e.target)) return;
     if (!evidence.getState().open || lightbox.getState().state) return;
@@ -192,6 +239,7 @@ export function startEvidenceSplit(): () => void {
     else checkSpace();
   });
   return () => {
+    stopCamera();
     window.removeEventListener('keydown', onKey);
     stopShell();
     stopWs();

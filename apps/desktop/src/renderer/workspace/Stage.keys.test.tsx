@@ -5,6 +5,11 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { threeDates } from './__fixtures__/threeDates';
+import {
+  spacesIssues,
+  spacesManifest,
+} from '../../../../../packages/project/src/export/spaceFixtures';
+import { setActiveSpace } from '../spaces/activeSpace';
 import { shell } from '../shell';
 import { measureStore } from '../survey/measureStore';
 import { Island } from './island/Island';
@@ -97,6 +102,24 @@ const key = (k: string, target: Element | null) => {
 };
 
 describe('stage keys', () => {
+  it('F returns the selected local finding to its recorded photo position', async () => {
+    const manifest = spacesManifest();
+    const photo = manifest.layers.find((l) => l.kind === 'photos')?.items[0];
+    if (!photo) throw new Error('missing fixture photo');
+    photo.pos = [4.5, 0, -2.25];
+    workspace.getState().openProject({ id: 'local', root: '/p', manifest }, spacesIssues());
+    setActiveSpace('local', 'tank-a');
+    workspace.getState().select({ kind: 'issue', id: 'fly-1' });
+    await render();
+    key('f', document.body);
+    expect(workspace.getState().camera?.target).toMatchObject({
+      kind: 'point',
+      p: [1.5, 4, -2.25],
+      dir: [3, -4, 0],
+      distance: 5,
+    });
+  });
+
   it('T opens the tools', async () => {
     await render();
     expect(island()?.dataset.state).toBe('rest');

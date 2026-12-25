@@ -76,6 +76,22 @@ export const enStage = {
   'stage.cutaway.seeThrough': 'Asset transparent, point clouds hidden',
   'stage.cutaway.solid': 'Solid',
   'stage.cutaway.solidTip': 'Draw the asset solid again',
+  'stage.cutaway.cloudHint':
+    'Cut uses the point cloud section plane. Transparent and Inside view require a mesh.',
+  'stage.section.title': 'Section plane',
+  'stage.section.label': 'Section',
+  'stage.section.direction': 'Cut direction',
+  'stage.section.vertical': 'Vertical',
+  'stage.section.horizontal': 'Horizontal',
+  'stage.section.bearing': 'Bearing',
+  'stage.section.offset': 'Offset',
+  'stage.section.flip': 'Keep other half',
+  'stage.section.through': 'Cut through {code}',
+  'stage.section.throughSelected': 'Cut through selected finding',
+  'stage.section.selectFinding': 'Select a finding placed in this 3D view.',
+  'stage.section.clear': 'Clear cut',
+  'stage.section.overview': 'Overview',
+  'stage.section.overviewTip': 'Return to room overview',
 
   // Scene stage: drone telemetry while a clip plays (trace, distance ticks, HUD)
   'stage.telemetry.show': 'Show drone telemetry: flown track, distances, HUD',

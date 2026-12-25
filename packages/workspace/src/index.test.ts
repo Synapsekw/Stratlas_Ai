@@ -117,6 +117,19 @@ describe('workspace store', () => {
     }).toThrow('between 0 and 16');
   });
 
+  it('does not replay the previous indoor photo when the next finding has no position', () => {
+    const ws = createWorkspace();
+    const inspect = { issueId: 'placed', photo: 'photo1', layer: 'photos' };
+    ws.getState().flyTo({ kind: 'point', p: [0, 0, 0], inspection: inspect });
+    ws.getState().select({ kind: 'issue', id: 'placed' });
+    expect(ws.getState().camera).not.toBeNull();
+    ws.getState().select({ kind: 'issue', id: 'unplaced' });
+    expect(ws.getState().camera).toBeNull();
+    ws.getState().flyTo({ kind: 'home' });
+    ws.getState().select(null);
+    expect(ws.getState().camera?.target.kind).toBe('home');
+  });
+
   it('issues camera requests with increasing sequence numbers and consumes them', () => {
     const ws = createWorkspace();
     ws.getState().flyTo({ kind: 'home' });

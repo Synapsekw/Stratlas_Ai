@@ -1,6 +1,6 @@
 import { installIssueOverlay } from '@aio/annotate';
 import type { EngineStage } from '@aio/engine';
-import { layersOfSpace, spaceOfLayer } from '@aio/schema';
+import { isLocalSpace, layersOfSpace, spaceOfLayer } from '@aio/schema';
 import { useWorkspace, workspace } from '@aio/workspace';
 import { useEffect, useRef, useState } from 'react';
 import { useFlightlineDisplay } from '../flyability/flightlineDisplay';
@@ -43,6 +43,16 @@ function useThemeVersion(): number {
   return v;
 }
 
+// The workspace keeps its hidden-layer set when Scene unmounts for the issue register.
+// Keep the matching room visibility memory for that same open project only.
+let roomScope: {
+  key: string;
+  space: string;
+  memory: SpaceMemory;
+  /** Layers present at the last switch or import. */
+  known: Set<string>;
+} | null = null;
+
 export function SpacesMount({ stage }: { stage: EngineStage | null }): null {
   const project = useWorkspace((s) => s.project);
   const openSeq = useWorkspace((s) => s.openSeq);
@@ -52,23 +62,24 @@ export function SpacesMount({ stage }: { stage: EngineStage | null }): null {
   const theme = useThemeVersion();
   const projectId = project?.id ?? null;
   const manifest = project?.manifest;
+  const indoor = !!manifest && isLocalSpace(manifest, spaceId);
+  useEffect(() => {
+    stage?.setIndoorNavigation(indoor);
+    return () => stage?.setIndoorNavigation(false);
+  }, [stage, indoor, projectId, openSeq]);
 
   // (1) scope the layers to the space once per switch (and once per project opened)
-  const last = useRef<{
-    key: string;
-    space: string;
-    memory: SpaceMemory;
-    /** The layers already seen, so a later import is told apart from what was there at open. */
-    known: Set<string>;
-  } | null>(null);
+  const enteringAtPoint = useRef(workspace.getState().camera?.target.kind === 'point');
   useEffect(() => {
+    const focusRequested = enteringAtPoint.current;
+    enteringAtPoint.current = false;
     const m = workspace.getState().project?.manifest;
     if (!m || projectId === null) {
-      last.current = null;
+      roomScope = null;
       return;
     }
     const key = `${projectId}:${String(openSeq)}`;
-    const prev = last.current?.key === key ? last.current : null;
+    const prev = roomScope?.key === key ? roomScope : null;
     if (prev?.space === spaceId) return;
     const cur = workspace.getState().hidden;
     // first scope of a project: every space remembers what is hidden in it now (saved `visible:
@@ -80,7 +91,7 @@ export function SpacesMount({ stage }: { stage: EngineStage | null }): null {
           .filter((l) => cur[l.id])
           .map((l) => l.id);
     const r = scopeChange(m, prev?.space ?? null, spaceId, cur, memory);
-    last.current = {
+    roomScope = {
       key,
       space: spaceId,
       memory: r.memory,
@@ -92,7 +103,8 @@ export function SpacesMount({ stage }: { stage: EngineStage | null }): null {
     if (show.length > 0 || hide.length > 0) workspace.getState().applyVisibility(show, hide);
     // a switch frames the space entered, as Home does (its layers are the ones shown now); the
     // first scope of an opened project leaves the camera to the open
-    if (prev) workspace.getState().flyTo({ kind: 'home' });
+    if (prev && !focusRequested)
+      workspace.getState().flyTo({ kind: 'home', preserveSection: true });
   }, [projectId, openSeq, spaceId]);
 
   // (1b) a layer that arrives after the project opened (an import, a new space) and is already
@@ -100,7 +112,7 @@ export function SpacesMount({ stage }: { stage: EngineStage | null }): null {
   // it with everything else, so entering that space later keeps it hidden. Runs ahead of the
   // invariant so it still sees the hidden set as the import left it.
   useEffect(() => {
-    const cur = last.current;
+    const cur = roomScope;
     const m = workspace.getState().project?.manifest;
     if (!cur || !m || cur.key !== `${projectId ?? ''}:${String(openSeq)}`) return;
     const hiddenNow = workspace.getState().hidden;
@@ -209,6 +221,7 @@ export function SpacesMount({ stage }: { stage: EngineStage | null }): null {
           ? [
               {
                 id: l.id,
+                flight: l.flight,
                 points,
                 colour: displayColour(l, layers.indexOf(l), display),
                 visible: true,

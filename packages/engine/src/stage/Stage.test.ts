@@ -742,6 +742,95 @@ describe('Stage', () => {
     stage.dispose();
   });
 
+  it('allows indoor orbits right up to the roof and resets the limit on leaving the room', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    const { stage, store, resize } = make();
+    resize(800, 600);
+    store.getState().openProject(project([meshLayer('plant')]));
+    await flush();
+    const cap = stage.controls.maxPolarAngle;
+    expect(cap).toBeLessThan(Math.PI * 0.6);
+    stage.setIndoorNavigation(true);
+    stage.setViewPreset('home');
+    expect(stage.controls.maxPolarAngle).toBe(Math.PI);
+    stage.restoreView({ position: [2, 4, 0], target: [0, 4, 0] });
+    stage.camera.position.set(0.01, 2, 0);
+    stage.controls.update();
+    expect(stage.camera.position.y).toBeCloseTo(2);
+    stage.setIndoorNavigation(false);
+    expect(stage.controls.maxPolarAngle).toBe(cap);
+  });
+
+  it('preserves a room cut on entry, reveals its hidden target and exits inspection on Home', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    const { stage, store, resize } = make();
+    resize(800, 600);
+    store.getState().openProject(project([meshLayer('plant')]));
+    await flush();
+    stage.setIndoorNavigation(true);
+    stage.setSection({ enabled: true, mode: 'horizontal', offset: 0, flip: false });
+    store.getState().flyTo({ kind: 'home', preserveSection: true });
+    expect(stage.section.enabled).toBe(true);
+    const inspection = { issueId: 'i1', layer: 'photos', photo: 'original' };
+    store
+      .getState()
+      .flyTo({ kind: 'point', p: [0, 3, 0], dir: [1, 0, 0], distance: 2, inspection });
+    expect(stage.section.enabled).toBe(true);
+    expect(stage.inspection).toEqual(inspection);
+    store
+      .getState()
+      .flyTo({ kind: 'point', p: [0, 8, 0], dir: [1, 0, 0], distance: 2, inspection });
+    expect(stage.section.enabled).toBe(false);
+    expect(stage.saveView().target).toEqual([0, 8, 0]);
+    stage.setSection({ enabled: true });
+    store.getState().flyTo({ kind: 'home' });
+    expect(stage.inspection).toBeNull();
+    expect(stage.section.enabled).toBe(false);
+    expect(stage.saveView().target).toEqual([0, 5, 0]);
+    stage.setIndoorNavigation(false);
+    stage.setSection({ enabled: true });
+    store.getState().flyTo({ kind: 'home' });
+    expect(stage.section.enabled).toBe(true);
+  });
+
+  it('keeps a short recorded eye distance across scan updates and restores the limit on exit', () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    const { stage, store } = make();
+    const box = new Box3(new Vector3(-100, -10, -10), new Vector3(100, 10, 10));
+    stage.addContentBounds(() => box);
+    const original = stage.controls.minDistance;
+    expect(original).toBeGreaterThan(0.1);
+    const inspection = { issueId: 'i1', layer: 'photos', photo: 'source' };
+    store.getState().select({ kind: 'issue', id: 'i1' });
+    store
+      .getState()
+      .flyTo({ kind: 'point', p: [0, 0, 0], distance: 0.1, dir: [1, 0, 0], inspection });
+    box.max.x = 200;
+    stage.contentUpdated();
+    stage.controls.update();
+    expect(stage.camera.position.length()).toBeCloseTo(0.1, 6);
+    store.getState().select({ kind: 'issue', id: 'unplaced' });
+    expect(stage.inspection).toBeNull();
+    expect(stage.controls.minDistance).toBeGreaterThan(original);
+  });
+
+  it('notifies live section controls only when the visible bounds actually change', () => {
+    const { stage } = make();
+    const box = new Box3(new Vector3(0, -65, 0), new Vector3(10, 20, 10));
+    const changed = vi.fn();
+    stage.onStateChange(changed);
+    const remove = stage.addContentBounds(() => box);
+    expect(changed).toHaveBeenCalled();
+    changed.mockClear();
+    stage.contentUpdated();
+    expect(changed).not.toHaveBeenCalled();
+    box.min.y = -87;
+    stage.contentUpdated();
+    expect(changed).toHaveBeenCalledTimes(1);
+    remove();
+    expect(changed).toHaveBeenCalledTimes(2);
+  });
+
   it('flies to a point from a requested direction and reports the content bounds', async () => {
     vi.stubGlobal('matchMedia', () => ({ matches: true })); // reduced motion: no animation
     const { stage, store, resize } = make();

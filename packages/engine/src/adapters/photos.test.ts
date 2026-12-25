@@ -10,7 +10,7 @@ import {
   type Plane,
   type WebGLRenderer,
 } from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { configureEngine } from '../config';
 import type { SceneHandle } from '../types';
 import {
@@ -69,6 +69,40 @@ const click = (canvas: HTMLCanvasElement, x: number, y: number) => {
 };
 
 describe('photo frustums', () => {
+  it('hides camera graphics and their click targets during inspection, respecting the layer eye', async () => {
+    const store = createWorkspace();
+    const canvas = document.createElement('canvas');
+    canvas.getBoundingClientRect = () => new DOMRect(0, 0, 200, 200);
+    const h = handle(canvas);
+    let changed: () => void = vi.fn();
+    const stop = vi.fn();
+    const state = { inspection: null as null | { issueId: string; photo: string; layer: string } };
+    Object.assign(h, {
+      setViewPreset: vi.fn(),
+      setTool: vi.fn(),
+      claimClicks: () => vi.fn(),
+      onStateChange(cb: () => void) {
+        changed = cb;
+        return stop;
+      },
+    });
+    Object.defineProperty(h, 'inspection', { get: () => state.inspection });
+    const view = await createPhotosAdapter(store).create(layer, { url: () => '', scene: h });
+    const group = h.scene.getObjectByName('photos:photos');
+    expect(group?.visible).toBe(true);
+    state.inspection = { issueId: 'check', photo: 'p1', layer: 'photos' };
+    changed();
+    expect(group?.visible).toBe(false);
+    view.setVisible(false);
+    state.inspection = null;
+    changed();
+    expect(group?.visible).toBe(false);
+    view.setVisible(true);
+    expect(group?.visible).toBe(true);
+    view.dispose();
+    expect(stop).toHaveBeenCalledOnce();
+  });
+
   it('draws only posed photos, sized to their spacing', () => {
     expect(posedPhotos(layer.items).map((p) => p.id)).toEqual(['p1', 'p2', 'p3']);
     expect(frustumDepth([[0, 0, 0]])).toBe(1);
@@ -224,6 +258,7 @@ describe('photo frustums', () => {
     const h = {
       ...handle(canvas),
       setViewPreset: () => undefined,
+      onStateChange: () => vi.fn(),
       setTool: () => undefined,
       claimClicks: (
         handler: (e: PointerEvent) => boolean,

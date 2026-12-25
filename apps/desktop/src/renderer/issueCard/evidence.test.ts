@@ -6,9 +6,15 @@ import { shell } from '../shell';
 import { setActiveSpace } from '../spaces/activeSpace';
 import { setSpaceBusyProbe, switchSpace } from '../spaces/switchGuard';
 import { stagePrefs } from '../workspace/stagePrefs';
+import {
+  spacesIssues,
+  spacesManifest,
+} from '../../../../../packages/project/src/export/spaceFixtures';
+import { focusIssue } from '@aio/annotate';
 
 (window as unknown as { aio: object }).aio = { on: () => () => undefined };
-const { closeEvidence, evidence, openEvidence, startEvidenceSplit } = await import('./evidence');
+const { closeEvidence, evidence, openEvidence, startEvidenceSplit, stepEvidence } =
+  await import('./evidence');
 
 const manifest = {
   schema: 'aio.project/1',
@@ -61,7 +67,56 @@ const issue = {
 describe('openEvidence', () => {
   afterEach(() => {
     vi.restoreAllMocks();
+    closeEvidence();
     workspace.getState().closeProject();
+  });
+
+  it('opens the photo of the finding moment and uses the photo now on screen when refocusing', () => {
+    const m = spacesManifest();
+    const issues = spacesIssues();
+    const first = issues[0];
+    const photos = m.layers.find((l) => l.kind === 'photos');
+    const [original, marked] = photos?.items ?? [];
+    if (!first?.external?.capturedAt || !original || !marked) throw new Error('missing finding');
+    original.pos = [1.5, 4, 0.75];
+    marked.takenAt = first.external.capturedAt;
+    marked.pos = [4.5, 0, -2.25];
+    workspace.getState().openProject({ id: 'p', root: '/p', manifest: m }, issues);
+    setActiveSpace('p', 'tank-a');
+    const stop = startEvidenceSplit();
+    try {
+      expect(openEvidence(first.id)).toBe(true);
+      expect(evidence.getState().open?.index).toBe(1);
+      expect(workspace.getState().camera?.target).toEqual({
+        kind: 'point',
+        p: [1.5, 4, -2.25],
+        dir: [3, -4, 0],
+        distance: 5,
+        inspection: {
+          issueId: 'fly-1',
+          layer: 'photos-a',
+          photo: 'snap-1-annotated',
+          flight: 'flight-a1',
+        },
+      });
+      stepEvidence(-1, 3);
+      focusIssue(first);
+      const current = workspace.getState().camera;
+      expect(current?.target).toMatchObject({
+        dir: [0, 0, 3],
+        distance: 3,
+        inspection: { photo: 'snap-1' },
+      });
+      setActiveSpace('p', 'tank-b');
+      // Leaving the room cancels the queued photo flight, and a stale card
+      // must not queue it again while the new room is active.
+      expect(workspace.getState().camera).toBeNull();
+      focusIssue(first);
+      expect(workspace.getState().camera).toBeNull();
+      expect(workspace.getState().selection).toBeNull();
+    } finally {
+      stop();
+    }
   });
 
   it('flies to the pin where its lined-up date is drawn', () => {

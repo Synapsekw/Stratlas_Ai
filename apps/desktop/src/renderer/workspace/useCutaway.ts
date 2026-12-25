@@ -1,11 +1,12 @@
 import type { EngineStage, SectionState } from '@aio/engine';
-import type { Layer } from '@aio/schema';
+import { layersOfSpace, type Layer } from '@aio/schema';
 import { cameraModeOf, videoRig } from '@aio/video';
 import { useWorkspace, workspace } from '@aio/workspace';
-import { useEffect } from 'react';
+import { useLayoutEffect } from 'react';
 import { Box3, Vector3 } from 'three';
 import { useStore } from 'zustand';
 import { createStore } from 'zustand/vanilla';
+import { useActiveSpace } from '../spaces/activeSpace';
 import {
   clampOpacity,
   cutawayFor,
@@ -113,9 +114,14 @@ const set = (patch: Partial<CutawayState>) => {
  * and shown again afterwards.
  */
 export function useCutaway(stage: EngineStage | null): void {
-  useEffect(() => {
-    if (!stage) return;
-    let project = workspace.getState().project;
+  const { spaceId } = useActiveSpace();
+  const project = useWorkspace((s) => s.project);
+  const openSeq = useWorkspace((s) => s.openSeq);
+  // Release a temporary mesh cut before the room switch saves the user's own section.
+  useLayoutEffect(() => {
+    if (!stage || !project) return;
+    const layers = layersOfSpace(project.manifest, spaceId);
+    if (!layers.some((l) => l.kind === 'mesh')) return;
     let box: Box3 | null = null;
     let saved: SectionState | null = null;
     let applied: SectionState | null = null;
@@ -137,19 +143,20 @@ export function useCutaway(stage: EngineStage | null): void {
       if (cloudsHeld) return;
       cloudsHeld = true;
       const ws = workspace.getState();
-      hiddenClouds = (ws.project?.manifest.layers ?? [])
+      hiddenClouds = layers
         .filter((l) => l.kind === 'pointcloud' && !ws.hidden[l.id])
         .map((l) => l.id);
-      if (project) writeHeld(project.id, hiddenClouds);
+      writeHeld(project.id, hiddenClouds);
       if (hiddenClouds.length) ws.setLayersVisible(hiddenClouds, false);
     };
     const showClouds = () => {
       if (!cloudsHeld) return;
       cloudsHeld = false;
       const ws = workspace.getState();
+      if (ws.openSeq !== openSeq || ws.project?.id !== project.id) return;
       const back = hiddenClouds.filter((id) => ws.hidden[id]);
       hiddenClouds = [];
-      if (project) writeHeld(project.id, []);
+      writeHeld(project.id, []);
       if (back.length) ws.setLayersVisible(back, true);
     };
     /**
@@ -157,11 +164,8 @@ export function useCutaway(stage: EngineStage | null): void {
      * still point clouds), so Solid, or the mode found off, shows them.
      */
     const adoptHeld = () => {
-      if (!project) return;
       const ws = workspace.getState();
-      const clouds = new Set(
-        project.manifest.layers.filter((l) => l.kind === 'pointcloud').map((l) => l.id),
-      );
+      const clouds = new Set(layers.filter((l) => l.kind === 'pointcloud').map((l) => l.id));
       const held = (cutawayPref().held ?? []).filter((id) => clouds.has(id) && ws.hidden[id]);
       if (held.length === 0) {
         writeHeld(project.id, []);
@@ -220,22 +224,15 @@ export function useCutaway(stage: EngineStage | null): void {
       if (!force && now - last < 100) return;
       last = now;
       const ws = workspace.getState();
-      if (ws.project !== project) {
-        // another project: nothing of the last one stays applied
-        releaseAll();
-        project = ws.project;
-        box = null;
-        adoptHeld();
-      }
-      if (!project) return;
+      if (ws.project !== project) return;
       const { mode, opacity } = cutawayPref();
-      box ??= assetBox(stage, project.manifest.layers);
+      box ??= assetBox(stage, layers);
       const clip = ws.activeClip && !ws.hidden[ws.activeClip] ? ws.activeClip : null;
       const drone = clip && box ? dronePose(stage) : null;
       const inside = drone !== null && box !== null && insideAsset(drone.pos, box);
       set({ inside });
 
-      if (mode === 'transparent') seeThrough(project.manifest.layers, opacity);
+      if (mode === 'transparent') seeThrough(layers, opacity);
       else releaseLooks();
 
       // drone-eye looks out of the drone: a cut toward that camera would remove what it films
@@ -271,7 +268,7 @@ export function useCutaway(stage: EngineStage | null): void {
       releaseAll();
       set({ inside: false, engaged: false });
     };
-  }, [stage]);
+  }, [stage, project, openSeq, spaceId]);
 }
 
 /**

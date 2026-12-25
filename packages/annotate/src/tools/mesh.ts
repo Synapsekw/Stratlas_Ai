@@ -53,17 +53,25 @@ function storedAnchor(s: Sighting): Vec3 | null {
 
 /** The issue's best 3D anchor: mesh sightings first, then point clouds (`shiftOf` as above). */
 export function bestAnchor(issue: Issue, shiftOf?: ShiftOf): Vec3 | null {
+  return bestAnchorWithSource(issue, shiftOf)?.p ?? null;
+}
+
+/** Keep the original projection source together with the point chosen for the pin. */
+export function bestAnchorWithSource(
+  issue: Issue,
+  shiftOf?: ShiftOf,
+): { p: Vec3; from: number | undefined } | null {
   // a placed area stands for the issue first (its centre), then the pins as before
   for (const s of issue.sightings) {
-    if (!isPlacedArea(s)) continue;
+    if ((s.on !== 'mesh' && s.on !== 'pointcloud') || !isPlacedArea(s)) continue;
     const a = sightingAnchor(s, shiftOf);
-    if (a) return a;
+    if (a) return { p: a, from: s.from?.sighting };
   }
   for (const kind of ['mesh', 'pointcloud'] as const) {
     for (const s of issue.sightings) {
       if (s.on !== kind) continue;
       const a = sightingAnchor(s, shiftOf);
-      if (a) return a;
+      if (a) return { p: a, from: s.from?.sighting };
     }
   }
   return null;

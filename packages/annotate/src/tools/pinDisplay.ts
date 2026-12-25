@@ -1,7 +1,27 @@
 import { useStore } from 'zustand';
 import { createStore, type StoreApi } from 'zustand/vanilla';
-import type { Issue } from '@aio/schema';
+import {
+  defaultSpaceId,
+  isLocalSpace,
+  spaceOfLayer,
+  type Issue,
+  type ProjectManifest,
+} from '@aio/schema';
 import { parsePinFilter, type PinFilter } from './declutter';
+
+/** The room shared by both 3D overlays and their pin controls. */
+export const pinSpace = createStore<string | null>()(() => null);
+
+export function hasLocalScan(manifest: ProjectManifest | undefined, space: string | null): boolean {
+  if (!manifest) return false;
+  const id = space ?? defaultSpaceId(manifest);
+  return (
+    isLocalSpace(manifest, id) &&
+    manifest.layers.some(
+      (layer) => layer.kind === 'pointcloud' && spaceOfLayer(layer, manifest) === id,
+    )
+  );
+}
 
 /** The two kinds of issue the sidebar's Annotations rows switch apart: drafts, and the others. */
 export type StatusKind = 'issues' | 'drafts';
@@ -23,6 +43,9 @@ export interface PinDisplayState {
   filter: PinFilter;
   /** Severity density heat map on surfaces (3D) and ground (map). */
   heat: boolean;
+  /** Use point depths from the settled camera to hide pins behind scanned walls. */
+  hideBehindScans: boolean;
+  setHideBehindScans(on: boolean): void;
   /** The filter the one-click toggle turns the pins back on to. */
   lastOn: ShownFilter;
   /** Drafts or the other issues hidden on their own (the Annotations rows' eyes). */
@@ -49,7 +72,10 @@ type KeyValue = Pick<Storage, 'getItem' | 'setItem'>;
 
 const KEY = 'aio.annotate.pins';
 
-type Saved = Pick<PinDisplayState, 'filter' | 'heat' | 'lastOn' | 'hiddenStatus'>;
+type Saved = Pick<
+  PinDisplayState,
+  'filter' | 'heat' | 'lastOn' | 'hiddenStatus' | 'hideBehindScans'
+>;
 
 const KINDS: readonly StatusKind[] = ['issues', 'drafts'];
 
@@ -68,6 +94,7 @@ function read(storage: KeyValue | null): Saved {
       ? (JSON.parse(raw) as {
           filter?: unknown;
           heat?: unknown;
+          hideBehindScans?: unknown;
           lastOn?: unknown;
           hiddenStatus?: unknown;
         })
@@ -75,9 +102,15 @@ function read(storage: KeyValue | null): Saved {
     const filter = parsePinFilter(asText(v.filter));
     const last = parsePinFilter(asText(v.lastOn));
     const lastOn = filter !== 'off' ? filter : last === 'off' ? 'all' : last;
-    return { filter, heat: v.heat === true, lastOn, hiddenStatus: readHidden(v.hiddenStatus) };
+    return {
+      filter,
+      heat: v.heat === true,
+      hideBehindScans: v.hideBehindScans === true,
+      lastOn,
+      hiddenStatus: readHidden(v.hiddenStatus),
+    };
   } catch {
-    return { filter: 'all', heat: false, lastOn: 'all', hiddenStatus: {} };
+    return { filter: 'all', heat: false, hideBehindScans: false, lastOn: 'all', hiddenStatus: {} };
   }
 }
 
@@ -90,6 +123,7 @@ export function createPinDisplay(storage: KeyValue | null): StoreApi<PinDisplayS
         JSON.stringify({
           filter: s.filter,
           heat: s.heat,
+          hideBehindScans: s.hideBehindScans,
           lastOn: s.lastOn,
           hiddenStatus: KINDS.filter((k) => s.hiddenStatus[k] === true),
         }),
@@ -125,6 +159,10 @@ export function createPinDisplay(storage: KeyValue | null): StoreApi<PinDisplayS
     },
     setHeat: (heat) => {
       set({ heat });
+      save(get());
+    },
+    setHideBehindScans: (hideBehindScans) => {
+      set({ hideBehindScans });
       save(get());
     },
   }));

@@ -9,6 +9,7 @@ import { matchShortcut } from '@aio/ui';
 import { workspace } from '@aio/workspace';
 import { useEffect } from 'react';
 import { isTyping } from '../keys';
+import { flyToSceneSelection } from '../issueCard/evidence';
 import { shell } from '../shell';
 import { mapAvailableNow } from '../spaces/activeSpace';
 import { splitShowsMapNow } from '../spaces/splitMap';
@@ -41,8 +42,7 @@ export function useStageKeys(engine: EngineStage | null): void {
         chooseStage(k === 'scene.modeMap' ? 'map' : 'split');
       } else if (k === 'scene.home') ws.flyTo({ kind: 'home' });
       else if (k === 'scene.site') ws.flyTo({ kind: 'site' });
-      else if (k === 'scene.flySelection' && ws.selection)
-        ws.flyTo({ kind: 'selection', selection: ws.selection });
+      else if (k === 'scene.flySelection' && ws.selection) flyToSceneSelection();
       else if (k === 'scene.measure' && three) toggleMeasure(three);
       else if (k === 'scene.section' && three) toggleSection(three);
       else if (k === 'scene.labels' && three) sh.setLabelMode(nextLabelMode(sh.labelMode));

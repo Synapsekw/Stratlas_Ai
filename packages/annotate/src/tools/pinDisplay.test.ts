@@ -12,6 +12,16 @@ function memory() {
 }
 
 describe('pin display settings', () => {
+  it('keeps scanned-wall occlusion opt-in and remembers an explicit choice', () => {
+    const storage = memory();
+    const display = createPinDisplay(storage);
+    expect(display.getState().hideBehindScans).toBe(false);
+    display.getState().setHideBehindScans(true);
+    expect(createPinDisplay(storage).getState().hideBehindScans).toBe(true);
+    display.getState().setHideBehindScans(false);
+    expect(createPinDisplay(storage).getState().hideBehindScans).toBe(false);
+  });
+
   it('starts with every pin and no heat map', () => {
     expect(createPinDisplay(null).getState()).toMatchObject({ filter: 'all', heat: false });
   });

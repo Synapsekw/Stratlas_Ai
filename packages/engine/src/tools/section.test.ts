@@ -1,9 +1,58 @@
 import type { Plane } from 'three';
-import { Vector3 } from 'three';
+import { Box3, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_SECTION, applySection, sectionPlane } from './section';
+import {
+  DEFAULT_SECTION,
+  applySection,
+  sectionDirection,
+  sectionPlane,
+  sectionRange,
+} from './section';
 
 const centre = new Vector3(10, 4, -20);
+
+describe('section travel', () => {
+  const box = new Box3(new Vector3(-24, -65, -51), new Vector3(59, 14, 12));
+  it.each([
+    ['horizontal', 0, -69, 10],
+    ['vertical', 90, -34, 49],
+    ['vertical', 0, -32, 31],
+    ['vertical', 180, -31, 32],
+    ['vertical', 270, -49, 34],
+    ['vertical', 135, -65 / Math.SQRT2, 81 / Math.SQRT2],
+  ] as const)(
+    'projects the scene onto the %s cut at %d° regardless of flip',
+    (mode, bearingDeg, lo, hi) => {
+      for (const flip of [false, true]) {
+        const s = { ...DEFAULT_SECTION, mode, bearingDeg, flip };
+        const range = sectionRange(s, centre, box, []);
+        expect(range.min).toBeCloseTo(lo, 9);
+        expect(range.max).toBeCloseTo(hi, 9);
+      }
+    },
+  );
+
+  it('projects outlying finding positions individually, without inventing a corner between them', () => {
+    const s = { ...DEFAULT_SECTION, bearingDeg: 135 };
+    const points = [new Vector3(110, 8, -20), new Vector3(10, 4, 80), new Vector3(-90, 3, -20)];
+    const range = sectionRange(s, centre, box, points);
+    expect(range.min).toBeCloseTo(-100 / Math.SQRT2, 9);
+    expect(range.max).toBeCloseTo(100 / Math.SQRT2, 9);
+    expect(sectionRange({ ...s, mode: 'horizontal' }, centre, null, points)).toEqual({
+      min: -1,
+      max: 4,
+    });
+  });
+
+  it('cuts exactly through a finding beyond the scene for either side of a tilted bearing', () => {
+    const point = new Vector3(88.624, -74.562, 12.127);
+    for (const flip of [false, true]) {
+      const s = { ...DEFAULT_SECTION, bearingDeg: 132, enabled: true, flip };
+      const offset = point.clone().sub(centre).dot(sectionDirection(s));
+      expect(sectionPlane({ ...s, offset }, centre)?.distanceToPoint(point)).toBeCloseTo(0, 10);
+    }
+  });
+});
 
 describe('sectionPlane', () => {
   it('is null when the section is off', () => {

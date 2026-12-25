@@ -10,6 +10,7 @@
  * groups, it never removes one, and a tool that cannot start says why instead of vanishing.
  */
 import { pinDisplay, usePinDisplay } from '@aio/annotate';
+import { flyToSceneSelection } from '../issueCard/evidence';
 import type { EngineStage } from '@aio/engine';
 import { isTelecomTool } from '@aio/survey';
 import type { IconName, MessageKey, ShortcutId } from '@aio/ui';
@@ -355,10 +356,7 @@ const VIEW_TOOLS: readonly ToolDef[] = [
     icon: 'target',
     shortcutId: 'scene.flySelection',
     available: (c) => needs(c.selection, 'toolReg.reason.needsSelection'),
-    start: onScene(() => {
-      const selection = workspace.getState().selection;
-      if (selection) workspace.getState().flyTo({ kind: 'selection', selection });
-    }),
+    start: onScene(flyToSceneSelection),
   },
   {
     id: 'view.skyTime',

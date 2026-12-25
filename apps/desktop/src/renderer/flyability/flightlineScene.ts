@@ -1,5 +1,5 @@
 import type { EngineStage } from '@aio/engine';
-import { Color, Group, type Mesh, type Object3D, Vector2 } from 'three';
+import { Color, Group, type Intersection, type Mesh, type Object3D, Vector2 } from 'three';
 import { Line2 } from 'three/examples/jsm/lines/Line2.js';
 import { LineGeometry } from 'three/examples/jsm/lines/LineGeometry.js';
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
@@ -16,6 +16,8 @@ export const FLIGHTLINE_PX = 3;
 
 export interface FlightlineDraw {
   id: string;
+  /** Inspector flight id, distinct from the layer id. */
+  flight?: string;
   /** `x y z` per point, scene metres. */
   points: Float32Array;
   colour: string;
@@ -42,6 +44,19 @@ export function attachFlightlines(stage: EngineStage): FlightlineView {
   group.renderOrder = 44;
   stage.scene.add(group);
   const size = new Vector2();
+  const materials = new Map<LineMaterial, string | undefined>();
+  const updateInspection = () => {
+    const inspected = stage.inspection?.flight;
+    let changed = false;
+    for (const [mat, flight] of materials) {
+      const opacity = inspected && flight && flight !== inspected ? 0.15 : 0.95;
+      if (mat.opacity === opacity) continue;
+      mat.opacity = opacity;
+      changed = true;
+    }
+    if (changed) stage.requestRender();
+  };
+  const offState = stage.onStateChange(updateInspection);
 
   const free = (o: Object3D) => {
     o.traverse((c) => {
@@ -52,6 +67,7 @@ export function attachFlightlines(stage: EngineStage): FlightlineView {
     });
   };
   const clear = () => {
+    materials.clear();
     for (const c of [...group.children]) {
       group.remove(c);
       free(c);
@@ -74,7 +90,25 @@ export function attachFlightlines(stage: EngineStage): FlightlineView {
           depthWrite: false,
         });
         mat.fog = false;
+        mat.clippingPlanes = stage.clippingPlanes;
+        materials.set(mat, l.flight);
         const line = new Line2(g, mat);
+        // Three's fat-line raycast ignores shader clipping. Test the position on the
+        // path, not the slightly offset point on the pointer ray.
+        const raycast = line.raycast.bind(line);
+        line.raycast = (ray, out) => {
+          const planes = stage.clippingPlanes;
+          if (!planes.length) {
+            raycast(ray, out);
+            return;
+          }
+          const hits: Intersection[] = [];
+          raycast(ray, hits);
+          for (const hit of hits) {
+            if (planes.every((p) => p.distanceToPoint(hit.pointOnLine ?? hit.point) >= 0))
+              out.push(hit);
+          }
+        };
         line.name = `aio-flightline-${l.id}`;
         line.userData = { layerId: l.id };
         line.renderOrder = 44;
@@ -86,9 +120,11 @@ export function attachFlightlines(stage: EngineStage): FlightlineView {
         };
         group.add(line);
       }
+      updateInspection();
       stage.requestRender();
     },
     dispose: () => {
+      offState();
       clear();
       stage.scene.remove(group);
       stage.requestRender();

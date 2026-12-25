@@ -9,12 +9,13 @@
 import {
   IssueDetail,
   focusIssue,
+  issueCameraTarget,
   openSighting,
   severityColor,
   useAnnotateReadOnly,
 } from '@aio/annotate';
 import { issueFrame, issueLocalPlace, issueLocation, isThermalPhoto } from '@aio/project/export';
-import { DEFAULT_SPACE_ID, spacesOf, type Issue } from '@aio/schema';
+import { DEFAULT_SPACE_ID, isLocalSpace, spacesOf, type Issue } from '@aio/schema';
 import {
   crsLabel,
   formatDate,
@@ -38,7 +39,7 @@ import { FieldsList } from '../inspect/FieldsForm';
 import { shell } from '../shell';
 import { useActiveSpace } from '../spaces/activeSpace';
 import { inSpace as issueInSpace } from '../spaces/spaceModel';
-import { setEvidenceEnabled, useEvidence } from './evidence';
+import { issueCameraContext, setEvidenceEnabled, useEvidence } from './evidence';
 import { Mark } from './Marks';
 import {
   issueEvidence,
@@ -367,6 +368,8 @@ export function IssueCard({
   const issue = useWorkspace((s) => s.issues.find((i) => i.id === issueId));
   const issues = useWorkspace((s) => s.issues);
   const project = useWorkspace((s) => s.project);
+  const orientation = useWorkspace((s) => s.orientation);
+  const open = useEvidence((s) => s.open);
   const readOnly = useAnnotateReadOnly();
   const [edit, setEdit] = useState(false);
   const { spaceId, spaces } = useActiveSpace();
@@ -404,6 +407,11 @@ export function IssueCard({
     );
   }
   const m = project.manifest;
+  const localScene = place === 'scene' && isLocalSpace(m, spaceId);
+  const camera = localScene
+    ? issueCameraTarget(m, issue, orientation, issueCameraContext(project, issue, spaceId, open))
+    : null;
+  const unplaced = localScene && !camera;
   const facts = issueFacts(m, issue);
   const model = m.severityModels.find((s) => s.id === issue.severityModelId);
   const color = severityColor(model, issue.severity);
@@ -472,7 +480,14 @@ export function IssueCard({
             type="button"
             className="btn icon sm ghost"
             aria-label={place === 'scene' ? t('card.flyTo') : t('card.showInScene')}
-            title={place === 'scene' ? t('card.flyTo') : t('card.showInScene')}
+            title={
+              unplaced
+                ? t('card.unplaced')
+                : place === 'scene'
+                  ? t('card.flyTo')
+                  : t('card.showInScene')
+            }
+            disabled={unplaced}
             onClick={() => {
               focusIssue(issue);
               if (place !== 'scene' && place !== 'road') shell.getState().go('scene');
@@ -512,6 +527,20 @@ export function IssueCard({
           </span>
         </div>
 
+        {camera?.inspection && (
+          <button
+            type="button"
+            className="btn sm"
+            data-testid="issue-photo-position"
+            onClick={() => {
+              focusIssue(issue);
+            }}
+          >
+            <Icon name="camera" size={14} />
+            {t('card.photoPosition')}
+          </button>
+        )}
+        {unplaced && <span className="faint small">{t('card.unplaced')}</span>}
         <FindingVideoRow issue={issue} />
         <LocationCheckRow issue={issue} />
         <ReviewDecision key={'review-' + issue.id} issue={issue} readOnly={readOnly} />

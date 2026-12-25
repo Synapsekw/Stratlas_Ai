@@ -252,6 +252,8 @@ export const enInspect = {
   'card.prev': 'Previous issue',
   'card.next': 'Next issue',
   'card.flyTo': 'Fly to the issue',
+  'card.photoPosition': 'View from photo position',
+  'card.unplaced': 'No 3D position for this finding. Review the available evidence below.',
   'card.showInScene': 'Show in the scene',
   'card.close': 'Clear the selection',
   'card.evidence': 'Photos and frames of the issue',

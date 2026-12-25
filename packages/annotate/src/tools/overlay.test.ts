@@ -2,7 +2,8 @@
 import { setActiveScene, type SceneHandle } from '@aio/engine';
 import type { Issue, ProjectManifest } from '@aio/schema';
 import { createWorkspace } from '@aio/workspace';
-import { PerspectiveCamera, Scene, type WebGLRenderer } from 'three';
+import type { Points } from 'three';
+import { PerspectiveCamera, Plane, Scene, Vector3, type WebGLRenderer } from 'three';
 import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
 import { catalogue, makeIssue, tankModel } from '../testing';
 import { installIssueOverlay, issueAt, issuesOfSpace } from './overlay';
@@ -12,7 +13,9 @@ const cloud = (id: string, space: string) => ({
   kind: 'pointcloud' as const,
   id,
   name: id,
-  uri: `clouds/${id}.copc.laz`,
+  visible: true,
+  src: { path: `clouds/${id}.copc.laz` },
+  format: 'copc' as const,
   space,
 });
 const space = (id: string) => ({
@@ -72,7 +75,7 @@ function fakeHandle() {
     raycast: () => null,
     raycastRay: () => null,
     addRaycastProvider: () => () => undefined,
-    clippingPlanes: [],
+    clippingPlanes: [] as Plane[],
     addRaycastTarget: () => () => undefined,
     addContentBounds: () => () => undefined,
     addProjectionReceiver: () => () => undefined,
@@ -96,7 +99,8 @@ describe('issue pins and the space on screen', () => {
   const open = (issues: Issue[]) => {
     const store = createWorkspace();
     store.getState().openProject({ id: 'p', root: 'r', manifest }, issues);
-    const uninstall = installIssueOverlay(store, createPinDisplay(null));
+    const display = createPinDisplay(null);
+    const uninstall = installIssueOverlay(store, display);
     onTestFinished(uninstall);
     const { handle, frames } = fakeHandle();
     setActiveScene(handle);
@@ -106,13 +110,163 @@ describe('issue pins and the space on screen', () => {
       });
     };
     frame();
-    return { store, handle, frame };
+    return { store, handle, frame, display };
   };
 
   function click(el: HTMLCanvasElement, clientX: number, clientY: number) {
     for (const type of ['pointerdown', 'pointerup'])
       el.dispatchEvent(new MouseEvent(type, { button: 0, clientX, clientY }));
   }
+
+  it('clips selected pins, labels, heat and hits as a section moves and flips with a fixed camera', () => {
+    const { store, handle, frame, display } = open([
+      pinOn('left', 'cloud-a', -6),
+      pinOn('centre', 'cloud-a', 0),
+      pinOn('right', 'cloud-a', 6),
+    ]);
+    store.getState().select({ kind: 'issue', id: 'left' });
+    display.getState().setHeat(true);
+    frame();
+    const canvas = handle.renderer.domElement;
+    const heat = handle.scene.getObjectByName('annotate-issue-heat') as Points;
+    const codes = () =>
+      Array.from(document.querySelectorAll<HTMLElement>('[data-kind="code"]'))
+        .filter((e) => e.style.display !== 'none')
+        .map((e) => e.textContent)
+        .sort();
+    expect(issueAt(canvas, 303, 300)).toBe('left');
+    const plane = new Plane(new Vector3(1, 0, 0), -1e-10);
+    handle.clippingPlanes.push(plane);
+    frame();
+    expect(drawn(handle)).toEqual(['centre', 'right']);
+    expect(codes()).toEqual(['centre', 'right']);
+    expect(heat.geometry.drawRange.count).toBe(2);
+    expect(issueAt(canvas, 303, 300)).toBeNull();
+    expect(issueAt(canvas, 496, 300)).toBe('right');
+    plane.negate();
+    frame();
+    expect(drawn(handle)).toEqual(['centre', 'left']);
+    expect(issueAt(canvas, 496, 300)).toBeNull();
+    expect(store.getState().selection).toEqual({ kind: 'issue', id: 'left' });
+    plane.constant = -7;
+    frame();
+    expect(drawn(handle)).toEqual([]);
+    expect(codes()).toEqual([]);
+    expect(heat.visible).toBe(false);
+    handle.clippingPlanes.length = 0;
+    frame();
+    expect(drawn(handle)).toEqual(['centre', 'left', 'right']);
+    expect(heat.visible).toBe(true);
+    expect(heat.geometry.drawRange.count).toBe(3);
+    expect(issueAt(canvas, 303, 300)).toBe('left');
+  });
+
+  it('recounts a cluster and dismisses its open menu when a section changes', () => {
+    const { handle, frame } = open([
+      pinOn('A', 'cloud-a', -0.01),
+      pinOn('B', 'cloud-a', 0),
+      pinOn('C', 'cloud-a', 0.01),
+    ]);
+    click(handle.renderer.domElement, 400, 300);
+    expect(document.querySelectorAll('[role=option]')).toHaveLength(3);
+    handle.clippingPlanes.push(new Plane(new Vector3(1, 0, 0), 0));
+    frame();
+    expect(document.querySelector('[role=listbox]')).toBeNull();
+    expect(document.querySelector('[data-kind="count"]')?.textContent).toBe('2');
+    click(handle.renderer.domElement, 400, 300);
+    expect(Array.from(document.querySelectorAll('[role=option]'), (r) => r.textContent)).toEqual([
+      'B',
+      'C',
+    ]);
+  });
+
+  it('clips placed outlines, code labels and their selectable footprint together', () => {
+    const { store, handle, frame } = open([
+      pinOn('area', 'cloud-a', 0, {
+        sightings: [
+          {
+            on: 'mesh',
+            layer: 'cloud-a',
+            from: { sighting: 0 },
+            geom: {
+              type: 'spolygon',
+              points: [
+                [-4, 0, 0],
+                [4, 0, 0],
+                [4, 4, 0],
+                [-4, 4, 0],
+              ],
+            },
+          },
+        ],
+      }),
+    ]);
+    const canvas = handle.renderer.domElement;
+    handle.clippingPlanes.push(new Plane(new Vector3(1, 0, 0), -1));
+    frame();
+    click(canvas, 360, 300);
+    expect(store.getState().selection).toBeNull();
+    const code = document.querySelector<HTMLElement>('[data-key="area"]');
+    expect(code?.style.display).toBe('none');
+    click(canvas, 440, 300);
+    expect(store.getState().selection).toEqual({ kind: 'issue', id: 'area' });
+    handle.clippingPlanes.length = 0;
+    frame();
+    expect(code?.style.display).toBe('');
+  });
+
+  it('removes hidden scan pins from hits and open menus, including a selection, only when opted in', () => {
+    const store = createWorkspace();
+    store
+      .getState()
+      .openProject({ id: 'p', root: 'r', manifest }, [
+        pinOn('A', 'cloud-a', 0),
+        pinOn('B', 'cloud-a', 0.426),
+      ]);
+    installIssueOverlay.showSpace('s-a');
+    const display = createPinDisplay(null);
+    const { handle, frames } = fakeHandle();
+    const frame = () => {
+      frames.forEach((f) => {
+        f(16);
+      });
+    };
+    let blocked = false;
+    let update: () => void = () => undefined;
+    let enabled = false;
+    const uninstall = installIssueOverlay(store, display, {
+      scene: handle,
+      occlusion: (_handle, _skip, onUpdate) => {
+        update = onUpdate;
+        return {
+          frame: (_now, scans) => {
+            enabled = !!scans;
+          },
+          clear: () => !enabled || !blocked,
+          dispose: () => undefined,
+        };
+      },
+    });
+    onTestFinished(uninstall);
+    store.getState().select({ kind: 'issue', id: 'A' });
+    frame();
+    expect(enabled).toBe(false);
+    display.getState().setHideBehindScans(true);
+    frame();
+    expect(enabled).toBe(true);
+    click(handle.renderer.domElement, 403, 300);
+    expect(document.querySelectorAll('[role=option]')).toHaveLength(2);
+    blocked = true;
+    update();
+    frame();
+    expect(drawn(handle)).toEqual([]);
+    expect(document.querySelector('[role=listbox]')).toBeNull();
+    expect(issueAt(handle.renderer.domElement, 400, 300)).toBeNull();
+    display.getState().setHideBehindScans(false);
+    frame();
+    expect(drawn(handle)).toEqual(['A', 'B']);
+    expect(issueAt(handle.renderer.domElement, 400, 300)).toBe('A');
+  });
 
   it('does not open a finding when a drawing tool consumed the click', () => {
     const { store, handle } = open([pinOn('wall', 'cloud-a', 0)]);
@@ -236,6 +390,28 @@ describe('issue pins and the space on screen', () => {
     store.getState().upsertIssue(pinOn('in-b', 'cloud-b', 6));
     frame();
     expect(drawn(handle)).toEqual(['in-a']);
+  });
+
+  it('resolves pins and heat from the active room when another room has a higher-priority mesh sighting', () => {
+    installIssueOverlay.showSpace('s-a');
+    const mixed = pinOn('mixed', 'cloud-b', 6);
+    mixed.sightings.unshift({
+      on: 'pointcloud',
+      layer: 'cloud-a',
+      geom: { type: 'point3', p: [-6, 2, 0] },
+    });
+    const { handle, frame, display } = open([mixed]);
+    display.getState().setHeat(true);
+    frame();
+    const canvas = handle.renderer.domElement;
+    expect(issueAt(canvas, 303, 300)).toBe('mixed');
+    expect(issueAt(canvas, 496, 300)).toBeNull();
+    const heat = handle.scene.getObjectByName('annotate-issue-heat') as Points;
+    expect(heat.geometry.getAttribute('position').getX(0)).toBe(-6);
+    expect(mixed.sightings).toHaveLength(2);
+    installIssueOverlay.showSpace('s-b');
+    frame();
+    expect(drawn(handle)).toEqual([]);
   });
 
   it('a finding whose layer was deleted stays with the space recorded on it', () => {

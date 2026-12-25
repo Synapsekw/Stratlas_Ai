@@ -283,6 +283,7 @@ export function createPhotosAdapter(
         transparent: true,
         opacity: 0.3,
         depthWrite: false,
+        clippingPlanes: scene.clippingPlanes,
       });
       const stems = new LineSegments(stemGeo, stemMat);
       stems.name = 'photo-stems';
@@ -325,6 +326,20 @@ export function createPhotosAdapter(
         selected: () => selectedIds,
       });
 
+      // Suppress the camera drawing and its hit targets together. The actual photo layer
+      // remains active so pins, evidence and the room's framing stay available.
+      const stage = isEngineStage(scene) ? scene : null;
+      let layerVisible = true;
+      const syncGraphics = () => {
+        const visible = layerVisible && !stage?.inspection;
+        if (group.visible === visible) return;
+        group.visible = visible;
+        markers.setVisible(visible);
+        scene.requestRender();
+      };
+      const offGraphics = stage?.onStateChange(syncGraphics);
+      syncGraphics();
+
       // the photos under a pointer on a marker (right-click menus): a merged marker lists them all
       group.userData.photoIdsAt = (x: number, y: number): string[] | null =>
         group.visible
@@ -366,7 +381,9 @@ export function createPhotosAdapter(
         const x = ((e.clientX - r.left) / r.width) * 2 - 1;
         const y = -((e.clientY - r.top) / r.height) * 2 + 1;
         rc.setFromCamera(new Vector2(x, y), scene.camera);
-        const hit = rc.intersectObject(planes, false)[0];
+        const hit = rc
+          .intersectObject(planes, false)
+          .find((h) => scene.clippingPlanes.every((plane) => plane.distanceToPoint(h.point) >= 0));
         if (hit?.instanceId === undefined) return null;
         const behind = scene.raycast(x, y);
         if (behind && behind.object !== planes && behind.distance < hit.distance - depth * 0.5)
@@ -409,18 +426,18 @@ export function createPhotosAdapter(
           .map((p) => new Vector3(...p.pos)),
       );
       const unbound = scene.addContentBounds(
-        () => (group.visible && !placed.isEmpty() ? placed : null),
-        { near: () => (group.visible && !near.isEmpty() ? near : null) },
+        () => (layerVisible && !placed.isEmpty() ? placed : null),
+        { near: () => (layerVisible && !near.isEmpty() ? near : null) },
       );
       scene.requestRender();
 
       return Promise.resolve({
         setVisible(visible: boolean) {
-          group.visible = visible;
-          markers.setVisible(visible);
-          scene.requestRender();
+          layerVisible = visible;
+          syncGraphics();
         },
         dispose() {
+          offGraphics?.();
           unsub();
           unbound();
           markers.dispose();

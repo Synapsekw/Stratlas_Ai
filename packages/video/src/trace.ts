@@ -386,6 +386,7 @@ export class DroneTrace {
     const tickMat = lineMaterial({ color: AMBER, width: 2, opacity: 1, depthTest: false });
     const nadirMat = lineMaterial({ color: ACC, width: 1.5, opacity: 0.9, depthTest: false });
     this.mats.push(aheadMat, flownMat, ghostMat, shadowMat, dropMat, tickMat, nadirMat);
+    for (const mat of this.mats) mat.clippingPlanes = handle.clippingPlanes;
 
     const geo = new LineGeometry();
     geo.setPositions([0, 0, 0, 0, 0, 0]);
@@ -549,8 +550,13 @@ export class DroneTrace {
     return (2 * depth * Math.tan((cam.fov * Math.PI) / 360)) / Math.max(1, heightPx);
   }
 
-  /** CSS pixel position of a world point, or null behind the camera. */
+  private inSection(p: Vector3): boolean {
+    return this.handle.clippingPlanes.every((plane) => plane.distanceToPoint(p) >= 0);
+  }
+
+  /** CSS pixel position of a world point, or null behind the camera or outside the cut. */
   private screen(cam: PerspectiveCamera, p: Vector3, w: number, h: number) {
+    if (!this.inSection(p)) return null;
     const v = this.v.copy(p).project(cam);
     if (v.z > 1 || v.z < -1) return null;
     return { x: ((v.x + 1) / 2) * w, y: ((1 - v.y) / 2) * h };
@@ -607,6 +613,7 @@ export class DroneTrace {
     const W = canvas.clientWidth;
     const H = canvas.clientHeight;
     const mpp = this.metresPerPx(cam, f.pos, H);
+    const droneKept = this.inSection(f.pos);
 
     // flown trail: segments up to the playhead, the last one ending at the drone
     const fg = this.flown.geometry;
@@ -672,6 +679,7 @@ export class DroneTrace {
     for (const d of ds) {
       const at = pointAtDistance(p, d);
       const pos = new Vector3(at.pos[0], at.pos[1], at.pos[2]);
+      if (!this.inSection(pos)) continue;
       tickPts.push({ d, pos });
       const half = TICK_PX * this.metresPerPx(cam, pos, H) * (d % (step * 5) === 0 ? 1.5 : 1);
       // horizontal bar across the direction of travel
@@ -689,7 +697,7 @@ export class DroneTrace {
       dn++;
     }
     // the live drop line from the drone
-    if (groundY !== null && inClip) {
+    if (groundY !== null && inClip && droneKept) {
       da.set([f.pos.x, f.pos.y, f.pos.z, f.pos.x, groundY + lift, f.pos.z], dn * 6);
       dn++;
     }
@@ -697,7 +705,7 @@ export class DroneTrace {
     touch(this.ticks.geometry);
     this.drops.geometry.instanceCount = dn;
     touch(this.drops.geometry);
-    this.nadir.visible = groundY !== null && inClip;
+    this.nadir.visible = groundY !== null && inClip && droneKept;
     if (groundY !== null) {
       const r = 9 * mpp;
       this.nadir.position.set(f.pos.x, groundY + lift, f.pos.z);
@@ -725,7 +733,10 @@ export class DroneTrace {
     o.setValue('speed', `${r.groundSpeedMps.toFixed(1)} m/s`, r.groundSpeedMps);
     o.setValue('heading', `${String(Math.round(r.headingDeg) % 360).padStart(3, '0')}°`);
     o.setValue('gimbal', `${r.gimbalDeg.toFixed(0)}°`, r.gimbalDeg);
-    if (this.hudOn) o.measure();
+    const showHud = this.hudOn && droneKept;
+    o.hud.style.display = showHud ? '' : 'none';
+    if (showHud) o.measure();
+    else o.setLeader(null);
 
     // HUD: beside the drone with a leader, else docked in a free corner (unless it is off)
     const hostRect = (canvas.parentElement ?? canvas).getBoundingClientRect();
@@ -742,7 +753,7 @@ export class DroneTrace {
       !hits(keep, b) &&
       !(strict && hits(stageLabels, b));
     const ds2 = f.droneEye ? null : this.screen(cam, f.pos, W, H);
-    const hud = this.hudOn ? this.placeHud(o, ds2, W, H, free) : null;
+    const hud = showHud ? this.placeHud(o, ds2, W, H, free) : null;
 
     // labels: tick distances and the start tag, clear of the HUD, the UI and each other
     const cands: LabelCandidate[] = [];

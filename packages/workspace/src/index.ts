@@ -29,6 +29,14 @@ export interface OpenProject {
   manifest: ProjectManifest;
 }
 
+/** Source photograph for an indoor inspection view. */
+export interface InspectionView {
+  issueId: string;
+  layer: string;
+  photo: string;
+  flight?: string;
+}
+
 /** A request for the 3D camera; the scene consumes it and clears it. */
 export interface CameraRequest {
   seq: number;
@@ -42,11 +50,14 @@ export interface CameraRequest {
          * current viewing direction.
          */
         dir?: Vec3;
+        /** Keep the finding and its evidence visible without drawing the cameras over it. */
+        inspection?: InspectionView;
       }
     | { kind: 'selection'; selection: Selection }
     /** Frame a box in the local frame (Zoom to a dataset or a date). */
     | { kind: 'box'; min: Vec3; max: Vec3 }
-    | { kind: 'home' }
+    /** Changing rooms also frames the room, leaving its own section intact. */
+    | { kind: 'home'; preserveSection?: boolean }
     /**
      * Centre on project: the models and clouds, else what lies within FAR_M of the origin
      * (photo places a bad GPS put far away left out), else the origin.
@@ -251,7 +262,11 @@ export function createWorkspace(): StoreApi<Workspace> {
       set({ activeClip });
     },
     select: (selection) => {
-      set({ selection });
+      const target = get().camera?.target;
+      const oldPhoto = target?.kind === 'point' && target.inspection;
+      if (oldPhoto && (selection?.kind !== 'issue' || selection.id !== oldPhoto.issueId))
+        set({ selection, camera: null });
+      else set({ selection });
     },
     setLayerVisible: (layerId, visible) => {
       const hidden = Object.fromEntries(

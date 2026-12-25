@@ -91,7 +91,9 @@ export function sceneMarkerView(scene: SceneHandle): MarkerView {
     host: canvas.parentElement ?? canvas,
     surface: canvas,
     project: (pos) => {
-      const p = v.set(pos[0], pos[1], pos[2]).project(scene.camera);
+      v.set(pos[0], pos[1], pos[2]);
+      if (scene.clippingPlanes.some((plane) => plane.distanceToPoint(v) < 0)) return null;
+      const p = v.project(scene.camera);
       if (p.z > 1 || p.z < -1) return null;
       return { x: ((p.x + 1) / 2) * size.w, y: ((1 - p.y) / 2) * size.h };
     },
@@ -109,7 +111,8 @@ export function sceneMarkerView(scene: SceneHandle): MarkerView {
       size = sizeOf(canvas);
       const view = cam.matrixWorld.elements.join(',');
       const lens = cam.projectionMatrix.elements.join(',');
-      return `${String(size.w)}x${String(size.h)} ${view} ${lens}`;
+      const cuts = scene.clippingPlanes.map((p) => [...p.normal.toArray(), p.constant].join(','));
+      return `${String(size.w)}x${String(size.h)} ${view} ${lens} ${cuts.join(';')}`;
     },
     ...(isEngineStage(scene)
       ? { claimClicks: (h: (e: PointerEvent) => boolean) => scene.claimClicks(h) }

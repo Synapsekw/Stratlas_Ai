@@ -79,7 +79,7 @@ export {
 } from './stage/placeGizmo';
 export { SharedAssets, type Lease, type SharedStats } from './adapters/shared';
 export type { SectionState } from './tools/section';
-export { DEFAULT_SECTION } from './tools/section';
+export { DEFAULT_SECTION, sectionDirection, sectionRange } from './tools/section';
 export {
   ClipBoxTool,
   MIN_SIZE_M,

@@ -193,9 +193,10 @@ export interface PinLayoutInput {
   height: number;
   /**
    * Whether a pin can be seen (not behind a surface). Hidden pins are left out entirely: no disc,
-   * no code, and no count in a cluster badge. The selected pin always shows.
+   * no code, and no count in a cluster badge. The selected pin shows unless explicitly filtered.
    */
   visible?: (pin: IssuePin) => boolean;
+  occludeSelected?: boolean;
 }
 
 const CODE_H = 16;
@@ -224,12 +225,12 @@ export function layoutPins(input: PinLayoutInput): PinLayout {
     const s = screen(pin.p);
     at[i] = s ?? { x: NaN, y: NaN };
     if (!s) return;
-    if (pin.selected) {
-      items.push(single(pin, s));
+    if ((!pin.selected || input.occludeSelected) && visible && !visible(pin)) {
+      occluded++;
       return;
     }
-    if (visible && !visible(pin)) {
-      occluded++;
+    if (pin.selected) {
+      items.push(single(pin, s));
       return;
     }
     free.push({ i, x: s.x, y: s.y, rank: pin.rank });

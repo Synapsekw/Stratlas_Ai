@@ -57,6 +57,41 @@ const show = (manifest: object, issues: readonly { id: string }[], issueId: stri
 const q = (testId: string) => host.querySelector(`[data-testid="${testId}"]`);
 
 describe('the card of a finding in a space', () => {
+  it('offers the recorded photo view after a pan and uses it for Fly to the issue', () => {
+    const manifest = spacesManifest();
+    const photo = manifest.layers.find((l) => l.kind === 'photos')?.items[0];
+    if (!photo) throw new Error('missing fixture photo');
+    photo.pos = [4.5, 0, -2.25];
+    workspace.getState().openProject({ id: 'p', root: '/p', manifest }, spacesIssues());
+    root = createRoot(host);
+    act(() => root?.render(<IssueCard issueId="fly-1" place="scene" />));
+    const fly = host.querySelector<HTMLButtonElement>(`[aria-label="${t('card.flyTo')}"]`);
+    act(() => fly?.click());
+    const target = workspace.getState().camera?.target;
+    expect(target).toMatchObject({ p: [1.5, 4, -2.25], dir: [3, -4, 0], distance: 5 });
+    const button = host.querySelector<HTMLButtonElement>('[data-testid="issue-photo-position"]');
+    expect(button?.textContent).toMatch(/photo position/i);
+    act(() => {
+      workspace.getState().flyTo({ kind: 'point', p: [17, -8, 24] });
+    });
+    act(() => button?.click());
+    expect(workspace.getState().camera?.target).toEqual(target);
+  });
+
+  it('keeps photo evidence available but disables a 3D flight for an unplaced finding', () => {
+    workspace
+      .getState()
+      .openProject({ id: 'p', root: '/p', manifest: spacesManifest() }, spacesIssues());
+    root = createRoot(host);
+    act(() => root?.render(<IssueCard issueId="fly-3" place="scene" />));
+    expect(q('issue-card-photo')).not.toBeNull();
+    expect(q('issue-photo-position')).toBeNull();
+    expect(
+      host.querySelector<HTMLButtonElement>(`[aria-label="${t('card.flyTo')}"]`)?.disabled,
+    ).toBe(true);
+    expect(host.textContent).toMatch(/no 3D position/i);
+  });
+
   it('walks the scene’s active space in code order and drops a card left behind', () => {
     workspace
       .getState()

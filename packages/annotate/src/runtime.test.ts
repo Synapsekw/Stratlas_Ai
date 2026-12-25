@@ -122,6 +122,169 @@ describe('annotation runtime', () => {
     });
   });
 
+  describe('looking at a local finding from its linked camera', () => {
+    const room = (id: string) => ({
+      id,
+      name: id,
+      crs: { local: 'room' },
+      origin: [0, 0, 0] as [number, number, number],
+    });
+    const photos = {
+      kind: 'photos' as const,
+      visible: true,
+      space: 'a',
+      id: 'photos',
+      name: 'Photos',
+      items: [{ id: 'F01', src: { path: 'one.jpg' }, pos: [6, -2, 3] as [number, number, number] }],
+    };
+    const rooms: ProjectManifest = {
+      ...linedUp,
+      spaces: [room('a'), room('b')],
+      layers: [...linedUp.layers.map((l) => ({ ...l, space: 'a' })), photos],
+    };
+    const pin: Sighting = {
+      on: 'pointcloud',
+      layer: 'cloud-d2',
+      geom: { type: 'point3', p: [1, 2, 3] },
+    };
+    const finding = makeIssue({ sightings: [pin, photoSighting] });
+    const open = (m: ProjectManifest, issue = finding) => {
+      workspace.getState().openProject({ id: 'p', root: 'r', manifest: m }, [issue]);
+    };
+    it('keeps the shifted pin centred from the photograph even when looking up', () => {
+      open(rooms);
+      focusIssue(finding);
+      expect(workspace.getState().camera?.target).toEqual({
+        kind: 'point',
+        p: [3, 2, 3],
+        dir: [3, -4, 0],
+        distance: 5,
+        inspection: { issueId: 'i1', layer: 'photos', photo: 'F01' },
+      });
+    });
+    it('applies the camera correction and its own date shift independently', () => {
+      open({
+        ...rooms,
+        layers: rooms.layers.map((l) => (l.id === 'photos' ? { ...l, capture: 'd2' } : l)),
+      });
+      workspace.getState().setOrientation({
+        schema: 'aio.orientation/1',
+        clips: {},
+        photos: { photos: { F01: { yawDeg: 0, rollDeg: 0, pitchDeg: 0, offsetM: [-1, 1, 0] } } },
+      });
+      focusIssue(finding);
+      expect(workspace.getState().camera?.target).toMatchObject({
+        p: [3, 2, 3],
+        dir: [4, -3, 0],
+        distance: 5,
+      });
+    });
+    it('uses the photo the chosen pin was projected from, preserving the original sighting indices', () => {
+      const source: Sighting = {
+        on: 'image',
+        layer: 'photos',
+        photo: 'F02',
+        geom: { type: 'point', x: 0, y: 0 },
+      };
+      const projected = makeIssue({
+        sightings: [
+          photoSighting,
+          { ...photoSighting, layer: 'removed' },
+          {
+            on: 'mesh',
+            layer: 'model-d1',
+            geom: { type: 'spoint', p: [1, 2, 3], n: [0, 1, 0] },
+            from: { sighting: 3 },
+          },
+          source,
+        ],
+      });
+      open(
+        {
+          ...rooms,
+          layers: rooms.layers.map((l) =>
+            l.kind === 'photos'
+              ? {
+                  ...l,
+                  items: [...l.items, { id: 'F02', src: { path: 'two.jpg' }, pos: [1, -1, 7] }],
+                }
+              : l,
+          ),
+        },
+        projected,
+      );
+      focusIssue(projected);
+      expect(workspace.getState().camera?.target).toMatchObject({
+        p: [1, 2, 3],
+        dir: [0, -3, 4],
+        distance: 5,
+        inspection: { photo: 'F02' },
+      });
+    });
+    it('ignores 3D and photo sightings from other rooms, even with the same photo id', () => {
+      const mesh = linedUp.layers.find((l) => l.kind === 'mesh');
+      if (!mesh) throw new Error('missing fixture mesh');
+      const mixed = makeIssue({
+        sightings: [
+          pin,
+          { ...meshSighting, layer: 'other-mesh' },
+          { ...photoSighting, layer: 'other-photos' },
+        ],
+      });
+      open(
+        {
+          ...rooms,
+          layers: [
+            ...rooms.layers,
+            { ...photos, id: 'other-photos', space: 'b' },
+            { ...mesh, id: 'other-mesh', space: 'b' },
+          ],
+        },
+        mixed,
+      );
+      focusIssue(mixed);
+      expect(workspace.getState().camera?.target).toEqual({
+        kind: 'point',
+        p: [3, 2, 3],
+        distance: 4,
+      });
+    });
+    it('never creates a target from a photo without a local 3D anchor', () => {
+      const unplaced = makeIssue({ sightings: [photoSighting] });
+      open(rooms, unplaced);
+      focusIssue(unplaced);
+      expect(workspace.getState().selection).toEqual({ kind: 'issue', id: 'i1' });
+      expect(workspace.getState().camera).toBeNull();
+    });
+    it.each([
+      { name: 'missing' },
+      { name: 'coincident', pos: [3, 2, 3] },
+      { name: 'invalid', pos: [Infinity, 2, 3] },
+      { name: 'manually pinned', pos: [6, -2, 3], pin: { ground: [6, -3, 3], eyeM: 1 } },
+    ])('retains the previous view direction when the camera is $name', (record) => {
+      const item = { id: 'F01', src: { path: 'one.jpg' }, ...record };
+      open({
+        ...rooms,
+        layers: rooms.layers.map((l) => (l.kind === 'photos' ? { ...l, items: [item] } : l)),
+      } as ProjectManifest);
+      focusIssue(finding);
+      expect(workspace.getState().camera?.target).toEqual({
+        kind: 'point',
+        p: [3, 2, 3],
+        distance: 4,
+      });
+    });
+    it('keeps the usual point framing in a georeferenced space', () => {
+      open({ ...rooms, spaces: [{ ...room('a'), crs: { epsg: 32639 } }] });
+      focusIssue(finding);
+      expect(workspace.getState().camera?.target).toEqual({
+        kind: 'point',
+        p: [3, 2, 3],
+        distance: 4,
+      });
+    });
+  });
+
   it('shares remembered sizes and the issue list actions', () => {
     rememberImageSize('photos', 'F09', [640, 480]);
     expect(imageSizeOf('photos', 'F09')).toEqual([640, 480]);

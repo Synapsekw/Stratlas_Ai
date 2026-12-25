@@ -107,7 +107,12 @@ const open = (m: ProjectManifest) => {
 };
 const stage = () => {
   scene = new Scene();
-  return { scene, requestRender: vi.fn() } as unknown as EngineStage;
+  return {
+    scene,
+    requestRender: vi.fn(),
+    setIndoorNavigation: vi.fn(),
+    onStateChange: () => vi.fn(),
+  } as unknown as EngineStage;
 };
 const flush = () =>
   act(async () => {
@@ -151,7 +156,46 @@ describe('SpacesMount', () => {
     act(() => {
       setActiveSpace('p1', 's-a');
     });
-    expect(workspace.getState().camera?.target).toEqual({ kind: 'home' });
+    expect(workspace.getState().camera?.target).toEqual({ kind: 'home', preserveSection: true });
+  });
+
+  it('turns on full orbits for the local room and restores the map orbit when leaving', () => {
+    open(withSpaces([photos('lm'), photos('la', 's-a')]));
+    setActiveSpace('p1', 'main');
+    const engine = stage();
+    const mode = vi.fn();
+    engine.setIndoorNavigation = mode;
+    mount(engine);
+    expect(mode).toHaveBeenLastCalledWith(false);
+    act(() => {
+      setActiveSpace('p1', 's-a');
+    });
+    expect(mode).toHaveBeenLastCalledWith(true);
+    act(() => {
+      setActiveSpace('p1', 'main');
+    });
+    expect(mode).toHaveBeenLastCalledWith(false);
+  });
+
+  it('keeps the destination scan available after leaving the scene to visit the issue register', () => {
+    open(
+      withSpaces([photos('main-scan'), photos('room-scan', 's-a'), photos('hidden-scan', 's-a')]),
+    );
+    setActiveSpace('p1', 's-a');
+    mount(null);
+    act(() => {
+      workspace.getState().setLayerVisible('hidden-scan', false);
+      setActiveSpace('p1', 'main');
+    });
+    expect(workspace.getState().hidden).toEqual({ 'room-scan': true, 'hidden-scan': true });
+    act(() => {
+      root?.unmount();
+    });
+    mount(null);
+    act(() => {
+      setActiveSpace('p1', 's-a');
+    });
+    expect(workspace.getState().hidden).toEqual({ 'main-scan': true, 'hidden-scan': true });
   });
 
   it('a local space never stays on the map view', () => {
@@ -235,8 +279,8 @@ describe('SpacesMount', () => {
     open(withSpaces([photos('lm'), photos('l2')]));
     setActiveSpace('p1', 'main');
     const render = vi.fn();
-    scene = new Scene();
-    const st = { scene, requestRender: render } as unknown as EngineStage;
+    const st = stage();
+    st.requestRender = render;
     mount(st);
     act(() => {
       workspace.getState().setLayersVisible(['l2'], false);

@@ -90,6 +90,7 @@ import { hiddenPathClips } from './flightPaths';
 import { telemetryLabels, useTelemetryOn } from './telemetryPref';
 import { useFlightPathModel } from './pathModel';
 import { useEngineStage } from './StageTools';
+import { ActiveSection, useRoomSections } from './tools/roomSections';
 import { StageHint, useStageHintShown } from './StageHint';
 import { useStageShowActive } from './StageShow';
 import { StageCutFillLegend, useSiteCutFill } from './stageCutFill';
@@ -417,7 +418,8 @@ export function useStageCorners(o: StageCornersInput): {
   corners: ReactNode;
 } {
   const notice = useCompareNotice();
-  const cutaway = useCutawayStatus(o.engine).shown && o.show3d;
+  const asset = useCutawayStatus(o.engine);
+  const cutaway = asset.shown && o.show3d;
   const basemap = useStageBasemap(o.show3d, o.showMap);
   const dates = useDatesShown() && !o.splitting;
   const volHint = useVolumeHint() && o.show3d;
@@ -508,6 +510,17 @@ export function useStageCorners(o: StageCornersInput): {
   };
   // one box per corner, its overlays stacked in it
   const groups = new Map<Corner, ReactNode[]>();
+  // A manual cut or inspection needs an exit even with the workbench closed. Keep it
+  // on the 3D side of a split, below the island or at the foot if the top is occupied.
+  const manual = o.engine?.section.enabled === true && !(asset.open && asset.mode === 'cut');
+  if (o.show3d && o.engine && (manual || o.engine.inspection)) {
+    const preferred = o.splitting && o.cursor === 'br' ? END : START;
+    const blocked = new Set<Corner>([...o.video, ...topTaken]);
+    const corner =
+      preferred.find((c) => !blocked.has(c)) ??
+      (!o.splitting ? END.find((c) => !blocked.has(c)) : undefined);
+    if (corner) groups.set(corner, [<ActiveSection key="section" stage={o.engine} cut={manual} />]);
+  }
   const put = (id: string, node: ReactNode) => {
     const c = cornerOf(id);
     if (!c) return;
@@ -707,6 +720,8 @@ function mapLayerId(layers: readonly { id: string; kind: string }[]): string {
 }
 
 export function Stage() {
+  // SceneView can consume a pending register flight as it resumes, before effects run.
+  const requestedOnEntry = useRef(workspace.getState().camera !== null);
   const mode = useShell((s) => s.stageMode);
   // the video docks in the bottom strip; popped out it floats over the stage (D4)
   const videoDock = useVideoDock();
@@ -891,6 +906,7 @@ export function Stage() {
     [pinFilter, pinHeat],
   );
   useCutaway(engine);
+  useRoomSections(engine);
   // sky or studio, time of day and water, per project
   useStageEnvironment(engine);
   // a space with its own frame: its rooms lie below the take-off at y = 0, so the plain ground
@@ -956,7 +972,8 @@ export function Stage() {
   useEffect(() => {
     if (!engine || !projectId) return;
     const saved = shell.getState().views[projectId];
-    if (saved) engine.restoreView(saved);
+    if (saved && !requestedOnEntry.current && !engine.inspection) engine.restoreView(saved);
+    requestedOnEntry.current = false;
     return () => {
       shell.getState().saveView(projectId, engine.saveView());
     };

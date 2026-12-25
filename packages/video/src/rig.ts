@@ -1,4 +1,5 @@
 import {
+  isEngineStage,
   registerAdapter,
   type AdapterContext,
   type LayerHandle,
@@ -271,6 +272,11 @@ export class VideoRig {
       (g) => {
         this.drone.add(g.scene);
         g.scene.traverse((o) => {
+          const material = (o as Partial<Mesh>).material;
+          if (material) {
+            for (const mat of Array.isArray(material) ? material : [material])
+              mat.clippingPlanes = handle.clippingPlanes;
+          }
           if (o.name.startsWith('Prop_')) this.props.push(o);
           if (o.name === 'Gimbal') this.gimbal = o;
         });
@@ -286,6 +292,7 @@ export class VideoRig {
       fg,
       new LineBasicMaterial({
         color: 0xffd166,
+        clippingPlanes: handle.clippingPlanes,
         transparent: true,
         opacity: 0.95,
         depthTest: false,
@@ -300,6 +307,7 @@ export class VideoRig {
       new MeshBasicMaterial({
         transparent: true,
         opacity: 0.85,
+        clippingPlanes: handle.clippingPlanes,
         side: DoubleSide,
         depthTest: false,
         depthWrite: false,
@@ -314,7 +322,10 @@ export class VideoRig {
     const tele = telemetryChoice.get(handle);
     if (tele) this.setDroneTelemetry(tele);
     this.group.add(this.drone, this.frustum, this.framePlane, this.trace.group);
-    if (this.beacon) this.group.add(this.beacon);
+    if (this.beacon) {
+      this.beacon.material.clippingPlanes = handle.clippingPlanes;
+      this.group.add(this.beacon);
+    }
     handle.scene.add(this.group);
     this.offs.push(handle.onFrame(this.frame));
     // the flights frame the view while there is no model or cloud (a video-first project)
@@ -622,7 +633,12 @@ export class VideoRig {
     g.setAttribute('color', new BufferAttribute(col, 3));
     const line = new Line(
       g,
-      new LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.35 }),
+      new LineBasicMaterial({
+        vertexColors: true,
+        transparent: true,
+        opacity: 0.35,
+        clippingPlanes: this.handle.clippingPlanes,
+      }),
     );
     line.renderOrder = 5;
     return line;
@@ -689,6 +705,8 @@ export class VideoRig {
 
   private readonly frame = () => {
     const s = videoStore().getState();
+    // Indoor photo inspection leaves the flightline overlay in charge of the paths.
+    const inspecting = isEngineStage(this.handle) && !!this.handle.inspection;
     const entry = this.activeId ? this.clips.get(this.activeId) : undefined;
     const flight = entry?.flight;
     for (const path of this.paths.values()) {
@@ -701,14 +719,14 @@ export class VideoRig {
       const wanted =
         this.pathMode === 'all' ||
         (this.pathMode === 'active' && s.activeClip !== null && path.clips.has(s.activeClip));
-      path.line.visible = this.pathsOn && shown && wanted && !userHidden;
+      path.line.visible = !inspecting && this.pathsOn && shown && wanted && !userHidden;
     }
     if (!entry || !flight || !this.player) {
       this.pose.valid = false;
       this.trace.update(null);
       return;
     }
-    const layerVisible = entry.visible && !s.hidden[entry.layer.id];
+    const layerVisible = !inspecting && entry.visible && !s.hidden[entry.layer.id];
     const nowMs = nowOf(videoStore());
     const flightMs = nowMs - flight.startUtcMs;
     // a trial offset is the clip's own (stored) one: it moves with the date like the saved one
@@ -744,6 +762,10 @@ export class VideoRig {
     const cam = this.handle.camera;
     const camDist = cam.position.distanceTo(this.pose.pos);
     const drone = this.mode === 'drone';
+    const markerVisible =
+      layerVisible &&
+      !drone &&
+      this.handle.clippingPlanes.every((plane) => plane.distanceToPoint(this.pose.pos) >= 0);
 
     // drone marker: heading from the camera, level body; gimbal carries the pitch
     const e = new Euler().setFromQuaternion(this.pose.q, 'YXZ');
@@ -752,9 +774,9 @@ export class VideoRig {
     if (this.gimbal) this.gimbal.rotation.x = e.x;
     if (this.player.playing) for (const pr of this.props) pr.rotation.y += 0.9;
     this.drone.scale.setScalar(Math.min(120, Math.max(1, (camDist * 0.03) / 0.35)));
-    this.drone.visible = layerVisible && !drone;
+    this.drone.visible = markerVisible;
     if (this.beacon) {
-      this.beacon.visible = layerVisible && !drone;
+      this.beacon.visible = markerVisible;
       this.beacon.position.copy(this.pose.pos);
       const playing = this.player.playing;
       const k = playing ? 0.5 + 0.5 * Math.sin(performance.now() / 160) : 0;
@@ -785,8 +807,8 @@ export class VideoRig {
     // frustum: border rays to a length that reads at this zoom, clipped at the ground plane
     const len = Math.min(400, Math.max(0.6, camDist * 0.12));
     this.updateFrustum(len);
-    this.frustum.visible = this.frustumOn && layerVisible && !drone;
-    this.updateFramePlane(len, layerVisible && !drone && covered);
+    this.frustum.visible = this.frustumOn && markerVisible;
+    this.updateFramePlane(len, markerVisible && covered);
 
     // projector
     this.projector.setEnabled(this.projectionOn && layerVisible && covered);
@@ -797,6 +819,10 @@ export class VideoRig {
     }
 
     // camera modes
+    if (inspecting) {
+      this.lastPos = null;
+      return;
+    }
     const controls = controlsOf(this.handle);
     if (this.mode === 'follow') {
       if (this.lastPos) {

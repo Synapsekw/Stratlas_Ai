@@ -1,8 +1,11 @@
 import type { EngineStage } from '@aio/engine';
+import { layersOfSpace } from '@aio/schema';
 import { EmptyState, Icon, useT, type MessageKey } from '@aio/ui';
 import { cameraModeOf, setCameraMode } from '@aio/video';
 import { useWorkspace } from '@aio/workspace';
+import { useActiveSpace } from '../spaces/activeSpace';
 import { useEngineStage } from './StageTools';
+import { SectionSettings, toggleSection } from './tools/measure';
 import { CUTAWAY_MODES, MAX_OPACITY, MIN_OPACITY, type CutawayMode } from './cutaway';
 import {
   insideView,
@@ -29,6 +32,37 @@ export function CutawayPanel({ stage }: { stage: EngineStage | null }) {
   const t = useT();
   const { mode, opacity } = useCutawayPref();
   const inside = useCutawayState((s) => s.inside);
+  const manifest = useWorkspace((s) => s.project?.manifest);
+  const { spaceId } = useActiveSpace();
+  const layers = manifest ? layersOfSpace(manifest, spaceId) : [];
+  if (
+    stage &&
+    layers.some((l) => l.kind === 'pointcloud') &&
+    !layers.some((l) => l.kind === 'mesh')
+  ) {
+    const on = stage.section.enabled;
+    return (
+      <div className="pop-form wb-pop-form" data-testid="cutaway-panel">
+        <span className="pop-title">{t('stage.section.title')}</span>
+        <div className="seg pop-seg" role="group" aria-label={t('stage.cutaway.modes')}>
+          {[false, true].map((enabled) => (
+            <button
+              key={String(enabled)}
+              type="button"
+              aria-pressed={on === enabled}
+              onClick={() => {
+                if (stage.section.enabled !== enabled) toggleSection(stage);
+              }}
+            >
+              {t(enabled ? 'stage.cutaway.cut' : 'stage.cutaway.off')}
+            </button>
+          ))}
+        </div>
+        {on && <SectionSettings stage={stage} />}
+        <p className="pop-note">{t('stage.cutaway.cloudHint')}</p>
+      </div>
+    );
+  }
   return (
     <div className="pop-form wb-pop-form" data-testid="cutaway-panel">
       <span className="pop-title">{t('stage.cutaway.title')}</span>

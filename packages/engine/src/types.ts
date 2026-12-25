@@ -1,4 +1,5 @@
 import type { AssetRef, DateShift, Layer, LayerKind } from '@aio/schema';
+import type { InspectionView } from '@aio/workspace';
 import type {
   Box3,
   Intersection,
@@ -181,6 +182,9 @@ export interface SavedView {
  */
 export interface EngineStage extends SceneHandle {
   readonly controls: OrbitControls;
+  /** Indoor rooms permit free orbits, including looking straight at the ceiling. */
+  setIndoorNavigation(enabled: boolean): void;
+  readonly inspection: InspectionView | null;
   setViewPreset(preset: ViewPreset | 'home'): void;
   readonly tool: StageTool;
   setTool(tool: StageTool): void;

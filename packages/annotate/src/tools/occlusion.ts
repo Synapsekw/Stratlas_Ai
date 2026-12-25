@@ -16,6 +16,7 @@ import {
   type Mesh,
   type WebGLRenderer,
 } from 'three';
+import { ScanDepth } from './scanDepth';
 
 /**
  * Pin occlusion: which issue pins the scene's surfaces hide from the camera. A small view-depth
@@ -127,7 +128,9 @@ function isRenderable(o: Object3D): boolean {
 
 export interface OcclusionSource {
   /** Every rendered frame, before the pins are laid out: may start a new snapshot. */
-  frame(now: number): void;
+  frame(now: number, includeScans?: boolean): void;
+  /** Discard the previous room, layer set or section, even during asynchronous readback. */
+  invalidate?(): void;
   /** Whether a world point is unoccluded in the latest snapshot (true until there is one). */
   clear(p: Vec3): boolean;
   dispose(): void;
@@ -149,12 +152,21 @@ const NONE: OcclusionSource = {
 
 const DEPTH_FRAG = /* glsl */ `
 uniform float uFar;
+#ifndef SCAN_DEPTH
 varying vec2 vHighPrecisionZW;
+#endif
 #include <clipping_planes_pars_fragment>
 void main() {
   #include <clipping_planes_fragment>
   // clip w is the view depth for a perspective camera
-  float v = floor(clamp(vHighPrecisionZW.y / uFar, 0.0, 1.0) * 16777215.0 + 0.5);
+  #ifdef SCAN_DEPTH
+    vec2 delta = gl_PointCoord - 0.5;
+    if (dot(delta, delta) > 0.25) discard;
+    float depth = 1.0 / gl_FragCoord.w;
+  #else
+    float depth = vHighPrecisionZW.y;
+  #endif
+  float v = floor(clamp(depth / uFar, 0.0, 1.0) * 16777215.0 + 0.5);
   float r = floor(v / 65536.0);
   v -= r * 65536.0;
   float g = floor(v / 256.0);
@@ -195,6 +207,20 @@ export const createOcclusion: OcclusionFactory = (handle, skip, onUpdate) => {
   const white = new Color(1, 1, 1);
   const prevClear = new Color();
   const hide: Object3D[] = [];
+  let generation = 0;
+  let scans: ScanDepth | null = null;
+  let scanFailed = false;
+  const observedView = new Matrix4();
+  const observedProj = new Matrix4();
+  let settledAt = -Infinity;
+
+  const invalidate = () => {
+    generation++;
+    snap = null;
+    stale = true;
+    captured = false;
+    settledAt = -Infinity;
+  };
 
   const deliver = (w: number, h: number, far: number, view: Matrix4, proj: Matrix4) => {
     snap = {
@@ -235,6 +261,8 @@ export const createOcclusion: OcclusionFactory = (handle, skip, onUpdate) => {
     capView.copy(cam.matrixWorldInverse);
     capProj.copy(cam.projectionMatrix);
     (mat.uniforms.uFar as { value: number }).value = cam.far;
+    const version = generation;
+    scans?.prepare(scene, s / (r.getPixelRatio?.() ?? 1), cam.far);
 
     hide.length = 0;
     scene.traverseVisible((o) => {
@@ -257,7 +285,23 @@ export const createOcclusion: OcclusionFactory = (handle, skip, onUpdate) => {
       renderer.autoClear = true;
       renderer.clear(true, true, false);
       renderer.render(scene, cam);
+      if (scans?.scene.children.length) {
+        renderer.autoClear = false;
+        try {
+          renderer.render(scans.scene, cam);
+        } catch {
+          // A partial draw has contaminated the target. Restore a clean mesh-only snapshot
+          // and wait for a new opt-in before retrying on this renderer.
+          scans.dispose();
+          scans = null;
+          scanFailed = true;
+          renderer.autoClear = true;
+          renderer.clear(true, true, false);
+          renderer.render(scene, cam);
+        }
+      }
     } finally {
+      scans?.scene.clear();
       renderer.setRenderTarget(prevTarget);
       renderer.setClearColor(prevClear, prevAlpha);
       renderer.autoClear = prevAutoClear;
@@ -278,7 +322,16 @@ export const createOcclusion: OcclusionFactory = (handle, skip, onUpdate) => {
         .readRenderTargetPixelsAsync(rt, 0, 0, w, h, bytes)
         .then(() => {
           inFlight = false;
-          if (!disposed && rt === target) deliver(w, h, far, view, proj);
+          if (disposed || rt !== target) return;
+          if (
+            version !== generation ||
+            (scans && (!view.equals(cam.matrixWorldInverse) || !proj.equals(cam.projectionMatrix)))
+          ) {
+            stale = true;
+            handle.requestRender();
+            return;
+          }
+          deliver(w, h, far, view, proj);
         })
         .catch(() => {
           inFlight = false;
@@ -293,9 +346,29 @@ export const createOcclusion: OcclusionFactory = (handle, skip, onUpdate) => {
   };
 
   return {
-    frame(now) {
+    invalidate,
+    frame(now, includeScans = false) {
       if (disposed) return;
       const cam = handle.camera;
+      if (!includeScans) scanFailed = false;
+      const enabled = includeScans && !scanFailed;
+      if (enabled !== (scans !== null)) {
+        invalidate();
+        scans?.dispose();
+        scans = enabled ? new ScanDepth(DEPTH_FRAG, handle.clippingPlanes) : null;
+      }
+      // Scanning millions of points is strictly opt-in, and waits for the camera to stop.
+      if (
+        scans &&
+        (settledAt === -Infinity ||
+          !observedView.equals(cam.matrixWorldInverse) ||
+          !observedProj.equals(cam.projectionMatrix))
+      ) {
+        invalidate();
+        observedView.copy(cam.matrixWorldInverse);
+        observedProj.copy(cam.projectionMatrix);
+        settledAt = now + IDLE_MS;
+      }
       if (!selfFrame) stale = true;
       selfFrame = false;
       const moved =
@@ -303,7 +376,7 @@ export const createOcclusion: OcclusionFactory = (handle, skip, onUpdate) => {
         !capView.equals(cam.matrixWorldInverse) ||
         !capProj.equals(cam.projectionMatrix);
       if ((!moved && !stale) || inFlight) return;
-      const wait = (moved ? MOVE_MS : IDLE_MS) - (now - lastStart);
+      const wait = Math.max(settledAt - now, (moved ? MOVE_MS : IDLE_MS) - (now - lastStart));
       if (wait > 0) {
         timer ??= setTimeout(() => {
           timer = null;
@@ -311,6 +384,10 @@ export const createOcclusion: OcclusionFactory = (handle, skip, onUpdate) => {
           handle.requestRender();
         }, wait);
         return;
+      }
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
       }
       capture(now);
     },
@@ -321,6 +398,7 @@ export const createOcclusion: OcclusionFactory = (handle, skip, onUpdate) => {
       disposed = true;
       if (timer) clearTimeout(timer);
       target?.dispose();
+      scans?.dispose();
       mat.dispose();
     },
   };

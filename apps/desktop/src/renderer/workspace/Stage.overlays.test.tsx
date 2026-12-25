@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { DEFAULT_SECTION, type EngineStage, type SectionState } from '@aio/engine';
 import type { Layer } from '@aio/schema';
 import { volumetric } from '@aio/volumetric';
 import { captureIndex, workspace } from '@aio/workspace';
@@ -119,6 +120,40 @@ function coverageShown() {
 }
 
 describe('the stage corners', () => {
+  it('keeps Clear cut on the 3D side of a split even when the island covers its top corner', () => {
+    const view = {
+      section: { ...DEFAULT_SECTION, enabled: true, offset: 24, flip: true },
+      setSection(patch: Partial<SectionState>) {
+        this.section = { ...this.section, ...patch };
+      },
+      requestRender: () => undefined,
+    };
+    const engine = view as unknown as EngineStage;
+    render({ engine, splitting: true, cursor: 'bl', topTaken: ['tl'] });
+    expect(slotOf('clear-section')).toBe('bl');
+    act(() => {
+      host.querySelector<HTMLButtonElement>('[data-testid="clear-section"]')?.click();
+    });
+    expect(view.section).toEqual(DEFAULT_SECTION);
+    render({ engine });
+    expect(slotOf('clear-section')).toBeUndefined();
+    expect(slotOf('inspection-overview')).toBeUndefined();
+  });
+
+  it('offers a way back to the room overview when inspecting without a cut', () => {
+    const engine = {
+      section: DEFAULT_SECTION,
+      inspection: { issueId: 'i1', layer: 'p1', photo: 'f1' },
+      requestRender: () => undefined,
+    } as unknown as EngineStage;
+    render({ engine, splitting: true, cursor: 'br' });
+    expect(slotOf('inspection-overview')).toBe('tr');
+    act(() => {
+      host.querySelector<HTMLButtonElement>('[data-testid="inspection-overview"]')?.click();
+    });
+    expect(workspace.getState().lastCamera?.target).toEqual({ kind: 'home' });
+    expect(slotOf('clear-section')).toBeUndefined();
+  });
   it('shows no PAUSED or playing chip for the active clip: playback is the island live item', () => {
     workspace.getState().setActiveClip('c1');
     workspace.getState().pause();

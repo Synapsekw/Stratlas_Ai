@@ -1,5 +1,12 @@
 import { getActiveScene, isEngineStage, onActiveScene, type SceneHandle } from '@aio/engine';
-import { spaceOfIssue, type Issue, type ProjectManifest, type Vec3 } from '@aio/schema';
+import {
+  isLocalSpace,
+  layersOfSpace,
+  spaceOfIssue,
+  type Issue,
+  type ProjectManifest,
+  type Vec3,
+} from '@aio/schema';
 import { issuesOnScreen, sameItems, type Workspace } from '@aio/workspace';
 import {
   AdditiveBlending,
@@ -11,6 +18,7 @@ import {
   LineSegments,
   Matrix4,
   Mesh,
+  type Plane,
   Points,
   Raycaster,
   SRGBColorSpace,
@@ -35,7 +43,9 @@ import { createDrapeLayer } from './drapeLayer';
 import { issuePins, type IssuePin } from './mesh';
 import { createOcclusion, type OcclusionFactory } from './occlusion';
 import {
+  hasLocalScan,
   pinDisplay as defaultDisplay,
+  pinSpace,
   statusPasses,
   type HiddenStatus,
   type PinDisplayState,
@@ -46,6 +56,8 @@ const CLUSTER_RADIUS = 26;
 const DRAG_PX = 4;
 /** Most rows in the list a co-located cluster opens on click. */
 const LIST_MAX = 80;
+// A cut through a finding must retain its anchor on either side despite round-off.
+const SECTION_EPSILON = 1e-6;
 
 const DISC_VERT = /* glsl */ `
 attribute vec3 color;
@@ -113,21 +125,25 @@ void main() {
 // Placed areas (findings on a model): pulled towards the camera by a share of the distance so
 // the outline stays in front of the surface it lies on, depth-tested against everything else.
 const AREA_VERT = /* glsl */ `
+#include <clipping_planes_pars_vertex>
 attribute vec3 color;
 uniform float uPull;
 varying vec3 vColor;
 void main() {
   vColor = color;
-  vec4 mv = modelViewMatrix * vec4(position, 1.0);
-  float d = max(-mv.z, 0.001);
-  mv.xyz -= normalize(mv.xyz) * min(uPull * d, d * 0.5);
-  gl_Position = projectionMatrix * mv;
+  vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+  #include <clipping_planes_vertex>
+  float d = max(-mvPosition.z, 0.001);
+  mvPosition.xyz -= normalize(mvPosition.xyz) * min(uPull * d, d * 0.5);
+  gl_Position = projectionMatrix * mvPosition;
 }`;
 
 const AREA_FRAG = /* glsl */ `
+#include <clipping_planes_pars_fragment>
 uniform float uAlpha;
 varying vec3 vColor;
 void main() {
+  #include <clipping_planes_fragment>
   gl_FragColor = vec4(vColor, uAlpha);
 }`;
 
@@ -369,13 +385,6 @@ export function issueAt(canvas: object, clientX: number, clientY: number): strin
 }
 
 /**
- * The space on screen, when the project has several: only its issues are drawn. null (one space,
- * or no project) draws them all. One value for the window, as there is one space on screen.
- */
-let spaceOnScreen: string | null = null;
-const spaceListeners = new Set<() => void>();
-
-/**
  * The issues of the space on screen (`spaceOfIssue`: the space of a sighting's layer, else the
  * one recorded on the issue). The same array when none is left out, so nothing redraws for it.
  */
@@ -385,8 +394,24 @@ export function issuesOfSpace(
   spaceId: string | null,
 ): readonly Issue[] {
   if (spaceId === null || !manifest) return issues;
-  const out = issues.filter((i) => spaceOfIssue(manifest, i) === spaceId);
-  return out.length === issues.length ? issues : out;
+  const localLayers = isLocalSpace(manifest, spaceId)
+    ? new Set(layersOfSpace(manifest, spaceId).map((l) => l.id))
+    : null;
+  const out: Issue[] = [];
+  for (const issue of issues) {
+    if (spaceOfIssue(manifest, issue) !== spaceId) continue;
+    // A higher-priority mesh sighting in a different frame must not displace the
+    // local anchor. Preserve orphaned findings filed by their recorded space.
+    if (localLayers && issue.sightings.some((s) => !localLayers.has(s.layer))) {
+      const sightings = issue.sightings.filter((s) => localLayers.has(s.layer));
+      if (sightings.length) {
+        out.push({ ...issue, sightings });
+        continue;
+      }
+    }
+    out.push(issue);
+  }
+  return sameItems(out, issues) ? issues : out;
 }
 
 /**
@@ -486,6 +511,16 @@ export function installIssueOverlay(
     let lastW = 0;
     let lastH = 0;
     let closeList: (() => void) | null = null;
+    let listPins: IssuePin[] = [];
+    let scanOcclusion = false;
+    const v = new Vector3();
+    const planes = handle.clippingPlanes;
+    let lastPlanes: Plane[] = [];
+    const inSection = (p: Vec3) => {
+      if (!planes.length) return true;
+      v.set(...p);
+      return planes.every((plane) => plane.distanceToPoint(v) >= -SECTION_EPSILON);
+    };
 
     // placed areas: one line draw and one fill draw for all of them
     const areaGroup = new Group();
@@ -496,6 +531,8 @@ export function installIssueOverlay(
       new ShaderMaterial({
         vertexShader: AREA_VERT,
         fragmentShader: AREA_FRAG,
+        clipping: true,
+        clippingPlanes: planes,
         uniforms: { uPull: { value: 0.003 }, uAlpha: { value: alpha } },
         transparent: true,
         depthTest: true,
@@ -548,7 +585,7 @@ export function installIssueOverlay(
       issuesOfSpace(
         issuesOnScreen(s.issues, s.dates, s.hidden),
         s.project?.manifest,
-        spaceOnScreen,
+        pinSpace.getState(),
       );
     let shown = onScreen(store.getState());
 
@@ -578,12 +615,14 @@ export function installIssueOverlay(
       );
     };
 
+    let heatSources: IssuePin[] = [];
     const rebuild = () => {
       // A popup belongs to the pins it was built from, including their room and visibility.
       closeList?.();
       closeList = null;
       const s = store.getState();
       const d = display.getState();
+      scanOcclusion = d.hideBehindScans && hasLocalScan(s.project?.manifest, pinSpace.getState());
       const sel = s.selection?.kind === 'issue' ? s.selection.id : null;
       const models = s.project?.manifest.severityModels ?? [];
       // a lined-up date's pins and areas sit where its layers are drawn
@@ -595,9 +634,16 @@ export function installIssueOverlay(
       pins = issuePins(kept, models, sel, d.filter, drawn, shiftOf);
       writeAreas();
       // the heat map follows a severity threshold, and still shows with the pins off
-      const heatPins = d.heat
+      heatSources = d.heat
         ? issuePins(kept, models, null, d.filter === 'off' ? 'all' : d.filter, undefined, shiftOf)
         : [];
+      writeHeat();
+      dirty = true;
+      handle.requestRender();
+    };
+
+    const writeHeat = () => {
+      const heatPins = planes.length ? heatSources.filter((pin) => inSection(pin.p)) : heatSources;
       heatBuf.ensure(heatPins.length);
       const hp = heatBuf.array('position');
       const hw = heatBuf.array('weight');
@@ -625,13 +671,12 @@ export function installIssueOverlay(
         60,
         Math.max(0.5, diag / 22),
       );
-      heat.visible = d.heat && heatPins.length > 0;
-      dirty = true;
-      handle.requestRender();
+      heat.visible = heatPins.length > 0;
     };
 
-    const v = new Vector3();
     const project = (w: number, h: number) => (p: Vec3) => {
+      // Section cuts also apply to selected pins, before decluttering or surface occlusion.
+      if (!inSection(p)) return null;
       v.set(p[0], p[1], p[2]).project(handle.camera);
       if (v.z < -1 || v.z > 1) return null;
       const x = (v.x * 0.5 + 0.5) * w;
@@ -662,6 +707,7 @@ export function installIssueOverlay(
       const proj = looseProject(el.clientWidth || 1, el.clientHeight || 1);
       let seen = false;
       for (const p of samples) {
+        if (!inSection(p)) continue;
         const s = proj(p);
         if (!s || !onView(s)) continue;
         seen = true;
@@ -682,6 +728,7 @@ export function installIssueOverlay(
         width: w,
         height: h,
         visible: (pin) => occlusion.clear(pin.p),
+        occludeSelected: scanOcclusion,
       });
       // hits keep off-screen coordinates (only points behind the camera drop), so an area whose
       // corners left the viewport can still be hovered and picked
@@ -689,14 +736,26 @@ export function installIssueOverlay(
       const near = handle.camera.near * 1.01;
       const viewDepth = (p: Vec3) =>
         -v.set(p[0], p[1], p[2]).applyMatrix4(handle.camera.matrixWorldInverse).z;
-      const all = screenAreas(areas, looseProject(w, h), (ring) => clipRing(ring, viewDepth, near));
+      const all = screenAreas(areas, looseProject(w, h), (ring) => {
+        let clipped = clipRing(ring, viewDepth, near);
+        for (const plane of planes)
+          clipped = clipRing(clipped, (p) => plane.distanceToPoint(v.set(...p)), -SECTION_EPSILON);
+        return clipped;
+      });
       const onView = (p: { x: number; y: number }) => p.x >= 0 && p.y >= 0 && p.x <= w && p.y <= h;
       const visible = areas.map((a, k) => areaVisible(a, all[k], onView));
-      areaHits = all.map((hit, k) => (visible[k] ? hit : { ...hit, rings: [] }));
+      areaHits = all.map((hit, k) => {
+        const area = areas[k];
+        return {
+          ...hit,
+          rings: visible[k] ? hit.rings : [],
+          centre: area && inSection(area.centre) ? hit.centre : null,
+        };
+      });
       const areaLabels: PinLabel[] = [];
       const labelled = new Set<string>();
       areas.forEach((a, k) => {
-        const c = all[k]?.centre;
+        const c = areaHits[k]?.centre;
         if (!c || !onView(c) || !visible[k] || labelled.has(a.issueId)) return;
         if (!occlusion.clear(a.centre)) return;
         labelled.add(a.issueId);
@@ -715,6 +774,14 @@ export function installIssueOverlay(
         y: visible[k] ? (hit.centre?.y ?? null) : null,
       }));
       items = out.items;
+      // A snapshot can remove choices after the menu opened. Leave an unchanged menu alone.
+      if (closeList) {
+        const visiblePins = new Set(items.flatMap((item) => item.members));
+        if (listPins.some((pin) => !visiblePins.has(pin))) {
+          closeList();
+          closeList = null;
+        }
+      }
       group.userData.layout = out;
       discBuf.ensure(items.length);
       const pos = discBuf.array('position');
@@ -736,14 +803,34 @@ export function installIssueOverlay(
         (h * dpr) / (2 * Math.tan((cam.fov * Math.PI) / 360));
     };
 
+    // The stage edits its shared planes in place. A fixed camera still needs a new layout.
+    const sectionChanged = () => {
+      if (lastPlanes.length === planes.length && lastPlanes.every((p, i) => planes[i]?.equals(p)))
+        return false;
+      lastPlanes = planes.map((p) => p.clone());
+      occlusion.invalidate?.();
+      closeList?.();
+      closeList = null;
+      hoverId = null;
+      if (hoverCursor) {
+        el.style.cursor = '';
+        el.title = '';
+        hoverCursor = false;
+      }
+      if (heatSources.length) writeHeat();
+      return true;
+    };
+
     const offFrame = handle.onFrame(() => {
       const cam = handle.camera;
       cam.updateMatrixWorld();
+      const changed = sectionChanged();
       // only while pins draw: the heat map has its own depth test
-      if (pins.length > 0 || areas.length > 0) occlusion.frame(performance.now());
+      if (pins.length > 0 || areas.length > 0) occlusion.frame(performance.now(), scanOcclusion);
       const w = el.clientWidth;
       const h = el.clientHeight;
       if (
+        !changed &&
         !dirty &&
         w === lastW &&
         h === lastH &&
@@ -761,13 +848,14 @@ export function installIssueOverlay(
     });
 
     const unsub = store.subscribe((s, prev) => {
+      if (s.hidden !== prev.hidden || s.project !== prev.project) occlusion.invalidate?.();
       // a layer switch redraws only when it puts a date's issues on or off screen
       let issues = false;
       if (
         s.issues !== prev.issues ||
         s.hidden !== prev.hidden ||
         s.dates !== prev.dates ||
-        (spaceOnScreen !== null && s.project !== prev.project)
+        (pinSpace.getState() !== null && s.project !== prev.project)
       ) {
         const next = onScreen(s);
         issues = !sameItems(next, shown);
@@ -787,15 +875,13 @@ export function installIssueOverlay(
       if (issues || s.selection !== prev.selection || s.project !== prev.project) drapeSelection();
     });
     // another space came on screen: its pins, areas and heat replace the ones drawn
-    const onSpace = () => {
-      const next = onScreen(store.getState());
-      if (sameItems(next, shown)) return;
-      shown = next;
+    const offSpace = pinSpace.subscribe(() => {
+      occlusion.invalidate?.();
+      shown = onScreen(store.getState());
       rebuild();
       drapeAll();
       drapeSelection();
-    };
-    spaceListeners.add(onSpace);
+    });
     const unsubDisplay = display.subscribe((d, prev) => {
       rebuild();
       if (d.filter !== prev.filter || d.hiddenStatus !== prev.hiddenStatus) drapeAll();
@@ -809,6 +895,7 @@ export function installIssueOverlay(
     const choose = (at: { x: number; y: number }, pins: IssuePin[], showDistance = false) => {
       closeList?.();
       if (!host) return;
+      listPins = pins;
       closeList = openClusterList(
         host,
         at,
@@ -846,6 +933,7 @@ export function installIssueOverlay(
     };
 
     const targetAt = (e: { clientX: number; clientY: number }) => {
+      if (sectionChanged()) layout();
       const at = local(e);
       const hits = hitItems(items, at.x, at.y);
       const nearest = hits[0];
@@ -964,7 +1052,7 @@ export function installIssueOverlay(
 
     detach = () => {
       unsub();
-      spaceListeners.delete(onSpace);
+      offSpace();
       unsubDisplay();
       offFrame();
       offObstacles?.();
@@ -1019,7 +1107,5 @@ export function installIssueOverlay(
  * A property of `installIssueOverlay` so it travels with it wherever the overlay is exported.
  */
 installIssueOverlay.showSpace = (spaceId: string | null): void => {
-  if (spaceId === spaceOnScreen) return;
-  spaceOnScreen = spaceId;
-  for (const l of [...spaceListeners]) l();
+  pinSpace.setState(spaceId, true);
 };

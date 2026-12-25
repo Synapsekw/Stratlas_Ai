@@ -5,6 +5,7 @@ import { createWorkspace } from '@aio/workspace';
 import {
   Line,
   PerspectiveCamera,
+  Plane,
   Quaternion,
   Scene,
   Vector3,
@@ -132,6 +133,96 @@ describe('VideoRig flight paths', () => {
     expect(first('v1')).toEqual([0, 1, 0]);
     rig.removeLayer('v0');
     expect(lines(rig)).toHaveLength(1);
+    rig.dispose();
+  });
+
+  it('cuts video paths, telemetry and the live marker and suppresses them in photo inspection', async () => {
+    const route = {
+      ...flight,
+      samples: [
+        { t: 0, pos: [-3, 1, 0], q: [0, 0, 0, 1] },
+        { t: 1000, pos: [3, 1, 0], q: [0, 0, 0, 1] },
+      ],
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(new Response(JSON.stringify(route)))),
+    );
+    const layer = clip(0, 'flights/section.json');
+    const store = createWorkspace();
+    const manifest = {
+      layers: [layer],
+      crs: { local: 'flyability' },
+      origin: [0, 0, 0],
+    } as unknown as ProjectManifest;
+    store.getState().openProject({ id: 'p', root: 'x', manifest });
+    configureVideo({ store, resolveUrl: (_p, ref) => ('path' in ref ? ref.path : ref.hash) });
+    const host = document.createElement('div');
+    const canvas = document.createElement('canvas');
+    Object.defineProperties(canvas, { clientWidth: { value: 800 }, clientHeight: { value: 600 } });
+    host.append(canvas);
+    const frames: ((dtMs: number) => void)[] = [];
+    const h = Object.assign(handle(frames), {
+      camera: new PerspectiveCamera(50, 4 / 3, 0.1, 1000),
+      renderer: { domElement: canvas } as WebGLRenderer,
+      setViewPreset: vi.fn(),
+      setTool: vi.fn(),
+      uiKeepOut: () => [],
+      inspection: null as { issueId: string; layer: string; photo: string } | null,
+    });
+    h.camera.position.set(0, 1, 7);
+    const rig = new VideoRig(h);
+    await rig.addLayer(layer, { scene: h, url: (r) => ('path' in r ? r.path : r.hash) });
+    const step = () => {
+      for (const f of frames) f(16);
+    };
+    store.getState().setActiveClip(layer.id);
+    store.getState().setTime(flight.startUtcMs + 500);
+    step();
+    const start = host.querySelector<HTMLElement>('[data-trace-start]');
+    const hud = host.querySelector<HTMLElement>('[data-trace-hud]');
+    const trace = host.querySelector<HTMLElement>('.aio-trace');
+    const drone = rig.group.getObjectByName('Drone');
+    const frustum = rig.group.getObjectByName('DroneFrustum') as Line;
+    const path = lines(rig)[0] as Line;
+    expect(start?.style.display).toBe('');
+    expect(drone?.visible).toBe(true);
+    const plane = new Plane(new Vector3(1, 0, 0), 1);
+    h.clippingPlanes.push(plane);
+    step();
+    expect(start?.style.display).toBe('none');
+    expect(hud?.style.display).toBe('');
+    expect(frustum.visible).toBe(true);
+    for (const line of [path, frustum, ...rig.trace.group.children]) {
+      expect(((line as Line).material as { clippingPlanes: Plane[] }).clippingPlanes).toBe(
+        h.clippingPlanes,
+      );
+    }
+    plane.negate();
+    step();
+    expect(start?.style.display).toBe('');
+    expect(hud?.style.display).toBe('none');
+    expect(drone?.visible).toBe(false);
+    expect(frustum.visible).toBe(false);
+    h.clippingPlanes.length = 0;
+    step();
+    expect(drone?.visible).toBe(true);
+    expect(frustum.visible).toBe(true);
+    expect(hud?.style.display).toBe('');
+    h.inspection = { issueId: 'a', layer: 'photos', photo: 'frame' };
+    step();
+    expect(path.visible).toBe(false);
+    expect(drone?.visible).toBe(false);
+    expect(frustum.visible).toBe(false);
+    expect(trace?.style.display).toBe('none');
+    expect(rig.trace.group.visible).toBe(false);
+    expect(rig.currentPose()).not.toBeNull();
+    h.inspection = null;
+    step();
+    expect(path.visible).toBe(true);
+    expect(drone?.visible).toBe(true);
+    expect(trace?.style.display).toBe('');
+    expect(start?.style.display).toBe('');
     rig.dispose();
   });
 

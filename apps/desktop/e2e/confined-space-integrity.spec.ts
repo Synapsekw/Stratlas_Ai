@@ -17,6 +17,7 @@ import {
   SOUTH,
 } from './confinedSpace';
 import { pdfText } from './pdf';
+import { openSection } from './panel';
 
 test.describe('Confined space review integrity', () => {
   test.skip(!hasChamber(), NO_CHAMBER);
@@ -52,6 +53,61 @@ test.describe('Confined space review integrity', () => {
       await expect(card).toHaveCount(0);
       await expect(stage).toHaveAttribute('data-mode', '3d');
     }
+  });
+
+  test('cuts the scan through the finding, restores the room cut and returns to an overview', async ({
+    win,
+  }) => {
+    const rootOfChamber = await openChamber(win);
+    const m = await manifestOf(rootOfChamber);
+    const reg = await issueRegister(win);
+    await issueRowIn(reg, 'F01').click();
+    const card = win.getByTestId('issue-card');
+    await card.getByRole('button', { name: 'Show in the scene' }).click();
+    const overview = win.getByTestId('inspection-overview');
+    await expect(overview).toBeVisible();
+    // The requested camera must win over the overview saved on leaving Scene.
+    const cloud = (await issuesOf(rootOfChamber))
+      .find((i) => i.code === 'F01')
+      ?.sightings.find((s) => s.on === 'pointcloud');
+    if (!cloud?.geom.p) throw new Error('Expected a placed finding');
+    const target = cloud.geom.p;
+    await expect
+      .poll(() =>
+        win.evaluate((expected) => {
+          const api = (
+            window as unknown as { __stratlas: { stage(): { saveView(): { target: number[] } } } }
+          ).__stratlas;
+          const at = api.stage().saveView().target;
+          return Math.hypot(...expected.map((x, n) => x - (at[n] ?? Infinity)));
+        }, target),
+      )
+      .toBeLessThan(0.005);
+    const section = await openSection(win, 'layers', 'layers.cutaway');
+    await expect(section.getByRole('button', { name: 'Transparent', exact: true })).toHaveCount(0);
+    await section.getByRole('button', { name: 'Cut', exact: true }).click();
+    await section.getByRole('button', { name: 'Horizontal', exact: true }).click();
+    const through = section.getByTestId('section-through-finding');
+    await expect(through).toContainText('F01');
+    await through.click();
+    const offset = section.getByTestId('section-offset');
+    const value = await offset.inputValue();
+    const clear = win.getByTestId('clear-section');
+    await expect(clear).toBeVisible();
+    await showSpace(win, spaceNamed(m, SOUTH));
+    await expect(clear).toHaveCount(0);
+    await expect(overview).toHaveCount(0);
+    await expect(win.locator('.ann-pin-labels [data-kind="code"]').first()).toBeVisible();
+    await showSpace(win, spaceNamed(m, NORTH));
+    await expect(clear).toBeVisible();
+    await openSection(win, 'layers', 'layers.cutaway');
+    await expect(offset).toHaveValue(value);
+    await clear.click();
+    await expect(clear).toHaveCount(0);
+    await issueRowIn(await issueRegister(win), 'F02').click();
+    await card.getByRole('button', { name: 'Show in the scene' }).click();
+    await overview.click();
+    await expect(overview).toHaveCount(0);
   });
 
   test('card navigation wraps in the room and checks cannot carry into another room', async ({

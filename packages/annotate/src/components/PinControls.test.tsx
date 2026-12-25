@@ -5,6 +5,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vitest';
 import { catalogue, makeIssue, tankModel } from '../testing';
+import { installIssueOverlay } from '../tools/overlay';
 import { pinDisplay } from '../tools/pinDisplay';
 import { PinControls } from './PinControls';
 
@@ -47,6 +48,7 @@ describe('PinControls', () => {
     workspace.getState().closeProject();
     pinDisplay.getState().setFilter('all');
     pinDisplay.getState().setHeat(false);
+    installIssueOverlay.showSpace(null);
   });
 
   it('offers all, each severity threshold of the model and off', () => {
@@ -63,6 +65,45 @@ describe('PinControls', () => {
       'Severity 5 and above',
       'No pins',
     ]);
+    ui.unmount();
+  });
+
+  it('offers scanned-wall occlusion only in a local space with a scan', () => {
+    const local: ProjectManifest = {
+      ...manifest,
+      spaces: [{ id: 'room', name: 'Room', crs: { local: 'flyability' }, origin: [0, 0, 0] }],
+      layers: [
+        {
+          kind: 'pointcloud',
+          id: 'scan',
+          space: 'room',
+          name: 'Scan',
+          format: 'copc',
+          visible: true,
+          src: { path: 'cloud.copc.laz' },
+        },
+      ],
+    };
+    workspace.getState().openProject({ id: 'p', root: 'r', manifest: local }, []);
+    installIssueOverlay.showSpace('main');
+    const ui = mount();
+    const checkbox = () =>
+      Array.from(ui.el.querySelectorAll('label'))
+        .find((el) => el.textContent.includes('Hide pins behind scanned walls'))
+        ?.querySelector('input');
+    expect(checkbox()).toBeUndefined();
+    act(() => {
+      installIssueOverlay.showSpace('room');
+    });
+    expect(checkbox()?.checked).toBe(false);
+    act(() => checkbox()?.click());
+    expect(pinDisplay.getState().hideBehindScans).toBe(true);
+    act(() => checkbox()?.click());
+    expect(pinDisplay.getState().hideBehindScans).toBe(false);
+    act(() => {
+      installIssueOverlay.showSpace('main');
+    });
+    expect(checkbox()).toBeUndefined();
     ui.unmount();
   });
 

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { PerspectiveCamera } from 'three';
+import { PerspectiveCamera, Plane, Vector3 } from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SceneHandle } from '../types';
 import {
@@ -155,6 +155,24 @@ describe('MarkerLayer on a MarkerView', () => {
     layer.dispose();
   });
 
+  it('does not draw or hit clipped camera places, even after flipping a cut without moving', () => {
+    const camera = new PerspectiveCamera(50, 1, 0.1, 1000);
+    camera.position.set(0, 0, 10);
+    const cut = new Plane(new Vector3(0, 1, 0), -1);
+    const view = sceneMarkerView({
+      camera,
+      renderer: { domElement: document.createElement('canvas') },
+      clippingPlanes: [cut],
+    } as unknown as SceneHandle);
+    const key = view.viewKey?.();
+    expect(view.project([0, 0, 0])).toBeNull();
+    expect(view.project([0, 2, 0])).not.toBeNull();
+    cut.negate();
+    expect(view.viewKey?.()).not.toBe(key);
+    expect(view.project([0, 0, 0])).not.toBeNull();
+    expect(view.project([0, 2, 0])).toBeNull();
+  });
+
   it('leaves a 3D click on a marker to an armed pick (the pane is picking)', () => {
     const pane = document.createElement('div');
     const canvas = document.createElement('canvas');
@@ -168,6 +186,7 @@ describe('MarkerLayer on a MarkerView', () => {
     const frames = new Set<(dt: number) => void>();
     const scene = {
       camera,
+      clippingPlanes: [],
       renderer: { domElement: canvas },
       requestRender: () => undefined,
       onFrame: (cb: (dt: number) => void) => {

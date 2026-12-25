@@ -102,7 +102,12 @@ beforeEach(async () => {
   setActiveSpace('p1', 's-a');
   const host = document.body.appendChild(document.createElement('div'));
   root = createRoot(host);
-  const stage = { scene: new Scene(), requestRender: vi.fn() } as unknown as EngineStage;
+  const stage = {
+    scene: new Scene(),
+    requestRender: vi.fn(),
+    onStateChange: () => vi.fn(),
+    setIndoorNavigation: vi.fn(),
+  } as unknown as EngineStage;
   act(() => {
     root?.render(
       <>

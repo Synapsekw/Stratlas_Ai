@@ -7,6 +7,7 @@ import {
   PerspectiveCamera,
   Points,
   Scene,
+  ShaderMaterial,
   type WebGLRenderer,
 } from 'three';
 import type { SceneHandle } from '@aio/engine';
@@ -203,6 +204,118 @@ describe('createOcclusion', () => {
     // the same view right away: no second render
     occ.frame(1010);
     expect(calls).toHaveLength(1);
+    occ.dispose();
+  });
+
+  function scanChunk() {
+    const cloud = new Points(
+      new BoxGeometry(),
+      new ShaderMaterial({
+        uniforms: { uScale: { value: 1 }, uPxPerM: { value: 200 }, uBoxOn: { value: 1 } },
+      }),
+    );
+    cloud.userData = { layerId: 'cloud', chunk: 'tile' };
+    return cloud;
+  }
+
+  it('restores the viewer and keeps mesh occlusion when a scan pass fails', () => {
+    const scene = new Scene();
+    const cloud = scanChunk();
+    scene.add(cloud, new Mesh(new BoxGeometry(), new MeshBasicMaterial()));
+    let attempts = 0;
+    const { renderer } = fakeRenderer((pass) => {
+      if (pass === scene) return;
+      attempts++;
+      throw new Error('Scan depth unavailable');
+    });
+    renderer.readRenderTargetPixels = (_t, _x, _y, _w, _h, buf) => {
+      buf.fill(0);
+    };
+    const occ = createOcclusion(handle(renderer, scene), new Group(), () => undefined);
+    occ.frame(0, true);
+    occ.frame(500, true);
+    expect(occ.clear([0, 0, 0])).toBe(false);
+    expect(renderer.getRenderTarget()).toBeNull();
+    expect(scene.overrideMaterial).toBeNull();
+    expect(cloud.visible).toBe(true);
+    occ.frame(1000, true);
+    occ.frame(1500, true);
+    expect(attempts).toBe(1);
+    occ.dispose();
+  });
+
+  it.each([false, true])('uses visible scan depth after settling, including EDL = %s', (edl) => {
+    const scene = new Scene();
+    const clouds = edl ? new Scene() : scene;
+    if (edl) {
+      const composite = new Mesh();
+      composite.userData = { helper: true, offscreen: [clouds] };
+      scene.add(composite);
+    }
+    const cloud = scanChunk();
+    const hidden = cloud.clone();
+    hidden.visible = false;
+    clouds.add(cloud, hidden, new Points());
+    const { renderer } = fakeRenderer((pass) => {
+      if (pass === scene) return;
+      expect(pass.children).toHaveLength(1);
+      const draw = pass.children[0] as Points<BoxGeometry, ShaderMaterial>;
+      expect(draw.geometry).toBe(cloud.geometry);
+      expect(draw.material.uniforms.uBoxOn).toBe(cloud.material.uniforms.uBoxOn);
+      expect(draw.material.clippingPlanes).toBe(h.clippingPlanes);
+      expect(draw.material.uniforms.uScale?.value).toBe(0.5);
+      rendered++;
+    });
+    let rendered = 0;
+    const h = handle(renderer, scene);
+    const occ = createOcclusion(h, new Group(), () => undefined);
+    occ.frame(0);
+    expect(rendered).toBe(0);
+    occ.frame(100, true);
+    h.camera.position.x++;
+    h.camera.updateMatrixWorld();
+    occ.frame(200, true);
+    expect(rendered).toBe(0);
+    occ.frame(600, true);
+    expect(rendered).toBe(1);
+    expect(cloud.parent).toBe(clouds);
+    expect(cloud.material.uniforms.uScale?.value).toBe(1);
+    occ.frame(610, true);
+    expect(rendered).toBe(1);
+    occ.frame(1050, false);
+    expect(rendered).toBe(1);
+    occ.dispose();
+  });
+
+  it('drops obsolete scan readbacks after the camera moves or the mode changes', async () => {
+    const scene = new Scene();
+    const { renderer } = fakeRenderer(() => undefined);
+    const h = handle(renderer, scene);
+    const pending: (() => void)[] = [];
+    renderer.readRenderTargetPixelsAsync = (_t, _x, _y, _w, _h, buf) =>
+      new Promise((resolve) => {
+        pending.push(() => {
+          buf.fill(0);
+          resolve(buf);
+        });
+      });
+    const occ = createOcclusion(h, new Group(), () => undefined);
+    occ.frame(0, true);
+    occ.frame(500, true);
+    expect(pending).toHaveLength(1);
+    h.camera.position.x++;
+    h.camera.updateMatrixWorld();
+    occ.frame(510, true);
+    pending.shift()?.();
+    await Promise.resolve();
+    expect(occ.clear([0, 0, 0])).toBe(true);
+    occ.frame(1000, true);
+    expect(pending).toHaveLength(1);
+    pending.shift()?.();
+    await Promise.resolve();
+    expect(occ.clear([0, 0, 0])).toBe(false);
+    occ.frame(1010, false);
+    expect(occ.clear([0, 0, 0])).toBe(true);
     occ.dispose();
   });
 

@@ -1,5 +1,6 @@
 import { getActiveScene } from '@aio/engine';
 import { normaliseSamples } from '@aio/geo';
+import { isLocalSpace, spaceOfIssue } from '@aio/schema';
 import type { Issue, Layer, PoseSample, ProjectManifest, Sighting, Vec2 } from '@aio/schema';
 import { assetUrl, workspace } from '@aio/workspace';
 import { useSyncExternalStore } from 'react';
@@ -10,7 +11,7 @@ import { createDeriver } from './crossview/derive';
 import { shiftOfManifest, sightingInDateFrame } from './model/dateFrame';
 import { createIssueEditor, type EditorState, type IssueEditor } from './model/editor';
 import { createIssueSaver, ipcWriteIssues } from './model/persist';
-import { bestAnchor } from './tools/mesh';
+import { issueCameraTarget, type IssueCameraContext } from './model/issueCamera';
 
 // ---- cross-view caches (filled by the viewers) ----
 
@@ -175,16 +176,30 @@ export function useIssueEditorState(): EditorState {
   );
 }
 
-/** Select an issue everywhere and fly the 3D view to its best sighting. */
+type CameraContextReader = (issue: Issue) => IssueCameraContext | null;
+let readCameraContext: CameraContextReader | undefined;
+
+/** The desktop owns the active space and the photo currently shown beside the scene. */
+export function setIssueCameraContext(read: CameraContextReader): () => void {
+  readCameraContext = read;
+  return () => {
+    if (readCameraContext === read) readCameraContext = undefined;
+  };
+}
+
+/** Select an issue everywhere and fly the 3D view to its best sighting in this space. */
 export function focusIssue(issue: Issue): void {
   const ws = workspace.getState();
+  const m = ws.project?.manifest;
+  if (!m) return;
+  const spaceId = spaceOfIssue(m, issue);
+  const context = readCameraContext ? readCameraContext(issue) : { spaceId };
+  if (context?.spaceId !== spaceId) return;
+  const target = issueCameraTarget(m, issue, ws.orientation, context);
   ws.select({ kind: 'issue', id: issue.id });
-  const p = bestAnchor(issue, shiftOfManifest(ws.project?.manifest));
-  ws.flyTo(
-    p
-      ? { kind: 'point', p, distance: 4 }
-      : { kind: 'selection', selection: { kind: 'issue', id: issue.id } },
-  );
+  if (target) ws.flyTo(target);
+  else if (!isLocalSpace(m, spaceId))
+    ws.flyTo({ kind: 'selection', selection: { kind: 'issue', id: issue.id } });
 }
 
 // ---- annotation UI state shared by the viewers ----

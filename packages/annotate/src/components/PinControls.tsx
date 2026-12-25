@@ -1,7 +1,8 @@
 import { useWorkspace } from '@aio/workspace';
 import { useMemo } from 'react';
+import { useStore } from 'zustand';
 import type { PinFilter } from '../tools/declutter';
-import { pinDisplay, usePinDisplay } from '../tools/pinDisplay';
+import { hasLocalScan, pinDisplay, pinSpace, usePinDisplay } from '../tools/pinDisplay';
 import { AnnotateStyles } from './styles';
 
 /** Severity levels above the lowest across the project's models: the "and above" choices. */
@@ -16,8 +17,8 @@ function useThresholds(): number[] {
 
 const HINT: Record<'all' | 'off' | 'min', string> = {
   all: 'Every issue. Close pins merge into count badges; click a badge to expand it.',
-  min: 'Graded issues at this severity or worse. The selected issue always shows.',
-  off: 'No pins; the selected issue still shows.',
+  min: 'Show graded issues at this severity or worse, plus the selected issue.',
+  off: 'Only the selected issue passes this filter.',
 };
 
 /**
@@ -27,6 +28,9 @@ const HINT: Record<'all' | 'off' | 'min', string> = {
 export function PinControls({ className }: { className?: string }) {
   const filter = usePinDisplay((s) => s.filter);
   const heat = usePinDisplay((s) => s.heat);
+  const space = useStore(pinSpace);
+  const localScan = useWorkspace((s) => hasLocalScan(s.project?.manifest, space));
+  const hideBehindScans = usePinDisplay((s) => s.hideBehindScans);
   const thresholds = useThresholds();
   const choices: { f: PinFilter; text: string; label: string }[] = [
     { f: 'all', text: 'All', label: 'All pins' },
@@ -65,7 +69,24 @@ export function PinControls({ className }: { className?: string }) {
         />
         Severity heat map
       </label>
-      <p className="ann-faint">{HINT[typeof filter === 'number' ? 'min' : filter]}</p>
+      {localScan && (
+        <label className="ann-check">
+          <input
+            type="checkbox"
+            checked={hideBehindScans}
+            onChange={(e) => {
+              pinDisplay.getState().setHideBehindScans(e.target.checked);
+            }}
+          />
+          Hide pins behind scanned walls
+        </label>
+      )}
+      <p className="ann-faint">
+        {HINT[typeof filter === 'number' ? 'min' : filter]}
+        {localScan &&
+          hideBehindScans &&
+          ' Visibility updates when the camera stops. Gaps in the scan can let pins show through.'}
+      </p>
     </div>
   );
 }

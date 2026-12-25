@@ -4,6 +4,7 @@ export { validateIssueAgainstModel } from '@aio/schema';
 // Issue model (pure)
 export * from './model/ops';
 export * from './model/findingPoint';
+export { issueCameraTarget, type IssueCameraContext } from './model/issueCamera';
 export * from './model/query';
 export * from './model/register';
 export * from './model/view';
@@ -158,6 +159,7 @@ export {
   rotatePhoto,
   type PhotoRotateAnswer,
   setAnnotationAuthor,
+  setIssueCameraContext,
   setIssueListActions,
   setAnnotationPeople,
   initialsFromName,

@@ -45,6 +45,8 @@ export function rigHit(h: SceneHandle, pane: HTMLElement, x: number, y: number):
   ray.params.Line = { threshold: Math.max(0.05, dist * 0.012) };
   for (const hit of ray.intersectObject(rig, true)) {
     if (!shown(hit.object)) continue;
+    if (h.clippingPlanes.some((plane) => plane.distanceToPoint(hit.pointOnLine ?? hit.point) < 0))
+      continue;
     const name = named(hit.object, ['Drone', 'DroneBeacon', 'DroneFrustum', 'DirectionFrame']);
     const p: Vec3 = [hit.point.x, hit.point.y, hit.point.z];
     if (name === 'DirectionFrame') return { kind: 'frame', point: p };
@@ -65,7 +67,9 @@ export function frameHit(
 ): boolean {
   const plane = h.scene.getObjectByName(name);
   if (!plane || !shown(plane)) return false;
-  return paneRay(h, pane, x, y).intersectObject(plane, false).length > 0;
+  const hits = paneRay(h, pane, x, y).intersectObject(plane, false);
+  if (name !== 'DirectionFrame') return hits.length > 0;
+  return hits.some((hit) => h.clippingPlanes.every((cut) => cut.distanceToPoint(hit.point) >= 0));
 }
 
 /** A surface under client point (x, y): the scene, else the ground plane y = 0. */

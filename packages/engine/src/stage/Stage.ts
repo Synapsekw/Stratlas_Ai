@@ -2,6 +2,7 @@ import type { AssetRef, Layer, LayerKind } from '@aio/schema';
 import {
   dateShiftOf,
   type CameraRequest,
+  type InspectionView,
   type OpenProject,
   type Selection,
   type Workspace,
@@ -269,6 +270,9 @@ export class Stage implements EngineStage {
   private contentCentre = new Vector3();
   private _tool: StageTool = 'select';
   private _section: SectionState = { ...DEFAULT_SECTION };
+  private indoor = false;
+  private inspectionView: InspectionView | null = null;
+  private normalMinDistance = 0.05;
   /**
    * The section as it is drawn while the programs of a newer one are made: the planes and the
    * on/off state from before the switch. Null when what is drawn is `_section`.
@@ -929,7 +933,37 @@ export class Stage implements EngineStage {
     this.need = true;
   }
 
+  get inspection(): InspectionView | null {
+    return this.inspectionView;
+  }
+
+  setIndoorNavigation(enabled: boolean): void {
+    if (this.indoor === enabled) return;
+    this.indoor = enabled;
+    this.controls.maxPolarAngle = enabled ? Math.PI : MAX_POLAR;
+    if (!enabled) this.setInspection(null);
+    this.need = true;
+  }
+
+  private setInspection(view: InspectionView | null): void {
+    if (view === this.inspectionView) return;
+    this.inspectionView = view;
+    this.controls.minDistance = view ? 0.05 : this.normalMinDistance;
+    this.need = true;
+    this.emitState();
+  }
+
+  /** Manual Home clears a cut so the entire room is visible in one action. */
+  private roomOverview(): void {
+    this.setInspection(null);
+    if (!this.indoor || !this._section.enabled) return;
+    if (this._tool === 'section') this.setTool('select');
+    this.setSection({ enabled: false });
+  }
+
   setViewPreset(preset: ViewPreset | 'home'): void {
+    if (preset === 'home') this.roomOverview();
+    else this.setInspection(null);
     const sphere = this.contentSphere();
     if (!sphere) return;
     const pose = poseForPreset(
@@ -1314,6 +1348,7 @@ export class Stage implements EngineStage {
     this.sync?.dispose();
     this.sync = null;
     this.project = project;
+    this.setInspection(null);
     this.appliedHidden.clear();
     this.setHighlight('select', null);
     this.setHighlight('hover', null);
@@ -1371,6 +1406,7 @@ export class Stage implements EngineStage {
   private contentChanged() {
     this.contentDirty = true;
     const box = this.contentBox();
+    const boundsChanged = !this.lastContent.equals(box);
     let terrain = false;
     for (const [root] of this.targets) {
       // ground imagery, and a drape that stands in for the ground (the street map), replace it
@@ -1395,7 +1431,7 @@ export class Stage implements EngineStage {
       sb.min.y = Math.min(sb.min.y, 0, this.env.waterY ?? 0);
       this.env.setShadowBounds(sb);
       if (this.env.waterY !== null) this.maskDirty = true;
-      this.controls.minDistance = Math.max(radius * 0.002, 0.05);
+      this.zoomToSite(radius);
       this.lastContent.copy(box);
       this.applyDistanceCap();
       applySection(this.clippingPlanes, this._section, this.contentCentre);
@@ -1412,6 +1448,8 @@ export class Stage implements EngineStage {
         this.controls.update();
       }
     }
+    if (box.isEmpty()) this.lastContent.makeEmpty();
+    if (boundsChanged) this.emitState();
     if (this.pendingSelection) this.applySelection(this.pendingSelection);
     if (this.pendingCamera) this.handleCamera(this.pendingCamera);
     this.rebuildCallouts();
@@ -1509,6 +1547,10 @@ export class Stage implements EngineStage {
   }
 
   private applySelection(sel: Selection | null) {
+    if (this.inspectionView && (sel?.kind !== 'issue' || sel.id !== this.inspectionView.issueId)) {
+      this.flight = null;
+      this.setInspection(null);
+    }
     this.pendingSelection = null;
     if (sel?.kind !== 'asset') {
       if (this.setHighlight('select', null)) this.rebuildCallouts();
@@ -1539,7 +1581,8 @@ export class Stage implements EngineStage {
 
   /** Let the orbit close in on a framed site of this radius. */
   private zoomToSite(radius: number) {
-    this.controls.minDistance = Math.max(radius * 0.002, 0.05);
+    this.normalMinDistance = Math.max(radius * 0.002, 0.05);
+    this.controls.minDistance = this.inspectionView ? 0.05 : this.normalMinDistance;
   }
 
   /** Fly to the Centre on project view. */
@@ -1568,6 +1611,8 @@ export class Stage implements EngineStage {
     const store = this.opts.store.getState();
     const current: CameraPose = { position: this.camera.position, target: this.controls.target };
     const t = req.target;
+    if (t.kind === 'home' && !t.preserveSection) this.roomOverview();
+    else this.setInspection(t.kind === 'point' ? (t.inspection ?? null) : null);
     let pose: CameraPose | null = null;
     if (t.kind === 'home') {
       const sphere = this.contentSphere();
@@ -1579,6 +1624,14 @@ export class Stage implements EngineStage {
         this.zoomToSite(site.radius);
       }
     } else if (t.kind === 'point') {
+      // A deliberately requested inspection position must never land behind a cut.
+      if (
+        t.inspection &&
+        this.clippingPlanes.some((plane) => plane.distanceToPoint(new Vector3(...t.p)) < -1e-6)
+      ) {
+        this.setSection({ enabled: false });
+        if (this._tool === 'section') this.setTool('select');
+      }
       pose = poseForPoint(
         new Vector3(...t.p),
         current,
@@ -1614,6 +1667,10 @@ export class Stage implements EngineStage {
    * the limit opens to that pose's angle until the next flight or restored view.
    */
   private allowPose(position: Vector3, target: Vector3) {
+    if (this.indoor) {
+      this.controls.maxPolarAngle = Math.PI;
+      return;
+    }
     const d = position.clone().sub(target);
     const polar = Math.acos(Math.min(1, Math.max(-1, d.y / Math.max(d.length(), 1e-9))));
     this.controls.maxPolarAngle = Math.max(MAX_POLAR, Math.min(Math.PI, polar + 0.01));
