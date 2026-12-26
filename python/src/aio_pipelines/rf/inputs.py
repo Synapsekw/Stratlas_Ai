@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from ..elevation import read_heights
 from ..runtime import JobError, safe_project_path
 from . import budget, pattern
 from .grid import NO_CRS
@@ -216,9 +217,8 @@ def ground_from_dsm(project: Path, manifest: dict[str, Any], east: float, north:
                     .round_offsets()
                     .round_lengths()
                 )
-                z = ds.read(1, window=win, masked=True, boundless=True).astype(np.float64)
-                vals = z.compressed() if hasattr(z, "compressed") else z.ravel()
-                vals = vals[np.isfinite(vals)]
+                z = read_heights(ds, win, boundless=True)
+                vals = z[np.isfinite(z)]
                 if vals.size:
                     return float(np.percentile(vals, DSM_GROUND_PERCENTILE))
         except Exception:

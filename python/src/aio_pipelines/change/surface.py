@@ -33,6 +33,7 @@ from typing import Any
 import numpy as np
 
 from ..captures import capture_similarity, date_shift, date_similarity
+from ..elevation import reproject_heights
 from ..params import known_keys, number, text
 from ..runtime import JobError, Step, StepContext, input_fingerprint
 from ..spaces import layer_frame_origin, one_frame, require_project_frame
@@ -302,17 +303,14 @@ class Surface:
             # the date's line-up moves the file: the grid is read through its inverse
             with rasterio.open(self.path) as ds:
                 src_crs = ds.crs or dst_crs
-                reproject(
-                    rasterio.band(ds, 1),
-                    out,
-                    src_transform=ds.transform,
+                h = reproject_heights(
+                    ds,
+                    out.shape,
                     src_crs=src_crs,
-                    src_nodata=ds.nodata,
                     dst_transform=~self.sim.crs_affine() @ grid.crs_transform(self.origin),
                     dst_crs=dst_crs or src_crs,
-                    dst_nodata=nodata,
-                    resampling=Resampling.bilinear,
                 )
+                return h - float(self.origin[2])
         h = out.astype(np.float64)
         h[(out <= nodata * 0.5) | ~np.isfinite(h)] = np.nan
         return h - float(self.origin[2])

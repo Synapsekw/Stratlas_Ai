@@ -36,6 +36,7 @@ from typing import Any
 import numpy as np
 
 from ..captures import date_similarity
+from ..elevation import Encoding, file_encoding, read_heights, reproject_heights
 from ..params import known_keys
 from ..runtime import (
     JobError,
@@ -162,12 +163,17 @@ def _check_size(nx: int, ny: int, cell: float) -> None:
         raise JobError(f"The surface is too large at {cell:g} m cells; use cells of {need:.2f} m or more.")
 
 
+def heights_key(key: dict[str, Any], enc: Encoding) -> dict[str, Any]:
+    """The fingerprint's ``key`` with how the file stores its heights; plain metres add nothing, so
+    a surface prepared from them keeps the fingerprint it always had."""
+    k = enc.key()
+    return {**key, "heights": k} if k else key
+
+
 def read_raster(
     ctx: StepContext, manifest: dict[str, Any], source: dict[str, Any], cell: float | None
 ) -> Heights:
     import rasterio
-    from rasterio.enums import Resampling
-    from rasterio.warp import reproject
 
     from ..change.imagery import asset_path, project_crs
     from ..change.sources import grid_source
@@ -198,7 +204,7 @@ def read_raster(
         ):
             b = ds.bounds
             _check_size(ds.width, ds.height, res)
-            data = ds.read(1, masked=True).astype(np.float64).filled(np.nan)
+            data = read_heights(ds)
             if abs(abs(ds.res[0]) - abs(ds.res[1])) > 1e-9:
                 raise JobError(f"The DSM {path.name} has cells that are not square; give a cell size.")
             return Heights(b.left + east, b.bottom + north, res, data[::-1].copy())
@@ -214,22 +220,14 @@ def read_raster(
         _check_size(nx, ny, c)
         from rasterio.transform import from_origin
 
-        nodata = -3.0e38
-        out = np.full((ny, nx), nodata, np.float32)
         # the grid is read through the inverse of the line-up, in the project CRS
-        reproject(
-            rasterio.band(ds, 1),
-            out,
-            src_transform=ds.transform,
+        h = reproject_heights(
+            ds,
+            (ny, nx),
             src_crs=ds.crs or dst_crs,
-            src_nodata=ds.nodata,
             dst_transform=~sim.crs_affine() @ from_origin(oe, on + ny * c, c, c),
             dst_crs=dst_crs or ds.crs,
-            dst_nodata=nodata,
-            resampling=Resampling.bilinear,
         )
-        h = out.astype(np.float64)
-        h[(out <= nodata * 0.5) | ~np.isfinite(h)] = np.nan
         return Heights(oe, on, c, h[::-1].copy())
 
 
@@ -537,6 +535,8 @@ class SurveyPrepare:
             elif src["kind"] == "derived":  # made from a prepared surface: the line-up it was prepared with
                 with contextlib.suppress(JobError, TypeError, ValueError):
                     sim = prepared_line_up(read_tiles_json(ctx.project / SURFACES_DIR / src["of"]))
+            if src["kind"] in ("dsm", "dtm") and _layer(manifest, src["layer"]).get("format") == "cog":
+                key = heights_key(key, file_encoding(files[0]))
             if src["kind"] == "cloud":
                 from ..change.sources import height_offset_m
 

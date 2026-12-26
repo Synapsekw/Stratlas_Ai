@@ -32,6 +32,7 @@ from datetime import date as Date
 from pathlib import Path
 from typing import Any
 
+from ..elevation import encoding_of
 from ..params import known_keys, text
 from ..runtime import (
     INPUTS_CHANGED,
@@ -431,6 +432,7 @@ def _grid(given: dict | None, epochs: list[dict], epsg: int | None, ctx: StepCon
         if "dsm" in e:
             with rasterio.open(e["dsm"]) as d:
                 _check_crs(d, epsg, e["label"], "DSM", ctx)
+                encoding_of(d)  # an unknown unit is refused before the long steps
                 exts.append(tuple(d.bounds))
         else:
             h = LasHeader(Path(e["las"]))
