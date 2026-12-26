@@ -283,6 +283,59 @@ describe('the draft store', () => {
     expect(base[0]?.name).toBe(AGG.name);
   });
 
+  it.each(['at once', 'after a project switch', 'landing after the switch'])(
+    'keeps a change back to the original name when only the materials were saved, retried %s',
+    async (when) => {
+      let base = MATERIALS;
+      let refuse: (why: string) => void = () => undefined;
+      let land: () => void = () => undefined;
+      const writes: [SiteMaterial[], unknown][] = [];
+      const store = createMaterialsDraft({
+        base: () => base,
+        captures: () => CAPTURES,
+        readOnly: () => false,
+        save: (materials, assignments, onMaterialsSaved) => {
+          writes.push([materials, assignments]);
+          land = () => {
+            base = materials;
+            onMaterialsSaved?.();
+          };
+          return new Promise((resolve) => {
+            refuse = resolve;
+          });
+        },
+      });
+      const ws = createStore<{ project: { id: string } | null }>(() => ({ project: { id: 'A' } }));
+      const off = followProject(store, ws);
+      const away = () => {
+        ws.setState({ project: { id: 'B' } });
+      };
+      store.getState().edit('agg', { name: 'Changed name' });
+      store.getState().setDensityFrom('sand', 'd2', 1.9);
+      store.getState().assign('agg', ['p3']);
+      const first = store.getState().save();
+      if (when !== 'landing after the switch') land();
+      store.getState().edit('agg', { name: AGG.name });
+      if (when === 'landing after the switch') away();
+      if (when === 'landing after the switch') land();
+      refuse('Assignment write failed');
+      expect(await first).toBeTruthy();
+      if (when === 'after a project switch') away();
+      ws.setState({ project: { id: 'A' } });
+      // the pile panel saves a newer density for the material this draft already saved
+      base = base.map((m) => (m.id === 'sand' ? { ...m, densityTPerM3: 2.2 } : m));
+      const retry = store.getState().save();
+      expect(writes[1]?.[0][0]?.name).toBe(AGG.name);
+      expect(writes[1]?.[0][1]?.densityTPerM3).toBe(2.2);
+      expect(writes[1]?.[1]).toEqual({ p3: 'agg' });
+      land();
+      refuse(null as never);
+      expect(await retry).toBeNull();
+      expect(store.getState().dirty()).toBe(false);
+      off();
+    },
+  );
+
   it('keeps a failed draft through project switches until retry or cancel', async () => {
     const { store, save } = make();
     const ws = createStore<{ project: { id: string } | null }>(() => ({ project: { id: 'A' } }));

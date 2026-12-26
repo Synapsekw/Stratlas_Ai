@@ -3,6 +3,7 @@ import { workspace } from '@aio/workspace';
 import type { Res } from '../bridge';
 import { bridge } from '../shell';
 import { isDirty, measureStore, saveMeasurements, writesSettled } from '../survey/measureStore';
+import { materialsSaveGeneration, materialsSaveProblem } from '../survey/volumes/materialsSave';
 
 const changed = 'The project or measurements changed. Check the measurements and export again.';
 
@@ -24,17 +25,23 @@ export function captureMeasurementSave(projectId: string) {
     loaded,
     file: loaded ? state.file : null,
     stateProject: state.projectId,
+    // tonnes come from the site materials, saved in a file of their own
+    settings: loaded ? state.settings : null,
+    materials: materialsSaveGeneration(projectId),
   };
 }
 export type MeasurementSaveRevision = ReturnType<typeof captureMeasurementSave>;
 
 export function verifyMeasurementSave(token: MeasurementSaveRevision): string | null {
   const state = measureStore.getState();
+  const materials = materialsSaveProblem(token.projectId);
+  if (materials !== null) return materials;
   if (
     workspace.getState().project !== token.project ||
     token.project?.id !== token.projectId ||
     state.projectId !== token.stateProject ||
-    (token.loaded && state.file !== token.file)
+    token.materials !== materialsSaveGeneration(token.projectId) ||
+    (token.loaded && (state.file !== token.file || state.settings !== token.settings))
   )
     return changed;
   if (token.loaded && state.status !== 'ready')

@@ -9,11 +9,13 @@
 import { changeStore } from '@aio/change';
 import { issueSaver } from '@aio/annotate';
 import { volumetric } from '@aio/volumetric';
+import { t } from '@aio/ui';
 import { workspace } from '@aio/workspace';
 import { useStore } from 'zustand';
 import { createStore } from 'zustand/vanilla';
 import { detections, loadDetections } from './detections/store';
 import { modeller } from './modeller';
+import { retireVolumetricText } from './report/volumetric/textOutputs';
 import { bridge } from './shell';
 
 /** The stable part of main's refusal (fsutil.ts `CHANGED_ON_DISK_PHRASE`). */
@@ -103,6 +105,12 @@ export async function reloadFromDisk(): Promise<void> {
       reloading: false,
       error: changes.error ?? 'Change reviews could not be reloaded. Unsaved edits were kept.',
     });
+    return;
+  }
+  // the report's editor may be closed: its refused text is given up here, not when it unmounts
+  await retireVolumetricText(project.id, t('reports.changed'));
+  if (workspace.getState().project?.id !== project.id) {
+    diskChanged.setState({ reloading: false });
     return;
   }
   diskChanged.setState((s) => ({ reloading: false, message: null, reloads: s.reloads + 1 }));

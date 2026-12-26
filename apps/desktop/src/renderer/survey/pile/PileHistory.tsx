@@ -17,7 +17,7 @@ import { Button, useT } from '@aio/ui';
 import { useMemo, useState, type ReactElement } from 'react';
 import { TimeChart, type TimeValueOf } from '../../charts/TimeChart';
 import { addToReport } from '../../report/templateStore';
-import { bridge } from '../../shell';
+import { saveMeasuredCsv } from '../../exports/measuredCsv';
 import { recomputeVolume } from '../card/VolumeDetail';
 import { recomputeStandard, useCompare } from '../compareStore';
 import { fileBase } from '../exportHelpers';
@@ -115,13 +115,12 @@ export function PileHistory({ data }: { data: PileData }): ReactElement {
           r.status === 'stale' || staleOf.get(seriesDate(r)) === true,
       },
     );
-    const r = await bridge.call('dialog:saveFile', {
+    try {
       // the pile and what the file holds
-      defaultName: `${fileBase(`${m.label} ${t('vol.overTime')}`)}.csv`,
-      data: csv,
-    });
-    if (!r.ok) setDone({ text: r.error, warn: true });
-    else if (r.value.error) setDone({ text: r.value.error, warn: true });
+      await saveMeasuredCsv(`${fileBase(`${m.label} ${t('vol.overTime')}`)}.csv`, csv);
+    } catch (e) {
+      setDone({ text: e instanceof Error ? e.message : String(e), warn: true });
+    }
   };
   const report = () => {
     setDone(null);

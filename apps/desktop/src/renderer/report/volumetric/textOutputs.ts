@@ -10,6 +10,18 @@ export function registerVolumetricSave(projectId: string, save: ReportTextSave):
     else if (writers.get(projectId) === save) writers.delete(projectId);
   });
 }
+
+/**
+ * The person took the version on disk (Reload): give up the project's unsaved text, whether or
+ * not its editor is open. A write already issued is waited for, and no other is started.
+ */
+export async function retireVolumetricText(projectId: string, reason: string): Promise<void> {
+  const save = writers.get(projectId);
+  if (!save) return;
+  save.discard(reason);
+  await save.settled();
+}
+
 const committers = new Map<string, Set<() => void>>();
 
 /** Include the editor's short-lived field drafts when an output starts outside its toolbar. */

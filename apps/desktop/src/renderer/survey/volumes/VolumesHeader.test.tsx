@@ -30,6 +30,13 @@ vi.mock('../measureStore', () => ({
   useMeasure: (sel: (x: unknown) => unknown) => sel({ settings: s.settings }),
 }));
 vi.mock('../card/CardActions', () => ({ CardActions: () => null, CardMenu: () => null }));
+// the saved-state check has its own tests (exports/materialsSaveGuard.test.ts)
+vi.mock('../../exports/measuredCsv', () => ({
+  saveMeasuredCsv: async (defaultName: string, data: string) => {
+    await s.saveFile('csv', { defaultName, data });
+    return 'x.csv';
+  },
+}));
 vi.mock('../../shell', () => ({
   bridge: { call: s.saveFile },
   useShell: (sel: (x: unknown) => unknown) => sel({ pkg: null }),

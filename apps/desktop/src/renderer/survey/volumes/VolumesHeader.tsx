@@ -11,7 +11,7 @@ import type { ComparisonResult, SurveyMeasurement } from '@aio/schema';
 import { densityOn, effectiveUnits, pileMaterial, pileSeries } from '@aio/survey';
 import { Button, formatDate, useT } from '@aio/ui';
 import { useState, type ReactElement } from 'react';
-import { bridge } from '../../shell';
+import { saveMeasuredCsv } from '../../exports/measuredCsv';
 import { notCountedList } from '../BulkTotals';
 import { isStale, seriesStale, useCompare } from '../compareStore';
 import { fileBase } from '../exportHelpers';
@@ -67,13 +67,12 @@ export function VolumesHeader({ model, piles }: VolumesHeaderProps): ReactElemen
       densityOf: density,
       isStale: staleRow,
     });
-    const r = await bridge.call('dialog:saveFile', {
+    try {
       // named after what it holds ("Stockpile inventory (CSV)" is another file, on Exports)
-      defaultName: `${fileBase(t('vol.overTime'))}.csv`,
-      data,
-    });
-    if (!r.ok) setCsvError(r.error);
-    else if (r.value.error) setCsvError(r.value.error);
+      await saveMeasuredCsv(`${fileBase(t('vol.overTime'))}.csv`, data);
+    } catch (e) {
+      setCsvError(e instanceof Error ? e.message : String(e));
+    }
   };
 
   const on = model?.on;

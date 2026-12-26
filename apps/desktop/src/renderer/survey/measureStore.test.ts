@@ -43,6 +43,7 @@ import {
   dismissUndoDelete,
   setAutosave,
   setComputedResults,
+  setSeries,
   undoDeleteMeasurements,
   replaceMeasurements,
   setMeasureNote,
@@ -693,9 +694,14 @@ describe('an autosave and the undo against what happens meanwhile', () => {
     const release = gate('survey:writeSettings');
     const save = saveSiteSettings({ ...measureStore.getState().settings, materials: rock });
     await loadMeasurements('elsewhere');
-    await loadMeasurements('yard');
+    // the project's own reload reads its files only once that write has landed
+    const reopened = loadMeasurements('yard');
+    await flush();
+    expect(measureStore.getState().status).toBe('loading');
     release();
     expect(await save).toBeTruthy();
+    await reopened;
+    expect(measureStore.getState().status).toBe('ready');
     expect(measureStore.getState().settings.materials).not.toEqual(rock);
   });
 
@@ -1379,6 +1385,70 @@ describe('a recompute after a base change', () => {
       }
     },
   );
+
+  it.each(['base', 'outline'] as const)(
+    'Materials Save never pairs the saved %s with figures of an unsaved edit',
+    async (kind) => {
+      const second = { ...pile(), id: 'v2', label: 'Volume 2' };
+      io.saved = MeasurementsFile.parse({
+        schema: 'aio.measurements/1',
+        measurements: [pile(), second],
+      });
+      measureStore.setState({ projectId: null });
+      await loadMeasurements('p1');
+      setAutosave(false);
+      const before = JSON.parse(JSON.stringify(io.saved)) as MeasurementsFile;
+      for (const id of ['v1', 'v2']) {
+        updateMeasurement(id, (x) => ({
+          ...x,
+          ...(kind === 'base'
+            ? { items: x.items.map((it) => ({ ...it, from: { kind: 'smart' as const } })) }
+            : { points: [...x.points.slice(0, 2), [5, 5, 0] as SitePoint] }),
+          results: x.results.map((r) => ({ ...r, status: 'stale' as const })),
+        }));
+        setComputedResults(id, () => [smart()]);
+        setSeries(id, [{ ...smart(), toCapture: 'c1' }]);
+      }
+      expect(await saveMaterials([{ id: 'rock', name: 'Rock' }], { v1: 'rock' })).toBeNull();
+      const [target, unrelated] = io.saved.measurements;
+      expect(target).toEqual({ ...before.measurements[0], material: 'rock' });
+      expect(unrelated).toEqual(before.measurements[1]);
+      // the person's edit and its new figures stay in the app, unsaved
+      const live = measureStore.getState();
+      expect(live.file.measurements[0]?.results[0]?.fingerprint).toBe('new');
+      expect(live.file.measurements[0]?.material).toBe('rock');
+      expect(isDirty(live)).toBe(true);
+      revertMeasurements();
+      expect(measureStore.getState().file.measurements[1]).toEqual(before.measurements[1]);
+      expect(isDirty(measureStore.getState())).toBe(false);
+    },
+  );
+
+  it('figures of an edit put back by hand reach the saved copy only once recomputed', async () => {
+    io.saved = MeasurementsFile.parse({ schema: 'aio.measurements/1', measurements: [pile()] });
+    measureStore.setState({ projectId: null });
+    await loadMeasurements('p1');
+    setAutosave(false);
+    const base = (kind: 'smart' | 'old') => {
+      updateMeasurement('v1', (x) => ({
+        ...x,
+        items: x.items.map((it) => ({
+          ...it,
+          from:
+            kind === 'smart'
+              ? { kind: 'smart' as const }
+              : { kind: 'reference' as const, mode: 'perimeter-min' as const },
+        })),
+      }));
+    };
+    base('smart');
+    setSeries('v1', [{ ...smart(), toCapture: 'c1' }]);
+    base('old');
+    // one date is computed again for the first base; the other row is still the second base's
+    setSeries('v1', [result({ toCapture: 'c2' })]);
+    const saved = JSON.parse(measureStore.getState().savedText) as MeasurementsFile;
+    expect(JSON.stringify(saved.measurements[0]?.series ?? [])).not.toContain('Smart base');
+  });
 
   it('writes the new result in place of the stale one the base change saved', async () => {
     io.saved = MeasurementsFile.parse({ schema: 'aio.measurements/1', measurements: [pile()] });

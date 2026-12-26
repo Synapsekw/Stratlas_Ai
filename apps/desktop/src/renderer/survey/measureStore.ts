@@ -1070,7 +1070,16 @@ export function migrationCommands(
   return out;
 }
 
-/** Write the file, chained after the project's writes in flight (a load waits for them). */
+/** Chain a write after the project's writes in flight: a load and `writesSettled` wait for it. */
+function track(projectId: string, write: Promise<unknown>): void {
+  const chain = Promise.allSettled([writing.get(projectId), write]);
+  writing.set(projectId, chain);
+  void chain.then(() => {
+    if (writing.get(projectId) === chain) writing.delete(projectId);
+  });
+}
+
+/** Write the file, tracked as a write in flight. */
 function writeFile(
   projectId: string,
   file: MeasurementsFile,
@@ -1081,11 +1090,7 @@ function writeFile(
     file,
     ...(commands?.length ? { commands } : {}),
   });
-  const chain = Promise.allSettled([writing.get(projectId), write]);
-  writing.set(projectId, chain);
-  void chain.then(() => {
-    if (writing.get(projectId) === chain) writing.delete(projectId);
-  });
+  track(projectId, write);
   return write;
 }
 
@@ -1119,10 +1124,13 @@ export async function saveMeasurements(): Promise<boolean> {
  * Materials Save owns the site materials and the requested pile assignments only. Start from the
  * saved measurement file so this never commits a different edit (including a pending deletion).
  * An assigned pile drawn since the last save needs its whole record on disk for the first time.
+ * The two are separate files: `onMaterialsSaved` says the materials reached disk, whatever
+ * happens to the assignments (or to the open project) after it.
  */
 export async function saveMaterials(
   materials: SiteMaterial[],
   assignments: Readonly<Record<string, string | null>>,
+  onMaterialsSaved?: () => void,
 ): Promise<string | null> {
   const start = get();
   const projectId = start.projectId;
@@ -1144,7 +1152,7 @@ export async function saveMaterials(
   )
     return missing;
 
-  const err = await saveSiteSettings({ ...start.settings, materials });
+  const err = await saveSiteSettings({ ...start.settings, materials }, onMaterialsSaved);
   if (err) return t('materials.error.notSaved', { error: err });
   if (!targets.size) return null;
 
@@ -1388,14 +1396,40 @@ function setDerived(
     measurements: s.file.measurements.map((m) => (m.id === id ? { ...m, ...patch } : m)),
   };
   // the same fields on the baseline (when it has the measurement), so only a person's edits
-  // count as unsaved; JSON text round trips keep the key order
-  const saved = JSON.parse(s.savedText) as { measurements?: { id?: unknown }[] };
-  if (Array.isArray(saved.measurements))
-    saved.measurements = saved.measurements.map((m) => (m.id === id ? { ...m, ...patch } : m));
+  // count as unsaved; JSON text round trips keep the key order. Materials Save writes that
+  // baseline as it is, so it never takes figures of an outline or base that is not saved
+  const saved = JSON.parse(s.savedText) as MeasurementsFile;
+  const was = saved.measurements.find((m) => m.id === id);
+  if (!was || !derivedFits(was, target, patch)) {
+    set({ file });
+    return;
+  }
+  saved.measurements = saved.measurements.map((m) => (m.id === id ? { ...m, ...patch } : m));
   set({
     file,
     savedText: JSON.stringify(saved),
     ...(s.readOnly ? {} : { resultsUnwritten: true }),
+  });
+}
+
+/**
+ * Whether derived fields put on the live measurement belong to its saved version too: the two
+ * have the same inputs, and every row carried over unchanged from the live version is one the
+ * saved version holds (after an edit put back by hand, the rest may still be that edit's).
+ */
+function derivedFits(
+  saved: SurveyMeasurement,
+  live: SurveyMeasurement,
+  patch: Partial<Pick<SurveyMeasurement, 'results' | 'series'>>,
+): boolean {
+  if (measureInputsKey(saved) !== measureInputsKey(live)) return false;
+  return (['results', 'series'] as const).every((field) => {
+    const onDisk = new Set((saved[field] ?? []).map((r) => JSON.stringify(r)));
+    const before = new Set((live[field] ?? []).map((r) => JSON.stringify(r)));
+    return (patch[field] ?? []).every((r) => {
+      const row = JSON.stringify(r);
+      return onDisk.has(row) || !before.has(row);
+    });
   });
 }
 
@@ -2252,12 +2286,22 @@ async function writeTemplates(
   return null;
 }
 
-/** Write the site units (G1's settings channel; refused until it exists). */
-export async function saveSiteSettings(settings: SurveySettings): Promise<string | null> {
+/**
+ * Write the site units (G1's settings channel; refused until it exists). `onWritten` is called
+ * once they are on disk, also when another project was opened meanwhile.
+ */
+export async function saveSiteSettings(
+  settings: SurveySettings,
+  onWritten?: () => void,
+): Promise<string | null> {
   const s = get();
   if (!s.projectId) return 'No project is open.';
   const epoch = loadEpoch;
-  const r = await bridge.call('survey:writeSettings', { projectId: s.projectId, settings });
+  const write = bridge.call('survey:writeSettings', { projectId: s.projectId, settings });
+  // opening the project again waits for this, so it never reads the settings from before
+  track(s.projectId, write);
+  const r = await write;
+  if (r.ok && r.value.ok) onWritten?.();
   if (loadEpoch !== epoch || get().projectId !== s.projectId)
     return 'The project changed while saving site settings.';
   if (!r.ok) return r.error;
