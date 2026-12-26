@@ -28,17 +28,16 @@ import {
 import { checkFolder } from './check-no-client-data.mjs';
 import { pipelinePython } from './photo-demo.mjs';
 
-const hasTools = (() => {
+// The unit-only runner has no pipeline venv. Resolve it once without throwing during
+// collection, so the picture, argument and privacy tests still run on that runner.
+const hasPython = (() => {
   try {
-    return (
-      existsSync(pipelinePython()) &&
-      findPdal() !== null &&
-      spawnSync('ffmpeg', ['-version']).status === 0
-    );
+    return existsSync(pipelinePython());
   } catch {
     return false;
   }
 })();
+const hasTools = hasPython && findPdal() !== null && spawnSync('ffmpeg', ['-version']).status === 0;
 
 async function tree(dir) {
   const out = {};
@@ -107,7 +106,7 @@ describe('one generated export with the generator options (--room)', () => {
     expect(() => roomGeneratorArgs(['--seed', '--videos'])).toThrow(/needs a value/);
   });
 
-  it.skipIf(!existsSync(pipelinePython()))(
+  it.skipIf(!hasPython)(
     'pnpm demo:chamber --room writes the export with the video start it was given',
     async () => {
       const dir = await mkdtemp(join(tmpdir(), 'chamber-room-test-'));
