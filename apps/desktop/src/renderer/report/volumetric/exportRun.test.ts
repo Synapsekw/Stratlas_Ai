@@ -11,11 +11,14 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readMeasurements, writeMeasurements } from '../../../main/survey';
+import { readReportText, writeReportText } from '../../../main/reportText';
+import { CHANGED_ON_DISK_PHRASE } from '../../../main/fsutil';
 import type { MeasurementsFile } from '@aio/schema';
 import { t } from '@aio/ui';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { picturesFingerprint, volumetricView } from './editorView';
 import { captureRequest, exportRun, exportVolumetric, takePicturesNow } from './exportRun';
+import { editText } from './editorModel';
 
 const { call, opened } = vi.hoisted(() => ({
   call: vi.fn(),
@@ -194,6 +197,91 @@ describe('captureRequest', () => {
 });
 
 describe('exportVolumetric', () => {
+  it.each(['transport', 'read'] as const)(
+    'refuses output when the report text %s fails',
+    async (failure) => {
+      const error = 'The report text could not be read.';
+      call.mockImplementation((channel: string) => {
+        if (channel === 'report:readText')
+          return Promise.resolve(
+            failure === 'transport'
+              ? { ok: false, error }
+              : { ok: true, value: { ok: false, error } },
+          );
+        if (channel === 'survey:readMeasurements')
+          return Promise.resolve({
+            ok: true,
+            value: {
+              ok: true,
+              file: measureStore.getState().file,
+              readOnly: false,
+              revision: 'a'.repeat(64),
+            },
+          });
+        if (channel === 'report:volumetricModel')
+          return Promise.resolve({
+            ok: true,
+            value: { ok: true, model: modelWith(frameOf(current)) },
+          });
+        return Promise.resolve({ ok: false, error: `Unexpected ${channel}` });
+      });
+      expect(await exportVolumetric('volumetric-pdf')).toBe('failed');
+      expect(exportIssues).not.toHaveBeenCalled();
+      expect(takeReportPictures).not.toHaveBeenCalled();
+      expect(finished()).toContainEqual(['error', error]);
+    },
+  );
+
+  it.each(['export', 'pictures'] as const)(
+    'reading external report text for %s cannot authorize a stale editor write',
+    async (action) => {
+      const root = await mkdtemp(join(tmpdir(), 'aio-report-source-'));
+      const path = join(root, 'report', 'volumetric.json');
+      try {
+        await writeReportText(root, 'volumetric', editText(null, 'summary', 'Loaded A'));
+        const loaded = await readReportText(root, 'volumetric');
+        if (!loaded.ok || !loaded.file) throw new Error('Editor report text did not load');
+        const external = JSON.stringify(editText(null, 'summary', 'External B'));
+        await writeFile(path, external);
+        call.mockImplementation(async (channel: string, req: Record<string, unknown>) => {
+          if (channel === 'report:readText')
+            return {
+              ok: true,
+              value: await readReportText(root, 'volumetric', req.verificationOnly === true),
+            };
+          if (channel === 'survey:readMeasurements')
+            return {
+              ok: true,
+              value: {
+                ok: true,
+                file: measureStore.getState().file,
+                readOnly: false,
+                revision: 'a'.repeat(64),
+              },
+            };
+          if (channel === 'report:volumetricModel')
+            return { ok: true, value: { ok: true, model: modelWith(frameOf(current)) } };
+          return { ok: false, error: `Unexpected ${channel}` };
+        });
+        expect(
+          await (action === 'export' ? exportVolumetric('volumetric-pdf') : takePicturesNow()),
+        ).toBe('done');
+        const saved = await writeReportText(
+          root,
+          'volumetric',
+          editText(loaded.file, 'summary', 'Unsaved A prime'),
+        );
+        expect(saved).toMatchObject({
+          ok: false,
+          error: expect.stringContaining(CHANGED_ON_DISK_PHRASE) as unknown,
+        });
+        expect(await readFile(path, 'utf8')).toBe(external);
+      } finally {
+        await rm(root, { recursive: true, force: true });
+      }
+    },
+  );
+
   it('a replacement between source reads refuses export without authorizing a stale subsequent save', async () => {
     const root = await mkdtemp(join(tmpdir(), 'aio-picture-source-'));
     const path = join(root, 'survey', 'measurements.json');

@@ -7,7 +7,7 @@
 import { ReportTextFile, reportTextPath, type IpcResponse, type ReportTypeId } from '@aio/schema';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { isChangedOnDisk, readJsonSeen, writeJsonSeen } from './fsutil';
+import { isChangedOnDisk, readJson, readJsonSeen, writeJsonSeen } from './fsutil';
 import { newerOnDisk, newerThanThisBuild } from './newer';
 
 const FAMILY = 'aio.report-text';
@@ -37,12 +37,13 @@ function parse(raw: unknown, rel: string, readOnly: boolean): IpcResponse<'repor
 export async function readReportText(
   root: string,
   report: ReportTypeId,
+  verificationOnly = false,
 ): Promise<IpcResponse<'report:readText'>> {
   const rel = reportTextPath(report);
   let raw: unknown;
   try {
-    // remembered, so a save compares with what the person saw first (shared folders)
-    raw = await readJsonSeen(join(root, rel));
+    // Editor loads acknowledge a baseline; export observers must preserve the loaded one.
+    raw = await (verificationOnly ? readJson(join(root, rel)) : readJsonSeen(join(root, rel)));
   } catch (e) {
     return { ok: false, error: `Could not read the report edits: ${why(e)}` };
   }

@@ -1938,7 +1938,13 @@ export const ipc = {
    * were saved. `readOnly` for a package, whose edits can be read but not changed.
    */
   'report:readText': {
-    request: z.object({ projectId: z.string().min(1), report: ReportTypeId }).strict(),
+    request: z
+      .object({
+        projectId: z.string().min(1),
+        report: ReportTypeId,
+        verificationOnly: z.boolean().optional(),
+      })
+      .strict(),
     response: z.discriminatedUnion('ok', [
       z.object({ ok: z.literal(true), file: ReportTextFile.nullable(), readOnly: z.boolean() }),
       z.object({ ok: z.literal(false), error: z.string() }),

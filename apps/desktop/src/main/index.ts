@@ -2108,9 +2108,9 @@ function registerIpc(): void {
     const r = openRoot(projectId);
     return 'error' in r ? { ok: false, error: r.error } : writeNarrative(r.root, file);
   });
-  handle('report:readText', ({ projectId, report }) => {
+  handle('report:readText', ({ projectId, report, verificationOnly }) => {
     const root = registry.root(projectId);
-    if (root !== undefined) return readReportText(root, report);
+    if (root !== undefined) return readReportText(root, report, verificationOnly);
     const pkg = registry.package(projectId);
     if (pkg) return readPackageReportText(pkg.archive, report);
     return { ok: false, error: `Project "${projectId}" is not open.` };

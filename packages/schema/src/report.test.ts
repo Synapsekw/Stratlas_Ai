@@ -304,6 +304,18 @@ describe('volumetric report channels', () => {
   it('reads and writes the report text file', () => {
     const read = ipc['report:readText'];
     expect(read.request.safeParse({ projectId: 'p', report: 'volumetric' }).success).toBe(true);
+    expect(
+      read.request.safeParse({ projectId: 'p', report: 'volumetric', verificationOnly: true })
+        .success,
+    ).toBe(true);
+    expect(
+      read.request.safeParse({ projectId: 'p', report: 'volumetric', verificationOnly: false })
+        .success,
+    ).toBe(true);
+    expect(
+      read.request.safeParse({ projectId: 'p', report: 'volumetric', verificationOnly: 'true' })
+        .success,
+    ).toBe(false);
     expect(read.request.safeParse({ projectId: 'p', report: 'house' }).success).toBe(false);
     expect(read.response.safeParse({ ok: true, file: null, readOnly: false }).success).toBe(true);
     expect(read.response.safeParse({ ok: true, file, readOnly: true }).success).toBe(true);

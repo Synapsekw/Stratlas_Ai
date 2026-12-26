@@ -100,15 +100,17 @@ async function readSource(
   const saved = await flushMeasurementSave(token);
   if (!saved.ok) return saved;
   const [text, read] = await Promise.all([
-    bridge.call('report:readText', { projectId, report: 'volumetric' }),
+    bridge.call('report:readText', { projectId, report: 'volumetric', verificationOnly: true }),
     bridge.call('survey:readMeasurements', { projectId, verificationOnly: true }),
   ]);
   if (!read.ok) return { ok: false, error: read.error };
   if (!read.value.ok) return { ok: false, error: read.value.error };
   if (read.value.revision !== saved.value)
     return { ok: false, error: 'The saved measurements changed. Export again.' };
-  // the compared date the editor saved; an unreadable text file falls back to the default pair
-  const compareWith = text.ok && text.value.ok ? (text.value.file?.compareWith ?? null) : null;
+  if (!text.ok) return { ok: false, error: text.error };
+  if (!text.value.ok) return { ok: false, error: text.value.error };
+  // A successfully read absent file uses the default pair; an unreadable file refuses export.
+  const compareWith = text.value.file?.compareWith ?? null;
   const m = await bridge.call('report:volumetricModel', {
     projectId,
     measurementRevision: saved.value,
