@@ -556,11 +556,18 @@ class SurveyPrepare:
             old = ctx.project / SURFACES_DIR / spec["id"] / "tiles.json"
             if old.is_file():
                 try:
-                    if json.loads(old.read_text("utf-8")).get("fingerprint") == fp:
-                        ctx.log(f'"{spec["name"]}" is already prepared from the same source.')
-                        return {"id": spec["id"], "skipped": True}
+                    kept = json.loads(old.read_text("utf-8"))
                 except ValueError:
-                    pass
+                    kept = None
+                if isinstance(kept, dict) and kept.get("fingerprint") == fp:
+                    ctx.log(f'"{spec["name"]}" is already prepared from the same source.')
+                    says = {"name": spec["name"], "capture": spec.get("capture") or None}
+                    if says == {k: kept.get(k) for k in says}:
+                        return {"id": spec["id"], "skipped": True}
+                    # the same heights under another name or date: only the record changes
+                    record = {k: v for k, v in {**kept, **says}.items() if k != "capture" or v}
+                    atomic_write_json(ctx.stage(f"records/{spec['id']}.json"), record)
+                    return {"id": spec["id"], "skipped": False, "record": True}
             if src["kind"] in ("dsm", "dtm"):
                 g = read_raster(ctx, manifest, src, cell)
             elif src["kind"] == "cloud":
@@ -603,6 +610,10 @@ class SurveyPrepare:
                 if out.get("skipped"):
                     continue
                 sid = spec["id"]
+                if out.get("record"):
+                    commit_files(ctx, [(f"records/{sid}.json", f"{SURFACES_DIR}/{sid}/tiles.json")])
+                    done.append(sid)
+                    continue
                 staged = ctx.staging / "surfaces" / sid
                 dest = ctx.out(f"{SURFACES_DIR}/{sid}")
                 mark = marker.with_name(f".committing-{sid}")
