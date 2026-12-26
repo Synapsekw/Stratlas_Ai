@@ -508,7 +508,15 @@ export async function buildChamberDemo({ out, python, log = () => undefined }) {
     if (spaces.join('|') !== CHAMBER_ROOMS.map((r) => r.name).join('|'))
       throw new Error(`the demo's spaces are ${spaces.join(', ')}`);
     const issues = JSON.parse(await readFile(join(root, 'issues.json'), 'utf8'));
-    const findings = (Array.isArray(issues) ? issues : issues.issues).length;
+    // This guided review starts with six observations. Keep the real importer output
+    // (including the photo marks) in the export, and reset only the bundled practice copy.
+    const records = Array.isArray(issues) ? issues : issues.issues;
+    for (const record of records) {
+      record.status = 'draft';
+      delete record.inspectionReview;
+    }
+    await writeFile(join(root, 'issues.json'), JSON.stringify(issues, null, 2) + '\n');
+    const findings = records.length;
     const videos = m.layers.filter((l) => l.kind === 'video').length;
     const copies = (m.spaces ?? []).flatMap((s) => s.source?.summary?.videos?.copies ?? []);
     const unmade = copies.filter((c) => c.state !== 'ready');

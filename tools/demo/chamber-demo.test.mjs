@@ -264,6 +264,13 @@ describe.skipIf(!hasTools)('Demo chamber', () => {
     expect(south?.source?.summary?.videos?.copies ?? []).toEqual([]);
     // a finding of the filmed flight knows its moment in the video
     const issues = JSON.parse(await readFile(join(built.root, 'issues.json'), 'utf8')).issues;
+    expect(issues).toHaveLength(6);
+    expect(
+      issues.every(
+        (i) => i.status === 'draft' && i.inspectionReview?.classification !== 'confirmed',
+      ),
+    ).toBe(true);
+    expect(issues.some((i) => i.sightings.some((s) => s.inspectorLabel))).toBe(true);
     const timed = issues.filter((i) => i.external?.video);
     expect(timed.length).toBeGreaterThan(0);
     for (const i of timed) expect(videos.map((v) => v.id)).toContain(i.external.video.layer);
