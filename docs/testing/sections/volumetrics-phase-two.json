@@ -1,0 +1,196 @@
+{
+  "format": "quadrion-test-section/1",
+  "id": "volumetrics-phase-two",
+  "prefix": "vp2",
+  "title": "Volumetrics Phase 2",
+  "order": 7,
+  "state": "building",
+  "plan": "docs/plans/2026-12-26-volumetrics-phase2.md",
+  "data": {
+    "A": "Use a disposable copy of a stockpile project from an earlier version whose piles still show their old figures on two survey dates.",
+    "B": "Use a disposable copy of a project with a prepared elevation model and a second, empty survey date."
+  },
+  "groups": [
+    {
+      "id": "setup",
+      "phase": "setup",
+      "title": "Before testing",
+      "steps": [
+        {
+          "id": "vp2-build",
+          "title": "Match the app and processing tools to this build",
+          "kind": "eye",
+          "where": "{{nav.settings}}",
+          "do": [
+            "Open {{settings.page.about}} and compare the app commit with this page.",
+            "Open {{settings.page.tools}} and read {{tools.version}}."
+          ],
+          "expect": [
+            "The commits match and the app version is {{app}}.",
+            "The processing tools version is {{pack}}."
+          ],
+          "needs": [
+            {
+              "pack": "current"
+            }
+          ],
+          "after": [],
+          "covers": [
+            "apps/desktop/src/renderer/screens/settings/About.tsx",
+            "apps/desktop/src/renderer/screens/settings/ProcessingTools.tsx"
+          ],
+          "proof": [
+            {
+              "type": "e2e",
+              "spec": "platform.spec.ts",
+              "test": "about lists the version, folders and licences, and refuses an unsigned installer"
+            },
+            {
+              "type": "e2e",
+              "spec": "processing-tools.spec.ts",
+              "test": "the start notice leads to Settings, where a pack file installs and processing follows"
+            },
+            {
+              "type": "eye",
+              "why": "Compare the versions on this computer with the build shown on this page."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "own",
+      "phase": "own-data",
+      "title": "Check disposable project copies",
+      "steps": [
+        {
+          "id": "vp2-review",
+          "title": "Compare the old and new figures of older piles and accept them",
+          "kind": "data",
+          "where": "{{wb.panel.project}} > {{wb.tab.volumes}}",
+          "do": [
+            "Open the copy and wait until the tab says how many piles moved to the current calculation.",
+            "Click {{vol.method.review}} and compare the old and new figure of a few piles.",
+            "Click {{vol.method.accept}} on one pile, undo it, accept it again and save.",
+            "Close the app, open the copy again and look at the list."
+          ],
+          "expect": [
+            "Each pile shows its old figure, new figure and difference on both survey dates, with the base and grid of each.",
+            "Undo puts the pile back in the list.",
+            "After reopening, the accepted pile is gone from the list and the others still wait."
+          ],
+          "needs": [
+            {
+              "data": "A"
+            }
+          ],
+          "after": ["vp2-build"],
+          "covers": [
+            "packages/survey/src/calc/methodReview.ts",
+            "apps/desktop/src/renderer/survey/methodAccept.ts",
+            "apps/desktop/src/renderer/survey/volumes/MethodReview.tsx"
+          ],
+          "proof": [
+            {
+              "type": "e2e",
+              "spec": "kit-migration.spec.ts",
+              "test": "a pile that gets a surface per date from its kit DSMs is moved to the current calculation, listed with its old figures, and accepted with Undo"
+            },
+            {
+              "type": "unit",
+              "file": "apps/desktop/src/renderer/survey/volumes/MethodReview.test.tsx",
+              "test": "says how many, and opens to the old and new figure, difference, date, method and grid"
+            },
+            {
+              "type": "eye",
+              "why": "Only you can judge whether the new figures are right for these piles."
+            }
+          ]
+        },
+        {
+          "id": "vp2-report",
+          "title": "Read in the report that a pile still waits for review",
+          "kind": "data",
+          "where": "{{nav.reports}} > {{vreport.open}}",
+          "do": [
+            "Leave one pile waiting and one accepted, and save.",
+            "Open the report and read the base of both piles."
+          ],
+          "expect": [
+            "The waiting pile says its new calculation is waiting for review.",
+            "The accepted pile names its base only."
+          ],
+          "needs": [
+            {
+              "data": "A"
+            }
+          ],
+          "after": ["vp2-build"],
+          "covers": [
+            "apps/desktop/src/renderer/survey/card/baseNames.ts",
+            "apps/desktop/src/renderer/reportPage/volumetric/run.ts",
+            "apps/desktop/src/renderer/reportPage/house/surveyData.ts"
+          ],
+          "proof": [
+            {
+              "type": "unit",
+              "file": "apps/desktop/src/renderer/reportPage/volumetric/run.test.ts",
+              "test": "says of a pile moved to the new calculation that it waits, until a person accepts"
+            },
+            {
+              "type": "unit",
+              "file": "apps/desktop/src/renderer/reportPage/house/survey.test.ts",
+              "test": "a pile moved to the new calculation says it waits for review, in the report and the CSV"
+            },
+            {
+              "type": "eye",
+              "why": "Check that the sentence is clear to a customer."
+            }
+          ]
+        },
+        {
+          "id": "vp2-date",
+          "title": "Correct the survey date of an elevation model",
+          "kind": "data",
+          "where": "{{wb.panel.project}}",
+          "do": [
+            "Right-click the elevation model, choose {{tree.dates.move.title}} and pick the other survey date.",
+            "Wait for the short job in the job list to end."
+          ],
+          "expect": [
+            "The survey surface shows on the new date and no longer on the old one.",
+            "The job ends quickly, since the heights are not prepared again."
+          ],
+          "needs": [
+            {
+              "data": "B"
+            }
+          ],
+          "after": ["vp2-build"],
+          "covers": [
+            "apps/desktop/src/renderer/survey/compareStore.ts",
+            "apps/desktop/src/renderer/survey/surfaceStates.ts",
+            "apps/desktop/src/renderer/survey/surfacesWatch.ts"
+          ],
+          "proof": [
+            {
+              "type": "unit",
+              "file": "apps/desktop/src/renderer/survey/surfacesWatch.test.ts",
+              "test": "records a surface on the new date of its layer, once, and prepares the date it left"
+            },
+            {
+              "type": "unit",
+              "file": "apps/desktop/src/renderer/survey/compareHelpers.test.ts",
+              "test": "asks again, under its own id, for a surface whose DSM went to another date"
+            },
+            {
+              "type": "eye",
+              "why": "Check that the dates read right for your survey."
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "retired": []
+}
