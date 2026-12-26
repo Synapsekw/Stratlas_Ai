@@ -1,5 +1,6 @@
 import { inspectionEvidence, reviewExceptions } from '@aio/project/export';
 import {
+  isConfirmedFinding,
   InspectionPrintRevision,
   isLocalSpace,
   spaceOfIssue,
@@ -22,11 +23,14 @@ export const reportSeries = (id: string) => id.trim().normalize('NFC').toLowerCa
 
 const blank = { reportId: '', preparedBy: '', reviewedBy: '', approvedBy: '', reason: '' };
 type Details = typeof blank;
-const approved = (i: Issue) => i.status === 'approved' || i.status === 'closed';
+const approved = (i: Issue) =>
+  isConfirmedFinding(i) && (i.status === 'approved' || i.status === 'closed');
 const fields = ['reportId', 'preparedBy', 'reviewedBy', 'approvedBy'] as const;
 function selectable(manifest: ProjectManifest, issues: Issue[]) {
   const rooms = deliveryRooms(manifest);
-  const available = issues.filter((i) => i.external?.source === 'flyability');
+  const available = issues.filter(
+    (i) => i.external?.source === 'flyability' && isConfirmedFinding(i),
+  );
   return rooms.map((room) => ({
     ...room,
     findings: available.filter((issue) => spaceOfIssue(manifest, issue) === room.id),

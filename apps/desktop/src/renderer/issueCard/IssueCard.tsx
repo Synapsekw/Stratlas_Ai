@@ -16,7 +16,14 @@ import {
 } from '@aio/annotate';
 import { photoMarkColor } from '@aio/annotate/photo';
 import { issueFrame, issueLocalPlace, issueLocation, isThermalPhoto } from '@aio/project/export';
-import { DEFAULT_SPACE_ID, isLocalFrame, isLocalSpace, spacesOf, type Issue } from '@aio/schema';
+import {
+  DEFAULT_SPACE_ID,
+  inspectionKind,
+  isLocalFrame,
+  isLocalSpace,
+  spacesOf,
+  type Issue,
+} from '@aio/schema';
 import {
   ariaKeys,
   crsLabel,
@@ -37,6 +44,7 @@ import { InspectionEvidence, FindingMeasurementEvidence } from './InspectionEvid
 import { InspectionLocator } from './InspectionLocator';
 import { FindingJumps } from './FindingJumps';
 import { ReviewDecision } from '../inspectionReview/ReviewDecision';
+import { Classification } from '../inspectionReview/Classification';
 import { FindingPosition } from '../flyability/FindingPosition';
 import { localFinding } from '../flyability/startPlacement';
 import { FindingVideoRow } from '../flyability/FindingVideoRow';
@@ -464,6 +472,7 @@ export function IssueCard({
     : null;
   const unplaced = localScene && !camera;
   const facts = issueFacts(m, issue);
+  const kind = inspectionKind(m, issue);
   const model = m.severityModels.find((s) => s.id === issue.severityModelId);
   const color = severityColor(model, issue.severity);
   const markColor = photoMarkColor(issue.severity, color);
@@ -583,15 +592,27 @@ export function IssueCard({
           </div>
         </div>
         <div className="ic-chips">
-          <SevChip color={color}>{sevText}</SevChip>
+          {kind && <strong data-testid="record-kind">{t(`inspection.${kind}`)}</strong>}
+          {kind !== 'reference' && <SevChip color={color}>{sevText}</SevChip>}
           <span className={`ic-tag${issue.status === 'draft' ? ' acc' : ''}`}>
             {t(STATUS_KEYS[issue.status])}
           </span>
-          <span className="ic-tag">
-            <i className="ic-dot" style={{ background: facts.classColor }} />
-            {facts.classLabel}
-          </span>
+          {(!kind || issue.classId !== 'finding') && (
+            <span className="ic-tag">
+              <i className="ic-dot" style={{ background: facts.classColor }} />
+              {facts.classLabel}
+            </span>
+          )}
         </div>
+        {kind && (
+          <Classification
+            key={issue.id}
+            issue={issue}
+            kind={kind}
+            model={model}
+            readOnly={readOnly}
+          />
+        )}
 
         {camera?.inspection && (
           <button

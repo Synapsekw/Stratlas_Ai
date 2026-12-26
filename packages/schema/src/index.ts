@@ -5,6 +5,7 @@ export * from './dateShift';
 export * from './severity';
 export * from './annotation';
 export * from './findingLocation';
+export * from './inspectionKind';
 // Custom analytics: saved requests (aio.ai-request/1) and typed field values
 export * from './aiRequest';
 // Findings on a model: the point selection file (selections/<name>.sel)

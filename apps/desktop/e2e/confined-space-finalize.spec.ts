@@ -59,6 +59,7 @@ import {
   CHAMBER,
   expectGreyedRow,
   hasChamber,
+  confirmChamberFinding,
   issueRegister,
   issueRowIn,
   issuesOf,
@@ -634,14 +635,19 @@ test.describe('Confined spaces, finalized', () => {
       const south = spaceNamed(m, SOUTH);
       const findings = await issuesOf(root);
       const codes = (space: string) => findings.filter((i) => i.space === space).map((i) => i.code);
+      for (const room of [south, north]) {
+        await showSpace(win, room);
+        const list = await issueRegister(win);
+        for (const code of codes(room.id)) await confirmChamberFinding(win, list, code);
+      }
 
       await nav(win, 'Reports').click();
       const register = win.getByTestId('register-report');
       const scope = register.getByTestId('register-scope');
       await expect(scope).toHaveValue('all');
       await expect(scope.locator('option')).toHaveText([
-        `This space: ${NORTH}, 3 issues`,
-        'All spaces, 6 issues',
+        `This space: ${NORTH} · 3 confirmed defects`,
+        'All spaces · 6 confirmed defects',
       ]);
       await expect(scope.locator('option:disabled')).toHaveCount(0);
 
@@ -926,7 +932,9 @@ test.describe('Confined spaces, finalized', () => {
       const empty = scope.locator(`option[value="${south.id}"]`);
       await expect(empty).toHaveText(`This space: ${SOUTH}. No issues to report here`);
       await expect(empty).toHaveJSProperty('disabled', true);
-      await expect(scope.locator('option[value="all"]')).toHaveText('All spaces, 3 issues');
+      await expect(scope.locator('option[value="all"]')).toHaveText(
+        'All spaces · 0 confirmed defects',
+      );
       await expect(scope.locator('option[value="all"]')).toHaveJSProperty('disabled', false);
 
       // Issues, Export: the same two choices, the empty one greyed with the reason as its text
@@ -943,7 +951,7 @@ test.describe('Confined spaces, finalized', () => {
       await expect(off).not.toHaveAttribute('title');
       const allSpaces = win.getByTestId('export-scope-all');
       await expect(allSpaces).toContainText('All spaces');
-      await expect(allSpaces).toContainText('3 issues');
+      await expect(allSpaces).toContainText('0 confirmed defects');
       await expect(allSpaces).not.toHaveAttribute('aria-disabled', 'true');
       // the greyed choice exports nothing
       await off.click({ force: true });
@@ -957,7 +965,7 @@ test.describe('Confined spaces, finalized', () => {
       await openScopes();
       const on = win.getByTestId(`export-scope-${north.id}`);
       await expect(on).toContainText(`This space: ${NORTH}`);
-      await expect(on).toContainText('3 issues');
+      await expect(on).toContainText('0 confirmed defects');
       await expect(on).not.toHaveAttribute('aria-disabled', 'true');
       await expect(win.getByTestId(`export-scope-${south.id}`)).toHaveCount(0);
     });
@@ -1311,7 +1319,7 @@ test.describe('Confined spaces, finalized', () => {
         const datasets = m.layers.filter((l) => l.space === north.id).length;
         await expect(dialog.getByTestId('space-delete-lines').locator('li')).toHaveText([
           `${String(datasets)} datasets`,
-          '3 findings',
+          '3 observations',
           '1 measurement',
         ]);
         await dialog.getByTestId('space-delete-confirm').click();

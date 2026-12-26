@@ -7,7 +7,8 @@
  */
 import { annotateUi, severityColor, SeverityBadge, useTaxonomy } from '@aio/annotate';
 import { detectorThreshold, isDetectorDraft, type Detection } from '@aio/annotate/detections';
-import type { Issue } from '@aio/schema';
+import { inspectionKind, type InspectionKind, type Issue } from '@aio/schema';
+import { useWorkspace } from '@aio/workspace';
 import { Chip, Icon, Tip, useT } from '@aio/ui';
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { RejectReasonMenu } from '../detections/detectors/RejectReasonMenu';
@@ -36,9 +37,11 @@ type AiRow = Extract<FindingRow, { kind: 'ai' }>;
 
 function YouCard({
   row,
+  kind,
   onSelect,
 }: {
   row: Extract<FindingRow, { kind: 'you' }>;
+  kind: InspectionKind | null;
   onSelect: () => void;
 }) {
   const t = useT();
@@ -60,11 +63,12 @@ function YouCard({
           aria-current={row.selected || undefined}
           onClick={onSelect}
         >
-          <span className="inspect-tag you">{t('inspect.tag.you')}</span>
+          {!kind && <span className="inspect-tag you">{t('inspect.tag.you')}</span>}
           <span className="inspect-row-class">
-            <b className="mono">{row.code}</b> {classById.get(row.classId)?.label ?? row.title}
+            <b className="mono">{row.code}</b>{' '}
+            {kind ? t(`inspection.${kind}`) : (classById.get(row.classId)?.label ?? row.title)}
           </span>
-          <SeverityBadge model={model} severity={row.severity} />
+          {kind !== 'reference' && <SeverityBadge model={model} severity={row.severity} />}
         </button>
       </Tip>
     </li>
@@ -262,23 +266,33 @@ export function FindingsPanel(p: FindingsPanelProps): ReactElement {
   const t = useT();
   const review = useDetections((s) => s.review);
   const [picker, setPicker] = useState<{ id: string; on: 'pick' | 'link' } | null>(null);
+  const manifest = useWorkspace((s) => s.project?.manifest);
+  const inspection =
+    manifest?.purpose === 'confined-space' ||
+    manifest?.spaces?.some((s) => s.source?.kind === 'flyability');
+  const photoTitle = t(inspection ? 'inspection.photoTitle' : 'inspect.panel.title');
+  const linked = new Map(p.issues.map((i) => [i.id, i]));
   const byId = new Map(review.detections.map((d) => [d.id, d]));
 
   return (
-    <section className="inspect-findings-panel" aria-label={t('inspect.panel.title')}>
+    <section className="inspect-findings-panel" aria-label={photoTitle}>
       <header className="inspect-panel-h">
-        <h3>{t('inspect.panel.title')}</h3>
-        <span className="sub">{t('inspect.panel.sub')}</span>
+        <h3>{photoTitle}</h3>
+        <span className="sub">{t(inspection ? 'inspection.photoHelp' : 'inspect.panel.sub')}</span>
       </header>
       {p.rows.length === 0 ? (
-        <p className="ann-faint inspect-none">{t('inspect.none')}</p>
+        <p className="ann-faint inspect-none">
+          {t(inspection ? 'inspection.noRecords' : 'inspect.none')}
+        </p>
       ) : (
         <ul className="inspect-rows">
           {p.rows.map((row) => {
             if (row.kind === 'you') {
+              const record = linked.get(row.issueId);
               return (
                 <YouCard
                   key={row.key}
+                  kind={manifest && record ? inspectionKind(manifest, record) : null}
                   row={row}
                   onSelect={() => {
                     p.onSelectRow(row);

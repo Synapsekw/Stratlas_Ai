@@ -1,6 +1,7 @@
 import { MineFilter, useMineIssueIds } from '@aio/collab/ui';
 import {
   findingLocationState,
+  inspectionKind,
   isLocalSpace,
   spaceOfIssue,
   type FindingLocationState,
@@ -531,6 +532,7 @@ export function IssueRegister({
     const i = r.issue;
     const on = live.has(i.id);
     const state = placements.get(i.id);
+    const kind = manifest && inspectionKind(manifest, i);
     return (
       <div
         key={i.id}
@@ -597,7 +599,9 @@ export function IssueRegister({
           <span className="it">{i.title}</span>
           <SeverityBadge model={modelById.get(i.severityModelId)} severity={i.severity} />
           <span className="im">
-            {label(i.classId)} · {state && <>{t(`issues.location.${state}`)} · </>}
+            {kind && <>{t(`inspection.${kind}`)} · </>}
+            {(!kind || i.classId !== 'finding') && <>{label(i.classId)} · </>}
+            {state && <>{t(`issues.location.${state}`)} · </>}
             {issueDatasets(i).map(kindLabel).join(', ')} · <span className="st">{i.status}</span> ·{' '}
             <span className="ann-ini" title={i.author} data-testid="issue-initials">
               {initialsOf(i.author)}

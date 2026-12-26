@@ -109,6 +109,7 @@ async function writeProject(dataRoot: string): Promise<string> {
     severityModelId: 'sev',
     severity,
     status: 'approved',
+    inspectionReview: { classification: 'confirmed' },
     title: `Pitting ${code}`,
     note: '',
     author: 'E2E',

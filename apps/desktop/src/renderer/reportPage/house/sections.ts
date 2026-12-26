@@ -152,7 +152,9 @@ export function coverHtml(ctx: HouseContext): string {
       ? []
       : [
           h.base.total > 0 || h.kind === 'inspection'
-            ? tk('house.n.issues', { count: h.base.total, n: num(h.base.total) })
+            ? h.base.review?.confirmed === h.base.total
+              ? t('inspection.defects', { count: h.base.total })
+              : tk('house.n.issues', { count: h.base.total, n: num(h.base.total) })
             : '',
           inspection.counts ||
             (h.totals.photos > 0
@@ -180,6 +182,7 @@ export function coverHtml(ctx: HouseContext): string {
   <div class="cv-line">${[captured ? txt(tk('house.cover.captured', { date: captured })) : '', txt(tk('house.cover.issued', { date: longDate(h.base.date) }))].filter(Boolean).join(' · ')}</div>
   ${!ctx.only && inspection.dates ? `<div class="cv-line">${txt(tk('house.flightDates'))} · ${txt(inspection.dates)}</div>` : ''}
   ${counts.length ? `<div class="cv-line">${txt(counts.join(' · '))}</div>` : ''}
+  ${!ctx.only && h.base.review ? `<div class="cv-line">${txt(t('inspection.evidence', { ...h.base.review }))}</div>` : ''}
 </div></div><div class="cv-foot">${bottom}</div>`;
 }
 
@@ -285,7 +288,13 @@ export function layoutSummary(p: Pager, ctx: HouseContext, n: string): void {
   paragraphs(p, ctx.text.summary);
   const items: { value: string; label: string; color?: string }[] = [];
   if (h.base.total > 0 || h.kind === 'inspection')
-    items.push({ value: num(h.base.total), label: tk('house.kpi.issues') });
+    items.push({
+      value: num(h.base.total),
+      label:
+        h.base.review?.confirmed === h.base.total
+          ? t('inspection.defectsLabel')
+          : tk('house.kpi.issues'),
+    });
   // graded levels; uncertain items get their own tile below
   const graded = h.uncertain.length > 0 ? h.base.bySeverity.slice(0, -1) : h.base.bySeverity;
   for (const s of graded)
@@ -314,11 +323,13 @@ export function layoutSummary(p: Pager, ctx: HouseContext, n: string): void {
     p.add(
       el(
         `<p class="caption">${h.base.byStatus
-          .filter((s) => !ctx.delivery || s.count > 0)
+          .filter((s) => (!ctx.delivery && !h.base.review) || s.count > 0)
           .map((s) => `${txt(tk('house.status.' + s.status))} ${num(s.count)}`)
           .join(' · ')}</p>`,
       ),
     );
+    if (h.base.review)
+      p.add(el(`<p class="caption">${txt(t('inspection.evidence', { ...h.base.review }))}</p>`));
     if (available !== undefined)
       p.add(el(`<p class="caption">${txt(tk('house.coverage.available'))}</p>`));
   } else p.add(tiles(items.slice(0, 6)));
@@ -343,7 +354,7 @@ export function layoutSummary(p: Pager, ctx: HouseContext, n: string): void {
     );
   } else if (h.base.total > 0) {
     p.add(el(`<p class="empty">${txt(tk('house.noRatings'))}</p>`));
-  } else if (h.kind === 'inspection') {
+  } else if (h.kind === 'inspection' && !h.base.review) {
     p.add(el(`<p class="empty">${txt(tk('house.noIssues'))}</p>`));
   }
   largestPiles(p, ctx);
@@ -629,7 +640,7 @@ export function layoutStatistics(p: Pager, ctx: HouseContext, n: string): void {
     p.add(
       el(
         `<div class="tiles">${b.byStatus
-          .filter((s) => !ctx.delivery || s.count > 0)
+          .filter((s) => (!ctx.delivery && !h.base.review) || s.count > 0)
           .map(
             (s) =>
               `<div class="tile"><b>${num(s.count)}</b><span>${txt(statusLabel(s.status))}</span></div>`,
@@ -655,7 +666,11 @@ export function layoutStatistics(p: Pager, ctx: HouseContext, n: string): void {
       ),
     );
   } else if (!h.volumes && !h.road) {
-    p.add(el(`<p class="empty">${txt(tk('house.noIssues'))}</p>`));
+    p.add(
+      el(
+        `<p class="empty">${txt(h.base.review ? t('inspection.zero') : tk('house.noIssues'))}</p>`,
+      ),
+    );
   }
   if (h.volumes) layoutVolumes(p, ctx);
   if (h.road) layoutRoad(p, h);
@@ -744,13 +759,17 @@ export function layoutRegister(p: Pager, ctx: HouseContext, n: string): Map<stri
   const b = h.base;
   p.add(
     el(
-      `<div class="kicker">${txt(`${n} · ${tk('house.n.issues', { count: b.total, n: num(b.total) })}`)}</div>`,
+      `<div class="kicker">${txt(`${n} · ${b.review?.confirmed === b.total ? t('inspection.defects', { count: b.total }) : tk('house.n.issues', { count: b.total, n: num(b.total) })}`)}</div>`,
     ),
     true,
   );
   p.add(el(`<h1>${txt(tk('house.sec.register'))}</h1>`), true);
   if (b.total === 0) {
-    p.add(el(`<p class="empty">${txt(tk('house.noIssues'))}</p>`));
+    p.add(
+      el(
+        `<p class="empty">${txt(h.base.review ? t('inspection.zero') : tk('house.noIssues'))}</p>`,
+      ),
+    );
     return new Map();
   }
   p.add(el(`<p class="caption">${txt(tk('house.register.intro'))}</p>`), true);

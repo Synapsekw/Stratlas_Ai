@@ -2,6 +2,7 @@ import { DEMO_FOLDER, expect, test } from './fixtures';
 import {
   NO_CHAMBER,
   SOUTH,
+  confirmChamberFinding,
   hasChamber,
   issueRegister,
   issueRowIn,
@@ -14,6 +15,33 @@ import {
 test.describe('Confined space evidence and decisions', () => {
   test.skip(!hasChamber(), NO_CHAMBER);
   test.use({ appEnv: { QUADRION_DEMO: DEMO_FOLDER, QUADRION_E2E_AUTOFOLD: '1' } });
+
+  test('only explicit confirmations enter the defect count and can be reversed', async ({
+    win,
+  }) => {
+    await openChamber(win);
+    const register = await issueRegister(win);
+    const filter = win.getByTestId('record-filter');
+    await issueRowIn(register, 'F02').click();
+    await win.getByTestId('keep-reference').click();
+    await expect(win.getByTestId('record-kind')).toHaveText('Reference photo');
+    await confirmChamberFinding(win, register, 'F01');
+    await filter.selectOption('confirmed');
+    await expect(issueRowIn(register, 'F01')).toBeVisible();
+    await expect(issueRowIn(register, 'F02')).toHaveCount(0);
+    await filter.selectOption('reference');
+    await expect(issueRowIn(register, 'F02')).toBeVisible();
+    await expect(issueRowIn(register, 'F01')).toHaveCount(0);
+    await filter.selectOption('all');
+    await nav(win, 'Reports').click();
+    const review = win.getByTestId('report-review');
+    await expect(review).toContainText('Observations 4 · References 1 · Confirmed defects 1');
+    await issueRowIn(await issueRegister(win), 'F01').click();
+    await win.getByTestId('reopen-observation').click();
+    await expect(win.getByTestId('record-kind')).toHaveText('Observation');
+    await nav(win, 'Reports').click();
+    await expect(review).toContainText('Observations 5 · References 1 · Confirmed defects 0');
+  });
 
   test('a report count opens the right records and a decision stays in its room', async ({
     win,

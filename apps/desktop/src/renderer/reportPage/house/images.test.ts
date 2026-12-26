@@ -2,7 +2,7 @@ import { houseReportModel, resolveReportBranding } from '@aio/project/export';
 import { DEFAULT_SPACE_ID } from '@aio/schema';
 import { describe, expect, it } from 'vitest';
 import {
-  spacesIssues,
+  confirmedSpaceIssues,
   spacesManifest,
 } from '../../../../../../packages/project/src/export/spaceFixtures';
 import { renderReportScenes } from './images';
@@ -10,7 +10,7 @@ import { renderReportScenes } from './images';
 const report = () =>
   houseReportModel({
     manifest: spacesManifest(),
-    issues: spacesIssues(),
+    issues: confirmedSpaceIssues(),
     branding: resolveReportBranding(undefined, 'Quadrion AI'),
   });
 

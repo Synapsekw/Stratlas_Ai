@@ -47,7 +47,7 @@ export const enFlyability = {
   // what an import never opens, and what it leaves out on purpose (D16)
   'fly.picker.neverRead':
     'Never read: flight logs and raw sensor files. Never brought: the adjusted pictures and the extra camera frames, which repeat the originals.',
-  'fly.picker.noCloud': 'No point cloud: findings will have no location check',
+  'fly.picker.noCloud': 'No point cloud: observations will have no location check',
   'fly.picker.readFrom': 'Read the export in {folder}: the folder you picked is inside it.',
   'fly.picker.renamed': 'Will be named {name}: this project already has a space of that name.',
   // the same words as the import's own answer without the picker (`inspectorSameExport` in
@@ -64,8 +64,8 @@ export const enFlyability = {
   'fly.count.clouds_other': '{count} point clouds',
   'fly.count.flightLines_one': '{count} flight line',
   'fly.count.flightLines_other': '{count} flight lines',
-  'fly.count.findings_one': '{count} finding',
-  'fly.count.findings_other': '{count} findings',
+  'fly.count.findings_one': '{count} observation',
+  'fly.count.findings_other': '{count} observations',
   'fly.count.pictures_one': '{count} picture',
   'fly.count.pictures_other': '{count} pictures',
   'fly.count.picturesByKind': '{original} original, {annotated} annotated, {thermal} thermal',
@@ -220,27 +220,27 @@ export const enFlyability = {
     'Under Datasets. The export has no merged one, so the point cloud of every flight is shown.',
   'fly.summary.where.flightLines': 'In the Flight lines group under Datasets.',
   'fly.summary.where.findings': 'In Issues, and as pins in 3D.',
-  'fly.summary.where.pictures': 'On each finding, and in the Finding photos layer.',
-  'fly.summary.where.videos': 'In the footage strip. A finding opens its video at its moment.',
+  'fly.summary.where.pictures': 'On each observation and in the Finding photos layer.',
+  'fly.summary.where.videos': 'In the footage strip. An observation opens its video at its moment.',
   'fly.summary.description': 'Description',
   'fly.summary.flights': 'Flights',
   // {date} is the start as a day and a UTC clock; {duration} says how long it flew ("6:23")
   'fly.summary.flight': '{name}, {date}, flown for {duration}',
   'fly.summary.flightDuration': '{name}, flown for {duration}',
   'fly.summary.unrated_one':
-    '{count} finding has no rating: the export gave none. Set its severity in Issues.',
+    '{count} observation has no rating. Choose a severity if you confirm a defect in Issues.',
   'fly.summary.unrated_other':
-    '{count} findings have no rating: the export gave none. Set the severity of each in Issues.',
+    '{count} observations have no rating. Choose a severity when confirming a defect in Issues.',
   'fly.summary.unplaced_one':
-    '{count} finding has no point on the point cloud. Place it with Move point.',
+    '{count} observation has no point on the point cloud. Place it with Move point.',
   'fly.summary.unplaced_other':
-    '{count} findings have no point on the point cloud. Place each with Move point.',
+    '{count} observations have no point on the point cloud. Place each with Move point.',
   // counted: the findings whose check says the point cloud lies nearer than the drone's reading.
   // A shorter or missing reading proves nothing, so the others are not thereby checked.
   'fly.summary.differ_one':
-    'For {count} finding the point cloud lies nearer than the distance the drone read. Look at its place in 3D. The reading does not confirm the place of the other findings.',
+    'For {count} observation the point cloud lies nearer than the distance the drone read. Look at its place in 3D. The reading does not confirm the place of the other observations.',
   'fly.summary.differ_other':
-    'For {count} findings the point cloud lies nearer than the distance the drone read. Look at the place of each in 3D. The reading does not confirm the place of the other findings.',
+    'For {count} observations the point cloud lies nearer than the distance the drone read. Look at the place of each in 3D. The reading does not confirm the place of the other observations.',
   'fly.summary.leftOut': 'Left out',
   'fly.summary.leftOut.none': 'Nothing of this inspection was left out.',
   // a count of the export, not of one space: shown once per export, never added up
@@ -255,9 +255,9 @@ export const enFlyability = {
   'fly.summary.leftOut.thumbnails_one': '{count} thumbnail',
   'fly.summary.leftOut.thumbnails_other': '{count} thumbnails',
   'fly.summary.leftOut.poses_one':
-    '{count} snapshot without a usable position: its finding has no place',
+    '{count} snapshot without a usable position: its observation has no place',
   'fly.summary.leftOut.poses_other':
-    '{count} snapshots without a usable position: their findings have no place',
+    '{count} snapshots without a usable position: their observations have no place',
   'fly.summary.leftOut.videos_one': 'No video was found for {count} flight',
   'fly.summary.leftOut.videos_other': 'No video was found for {count} flights',
   // the same sentence as the picker's (`fly.picker.neverRead`)

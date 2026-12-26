@@ -316,7 +316,7 @@ describe('the issue register on the Reports screen', () => {
       });
     });
     expect(host.textContent).toContain('0 graded');
-    expect(host.textContent).toContain('3 unrated');
+    expect(host.textContent).toContain('Observations 3');
     expect(host.textContent).not.toContain('3 graded');
   });
 
@@ -324,8 +324,8 @@ describe('the issue register on the Reports screen', () => {
     await tanks('tank-a');
     expect(register()?.textContent).toContain(t('fly.report.scope'));
     expect([...(scope()?.options ?? [])].map((o) => o.textContent)).toEqual([
-      'This space: Tank A, 2 issues',
-      'All spaces, 3 issues',
+      'This space: Tank A · 0 confirmed defects',
+      'All spaces · 0 confirmed defects',
     ]);
     expect(scope()?.value).toBe('all');
     await press();
@@ -335,8 +335,8 @@ describe('the issue register on the Reports screen', () => {
   it('previews the actual register scope and takes the user to the scope control', async () => {
     await tanks('tank-a');
     const preview = () => host.querySelector('[data-testid="register-preview"]');
-    expect(preview()?.textContent).toContain('All spaces, 3 issues');
-    expect(preview()?.textContent).toContain('3 drafts');
+    expect(preview()?.textContent).toContain('All spaces · 0 confirmed defects');
+    expect(preview()?.textContent).toContain('Observations 3');
     act(() => preview()?.querySelector('button')?.click());
     expect(document.activeElement).toBe(scope());
     const select = scope();
@@ -345,9 +345,9 @@ describe('the issue register on the Reports screen', () => {
       select.value = 'tank-a';
       select.dispatchEvent(new Event('change', { bubbles: true }));
     });
-    expect(preview()?.textContent).toContain('This space: Tank A, 2 issues');
-    expect(preview()?.textContent).toContain('2 drafts');
-    expect(preview()?.textContent).toContain('1 unrated');
+    expect(preview()?.textContent).toContain('This space: Tank A · 0 confirmed defects');
+    expect(preview()?.textContent).toContain('Observations 2');
+    expect(preview()?.textContent).toContain('Reference records 0');
   });
 
   it('exports the issues of the chosen space', async () => {
@@ -382,7 +382,7 @@ describe('the issue register on the Reports screen', () => {
     expect(space?.disabled).toBe(true);
     expect(space?.textContent).toBe(`This space: Tank B. ${t('fly.report.scopeEmpty')}`);
     expect(all?.disabled).toBe(false);
-    expect(all?.textContent).toBe('All spaces, 2 issues');
+    expect(all?.textContent).toBe('All spaces · 0 confirmed defects');
     expect(scope()?.value).toBe('all');
     expect(exportButton()?.getAttribute('aria-disabled')).toBeNull();
   });
@@ -430,17 +430,17 @@ describe('the issue register on the Reports screen', () => {
     const heading = () => register()?.querySelector('h2')?.textContent;
     expect(heading()).toBe('Issue register 0 issues');
     await tanks('tank-a');
-    expect(heading()).toBe('Issue register 3 issues');
+    expect(heading()).toBe('Issue register 0 confirmed defects');
     await act(async () => {
       workspace.setState({ issues: spacesIssues().slice(0, 1) } as never);
       await Promise.resolve();
     });
-    expect(heading()).toBe('Issue register 1 issue');
+    expect(heading()).toBe('Issue register 0 confirmed defects');
   });
 
   it('follows the space on screen: the other space, with its own issues', async () => {
     await tanks('tank-b');
-    expect(scope()?.options[0]?.textContent).toBe('This space: Tank B, 1 issue');
+    expect(scope()?.options[0]?.textContent).toBe('This space: Tank B · 0 confirmed defects');
     expect(scope()?.options[0]?.value).toBe('tank-b');
   });
 });

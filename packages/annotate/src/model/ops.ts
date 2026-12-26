@@ -1,4 +1,5 @@
 import {
+  describesDefect,
   Issue as IssueSchema,
   err,
   ok,
@@ -201,7 +202,10 @@ export function setStatus(issue: Issue, status: IssueStatus, now: string): Resul
   if (!canTransition(issue.status, status)) {
     return err(`Issue ${issue.code} cannot go from ${issue.status} to ${status}`);
   }
-  return ok({ ...issue, status, updatedAt: now });
+  const next = { ...issue, status, updatedAt: now };
+  if (status === 'draft' && issue.inspectionReview?.classification === 'confirmed')
+    next.inspectionReview = { ...issue.inspectionReview, classification: 'observation' };
+  return ok(next);
 }
 
 export interface IssuePatch {
@@ -269,6 +273,28 @@ export function updateIssue(
     )
       return err('A saved view needs a pin on this finding’s point cloud.');
     next.inspectionReview = patch.inspectionReview;
+    const kind = patch.inspectionReview.classification;
+    if (kind !== issue.inspectionReview?.classification && kind) {
+      if (kind === 'reference' && !issue.sightings.some((s) => s.on === 'image'))
+        return err('A reference photo needs a linked image.');
+      if (kind === 'confirmed') {
+        if (
+          next.severity === 'uncertain' ||
+          !(describesDefect(next.title) || describesDefect(next.note))
+        )
+          return err('Describe the defect and choose its severity before confirming.');
+        next.status = 'reviewed';
+      } else {
+        next.status = 'draft';
+      }
+    }
+  }
+  if (
+    next.inspectionReview?.classification === 'confirmed' &&
+    (next.severity === 'uncertain' || !(describesDefect(next.title) || describesDefect(next.note)))
+  ) {
+    next.inspectionReview = { ...next.inspectionReview, classification: 'observation' };
+    next.status = 'draft';
   }
   return validateIssue(next, ctx);
 }

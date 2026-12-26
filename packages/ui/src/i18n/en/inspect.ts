@@ -87,7 +87,7 @@ export const enInspect = {
   'delivery.chooseFindings':
     'Choose at least one approved or closed finding in each selected space.',
   'delivery.eligible':
-    'Only approved and closed Inspector findings can be issued. Review other findings in Issues.',
+    'Confirm the finding in Issues, then approve it for delivery. Closed confirmed findings are also eligible.',
   'delivery.selected_one': '{count} finding selected',
   'delivery.selected_other': '{count} findings selected',
   'delivery.review': 'Review exceptions',
@@ -225,7 +225,7 @@ export const enInspect = {
   'reports.house.noData': 'Add data to the project first.',
   'reports.house.sections': 'Sections',
   'reports.house.issuePages': 'Issue pages',
-  'reports.house.pages.all': 'All graded issues and all local findings',
+  'reports.house.pages.all': 'All graded issues and confirmed inspection findings',
   'reports.photoFallback': 'Preferred photo unavailable. Another photo is shown.',
   'reports.photoUnavailable': 'Linked photo unavailable',
   'reports.locationUnverified': 'Location unverified. The sensor and point cloud distances differ.',

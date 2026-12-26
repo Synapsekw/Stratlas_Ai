@@ -51,6 +51,7 @@ async function setup() {
   if (!i) throw Error('fixture');
   i.status = 'approved';
   i.inspectionReview = {
+    classification: 'confirmed',
     decisions: [
       {
         kind: 'video',
@@ -198,7 +199,9 @@ describe('inspection revision and handover', () => {
     i.severity = 'uncertain';
     expect((await service.issue(await request())).ok).toBe(false);
     i.severity = 3;
-    delete i.inspectionReview;
+    delete i.inspectionReview?.classification;
+    expect((await service.issue(await request())).ok).toBe(false);
+    i.inspectionReview = { classification: 'confirmed' };
     expect((await service.issue(await request())).ok).toBe(false);
     expect(print).not.toHaveBeenCalled();
   });

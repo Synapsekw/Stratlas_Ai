@@ -53,7 +53,10 @@ function findings() {
   if (!a || !b) throw new Error('fixture');
   a.status = 'approved';
   b.status = 'closed';
+  b.severity = 2;
+  b.inspectionReview = { classification: 'confirmed' };
   a.inspectionReview = {
+    classification: 'confirmed',
     decisions: [
       {
         kind: 'video',
@@ -151,7 +154,7 @@ describe('Prepare delivery', () => {
     expect(read('room-tank-a').checked).toBe(true);
     expect(read('room-tank-b').checked).toBe(false);
     expect(read('finding-fly-1').checked).toBe(true);
-    expect(read('finding-fly-3').disabled).toBe(true);
+    expect(document.querySelector('[data-testid="delivery-finding-fly-3"]')).toBeNull();
     expect(read('panel').textContent).toContain('Video unavailable at the time of review');
     fill();
     expect(read('issue').disabled).toBe(true);

@@ -12,7 +12,7 @@ export const enHouse = {
   'house.flightDates': 'Flight dates (UTC)',
   'house.coverage.room': 'Room overview · local frame',
   'house.coverage.available':
-    'Available photos are distinct image files linked to the inspection findings in this report. The inventory counts all project records.',
+    'Available photos are distinct files linked to inspection records in scope. Only confirmed findings count as defects.',
   'house.coverage.inspection': 'Inspection coverage',
   'house.coverage.availablePhotos': 'Available photos',
   'house.coverage.linkedPhotos': 'Linked photos',

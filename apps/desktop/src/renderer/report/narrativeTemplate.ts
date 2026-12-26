@@ -122,7 +122,10 @@ export function templateNarrative(
 ): Record<NarrativeSectionId, string> {
   const i = f.issues;
   const rated = i.total - i.uncertain;
-  const issues = t('house.n.issues', { count: i.total, n: num(i.total) });
+  const issues =
+    f.review?.confirmed === i.total
+      ? t('inspection.defects', { count: i.total })
+      : t('house.n.issues', { count: i.total, n: num(i.total) });
   const bySeverity = listOf(
     i.bySeverity.filter((s) => s.count > 0).map((s) => `${num(s.count)} ${s.label.toLowerCase()}`),
   );
@@ -148,7 +151,9 @@ export function templateNarrative(
       i.total > 0
         ? t('narr.summary.issues', { issues, bySeverity })
         : f.kind === 'inspection'
-          ? t('narr.summary.noIssues')
+          ? f.review
+            ? t('inspection.zero')
+            : t('narr.summary.noIssues')
           : null,
       worst.length > 0 && t('narr.summary.worst', { list: listOf(worst.slice(0, 3)) }),
       // the site inventory's latest total, already in the site's units (the Volumes view's)
@@ -206,7 +211,9 @@ export function templateNarrative(
 
   const findings = [
     i.total === 0
-      ? t('narr.findings.none')
+      ? f.review
+        ? t('inspection.zero')
+        : t('narr.findings.none')
       : sentences(
           t('narr.summary.issues', { issues, bySeverity }),
           i.byClass.length > 0 &&

@@ -1,6 +1,6 @@
 # Confined space inspections
 
-A confined space inspection is flown inside a tank, a vessel, a duct or a chamber with an indoor drone. {product} reads the inspection as a **Flyability Inspector export** and turns each inspection into a **space**: its point clouds, its flight lines, its findings with their pictures, and its flight videos. You then review the findings, measure, and hand over a report.
+A confined space inspection is flown inside a tank, a vessel, a duct or a chamber with an indoor drone. {product} reads the inspection as a **Flyability Inspector export** and turns each inspection into a **space**: its point clouds, its flight lines, its observations with their pictures, and its flight videos. You then review the observations, confirm any defects, measure, and hand over a report.
 
 Everything in a space is in the space's own frame: plain metres from the point where the drone's scan began. A space has no map, no latitude and no longitude.
 
@@ -92,17 +92,17 @@ Per space it lists, each with **Show**:
 
 - **Point clouds**: "Under Datasets. Only the merged one is shown at first." Without a merged cloud, the point cloud of every flight is shown. **Datasets** is the list in the left sidebar.
 - **Flight lines**: "In the Flight lines group under Datasets."
-- **Findings**: "In Issues, and as pins in 3D."
-- **Pictures**: "On each finding, and in the Finding photos layer."
-- **Videos**: "In the footage strip. A finding opens its video at its moment."
+- **Observations** appear in **Issues** and as pins in 3D.
+- **Pictures** appear on each observation and in the **Finding photos** layer.
+- **Videos** appear in the footage strip. An observation opens its video at the time of capture.
 
 **Show** takes you to that place, in that space. Under the rows the summary gives the description, the **Flights** with date and duration, and **Left out** with a count for each thing of the table above.
 
 Three lines explain numbers that can look wrong and are not:
 
-- "... findings have no rating: the export gave none. Set the severity of each in Issues." Such a finding shows the grade the severity model has for no rating (**Not rated** in the general model) until you rate it.
-- "... findings have no point on the point cloud. Place each with Move point."
-- "For ... findings the point cloud lies nearer than the distance the drone read. Look at the place of each in 3D. The reading does not confirm the place of the other findings." (see [The location line](#the-location-line)).
+- **Not rated** means Inspector supplied no severity. Choose a severity when confirming a defect.
+- Use **Move point** for observations without a position.
+- Check the position in 3D if the point cloud lies nearer than the distance the drone read. See [The location line](#the-location-line).
 
 A count of points of interest without a snapshot is "counted for the whole export": it is the same number on every space of that export, not one per space.
 
@@ -171,7 +171,14 @@ A finding or a measurement that names no space, or a space the project no longer
 
 ## Findings
 
-Each point of interest that has a snapshot becomes a finding. Findings are issues like any other: they are listed in **Issues**, drawn as pins in 3D, and edited on the issue card (see [The issue card](05-annotation-and-issues.md#the-issue-card)). **Issues** and the pins show the findings of the space on screen.
+A **photo** is evidence. An Inspector point of interest with a snapshot starts as an **observation**. Its code, such as F01, identifies the record. Several pictures can belong to the same observation.
+
+1. Open **Issues** and choose the observation. Check its pictures and location.
+2. If the pictures are only for context, choose **Keep as reference photo**. This keeps the record and all its pictures together. Leave the record as an observation if it still needs review.
+3. If you identify a defect, choose **Confirm finding**, describe it, choose a severity and select **Confirm defect**. Each confirmed finding counts once, however many pictures it has.
+4. To reverse either choice, select **Return to observation**. This keeps the evidence and removes the record from defect totals.
+
+Use the **Inspection records** filter to see observations, reference photos or confirmed findings. Older records without an explicit confirmation start as observations, even if they previously had a rating or approval. You can review them without importing again.
 
 ### The card of a finding
 
@@ -291,17 +298,17 @@ The issue register and project report show saved markings only on the photo and 
 
 **Reports**, **Issue register**, or **Export** on **Issues**. In a project with more than one space, **Spaces** chooses what the report covers:
 
-- **All spaces**: every issue, grouped by space. This is the choice the report starts on, so nothing is left out unasked.
-- **This space: ...**: the issues of the space on screen.
+- **All spaces** includes confirmed defects across all spaces. This is the default.
+- **This space** includes confirmed defects in the space on screen.
 
-Each choice shows how many issues it holds. A choice with none is greyed and reads "No issues to report here".
+Each choice shows the confirmed defect count. You can export a summary with zero confirmed defects when there are observations or reference photos. A space without records is greyed out.
 
 In the report:
 
 - Each group is headed **Space: ...**. Issues outside every space come under **Outside the spaces**.
 - A finding prints its pictures (the thermal one captioned **Thermal**), its severity and note, its flight and the time it was taken.
 - Its position reads "X ..., Y ..., Z ... in the local frame of ...". No latitude, longitude, easting or northing is printed for a finding of a space.
-- Under a space's group, a note says how many findings carry no rating because the export gave none, and how many have no position or close-up.
+- The report counts linked photos, observations and reference records separately. Only confirmed defects appear in the defect totals, severity charts and detail pages.
 
 ### The 3D view of a finding
 
@@ -321,9 +328,9 @@ The cover counts flights in the included inspections and distinct, available pho
 
 ### Issue a revision and prepare a delivery
 
-The regular project report and issue register are drafts. Save the inspection before exporting. A draft can include work still under review. For a customer issue, go to **Reports**, then **Prepare delivery**.
+The regular project report and issue register are drafts. Save the inspection before exporting. A confirmed defect can appear in a draft before formal approval. Approving a record alone does not confirm a defect. For a customer issue, go to **Reports**, then **Prepare delivery**.
 
-1. Choose the spaces and the findings. The register's space filter sets the starting selection. Each selected space needs at least one rated, approved or closed finding. Check the pictures and the review exceptions. Restore missing selected pictures. Verify or defer remaining exceptions with a reason. The report records those decisions.
+1. Choose the spaces and the findings. The register's space filter sets the starting selection. Each selected space needs at least one confirmed finding with **Approved** or **Closed** status. Check the pictures and the review exceptions. Restore missing selected pictures. Verify or defer remaining exceptions with a reason. The report records those decisions.
 2. Enter the report ID, who prepared, reviewed and approved the report, and the reason for issue. Confirm that you checked this selection. Shared projects also require the team's current approvals. Click **Issue revision**. Quadrion keeps the project PDF, register PDF, findings CSV and, where linked, the measurements CSV together. You can save these files individually.
 3. Choose the documents, supporting files and customer permissions. To protect the package with a passphrase, enter it twice. Communicate it separately. The PDF can show photographs and 3D views even when the original files are left out. A flight video covers the flight and a merged scan covers the space. Review what else is visible before including either.
 4. Click **Preview delivery**. Compare the list with the intended handover. An intentional omission is listed separately. Restore a missing file or deselect it where appropriate. Keep a usable sighting for each finding. Changing an option requires a new preview.

@@ -224,6 +224,8 @@ const groupName = (g: ReportGroup) => (g.main ? t('fly.space.main') : g.name);
  */
 function frames(m: ReportModel): string {
   const groups = m.groups ?? [];
+  if (!groups.length && m.reviewRooms?.length)
+    return m.reviewRooms.map((space) => txt(t('fly.local.frameOf', { space }))).join('<br>');
   if (!groups.some((g) => g.local)) return esc(m.crs);
   const lines = groups.map((g) => (g.local ? t('fly.local.frameOf', { space: g.name }) : g.crs));
   return [...new Set(lines)].map(txt).join('<br>');
@@ -298,7 +300,7 @@ function cover(m: ReportModel, delivery?: InspectionPrintRevision): string {
     .filter((s) => s.count > 0)
     .map((s) => `${chip(s.color, s.label)}<b>${String(s.count)}</b>`)
     .join('');
-  const scope = spaceGroups(m).map(groupName).join(', ');
+  const scope = (m.reviewRooms ?? spaceGroups(m).map(groupName)).join(', ');
   return `<section class="cover">
   ${brandMark(m.branding)}
   <div class="cover-main">
@@ -306,7 +308,8 @@ function cover(m: ReportModel, delivery?: InspectionPrintRevision): string {
     ${delivery ? `<div class="kicker issued">${esc(revisionLabel(delivery))}</div>` : m.inspection ? `<div class="kicker">${txt(t('house.cover.status'))}</div>` : ''}
     <h1>${txt(m.title)}</h1>
     <div class="who">${[m.customer, m.site].filter(Boolean).map(txt).join('<br>')}</div>
-    <div class="tally"><span class="big">${String(m.total)}</span> ${m.total === 1 ? 'issue' : 'issues'}</div>
+    <div class="tally"><span class="big">${String(m.total)}</span> ${m.review?.confirmed === m.total ? txt(t('inspection.defectsLabel')) : m.total === 1 ? 'issue' : 'issues'}</div>
+    ${m.review ? `<p>${txt(t('inspection.evidence', { ...m.review }))}</p>` : ''}
     <div class="sevrow">${worst}</div>
   </div>
   <dl class="cover-meta">
@@ -335,6 +338,20 @@ function registerApproval(m: ReportModel, d: InspectionPrintRevision) {
 }
 
 function summary(m: ReportModel, delivery?: InspectionPrintRevision): string {
+  if (m.review && !m.total) {
+    const { photos, observations, references } = m.review;
+    const tiles = [
+      [t('inspection.defectsLabel'), 0],
+      [t('inspection.observations'), observations],
+      [t('inspection.referencesLabel'), references],
+      [t('inspection.linkedPhotos'), photos],
+    ] as const;
+    return `<section class="summary">
+      <h2>${txt(t('reviewQueue.report'))}</h2>
+      <div class="tiles">${tiles.map(([label, value], index) => `<div class="tile${index ? '' : ' total'}"><b>${String(value)}</b><span>${txt(label)}</span></div>`).join('')}</div>
+      <p>${txt(t('inspection.zero'))}</p>
+    </section>`;
+  }
   const statuses = m.byStatus
     .filter((s) => !delivery || s.count > 0)
     .map((s) => `<div class="tile"><b>${String(s.count)}</b><span>${esc(s.status)}</span></div>`)
@@ -348,7 +365,7 @@ function summary(m: ReportModel, delivery?: InspectionPrintRevision): string {
       : '';
   return `<section class="summary">
   <h2>Summary</h2>
-  <div class="tiles"><div class="tile total"><b>${String(m.total)}</b><span>${m.total === 1 ? 'issue' : 'issues'}</span></div>${statuses}</div>
+  <div class="tiles"><div class="tile total"><b>${String(m.total)}</b><span>${m.review?.confirmed === m.total ? txt(t('inspection.defectsLabel')) : m.total === 1 ? 'issue' : 'issues'}</span></div>${statuses}</div>
   <div class="charts">
     <figure><figcaption>By severity</figcaption>${barChart(m.bySeverity)}</figure>
   </div>
@@ -419,7 +436,7 @@ function register(m: ReportModel): string {
     })
     .join('');
   return `<section class="register">
-  <h2>Issue register</h2>
+  <h2>${m.review?.confirmed === m.total ? txt(t('inspection.defectsLabel')) : 'Issue register'}</h2>
   ${body}
   ${tables ? `<h2 class="fields-title">Recorded values</h2>${tables}` : ''}
 </section>`;
@@ -608,7 +625,7 @@ export function reportHtml(
     cover(m, delivery),
     ...(delivery ? [registerApproval(m, delivery)] : []),
     summary(m, delivery),
-    register(m),
+    ...(m.review && !m.total ? [] : [register(m)]),
     ...(groups.length > 0
       ? groups.flatMap((g) => g.rows.map((r) => issuePage(r, images.get(r.id), groupName(g))))
       : m.rows.map((r) => issuePage(r, images.get(r.id), null))),

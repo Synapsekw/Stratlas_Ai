@@ -2,6 +2,7 @@ import { issueView, setIssueView, type IssueViewState } from '@aio/annotate';
 import { collabStore } from '@aio/collab/ui';
 import { reviewExceptions } from '@aio/project/export';
 import {
+  inspectionKind,
   isLocalCrs,
   spaceOfIssue,
   type InspectionReviewKind,
@@ -117,6 +118,7 @@ export function useReviewIndex(issues: readonly Issue[], state: ReviewState) {
     if (delivered || !manifest || !inspectionProject(manifest, issues)) return null;
     return issues.map((issue) => ({
       id: issue.id,
+      classification: inspectionKind(manifest, issue),
       space: spaceOfIssue(manifest, issue),
       kinds: reviewExceptions(issue, { missingPhotos, unavailableVideos })
         .filter((e) => (e.decision?.outcome ?? 'open') === state)

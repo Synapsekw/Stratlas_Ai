@@ -187,6 +187,17 @@ export async function issueRegister(win: Page): Promise<Locator> {
   await expect(register).toBeVisible();
   return register;
 }
+/** Only the report tests that need defect pages confirm the demo observations. */
+export async function confirmChamberFinding(win: Page, register: Locator, code: string) {
+  await issueRowIn(register, code).click();
+  await expect(win.getByTestId('record-kind')).toHaveText('Observation');
+  await win.getByTestId('confirm-finding').click();
+  await win.getByTestId('defect-description').fill('Corrosion on wall ' + code);
+  await win.getByTestId('defect-severity').selectOption({ index: 1 });
+  await win.getByTestId('save-confirmed').click();
+  await expect(win.getByTestId('record-kind')).toHaveText('Confirmed finding');
+}
+
 export const issueRowIn = (register: Locator, code: string): Locator =>
   register.getByRole('row', { name: new RegExp(`^(Select ${code} )?${code} `) });
 

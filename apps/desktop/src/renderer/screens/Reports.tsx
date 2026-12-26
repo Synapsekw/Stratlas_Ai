@@ -2,6 +2,7 @@ import { useAnnotateReadOnly } from '@aio/annotate';
 import { SignOff } from '@aio/collab/ui';
 import { defaultIssuePages, houseKind } from '@aio/project/export';
 import {
+  inspectionScope,
   defaultSurveySettings,
   reportSectionOn,
   type IssuePagesRule,
@@ -175,13 +176,21 @@ function IssueRegister({
   delivery: boolean;
 }) {
   const issues = useWorkspace((s) => s.issues);
+  const manifest = useWorkspace((s) => s.project?.manifest);
+  const confirmed = scope
+    ? scope.confirmed
+    : manifest
+      ? inspectionScope(manifest, issues).review?.confirmed
+      : undefined;
   const empty = scopeUnavailable({ count: scope?.count ?? issues.length });
   return (
     <section className="sblock" data-testid="register-report">
       <h2>
         {t('issues.register')}{' '}
         <span className="sub">
-          {t('fly.report.issues', { count: scope?.count ?? issues.length })}
+          {confirmed === undefined
+            ? t('fly.report.issues', { count: scope?.count ?? issues.length })
+            : t('inspection.defects', { count: confirmed })}
         </span>
       </h2>
       <p className="muted rep-note">{t('reports.register.text')}</p>
@@ -441,6 +450,7 @@ export function ReportsScreen() {
     !pkg && !readOnly && !!project.root && deliveryRooms(project.manifest).length > 0;
   const selectedIds = registerScope?.issueIds ? new Set(registerScope.issueIds) : null;
   const included = selectedIds ? issues.filter((issue) => selectedIds.has(issue.id)) : issues;
+  const { reportable, review } = inspectionScope(project.manifest, included);
   // the volumetric report: offered for stockpile volumes; its editor stays open across screens
   const volumetricOffered = reportPiles(survey.measurements).length > 0;
   const volumetricOpen = volumetricOffered && volumetricFor === project.id;
@@ -459,9 +469,8 @@ export function ReportsScreen() {
         <ReportReview
           issues={included}
           scope={
-            registerScope
-              ? scopeLine(registerScope)
-              : t('fly.report.issues', { count: included.length })
+            registerScope?.label ??
+            (review ? '' : t('fly.report.issues', { count: included.length }))
           }
           acrossSpaces={registerScope?.id === ALL_SPACES}
           {...(allowRegister && registerScope
@@ -576,18 +585,22 @@ export function ReportsScreen() {
             </section>
           )}
           <section className="sblock">
-            <h2>{t('reports.byStatus')}</h2>
+            <h2>
+              {review?.confirmed === reportable.length
+                ? t('inspection.defectsLabel')
+                : t('reports.byStatus')}
+            </h2>
             <div className="stat-row">
               {STATUSES.map((s) => (
                 <div key={s} className="stat">
-                  <span className="v mono">{issues.filter((i) => i.status === s).length}</span>
+                  <span className="v mono">{reportable.filter((i) => i.status === s).length}</span>
                   <span className="k">{tk(`card.status.${s}`)}</span>
                 </div>
               ))}
             </div>
           </section>
           {models.map((m) => {
-            const assigned = issues.filter((i) => i.severityModelId === m.id);
+            const assigned = reportable.filter((i) => i.severityModelId === m.id);
             const graded = assigned.filter((i) => i.severity !== 'uncertain');
             const unrated = assigned.length - graded.length;
             const max = Math.max(
@@ -665,13 +678,19 @@ export function ReportsScreen() {
                 <h2>{t('issues.register')}</h2>
                 <p aria-live="polite">{scopeLine(registerScope)}</p>
                 <p className="muted">
-                  {t('fly.report.reviewDrafts', {
-                    count: included.filter((i) => i.status === 'draft').length,
-                  })}
-                  {' · '}
-                  {t('fly.report.reviewUnrated', {
-                    number: included.filter((i) => i.severity === 'uncertain').length,
-                  })}
+                  {review ? (
+                    t('inspection.evidence', { ...review })
+                  ) : (
+                    <>
+                      {t('fly.report.reviewDrafts', {
+                        count: included.filter((i) => i.status === 'draft').length,
+                      })}
+                      {' · '}
+                      {t('fly.report.reviewUnrated', {
+                        number: included.filter((i) => i.severity === 'uncertain').length,
+                      })}
+                    </>
+                  )}
                 </p>
                 <button type="button" className="btn sm" onClick={() => selectRef.current?.focus()}>
                   {t('fly.report.chooseScope')}

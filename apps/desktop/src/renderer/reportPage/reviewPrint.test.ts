@@ -8,6 +8,7 @@ import {
 import { describe, expect, it, vi } from 'vitest';
 import {
   spacesIssues,
+  forPrint,
   spacesManifest,
 } from '../../../../../packages/project/src/export/spaceFixtures';
 import { issuePageHtml, layoutIssuePage } from './house/sections';
@@ -30,7 +31,7 @@ function setup() {
   if (!issue?.external) throw new Error('fixture');
   issue.inspectionReview = { action: 'Test <wall> & isolate' };
   issue.note = 'Note from field';
-  const model = reportModel({ manifest, issues: [issue] }, { branding });
+  const model = reportModel({ manifest, issues: [forPrint(issue)] }, { branding });
   const row = model.rows[0];
   if (!row) throw new Error('fixture');
   return { manifest, issue, model, row };
@@ -144,7 +145,7 @@ describe('inspection report assets', () => {
   it('reads the linked measurement with units from the project and reports unavailable files', async () => {
     const { manifest, issue } = setup();
     issue.inspectionReview = { measurementId: 'm1' };
-    const row = reportModel({ manifest, issues: [issue] }, { branding }).rows[0];
+    const row = reportModel({ manifest, issues: [forPrint(issue)] }, { branding }).rows[0];
     if (!row) throw new Error('fixture');
     const file = {
       schema: 'aio.measurements/1',
@@ -208,7 +209,7 @@ describe('inspection report assets', () => {
     issue.inspectionReview = {
       photos: ['snap-1', 'other'].map((photo) => ({ layer: layer.id, photo })),
     };
-    const row = reportModel({ manifest, issues: [issue] }, { branding }).rows[0];
+    const row = reportModel({ manifest, issues: [forPrint(issue)] }, { branding }).rows[0];
     if (!row) throw new Error('fixture');
     const result = await prepareInspection(manifest, issue, row, sources);
     expect(result.photos[0]?.caption).toContain('Flight 1');
@@ -231,7 +232,7 @@ describe('inspection report assets', () => {
       photos: ['snap-1', 'snap-1-thermal', 'gone'].map((photo) => ({ layer: 'photos-a', photo })),
       measurementId: 'deleted',
     };
-    const row = reportModel({ manifest, issues: [issue] }, { branding }).rows[0];
+    const row = reportModel({ manifest, issues: [forPrint(issue)] }, { branding }).rows[0];
     if (!row) throw new Error('fixture');
     const info = await prepareInspection(manifest, issue, row, {
       ...sources,
@@ -267,7 +268,7 @@ describe('inspection report assets', () => {
     if (layer?.kind !== 'photos') throw new Error('fixture');
     layer.items.push({ id: 'next', src: { path: 'next.jpg' } });
     const run = async () => {
-      const row = reportModel({ manifest, issues: [issue] }, { branding }).rows[0];
+      const row = reportModel({ manifest, issues: [forPrint(issue)] }, { branding }).rows[0];
       if (!row) throw new Error('fixture');
       return prepareInspection(manifest, issue, row, {
         ...sources,
@@ -409,7 +410,10 @@ describe.each(['register', 'house'])('%s inspection pages', (kind) => {
   it('keeps an unplaced finding unmarked and prints a partial physical reference', () => {
     const issue = spacesIssues().find((i) => i.code === 'F03');
     if (!issue) throw new Error('fixture');
-    const model = reportModel({ manifest: spacesManifest(), issues: [issue] }, { branding });
+    const model = reportModel(
+      { manifest: spacesManifest(), issues: [forPrint(issue)] },
+      { branding },
+    );
     const row = model.rows[0];
     if (!row) throw new Error('fixture');
     row.locator = { landmark: 'Lower entry' };

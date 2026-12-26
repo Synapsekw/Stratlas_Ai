@@ -12,7 +12,7 @@ import {
   type HouseVolumes,
 } from './house';
 import { resolveReportBranding } from './report';
-import { spacesIssues, spacesManifest } from './spaceFixtures';
+import { confirmedSpaceIssues, spacesIssues, spacesManifest } from './spaceFixtures';
 
 const branding = resolveReportBranding(undefined, 'Quadrion AI');
 const now = new Date('2026-10-04T12:00:00Z');
@@ -381,7 +381,7 @@ describe('the findings plan of a project with spaces', () => {
     expect(h.inspections).toEqual([]);
   });
 
-  it('retains ungraded local findings without adding ungraded site issues to the issue pages', () => {
+  it('keeps observations and ungraded site issues out of the defect pages', () => {
     const local = spacesManifest();
     const mapped = sampleManifest();
     const manifest = {
@@ -392,25 +392,26 @@ describe('the findings plan of a project with spaces', () => {
     const issues = [...spacesIssues(), ...sampleIssues()];
     const input = { manifest, issues, branding };
     const h = houseReportModel(input);
-    expect(h.issuePages.map((r) => r.code)).toEqual(['D002', 'F01', 'D010', 'F02', 'F03']);
-    expect(h.uncertain.map((r) => r.code)).toEqual(['D001', 'F02', 'F03']);
+    expect(h.issuePages.map((r) => r.code)).toEqual(['D002', 'D010']);
+    expect(h.uncertain.map((r) => r.code)).toEqual(['D001']);
     const graded = houseReportModel({ ...input, contents: { issuePages: 'above-lowest' } });
-    expect(graded.issuePages.map((r) => r.code)).toEqual(['D002', 'F01']);
+    expect(graded.issuePages.map((r) => r.code)).toEqual(['D002']);
     expect(houseReportModel({ ...input, contents: { issuePages: 'none' } }).issuePages).toEqual([]);
   });
 
-  it('keeps the detail section when all local findings are unrated, including unplaced ones', () => {
+  it('shows a zero-defect summary when all observations are unrated', () => {
     const issues = spacesIssues().filter((i) => i.severity === 'uncertain');
     const h = houseReportModel({ manifest: spacesManifest(), issues, branding });
-    expect(h.sections).toContain('issues');
-    expect(h.issuePages.map((r) => r.code)).toEqual(['F02', 'F03']);
+    expect(h.sections).not.toContain('issues');
+    expect(h.issuePages).toEqual([]);
+    expect(h.base.review?.observations).toBe(2);
     expect(narrativeFacts(h).issues.worst).toEqual([]);
   });
 
   it('draws one plan per space, never the points of two spaces in one', () => {
     const h = houseReportModel({
       manifest: spacesManifest(),
-      issues: spacesIssues(),
+      issues: confirmedSpaceIssues(),
       branding,
       now,
     });

@@ -207,9 +207,10 @@ describe('the scope of the issue register', () => {
         id: 'tank-a',
         label: t('fly.report.thisSpace', { name: 'Tank A' }),
         count: 2,
+        confirmed: 0,
         issueIds: ['fly-1', 'fly-3'],
       },
-      { id: 'all', label: t('fly.space.all'), count: 3, issueIds: undefined },
+      { id: 'all', label: t('fly.space.all'), count: 3, confirmed: 0, issueIds: undefined },
     ]);
     expect(reportScopes(spacesManifest(), spacesIssues(), 'tank-b')[0]).toMatchObject({
       count: 1,
@@ -261,7 +262,7 @@ describe('the scope of the issue register', () => {
     const inA = spacesIssues().filter((i) => i.space === 'tank-a');
     expect(reportScopes(manifest, inA, 'tank-b').map(scopeLine)).toEqual([
       'This space: Tank B. No issues to report here',
-      'All spaces, 2 issues',
+      'All spaces · 0 confirmed defects',
     ]);
   });
 
@@ -277,6 +278,7 @@ describe('the scope of the issue register', () => {
       id: 'main',
       label: t('fly.report.thisSpace', { name: t('fly.space.main') }),
       count: 1,
+      confirmed: 0,
       issueIds: ['lost'],
     });
     expect(all).toMatchObject({ id: ALL_SPACES, count: 4 });

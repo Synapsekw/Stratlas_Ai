@@ -49,7 +49,11 @@ export function exportMenuItems(
         return {
           id: `${a.id}:${s.id}`,
           label: s.label,
-          hint: empty ?? t('fly.report.issues', { count: s.count }),
+          hint:
+            empty ??
+            (s.confirmed === undefined
+              ? t('fly.report.issues', { count: s.count })
+              : t('inspection.defects', { count: s.confirmed })),
           ...(empty ? { disabledReason: empty } : {}),
           testId: `export-scope-${s.id}`,
           onSelect: () => {

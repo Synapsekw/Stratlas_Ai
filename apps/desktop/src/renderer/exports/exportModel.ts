@@ -2,6 +2,7 @@ import { issueFrame } from '@aio/project/export';
 import {
   DEFAULT_SPACE_ID,
   EXPORT_FORMAT_KIND,
+  inspectionScope,
   isLocalCrs,
   spaceOfIssue,
   spacesOf,
@@ -180,7 +181,8 @@ export interface ReportScope {
   /** A space id, or `all`. */
   id: string;
   label: string;
-  /** How many issues the report would hold. */
+  /** The record count keeps zero-defect review reports available. */
+  confirmed?: number;
   count: number;
   /** The issues to pass to the export (`export:run` `issueIds`); undefined for every issue. */
   issueIds: string[] | undefined;
@@ -205,7 +207,12 @@ export function reportScopes(
     ? [...listed, { id: DEFAULT_SPACE_ID, name: manifest.name }]
     : listed;
   if (spaces.length < 2) return [];
+  const totals = (records: readonly Issue[]) => {
+    const { review, reportable } = inspectionScope(manifest, records);
+    return review?.confirmed === reportable.length ? { confirmed: review.confirmed } : {};
+  };
   const all: ReportScope = {
+    ...totals(issues),
     id: ALL_SPACES,
     label: t('fly.space.all'),
     count: issues.length,
@@ -220,6 +227,7 @@ export function reportScopes(
       id: space.id,
       label: t('fly.report.thisSpace', { name }),
       count: mine.length,
+      ...totals(mine),
       issueIds: mine.map((i) => i.id),
     },
     all,
@@ -238,8 +246,10 @@ export function scopeUnavailable(scope: Pick<ReportScope, 'count'>): string | nu
  * A scope as one line of a picker (Reports): its label with its count, or with the reason in
  * place of the count when it cannot be reported (`scopeUnavailable`).
  */
-export function scopeLine(scope: Pick<ReportScope, 'label' | 'count'>): string {
+export function scopeLine(scope: Pick<ReportScope, 'label' | 'count' | 'confirmed'>): string {
   const reason = scopeUnavailable(scope);
+  if (!reason && scope.confirmed !== undefined)
+    return scope.label + ' · ' + t('inspection.defects', { count: scope.confirmed });
   return reason === null
     ? t('fly.report.scopeCount', { label: scope.label, count: scope.count })
     : t('fly.report.scopeOff', { label: scope.label, reason });

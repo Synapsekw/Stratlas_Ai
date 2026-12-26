@@ -1,5 +1,5 @@
 import { toWgs84 } from '@aio/geo';
-import type { Issue } from '@aio/schema';
+import { inspectionKind, type Issue } from '@aio/schema';
 import { describe, expect, it } from 'vitest';
 import { sampleIssues, sampleManifest } from './fixtures';
 import {
@@ -20,14 +20,27 @@ import {
   reportModel,
   resolveReportBranding,
 } from './index';
-import { SHORTENED_THERMAL, shortenedThermal, spacesIssues, spacesManifest } from './spaceFixtures';
+import {
+  forPrint,
+  SHORTENED_THERMAL,
+  shortenedThermal,
+  spacesIssues,
+  spacesManifest,
+} from './spaceFixtures';
 
 const branding = resolveReportBranding(undefined, 'Quadrion AI');
 const now = new Date('2026-11-29T12:00:00Z');
 const model = (
   manifest = spacesManifest(),
   issues = spacesIssues(),
-): ReturnType<typeof reportModel> => reportModel({ manifest, issues }, { branding, now });
+): ReturnType<typeof reportModel> =>
+  reportModel(
+    {
+      manifest,
+      issues: issues.map((i) => (inspectionKind(manifest, i) ? forPrint(i) : i)),
+    },
+    { branding, now },
+  );
 
 describe('inspection evidence in the two print models', () => {
   it('keeps a manually drawn room polygon on the full inspection photo path', () => {
@@ -230,11 +243,11 @@ describe('the issue register of a project with spaces', () => {
     expect(r.groups?.find((g) => g.space === 'tank-b')?.rows.map((x) => x.code)).toEqual(['F02']);
   });
 
-  it('says which findings were imported, not rated and without a point on the cloud', () => {
+  it('identifies confirmed imported findings with and without a point on the cloud', () => {
     const r = model();
     const by = new Map(r.rows.map((x) => [x.code, x]));
     expect(by.get('F01')).toMatchObject({ imported: true, severity: 3 });
-    expect(by.get('F03')).toMatchObject({ imported: true, severity: 'uncertain', position: null });
+    expect(by.get('F03')).toMatchObject({ imported: true, severity: 1, position: null });
     expect(by.get('F03')?.coords).toBe('');
   });
 

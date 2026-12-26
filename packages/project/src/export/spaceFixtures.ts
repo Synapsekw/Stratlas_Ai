@@ -103,6 +103,17 @@ const base = {
   source: 'import' as const,
 };
 
+/** Report rendering fixtures carry an explicit review, unlike freshly imported POIs. */
+export function forPrint(issue: Issue): Issue {
+  return {
+    ...issue,
+    severity: issue.severity === 'uncertain' ? 1 : issue.severity,
+    status: issue.status === 'draft' ? 'reviewed' : issue.status,
+    inspectionReview: { ...issue.inspectionReview, classification: 'confirmed' },
+  };
+}
+export const confirmedSpaceIssues = () => spacesIssues().map(forPrint);
+
 const box = { type: 'box' as const, x: 0, y: 0, w: 4000, h: 3000 };
 
 /**

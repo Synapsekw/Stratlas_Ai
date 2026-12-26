@@ -1,6 +1,13 @@
-import { DEFAULT_SPACE_ID, InspectionReviewKind, type Issue, type Space } from '@aio/schema';
+import {
+  DEFAULT_SPACE_ID,
+  inspectionScope,
+  InspectionReviewKind,
+  type Issue,
+  type Space,
+} from '@aio/schema';
 import { Icon, Tip, useT } from '@aio/ui';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
+import { useWorkspace } from '@aio/workspace';
 import { shell } from '../shell';
 import { useActiveSpace } from '../spaces/activeSpace';
 import {
@@ -96,6 +103,8 @@ export function ReportReview({
 }) {
   const t = useT();
   const { spaceId } = useActiveSpace();
+  const m = useWorkspace((s) => s.project?.manifest);
+  const counts = m ? inspectionScope(m, issues).review : undefined;
   const index = useReviewIndex(issues, 'open');
   const { rows } = index;
   if (!rows) return null;
@@ -107,7 +116,7 @@ export function ReportReview({
       </div>
       <div className="rq-line">
         <span className="muted" aria-live="polite">
-          {scope}
+          {[scope, counts && t('inspection.counts', { ...counts })].filter(Boolean).join(' · ')}
         </span>
         {chooseScope && (
           <button type="button" className="btn sm ghost" onClick={chooseScope}>
@@ -148,9 +157,16 @@ export function useIssueReview(
     () => (spaces.length > 1 ? rows?.filter((r) => r.space === spaceId) : rows),
     [rows, spaceId, spaces.length],
   );
+  const [selection, setSelection] = useState({ room: spaceId, kind: 'all' });
+  const selected = selection.room === spaceId && !filter ? selection.kind : 'all';
   const matches = useMemo(
-    () => (filter && current ? new Set(matching(current, kind).map((r) => r.id)) : null),
-    [filter, current, kind],
+    () =>
+      current && filter
+        ? new Set(matching(current, kind).map((r) => r.id))
+        : current && selected !== 'all'
+          ? new Set(current.filter((r) => r.classification === selected).map((r) => r.id))
+          : null,
+    [filter, current, kind, selected],
   );
   if (!current || !rows) return { panel: null, matches: null };
   const acrossSpaces = Boolean(filter?.acrossSpaces && spaces.length > 1);
@@ -159,6 +175,34 @@ export function useIssueReview(
     <section className="rq-panel" data-testid="review-queue" aria-label={t('reviewQueue.title')}>
       <div className="rq-line">
         <h2>{t('reviewQueue.title')}</h2>
+        {current.some((r) => r.classification) && (
+          <select
+            className="input"
+            data-testid="record-filter"
+            aria-label={t('inspection.records')}
+            value={selected}
+            onChange={(e) => {
+              filterReview(null);
+              setSelection({ room: spaceId, kind: e.target.value });
+            }}
+          >
+            <option value="all">
+              {t('inspection.records')} ({current.length})
+            </option>
+            {(['observation', 'reference', 'confirmed'] as const).map((k) => (
+              <option key={k} value={k}>
+                {t(
+                  k === 'confirmed'
+                    ? 'inspection.findings'
+                    : k === 'reference'
+                      ? 'inspection.references'
+                      : 'inspection.observations',
+                )}{' '}
+                ({current.filter((r) => r.classification === k).length})
+              </option>
+            ))}
+          </select>
+        )}
         <select
           className="input"
           aria-label={t('reviewQueue.status')}

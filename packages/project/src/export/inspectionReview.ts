@@ -93,6 +93,7 @@ export function canVerifyException(kind: InspectionReviewKind): boolean {
 
 /** The register, report preview and delivery must all classify the pin in the same way. */
 export function reviewExceptions(issue: Issue, files: InspectionFiles): InspectionException[] {
+  if (issue.inspectionReview?.classification === 'reference') return [];
   const entries: InspectionException[] = [];
   const add = (kind: InspectionReviewKind) => {
     const subject = inspectionSubject(issue, kind);

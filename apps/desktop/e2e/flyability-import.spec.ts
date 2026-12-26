@@ -303,7 +303,7 @@ test.describe('Flyability Inspector import', () => {
     // one inspection with its two flights and its three findings
     const row = win.getByTestId(`inspector-row-${first.inspection_id}`);
     await expect(row).toBeVisible();
-    await expect(row).toContainText('3 findings');
+    await expect(row).toContainText('3 observations');
 
     // what will arrive, in the words and numbers of the summary: the clouds of the two flights and
     // the merged one, a flight line per flight, the findings, and the pictures by kind (the
@@ -312,7 +312,7 @@ test.describe('Flyability Inspector import', () => {
     const holds = await exportHolds(first.root);
     await expect(row).toContainText('What will arrive');
     const lines = await arriveLines(win, first.inspection_id);
-    expect(lines.slice(0, 3)).toEqual(['3 point clouds', '2 flight lines', '3 findings']);
+    expect(lines.slice(0, 3)).toEqual(['3 point clouds', '2 flight lines', '3 observations']);
     const pic = /^(\d+) pictures: (\d+) original, (\d+) annotated, (\d+) thermal$/.exec(
       lines[3] ?? '',
     );
@@ -337,7 +337,7 @@ test.describe('Flyability Inspector import', () => {
     await lastFlight.check();
     // the summary line counts the same things for the whole folder
     await expect(win.getByTestId('inspector-summary')).toContainText(
-      `1 space, 3 point clouds, 2 flight lines, 3 findings, ${String(total)} pictures`,
+      `1 space, 3 point clouds, 2 flight lines, 3 observations, ${String(total)} pictures`,
     );
     // what is never read is said once; what is left out is counted, and only when there is any
     await expect(win.getByTestId('inspector-never-read')).toHaveText(
@@ -400,7 +400,7 @@ test.describe('Flyability Inspector import', () => {
     const card = win.getByTestId('import-arrived');
     await expect(card).toBeVisible({ timeout: 30_000 });
     const counts = card.getByTestId('import-counts');
-    for (const part of ['3 point clouds', '2 flight lines', '3 findings'])
+    for (const part of ['3 point clouds', '2 flight lines', '3 observations'])
       await expect(counts).toContainText(part);
     await expect(counts).toContainText(`${String(total)} pictures`);
     // and the summary lists them per kind, with the thermal pictures and what was left out
@@ -513,7 +513,7 @@ test.describe('Flyability Inspector import', () => {
     await expect(readFrom).toContainText('the folder you picked is inside it');
     await expect(readFrom).toContainText(basename(first.root));
     await expect(win.getByTestId(`inspector-row-${first.inspection_id}`)).toContainText(
-      '3 findings',
+      '3 observations',
     );
     await win.getByTestId('inspector-import').click();
     await expect(win.getByTestId('inspector-list')).toBeHidden();
@@ -704,7 +704,9 @@ test.describe('Flyability Inspector import', () => {
     );
     for (const [k, name] of ['Chamber A', 'Chamber B'].entries()) {
       await expect(win.getByTestId(`inspector-chamber-${String(k)}`)).toContainText(name);
-      await expect(win.getByTestId(`inspector-chamber-${String(k)}`)).toContainText('3 findings');
+      await expect(win.getByTestId(`inspector-chamber-${String(k)}`)).toContainText(
+        '3 observations',
+      );
       await expect(win.getByTestId(`inspector-chamber-tick-${String(k)}`)).toBeChecked();
     }
     await recordSpaceNotices(win);
@@ -906,7 +908,7 @@ test.describe('Flyability Inspector import', () => {
     expect((await arriveLines(win, first.inspection_id)).slice(0, 3)).toEqual([
       '0 point clouds',
       '2 flight lines',
-      '3 findings',
+      '3 observations',
     ]);
     // it can still be imported: the flight lines and the findings come in
     await expect(win.getByTestId('inspector-import')).toBeEnabled();

@@ -5,6 +5,7 @@ import {
   type ReportRow,
 } from '@aio/project/export';
 import {
+  isConfirmedFinding,
   InspectionPrintRevision,
   spaceOfIssue,
   spaceOfLayer,
@@ -56,7 +57,11 @@ export function deliveryScope(
   const photos = new Set<string>();
   const selected = issues.map((issue) => {
     const room = spaceOfIssue(manifest, issue);
-    if (!roomIds.has(room) || (issue.status !== 'approved' && issue.status !== 'closed'))
+    if (
+      !isConfirmedFinding(issue) ||
+      !roomIds.has(room) ||
+      (issue.status !== 'approved' && issue.status !== 'closed')
+    )
       throw new Error(t('inspectionPrint.invalidScope'));
     const active = flights.get(room) ?? new Set<string>();
     if (issue.external?.flight) active.add(issue.external.flight);

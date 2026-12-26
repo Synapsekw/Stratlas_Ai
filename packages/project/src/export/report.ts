@@ -1,5 +1,7 @@
 import {
   DEFAULT_SPACE_ID,
+  inspectionScope,
+  type InspectionCounts,
   isLocalCrs,
   spaceOfIssue,
   spaceOfLayer,
@@ -200,6 +202,8 @@ export function inspectionCoverage(
 }
 
 export interface ReportModel {
+  review?: InspectionCounts;
+  reviewRooms?: string[];
   inspection?: InspectionCoverage;
   title: string;
   customer: string;
@@ -294,9 +298,11 @@ function groupsOf(m: ProjectManifest, issues: readonly Issue[], rows: ReportRow[
  * The issues given are the report's scope: pass those of one space for a report of that space.
  */
 export function reportModel(
-  ctx: ExportContext,
+  source: ExportContext,
   opts: { branding: ReportBranding; now?: Date },
 ): ReportModel {
+  const { reportable, review } = inspectionScope(source.manifest, source.issues);
+  const ctx = { ...source, issues: reportable };
   const m = ctx.manifest;
   const now = opts.now ?? new Date();
   const crs = crsText(m.crs);
@@ -430,7 +436,7 @@ export function reportModel(
   });
 
   const groups = groupsOf(m, ctx.issues, rows);
-  const inspection = inspectionCoverage(m, new Set(groups.map((g) => g.space)));
+  const inspection = inspectionCoverage(m, new Set(source.issues.map((i) => spaceOfIssue(m, i))));
   const capture = reportCaptures(m).at(-1);
   return {
     title: noDashes(m.name),
@@ -441,6 +447,19 @@ export function reportModel(
     crs,
     captureLabel: capture ? noDashes(`${capture.label}, ${capture.date}`) : '',
     total: ctx.issues.length,
+    ...(review
+      ? {
+          review,
+          reviewRooms: [
+            ...new Set(
+              source.issues
+                .map((i) => issueFrame(m, i))
+                .filter((f) => f.local)
+                .map((f) => noDashes(f.name)),
+            ),
+          ],
+        }
+      : {}),
     bySeverity,
     byClass: byClass.map((c) => ({ ...c, label: noDashes(c.label) })),
     byZone,

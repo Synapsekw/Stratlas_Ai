@@ -589,7 +589,10 @@ export function houseReportModel(input: HouseInput): HouseModel {
     totals,
     placed: base.rows.filter((r) => r.position !== null || r.coords !== '').length,
     withPhoto: base.rows.filter((r) => r.photoCandidates?.some((p) => p.src)).length,
-    scale: scaleRows(m, input.issues),
+    scale: scaleRows(
+      m,
+      base.rows.flatMap((r) => byId.get(r.id) ?? []),
+    ),
     volumes: input.volumes ?? null,
     road: input.road ? roadSummary(input.road) : null,
     plan,
@@ -620,6 +623,7 @@ export function houseReportModel(input: HouseInput): HouseModel {
  * no photos, positions or notes.
  */
 export interface NarrativeFacts {
+  review?: ReportModel['review'];
   project: string;
   customer: string;
   site: string;
@@ -698,6 +702,7 @@ export function narrativeFacts(h: HouseModel): NarrativeFacts {
   const b = h.base;
   const road = h.road;
   return {
+    ...(b.review ? { review: b.review } : {}),
     project: b.title,
     customer: b.customer,
     site: b.site,

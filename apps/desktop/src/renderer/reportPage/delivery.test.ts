@@ -38,6 +38,7 @@ function fixture() {
     ...a,
     status: 'approved',
     inspectionReview: {
+      classification: 'confirmed',
       photos: [{ layer: 'photos-a', photo: 'snap-1-annotated' }],
       measurementId: 'measure-a',
     },

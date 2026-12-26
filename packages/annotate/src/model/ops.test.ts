@@ -24,6 +24,37 @@ describe('inspection review', () => {
     subject: 'clip',
     at: LATER,
   } as const;
+  it('confirms a described and rated observation and can demote it without losing evidence', () => {
+    const observation = {
+      ...issue,
+      status: 'draft' as const,
+      title: 'POI-36-1',
+      note: 'POI-36-1',
+      severity: 'uncertain' as const,
+    };
+    const inspectionReview = { classification: 'confirmed' as const, photos };
+    expect(updateIssue(observation, { inspectionReview }, LATER, ctx).ok).toBe(false);
+    expect(updateIssue(observation, { inspectionReview, severity: 1 }, LATER, ctx).ok).toBe(false);
+    const saved = updateIssue(
+      observation,
+      { inspectionReview, severity: 1, title: 'Crack at joint' },
+      LATER,
+      ctx,
+    );
+    if (!saved.ok) throw new Error(saved.error);
+    expect(saved.value.status).toBe('reviewed');
+    expect(saved.value.inspectionReview).toEqual(inspectionReview);
+    const back = updateIssue(
+      saved.value,
+      { inspectionReview: { ...inspectionReview, classification: 'observation' } },
+      LATER,
+      ctx,
+    );
+    expect(back.ok && back.value.status).toBe('draft');
+    expect(back.ok && back.value.sightings).toEqual(observation.sightings);
+    const unrated = updateIssue(saved.value, { severity: 'uncertain' }, LATER, ctx);
+    expect(unrated.ok && unrated.value.inspectionReview?.classification).toBe('observation');
+  });
   it('round trips the selected evidence, action and decision through normal issue edits', () => {
     const inspectionReview = {
       photos,

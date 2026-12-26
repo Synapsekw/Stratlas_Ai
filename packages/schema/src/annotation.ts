@@ -209,6 +209,8 @@ export type InspectionLocator = z.infer<typeof InspectionLocator>;
 
 export const InspectionReview = z
   .object({
+    /** A POI without a decision is an observation, even when Inspector supplied a grade. */
+    classification: z.enum(['reference', 'observation', 'confirmed']).optional(),
     locator: InspectionLocator.optional(),
     /** Ordered, lead first. An absent list uses the source snapshot and its variants. */
     photos: z

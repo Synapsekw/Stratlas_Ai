@@ -119,7 +119,7 @@ afterEach(() => {
 });
 
 const COUNTS = t('fly.queue.doneCounts', {
-  list: '7 point clouds, 6 flight lines, 95 findings, 283 pictures, 3 videos',
+  list: '7 point clouds, 6 flight lines, 95 observations, 283 pictures, 3 videos',
 });
 
 describe('the import card after an Inspector import', () => {
@@ -137,7 +137,7 @@ describe('the import card after an Inspector import', () => {
     expect(byId('import-summary')?.textContent).toContain(
       t('fly.summary.titleSpace', { name: 'North tank' }),
     );
-    expect(byId('import-summary-row-findings')?.textContent).toContain('findings');
+    expect(byId('import-summary-row-findings')?.textContent).toContain('observations');
     act(() => {
       closeImportSummary();
     });

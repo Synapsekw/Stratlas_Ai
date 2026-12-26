@@ -58,7 +58,7 @@ describe('summaryView', () => {
     expect(v.rows.map((r) => [r.kind, r.count, r.label])).toEqual([
       ['clouds', 7, '7 point clouds'],
       ['flightLines', 6, '6 flight lines'],
-      ['findings', 95, '95 findings'],
+      ['findings', 95, '95 observations'],
       ['pictures', 283, '283 pictures'],
       ['videos', 15, '15 videos'],
     ]);
@@ -94,7 +94,7 @@ describe('summaryView', () => {
     // as if the rest had been checked and agree
     const note = t('fly.summary.differ', { count: 2 });
     expect(note).toBe(
-      'For 2 findings the point cloud lies nearer than the distance the drone read. Look at the place of each in 3D. The reading does not confirm the place of the other findings.',
+      'For 2 observations the point cloud lies nearer than the distance the drone read. Look at the place of each in 3D. The reading does not confirm the place of the other observations.',
     );
     const v = summaryView(
       space('s-a', INSP_A, {
@@ -114,7 +114,7 @@ describe('summaryView', () => {
       '95 adjusted pictures: they repeat the originals',
       '60 camera frames: they repeat the originals',
       '95 thumbnails',
-      '1 snapshot without a usable position: its finding has no place',
+      '1 snapshot without a usable position: its observation has no place',
       'No video was found for 1 flight',
     ]);
     expect(v.nothingLeftOut).toBe(false);
@@ -322,7 +322,7 @@ describe('hasImportSummary', () => {
 describe('countsList', () => {
   it('names what arrived in one line, leaving out what did not', () => {
     expect(countsList(summary, t)).toBe(
-      '7 point clouds, 6 flight lines, 95 findings, 283 pictures, 15 videos',
+      '7 point clouds, 6 flight lines, 95 observations, 283 pictures, 15 videos',
     );
     const few: InspectorImportSummary = {
       ...summary,
@@ -332,13 +332,13 @@ describe('countsList', () => {
       pictures: { original: 0, annotated: 0, thermal: 0 },
       videos: undefined,
     };
-    expect(countsList(few, t)).toBe('1 point cloud, 1 finding');
+    expect(countsList(few, t)).toBe('1 point cloud, 1 observation');
   });
 
   it('adds up the spaces of one export', () => {
     const sum = sumSummaries([summary, { ...summary, videos: undefined }]);
     expect(sum && countsList(sum, t)).toBe(
-      '14 point clouds, 12 flight lines, 190 findings, 566 pictures, 15 videos',
+      '14 point clouds, 12 flight lines, 190 observations, 566 pictures, 15 videos',
     );
     expect(sumSummaries([])).toBeNull();
   });

@@ -90,13 +90,13 @@ describe('inspector picker', () => {
   it('lists inspections with flights, merged cloud and findings', () => {
     open();
     expect(byId('inspector-row-a')?.textContent).toContain('Merged model');
-    expect(byId('inspector-row-a')?.textContent).toContain('95 findings');
+    expect(byId('inspector-row-a')?.textContent).toContain('95 observations');
     // two pictures of each snapshot arrive, not one
     expect(texts('inspector-arrive-a')).toContain(
       '198 pictures: 99 original, 99 annotated, 0 thermal',
     );
     expect(byId('inspector-row-b')?.textContent).toContain('No merged model');
-    expect(byId('inspector-row-b')?.textContent).toContain('1 finding');
+    expect(byId('inspector-row-b')?.textContent).toContain('1 observation');
     expect(byId('inspector-flight-f5')).not.toBeNull();
     expect(byId('inspector-imported-a')).toBeNull();
     expect(byId('inspector-imported-b')?.textContent).toBe('Already imported, will merge');
@@ -191,7 +191,7 @@ describe('inspector picker', () => {
     openMission(mission);
     // 6 flight clouds + merged in A, one in B: 8
     expect(byId('inspector-summary')?.textContent).toBe(
-      '2 spaces, 8 point clouds, 6 flight lines, 96 findings, 200 pictures',
+      '2 spaces, 8 point clouds, 6 flight lines, 96 observations, 200 pictures',
     );
     expect(byId('inspector-skipped')?.textContent).toContain(
       'Skipped 2 other folders, Skipped 3 loose files',
@@ -203,7 +203,7 @@ describe('inspector picker', () => {
     expect(texts('inspector-arrive-a')).toEqual([
       '7 point clouds',
       '6 flight lines',
-      '95 findings',
+      '95 observations',
       '198 pictures: 99 original, 99 annotated, 0 thermal',
     ]);
     expect((byId('inspector-chamber-tick-0') as HTMLInputElement).checked).toBe(true);
@@ -280,12 +280,12 @@ describe('inspector picker', () => {
     expect(texts('inspector-arrive-a')).toEqual([
       '3 point clouds',
       '2 flight lines',
-      '95 findings',
+      '95 observations',
       '288 pictures: 96 original, 96 annotated, 96 thermal',
       '3 videos: 2 main camera, 1 thermal, 5.0 GB',
     ]);
     expect(byId('inspector-summary')?.textContent).toBe(
-      '1 space, 3 point clouds, 2 flight lines, 95 findings, 288 pictures, 3 videos',
+      '1 space, 3 point clouds, 2 flight lines, 95 observations, 288 pictures, 3 videos',
     );
   });
 
@@ -328,7 +328,7 @@ describe('inspector picker', () => {
     expect(texts('inspector-arrive-a')).toEqual([
       '2 point clouds',
       '1 flight line',
-      '95 findings',
+      '95 observations',
       '288 pictures: 96 original, 96 annotated, 96 thermal',
       // of the flights still ticked, one has a main camera video
       '1 video',
@@ -387,7 +387,7 @@ describe('inspector picker', () => {
     };
     openRich(bare);
     expect(byId('inspector-nocloud-a')?.textContent).toBe(
-      'No point cloud: findings will have no location check',
+      'No point cloud: observations will have no location check',
     );
     expect(byId('inspector-nocloud-a')?.getAttribute('role')).toBe('note');
     // with a cloud it says nothing

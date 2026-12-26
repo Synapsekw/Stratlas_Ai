@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { test, expect, DEMO_FOLDER } from './fixtures';
 import {
   answerSaveDialogs,
+  confirmChamberFinding,
   hasChamber,
   NO_CHAMBER,
   openChamber,
@@ -245,6 +246,7 @@ test.describe('Confined space review integrity', () => {
     // On the disposable demo copy only, make the first backup unwritable.
     const backup = join(root, 'issues.json.bak');
     await mkdir(backup);
+    for (const code of ['F01', 'F02', 'F03']) await confirmChamberFinding(win, reg, code);
     await reg.getByLabel('Select all shown').check();
     await reg.getByLabel('Set status').selectOption('approved');
     await expect(reg.locator('.ann-save')).toHaveText('Not saved', { timeout: 20000 });

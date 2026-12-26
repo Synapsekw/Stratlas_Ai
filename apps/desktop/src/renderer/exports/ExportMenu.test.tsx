@@ -37,8 +37,8 @@ describe('the Export menu of a project with spaces', () => {
     const register = item(rows, 'report-pdf');
     expect(register.onSelect).toBeUndefined();
     expect(children(register).map((c) => [c.label, c.hint])).toEqual([
-      [t('fly.report.thisSpace', { name: 'Tank B' }), t('fly.report.issues', { count: 1 })],
-      [t('fly.space.all'), t('fly.report.issues', { count: 3 })],
+      [t('fly.report.thisSpace', { name: 'Tank B' }), t('inspection.defects', { count: 0 })],
+      [t('fly.space.all'), t('inspection.defects', { count: 0 })],
     ]);
   });
 
@@ -77,7 +77,7 @@ describe('a scope of the issue register that holds no issue', () => {
     expect(space?.disabledReason).toBe(t('fly.report.scopeEmpty'));
     expect(space?.hint).toBe(t('fly.report.scopeEmpty'));
     expect(all?.disabledReason).toBeUndefined();
-    expect(all?.hint).toBe(t('fly.report.issues', { count: 2 }));
+    expect(all?.hint).toBe(t('inspection.defects', { count: 0 }));
   });
 
   it('says the same of all spaces in a project with no issue yet', () => {

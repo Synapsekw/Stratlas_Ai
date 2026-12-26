@@ -12,6 +12,8 @@ import { describe, expect, it } from 'vitest';
 import {
   SHORTENED_THERMAL,
   shortenedThermal,
+  confirmedSpaceIssues,
+  forPrint,
   spacesIssues,
   spacesManifest,
 } from '../../../../../../packages/project/src/export/spaceFixtures';
@@ -169,7 +171,7 @@ describe('local inspection report', () => {
   });
 
   const branding = resolveReportBranding(undefined, 'Quadrion AI');
-  const report = (manifest = spacesManifest(), issues = spacesIssues()) => {
+  const report = (manifest = spacesManifest(), issues = confirmedSpaceIssues()) => {
     const h = houseReportModel({ manifest, issues, branding });
     const c = { ...ctx(), h, text: templateNarrative(narrativeFacts(h), { todo: false }) };
     const root = document.createElement('div');
@@ -190,14 +192,14 @@ describe('local inspection report', () => {
     return { root, h, text: c.text };
   };
 
-  it('distinguishes unrated findings from an empty inspection throughout the report', () => {
+  it('distinguishes unconfirmed observations from an empty inspection throughout the report', () => {
     const issues = spacesIssues().filter((i) => i.severity === 'uncertain');
     const { root, text } = report(spacesManifest(), issues);
-    expect(root.textContent).toContain('2 issues');
+    expect(root.textContent).toContain('No defects have been confirmed');
     expect(root.textContent).not.toMatch(/no issues|not counted as issues|no page of their own/i);
-    expect(root.textContent).toMatch(/unrated/i);
+    expect(root.textContent).not.toContain('Coating loss');
     expect(root.querySelector('table.worst')).toBeNull();
-    expect(text.method).toMatch(/0 of 2 issues (have|are)/);
+    expect(text.method).not.toMatch(/of 2 issues/);
     expect(text.findings).not.toContain('further areas');
     const empty = report(spacesManifest(), []);
     expect(empty.root.textContent).toContain('No issues were recorded');
@@ -233,7 +235,7 @@ describe('local inspection report', () => {
     );
     expect(root.querySelector('g.north')).toBeNull();
     expect(text.summary).not.toMatch(/survey/i);
-    expect(text.method).toMatch(/1 of 3 issues has a severity rating/);
+    expect(text.method).toMatch(/3 of 3 issues have a severity rating/);
     expect(text.method).not.toMatch(/each issue was marked|or the map/i);
   });
 
@@ -247,7 +249,7 @@ describe('local inspection report', () => {
         severityModels: [...local.severityModels, ...mapped.severityModels],
         captures: mapped.captures,
       },
-      [...spacesIssues(), ...sampleIssues()],
+      [...confirmedSpaceIssues(), ...sampleIssues()],
     );
     expect(root.querySelectorAll('g.north')).toHaveLength(1);
     expect(root.textContent).toContain('EPSG:32639');
@@ -256,7 +258,7 @@ describe('local inspection report', () => {
   });
 
   it('names the local frame on a single plan and labels a side view without a compass direction', () => {
-    const [first] = spacesIssues();
+    const [first] = confirmedSpaceIssues();
     if (!first) throw new Error('fixture');
     const other = {
       ...first,
@@ -278,7 +280,7 @@ describe('local inspection report', () => {
   });
 
   it('counts distinct image sightings in both the register and the issue page', () => {
-    const issues = spacesIssues().map((i) => ({
+    const issues = confirmedSpaceIssues().map((i) => ({
       ...i,
       sightings: [...i.sightings, ...i.sightings],
     }));
@@ -434,7 +436,11 @@ describe('the register of a project with spaces', () => {
     [...(table?.querySelectorAll('tbody tr td:first-child') ?? [])].map((td) => td.textContent);
 
   it('lists the issues space by space, each under the name of its space', () => {
-    const h = houseReportModel({ manifest: spacesManifest(), issues: spacesIssues(), branding });
+    const h = houseReportModel({
+      manifest: spacesManifest(),
+      issues: confirmedSpaceIssues(),
+      branding,
+    });
     const { root, cells } = lay({ ...ctx(), h });
     expect(spaces(root)).toEqual([
       ['tank-a', t('fly.report.group', { name: 'Tank A' })],
@@ -580,7 +586,11 @@ describe('the findings map of a project with spaces', () => {
   const dots = (html: string) => (html.match(/<circle/g) ?? []).length;
 
   it('draws one plan per space under its name, never two spaces in one plan', () => {
-    const h = houseReportModel({ manifest: spacesManifest(), issues: spacesIssues(), branding });
+    const h = houseReportModel({
+      manifest: spacesManifest(),
+      issues: confirmedSpaceIssues(),
+      branding,
+    });
     const blocks = coverageBlocks(h);
     expect(blocks).toHaveLength(2);
     expect(blocks[0]).toContain(t('fly.report.group', { name: 'Tank A' }));
@@ -591,7 +601,7 @@ describe('the findings map of a project with spaces', () => {
   });
 
   it('keeps the one plan of a project whose issues share a frame', () => {
-    const issues = spacesIssues().filter((i) => i.space === 'tank-a');
+    const issues = confirmedSpaceIssues().filter((i) => i.space === 'tank-a');
     const h = houseReportModel({ manifest: spacesManifest(), issues, branding });
     const blocks = coverageBlocks(h);
     expect(blocks).toHaveLength(1);
@@ -599,7 +609,11 @@ describe('the findings map of a project with spaces', () => {
   });
 
   it('prints a local finding as X, Y, Z in its space, with no latitude row', () => {
-    const h = houseReportModel({ manifest: spacesManifest(), issues: spacesIssues(), branding });
+    const h = houseReportModel({
+      manifest: spacesManifest(),
+      issues: confirmedSpaceIssues(),
+      branding,
+    });
     const f2 = h.base.rows.find((r) => r.code === 'F02');
     if (!f2) throw new Error('fixture');
     const html = issuePageHtml(f2, {}, extra);
@@ -610,7 +624,11 @@ describe('the findings map of a project with spaces', () => {
   });
 
   it('says so when the photo of a finding is its thermal picture', () => {
-    const h = houseReportModel({ manifest: spacesManifest(), issues: spacesIssues(), branding });
+    const h = houseReportModel({
+      manifest: spacesManifest(),
+      issues: confirmedSpaceIssues(),
+      branding,
+    });
     const f1 = h.base.rows.find((r) => r.code === 'F01');
     if (!f1?.photo) throw new Error('fixture');
     const source = t('house.issue.source');
@@ -621,7 +639,7 @@ describe('the findings map of a project with spaces', () => {
     // a finding whose only picture is the thermal one, in a project imported before the picture
     // was marked: its id says it
     const only = (photo: string) =>
-      spacesIssues().map((i) => ({
+      confirmedSpaceIssues().map((i) => ({
         ...i,
         sightings: i.sightings.filter((s) => s.on !== 'image' || s.photo === photo),
       }));
@@ -645,7 +663,7 @@ describe('the findings map of a project with spaces', () => {
       ...f1,
       sightings: f1.sightings.filter((s) => s.on !== 'image' || s.photo === SHORTENED_THERMAL),
     };
-    const h = houseReportModel({ manifest, issues: [only], branding });
+    const h = houseReportModel({ manifest, issues: [forPrint(only)], branding });
     const row = h.base.rows.find((r) => r.code === 'F01');
     if (!row?.photo) throw new Error('fixture');
     expect(row.photo.photo).toBe(SHORTENED_THERMAL);

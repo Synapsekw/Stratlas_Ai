@@ -11,6 +11,8 @@ import {
   SHORTENED_THERMAL,
   shortenedThermal,
   spacesIssues,
+  confirmedSpaceIssues,
+  forPrint,
   spacesManifest,
 } from '../../../../../packages/project/src/export/spaceFixtures';
 import {
@@ -205,7 +207,7 @@ describe('the register of a project with spaces', () => {
   const branding = resolveReportBranding(undefined, 'Quadrion AI');
   const now = new Date('2026-11-29T12:00:00Z');
   const tanks = (issues = spacesIssues(), manifest = spacesManifest()) =>
-    reportModel({ manifest, issues }, { branding, now });
+    reportModel({ manifest, issues: issues.map(forPrint) }, { branding, now });
   const html = (m: ReportModel) => reportHtml(m, new Map());
   /** The text from one marker up to another, to look inside one part of the page. */
   const part = (s: string, from: string, to?: string) => {
@@ -288,7 +290,7 @@ describe('the register of a project with spaces', () => {
     expect((out.match(/class="issue-page"/g) ?? []).length).toBe(1);
   });
 
-  it('explains Not rated and a finding without a point on the point cloud', () => {
+  it('keeps the unplaced warning for confirmed records without importing unrated observations', () => {
     const out = html(tanks());
     const a = part(out, 'data-space="tank-a"', 'data-space="tank-b"');
     const b = part(out, 'data-space="tank-b"', 'class="issue-page"');
@@ -296,9 +298,9 @@ describe('the register of a project with spaces', () => {
     expect(t('fly.report.unrated', { count: 1, label: 'Not rated' })).toBe(
       '1 finding is shown as Not rated: the inspection export gave it no rating.',
     );
-    expect(a).toContain(t('fly.report.unrated', { count: 1, label: 'Not rated' }));
+    expect(a).not.toContain(t('fly.report.unrated', { count: 1, label: 'Not rated' }));
     expect(a).toContain('1 finding has no 3D position, so it has no pin or close-up.');
-    expect(b).toContain(t('fly.report.unrated', { count: 1, label: 'Not rated' }));
+    expect(b).not.toContain(t('fly.report.unrated', { count: 1, label: 'Not rated' }));
     expect(b).not.toContain('no pin or close-up');
     const f3 = part(out, page('F03'), page('F02'));
     expect(f3).toContain(`<dt>Position</dt><dd>${t('fly.report.noPoint')}</dd>`);
@@ -307,12 +309,12 @@ describe('the register of a project with spaces', () => {
     expect(part(out, page('F01'), page('F03'))).toContain('3D view not available');
   });
 
-  it('counts several findings without a rating or a point in the plural', () => {
+  it('counts several confirmed findings without a point in the plural', () => {
     const [f1, f2, f3] = spacesIssues();
     if (!f1 || !f2 || !f3) throw new Error('fixture');
     const twin = { ...f3, id: 'fly-4', code: 'F04' };
     const a = part(html(tanks([f1, f2, f3, twin])), 'data-space="tank-a"', 'data-space="tank-b"');
-    expect(a).toContain(
+    expect(a).not.toContain(
       '2 findings are shown as Not rated: the inspection export gave them no rating.',
     );
     expect(a).toContain('2 findings have no 3D position, so they have no pin or close-up.');
@@ -404,7 +406,7 @@ describe('the 3D views of a report with spaces', () => {
   const branding = resolveReportBranding(undefined, 'Quadrion AI');
   it('are drawn space by space, each from its own layers and frame', () => {
     const manifest = spacesManifest();
-    const m = reportModel({ manifest, issues: spacesIssues() }, { branding });
+    const m = reportModel({ manifest, issues: confirmedSpaceIssues() }, { branding });
     expect(pageGroups(m).map((g) => [g.space, g.rows.map((r) => r.code)])).toEqual([
       ['tank-a', ['F01', 'F03']],
       ['tank-b', ['F02']],
@@ -423,7 +425,10 @@ describe('the 3D views of a report with spaces', () => {
   });
 
   it('keeps an unplaced page in its own room and skips rooms outside the project page selection', () => {
-    const m = reportModel({ manifest: spacesManifest(), issues: spacesIssues() }, { branding });
+    const m = reportModel(
+      { manifest: spacesManifest(), issues: confirmedSpaceIssues() },
+      { branding },
+    );
     const pages = m.rows.filter((r) => r.code === 'F03');
     expect(pageGroups(m, pages).map((g) => [g.space, g.rows.map((r) => r.code)])).toEqual([
       ['tank-a', ['F03']],
@@ -433,7 +438,10 @@ describe('the 3D views of a report with spaces', () => {
   });
 
   it('are asked for row by row by the project report, each in the space of its issue', () => {
-    const m = reportModel({ manifest: spacesManifest(), issues: spacesIssues() }, { branding });
+    const m = reportModel(
+      { manifest: spacesManifest(), issues: confirmedSpaceIssues() },
+      { branding },
+    );
     expect(m.rows.map((r) => [r.code, viewSpace(r)])).toEqual([
       ['F01', 'tank-a'],
       ['F02', 'tank-b'],
@@ -473,7 +481,7 @@ describe('the issues a report page is asked for', () => {
 describe('the 3D view of a space with its own frame', () => {
   const branding = resolveReportBranding(undefined, 'Quadrion AI');
   const manifest = spacesManifest();
-  const m = reportModel({ manifest, issues: spacesIssues() }, { branding });
+  const m = reportModel({ manifest, issues: confirmedSpaceIssues() }, { branding });
   const placed = m.rows.find((r) => r.position !== null);
   if (!placed) throw new Error('fixture');
 

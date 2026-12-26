@@ -13,6 +13,7 @@ import {
 } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
+  isConfirmedFinding,
   InspectionDeliveryRevision,
   type InspectionPrintRevision,
   type Issue,
@@ -172,10 +173,11 @@ function authorise(issues: Issue[], missingPhotos: Set<string>, unavailableVideo
   for (const i of issues) {
     if (
       i.external?.source !== 'flyability' ||
+      !isConfirmedFinding(i) ||
       (i.status !== 'approved' && i.status !== 'closed') ||
       i.severity === 'uncertain'
     )
-      throw Error(i.code + ' must be a rated, approved inspection finding.');
+      throw Error(i.code + ' must be a confirmed, rated, approved inspection finding.');
     for (const e of reviewExceptions(i, { missingPhotos, unavailableVideos })) {
       if (!e.decision || e.kind === 'missing-photo')
         throw Error(

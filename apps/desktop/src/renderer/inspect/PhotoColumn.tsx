@@ -133,6 +133,9 @@ export function PhotoColumn(p: {
     listRef.current?.querySelector('.m-card.sq[data-photo]')?.scrollIntoView({ block: 'nearest' });
   }, [revealAsked]);
 
+  const inspection =
+    manifest.purpose === 'confined-space' ||
+    manifest.spaces?.some((s) => s.source?.kind === 'flyability');
   const severityChoices = severityOptions(manifest.severityModels, severity);
   const hasPicks = picks.projectId === projectId && picks.picks.length > 0;
   const filtered = toReview || onlyFindings || severity !== null || scope !== null;
@@ -166,7 +169,10 @@ export function PhotoColumn(p: {
         </h2>
         <div className="insp-chips" role="group" aria-label={t('inspect.photos')}>
           {chip('review', t('inspect.chip.review'), { toReview: true, onlyFindings: false })}
-          {chip('findings', t('inspect.chip.findings'), { toReview: false, onlyFindings: true })}
+          {chip('findings', t(inspection ? 'inspection.withRecords' : 'inspect.chip.findings'), {
+            toReview: false,
+            onlyFindings: true,
+          })}
           {chip('all', t('inspect.chip.all'), { toReview: false, onlyFindings: false })}
           <Tip content={t('inspect.filter')} repeatsName>
             <button
@@ -354,7 +360,11 @@ export function PhotoColumn(p: {
                   const when = ph.takenAt ? ` · ${formatDate(ph.takenAt)}` : '';
                   const aiText = waiting > 0 ? t('inspect.badge.ai', { count: waiting }) : '';
                   const okText =
-                    confirmed > 0 ? t('inspect.badge.confirmed', { count: confirmed }) : '';
+                    confirmed > 0
+                      ? t(inspection ? 'inspection.chip' : 'inspect.badge.confirmed', {
+                          count: confirmed,
+                        })
+                      : '';
                   const what = [aiText, okText].filter(Boolean).join(', ');
                   return (
                     <PhotoTile
@@ -471,7 +481,7 @@ export function PhotoColumn(p: {
         </span>
         <span>
           <i className="ok" />
-          {t('inspect.legend.confirmed')}
+          {t(inspection ? 'inspection.linked' : 'inspect.legend.confirmed')}
         </span>
       </footer>
     </div>
