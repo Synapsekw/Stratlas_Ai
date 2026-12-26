@@ -31,7 +31,7 @@ A material could appear saved and disappear after restarting. A stale row could 
 
 ## Verification
 
-The unit suite ran on the combined work: 20,659 passed, 14 skipped and one failed on a duplicate order number in the new test section. The number is corrected and that suite passes. Lint, format, types and the build pass.
+The full check passes on `d4f62352d`: 20,660 unit tests passed and 14 were skipped. Lint, format, types and the build pass.
 
 On protected copies of two real projects, at 1100 x 720 and scale 1 on the software renderer, all five checks passed, with no outbound requests:
 
