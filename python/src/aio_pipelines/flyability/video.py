@@ -57,6 +57,7 @@ from ..runtime import (
     _unlock,
     atomic_write_json,
     manifest_lock,
+    replace_over,
     safe_project_path,
 )
 from .ids import cap_id
@@ -725,7 +726,7 @@ def make_copy(ctx: StepContext, exe: str, root: Path, item: dict[str, Any], span
             reason = "the original changed while it was read"
             continue
         try:
-            os.replace(part, out)
+            replace_over(part, out)
         except OSError as e:  # the copy is open elsewhere (a player): this one is not kept
             drop_part()
             reason = f"the copy could not be put in place ({e})"
