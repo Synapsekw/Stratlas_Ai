@@ -1476,7 +1476,8 @@ export function replaceWithStandard(
   const next: SurveyMeasurement = { ...m, results };
   const review = methodReviewOfCarried(m, result.computedAt);
   if (review) next.methodReview = review;
-  if (old?.carried)
+  // a date the kit could not be read for had no figure: nothing to keep as "was"
+  if (old?.carried && old.status !== 'refused')
     next.previousResults = [
       ...(m.previousResults ?? []),
       {

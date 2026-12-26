@@ -191,6 +191,25 @@ describe('MethodReview', () => {
     expect(s.replaced).toHaveBeenCalledTimes(1);
   });
 
+  it('a pile measured against one fixed survey needs no figure on its other dates', () => {
+    render([
+      moved('a', {
+        items: [
+          {
+            id: 'a',
+            from: { kind: 'smart' },
+            to: { kind: 'survey', surface: 's2' },
+            useDeadband: false,
+          },
+        ],
+        series: [],
+      }),
+    ]);
+    click(all('volumes-method-review')[0]);
+    click(all('volumes-method-accept')[0]);
+    expect(s.replaced).toHaveBeenCalledTimes(1);
+  });
+
   it('shows no stale figure as the new one', () => {
     s.stale.add('a');
     render([moved('a')]);

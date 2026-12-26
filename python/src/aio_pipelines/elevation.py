@@ -122,27 +122,24 @@ def _masked_apart(ds: Any, band: int) -> bool:
 def _source_window(ds: Any, shape: tuple[int, int], kw: dict[str, Any]) -> Any:
     """The part of ``ds`` a resample onto ``shape`` reads, with room for the kernel; None: nothing.
 
-    A masked source is decoded in memory, and a large raster is resampled in many blocks: each
-    reads its own part, never the whole file.
+    A masked source is decoded in memory, and the volume build resamples a coarse raster in many
+    blocks: each reads its own part, never the whole file. Any other resample (another CRS, a turn,
+    or cells larger than the source's, where GDAL sizes its kernel by the whole source) reads all
+    of it, so its heights do not depend on the part read.
     """
-    from rasterio.warp import transform
     from rasterio.windows import Window
 
     h, w = shape
-    n = 21  # edge samples: a warp can bow an edge
-    t = np.linspace(0.0, 1.0, n)
-    cols = np.concatenate([t * w, t * w, np.zeros(n), np.full(n, w)])
-    rows = np.concatenate([np.zeros(n), np.full(n, h), t * h, t * h])
-    xs, ys = kw["dst_transform"] * (cols, rows)
-    if kw["src_crs"] != kw["dst_crs"]:
-        xs, ys = (np.asarray(v) for v in transform(kw["dst_crs"], kw["src_crs"], xs, ys))
-    c, r = ~ds.transform * (np.asarray(xs), np.asarray(ys))
-    if not (np.isfinite(c).all() and np.isfinite(r).all()):
+    src, dst = ds.transform, kw["dst_transform"]
+    straight = src.b == src.d == dst.b == dst.d == 0.0
+    finer = abs(dst.a) <= abs(src.a) and abs(dst.e) <= abs(src.e)
+    if kw["src_crs"] != kw["dst_crs"] or not (straight and finer):
         return Window(0, 0, ds.width, ds.height)
-    # source pixels per target cell: the bilinear kernel widens with it
-    pad = 4 + 2 * math.ceil(max(np.ptp(c) / w, np.ptp(r) / h, 1.0))
-    c0, c1 = max(0, math.floor(c.min()) - pad), min(ds.width, math.ceil(c.max()) + pad)
-    r0, r1 = max(0, math.floor(r.min()) - pad), min(ds.height, math.ceil(r.max()) + pad)
+    c = sorted((dst.c + k * dst.a - src.c) / src.a for k in (0, w))
+    r = sorted((dst.f + k * dst.e - src.f) / src.e for k in (0, h))
+    pad = 4
+    c0, c1 = max(0, math.floor(c[0]) - pad), min(ds.width, math.ceil(c[1]) + pad)
+    r0, r1 = max(0, math.floor(r[0]) - pad), min(ds.height, math.ceil(r[1]) + pad)
     return Window(c0, r0, c1 - c0, r1 - r0) if c1 > c0 and r1 > r0 else None
 
 

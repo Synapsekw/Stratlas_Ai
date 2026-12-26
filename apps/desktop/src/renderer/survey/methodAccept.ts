@@ -4,7 +4,7 @@
  * takes it back, and a read-only project offers none.
  */
 import type { ComparisonResult, SurveyMeasurement } from '@aio/schema';
-import { acceptMethodReview, methodReviewOf } from '@aio/survey';
+import { acceptMethodReview, methodReviewOf, seriesApplies } from '@aio/survey';
 import { t } from '@aio/ui';
 import { authorName } from '../author';
 import { compareStore, isStale, seriesStale } from './compareStore';
@@ -21,7 +21,8 @@ export function newFigure(m: SurveyMeasurement, r: ComparisonResult | undefined)
 
 /**
  * The pile waits for review and everything to review is there: a current figure, and an answer
- * (a figure, or that there can be none) on every date of the project it had an old figure on.
+ * (a figure, or that there can be none) on every date of the project it had an old figure on. A
+ * comparison without a side that follows the date is worked out once, so only its figure counts.
  */
 export function canAcceptMethod(m: SurveyMeasurement): boolean {
   const review = methodReviewOf(m);
@@ -29,6 +30,8 @@ export function canAcceptMethod(m: SurveyMeasurement): boolean {
   const headline = m.results.find((r) => r.item === m.items[0]?.id);
   const figures = [headline, ...review.rows.map((r) => r.now)];
   if (!figures.some((r) => newFigure(m, r) !== null)) return false;
+  const item = m.items[0];
+  if (!item || !seriesApplies(item)) return true;
   const captures = new Set(compareStore.getState().captures.map((c) => c.id));
   return review.rows.every(
     (r) => !captures.has(r.capture) || r.now?.status === 'refused' || newFigure(m, r.now) !== null,

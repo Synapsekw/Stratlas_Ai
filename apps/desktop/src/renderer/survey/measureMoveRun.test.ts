@@ -595,6 +595,12 @@ describe('a kit pile with carried kit figures and a date move (volumetric parity
     expect(file()).toEqual([before]);
   });
 
+  it('a kit date without a figure leaves no zero behind as "was"', () => {
+    const none = { ...carried, status: 'refused' as const, netM3: 0, totalM3: 0 };
+    const next = replaceWithStandard({ ...pile(), results: [none] }, { ...full, netM3: 58 });
+    expect(next.previousResults).toBeUndefined();
+  });
+
   it('a copy to another date is a new measurement: no kit pile, figures over time or was', async () => {
     load([
       { ...pile(), previousResults: [{ netM3: 1, totalM3: 2, label: 'kit', replacedAt: 'x' }] },
