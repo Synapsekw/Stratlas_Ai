@@ -4,9 +4,9 @@
     {
       "spec": "globe.spec.ts",
       "test": "street packs draw as the street map of the Globe, offline under the app CSP",
-      "seen": "once",
-      "lastSeen": "2026-10-18",
-      "known": "Street tiles not drawn in 60 s on the software renderer of CI."
+      "seen": "at least three times",
+      "lastSeen": "2026-12-26",
+      "known": "Windows WARP stalled while drawing the street map inside the Globe. This check uses SwiftShader on Windows CI. Set QUADRION_E2E_SWGL=warp to repeat the WARP check locally."
     },
     {
       "spec": "globe.spec.ts",

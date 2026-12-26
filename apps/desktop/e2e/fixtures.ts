@@ -887,6 +887,8 @@ interface Fixtures {
    * `test.use({ appEnv: PIPELINE_ENV })` for specs that run pipeline jobs.
    */
   appEnv: Record<string, string>;
+  /** Optional launch arguments for the app fixture, e.g. SOFTWARE_GPU for a rendering test. */
+  appArgs: string[];
   dataRoot: DataRoot;
   network: NetworkGuard;
   app: ElectronApplication;
@@ -967,6 +969,7 @@ export async function reportWindow(win: Page): Promise<void> {
 
 export const test = base.extend<Fixtures>({
   appEnv: [{}, { option: true }],
+  appArgs: [[], { option: true }],
 
   // eslint-disable-next-line no-empty-pattern -- Playwright requires the destructuring form.
   dataRoot: async ({}, use) => {
@@ -980,8 +983,8 @@ export const test = base.extend<Fixtures>({
     await use(new NetworkGuard());
   },
 
-  app: async ({ dataRoot, network, appEnv }, use, testInfo) => {
-    const app = await launchApp(dataRoot, appEnv);
+  app: async ({ dataRoot, network, appEnv, appArgs }, use, testInfo) => {
+    const app = await launchApp(dataRoot, appEnv, appArgs);
     await network.attach(app);
     const tracing = app.context().tracing;
     await tracing.start({ screenshots: true, snapshots: true });

@@ -38,7 +38,15 @@ import { join } from 'node:path';
 import { APP_CSP, metaPolicy } from '../src/main/csp';
 import { expectAccessible } from './a11y';
 import { captionArea } from './caption';
-import { expect, processingChip, test, tinyGlb, TINY_PROJECT_ID, type DataRoot } from './fixtures';
+import {
+  expect,
+  processingChip,
+  SOFTWARE_GPU,
+  test,
+  tinyGlb,
+  TINY_PROJECT_ID,
+  type DataRoot,
+} from './fixtures';
 import { SITE_RASTERS } from './m10Fixtures';
 
 /** The app's CSP as the build writes it into the page's `<meta>` (src/main/csp.ts). */
@@ -1014,60 +1022,69 @@ test('every library project is a site; packs draw with their credits', async ({
   await expect(win.getByTestId('map-tile-natural-earth')).toHaveAttribute('aria-checked', 'true');
 });
 
-test('street packs draw as the street map of the Globe, offline under the app CSP', async ({
-  win,
-  dataRoot,
-  network,
-}) => {
-  await installSyntheticStreets(dataRoot);
-  const problems: string[] = [];
-  win.on('console', (m) => {
-    const text = m.text();
-    if (m.type() === 'error' || /Content Security Policy|Refused to/i.test(text))
-      problems.push(text);
-  });
-  win.on('pageerror', (e) => problems.push(String(e)));
-  await expect(win.locator('.sb-nav .nav-item', { hasText: 'Globe' })).toBeVisible();
-  await win.evaluate(() => {
-    const w = window as unknown as { __violations: string[] };
-    w.__violations = [];
-    document.addEventListener('securitypolicyviolation', (e) => {
-      w.__violations.push(`${e.effectiveDirective} ${e.blockedURI}`);
+test.describe(() => {
+  // This test draws a second WebGL map inside Cesium. On Windows CI, WARP blocked a
+  // single poll for 75 s and left 22 tiles incomplete (run 51932637073). Use the same
+  // software GPU as the low-tier tests. An explicit local WARP run still takes precedence.
+  if (process.platform === 'win32' && process.env.CI && !process.env.QUADRION_E2E_SWGL) {
+    test.use({ appArgs: SOFTWARE_GPU });
+  }
+
+  test('street packs draw as the street map of the Globe, offline under the app CSP', async ({
+    win,
+    dataRoot,
+    network,
+  }) => {
+    await installSyntheticStreets(dataRoot);
+    const problems: string[] = [];
+    win.on('console', (m) => {
+      const text = m.text();
+      if (m.type() === 'error' || /Content Security Policy|Refused to/i.test(text))
+        problems.push(text);
     });
+    win.on('pageerror', (e) => problems.push(String(e)));
+    await expect(win.locator('.sb-nav .nav-item', { hasText: 'Globe' })).toBeVisible();
+    await win.evaluate(() => {
+      const w = window as unknown as { __violations: string[] };
+      w.__violations = [];
+      document.addEventListener('securitypolicyviolation', (e) => {
+        w.__violations.push(`${e.effectiveDirective} ${e.blockedURI}`);
+      });
+    });
+    await openGlobe(win);
+    await expect
+      .poll(async () => (await inspect(win))?.layers, { timeout: SETTLE_MS })
+      .toEqual(['earth-shapes:underlay', 'street']);
+    await expect(win.getByTestId('globe-credits')).toContainText('OpenStreetMap contributors');
+    // the Map dialog has no word about a missing street pack
+    await drawn(win, 'before the Map button is clicked');
+    const map = await openMap(win);
+    await expect(win.getByTestId('map-tile-streets')).toHaveAttribute('aria-checked', 'true');
+    await expect(map.getByText(/No street map pack is installed/)).toHaveCount(0);
+    await closeMap(win);
+    await drawn(win, 'before the field is clicked');
+    await flyToSite(win, SITE_A.name);
+    // street tiles are drawn one at a time by a hidden map: wait for the ones in view
+    await settle(win, 'the street tiles drew', (s) => s.tilesLoaded && (s.street?.tiles ?? 0) > 0);
+    // site A is inland: the land shapes alone would be the style's land (a neutral dark grey);
+    // the synthetic pack paints its tiles as water (a dark blue)
+    const px = await sampleAt(win, 0.35, 0.75);
+    // (land is about 16, 19, 23 and water about 1, 20, 31: blue well over red, whatever the GPU)
+    expect((px?.[2] ?? 0) - (px?.[0] ?? 0)).toBeGreaterThan(13);
+    const state = await inspect(win);
+    expect(state?.street?.timeouts, describeGlobe(state)).toBe(0);
+    expect(state?.street?.lastError ?? null).toBeNull();
+    // the Natural Earth look draws no street tiles
+    await setLook(win, 'natural-earth');
+    await settle(win, 'the street layer is gone', (s) => !s.layers.includes('street'));
+    await expect.poll(async () => (await inspect(win))?.street, { timeout: SETTLE_MS }).toBeNull();
+    const violations = await win.evaluate(
+      () => (window as unknown as { __violations: string[] }).__violations,
+    );
+    expect(violations).toEqual([]);
+    expect(problems).toEqual([]);
+    expect(await network.outbound()).toEqual([]);
   });
-  await openGlobe(win);
-  await expect
-    .poll(async () => (await inspect(win))?.layers, { timeout: SETTLE_MS })
-    .toEqual(['earth-shapes:underlay', 'street']);
-  await expect(win.getByTestId('globe-credits')).toContainText('OpenStreetMap contributors');
-  // the Map dialog has no word about a missing street pack
-  await drawn(win, 'before the Map button is clicked');
-  const map = await openMap(win);
-  await expect(win.getByTestId('map-tile-streets')).toHaveAttribute('aria-checked', 'true');
-  await expect(map.getByText(/No street map pack is installed/)).toHaveCount(0);
-  await closeMap(win);
-  await drawn(win, 'before the field is clicked');
-  await flyToSite(win, SITE_A.name);
-  // street tiles are drawn one at a time by a hidden map: wait for the ones in view
-  await settle(win, 'the street tiles drew', (s) => s.tilesLoaded && (s.street?.tiles ?? 0) > 0);
-  // site A is inland: the land shapes alone would be the style's land (a neutral dark grey);
-  // the synthetic pack paints its tiles as water (a dark blue)
-  const px = await sampleAt(win, 0.35, 0.75);
-  // (land is about 16, 19, 23 and water about 1, 20, 31: blue well over red, whatever the GPU)
-  expect((px?.[2] ?? 0) - (px?.[0] ?? 0)).toBeGreaterThan(13);
-  const state = await inspect(win);
-  expect(state?.street?.timeouts, describeGlobe(state)).toBe(0);
-  expect(state?.street?.lastError ?? null).toBeNull();
-  // the Natural Earth look draws no street tiles
-  await setLook(win, 'natural-earth');
-  await settle(win, 'the street layer is gone', (s) => !s.layers.includes('street'));
-  await expect.poll(async () => (await inspect(win))?.street, { timeout: SETTLE_MS }).toBeNull();
-  const violations = await win.evaluate(
-    () => (window as unknown as { __violations: string[] }).__violations,
-  );
-  expect(violations).toEqual([]);
-  expect(problems).toEqual([]);
-  expect(await network.outbound()).toEqual([]);
 });
 
 test('a site lights up under the pointer and when it is selected', async ({ win }) => {
