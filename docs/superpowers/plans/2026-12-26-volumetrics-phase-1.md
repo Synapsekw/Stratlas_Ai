@@ -13,7 +13,7 @@
 ## Approval and constraints
 
 - User approved starting Phase 1, including isolation, coordination and protected real-project verification. No further implementation approval is required for this scope.
-- Baseline is landed main `33f847c1f`; branch `codex/volumetrics-phase-1` in its own worktree. Do not change the live audit/release or Construction checkout, their output, previews or profiles.
+- Baseline is landed main `6427e775e`; branch `codex/volumetrics-phase-1` in its own worktree. Do not change the live audit/release or Construction checkout, their output, previews or profiles.
 - Construction owns its in-progress shared measurement output barrier and aligned-footprint changes. Integrate a tested commit, never duplicate or edit its files before handoff.
 - Real projects are copied into a separate private evidence root. Use `e2e/realData.ts`, independent profiles, write guards and original-file hashes. Synthetic fixtures supplement, not replace, real verification.
 - Phase 2 input normalization, coverage, custom-base transforms and migration semantics; Phase 3 date-specific HTML/CSV and cut/fill scope; Phase 4 issuance and delivery policy are outside this change.
@@ -26,6 +26,10 @@
 3. A person edits again while saving: preserve the later edit and its unsaved state; prevent concurrent duplicate writes.
 4. A settings or measurement/report write fails: keep a retryable draft, expose partial completion and refuse the export until successful.
 5. A stale or negative result is present: retained history must not become a current headline, and signed stock must never become positive through magnitude formatting.
+
+## Execution dependencies
+
+Tasks 1 and 2, and Task 3's report-text lifecycle, can proceed independently in disjoint files. Construction owns the shared measurement revision contract. Task 3's integration waits for that tested handoff, then Task 4 verifies the combined build. The critical path is Construction handoff → integration → protected real-project outputs → final checks and review. Desktop, survey and project packages are affected; shared IPC contract documentation comes with Construction's companion changes.
 
 ## Task 1: Persist material assignments
 
@@ -79,3 +83,5 @@
 
 - Ruling: use the landed `33f847c1f` baseline rather than the historical audit commit, because release coordination confirmed it is now local main. Cost: integration must be tested again on the combined branch.
 - Ruling: managed worktree creation did not return and no attachment/checkout appeared; used Git creation and attached the resulting isolated checkout successfully. No other checkout was edited.
+- Ruling: rebased the isolated branch onto landed `6427e775e` before shared integration, matching Construction's baseline. Cost: repeat combined verification after the handoff.
+- Construction approved text-only output calls in this checkout while its measurement implementation was frozen. These calls now cover report output and package export; their focused tests pass. Runtime proof and explicit merge of revision checks remain pending.

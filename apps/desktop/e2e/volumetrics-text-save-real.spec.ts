@@ -153,6 +153,13 @@ async function exported(win: Page) {
   await win.getByRole('button', { name: 'Dismiss', exact: true }).last().click();
 }
 
+async function refused(win: Page) {
+  await expect(win.getByTestId('export-toast-message').last()).toContainText(fault, {
+    timeout: 60_000,
+  });
+  await win.getByRole('button', { name: 'Dismiss', exact: true }).last().click();
+}
+
 test('@realdata failed report text blocks delivery until the preserved draft reaches disk', async () => {
   test.setTimeout(1_800_000);
   const project = await findProject();
@@ -182,15 +189,30 @@ test('@realdata failed report text blocks delivery until the preserved draft rea
         timeout: 30_000,
       });
       await screenshot(win, 'text-save-refused.png');
+      await chooseFile(app, pdf);
+      await editor.getByRole('button', { name: 'Export PDF', exact: true }).click();
+      await refused(win);
+      await chooseFile(app, html);
+      await editor.getByRole('button', { name: 'Export HTML', exact: true }).click();
+      await refused(win);
       await editor.getByRole('button', { name: 'Back to the reports' }).click();
       await expect(editor).toHaveCount(0);
 
       await chooseFile(app, pdf);
       await command(win, 'volumetric report', /Export the volumetric report as PDF/i);
-      const failed = win.getByTestId('export-toast-message').last();
-      await expect(failed).toContainText(fault, { timeout: 60_000 });
+      await expect(win.getByTestId('export-toast-message').last()).toContainText(fault);
       await screenshot(win, 'palette-refused.png');
-      await win.getByRole('button', { name: 'Dismiss', exact: true }).last().click();
+      await refused(win);
+      await win.locator('.sb-nav .nav-item', { hasText: 'Issues' }).click();
+      for (const [label, path] of [
+        ['Volumetric report (PDF)', pdf],
+        ['Volumetric report (HTML)', html],
+      ] as const) {
+        await chooseFile(app, path);
+        await win.getByRole('button', { name: 'Export', exact: true }).click();
+        await win.getByRole('menuitem', { name: label, exact: true }).click();
+        await refused(win);
+      }
       await chooseFile(app, archive);
       const dialog = await packageDialog(win);
       await dialog.getByTestId('pkg-export').click();
@@ -242,6 +264,14 @@ test('@realdata failed report text blocks delivery until the preserved draft rea
           linked: data.stats.linked,
           title: draft,
           blockedOutputs: 0,
+          refusedRoutes: [
+            'editor PDF',
+            'editor HTML',
+            'palette PDF',
+            'menu PDF',
+            'menu HTML',
+            'package',
+          ],
         }),
         contentType: 'application/json',
       });

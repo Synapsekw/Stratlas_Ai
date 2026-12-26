@@ -285,6 +285,37 @@ test(`@realdata volumetric preview and palette PDF use the edited base with auto
         .map(compact)
         .find((text) => text.includes(compact(survey.label)) && text.includes('lowestpoint'));
       expect(page, 'the exported pile card and its saved volume').toContain(compact(quantity));
+      await test.info().attach('edited-base.pdf', { path: pdf, contentType: 'application/pdf' });
+      await test.info().attach('edited-base-preview.png', {
+        body: await card.screenshot(),
+        contentType: 'image/png',
+      });
+      await test.info().attach('edited-base.json', {
+        body: JSON.stringify({
+          originalBase: 'smart',
+          originalVolume: survey.result.netM3,
+          savedBase: pile.items[0]?.from.kind,
+          savedVolume: current.netM3,
+          printedVolume: quantity,
+          linked: data.stats.linked,
+        }),
+        contentType: 'application/json',
+      });
+    });
+    const saved = await savedPile(data, survey);
+    await session(data, async (_, win) => {
+      await openDemo(win, survey.name, survey.id);
+      await measureTree(win);
+      const panel = await focusPile(win, survey.label);
+      await expect(panel.locator('.pp-method')).toContainText('Lowest point');
+      await expect(panel.getByTestId('pile-status')).toHaveCount(0, { timeout: 120_000 });
+      const reopened = await savedPile(data, survey);
+      expect(reopened.items[0]?.from.kind).toBe('lowest');
+      expect(reopened.series?.[0]?.netM3).toBe(saved.series?.[0]?.netM3);
+      await test.info().attach('edited-base-after-restart.png', {
+        body: await panel.screenshot(),
+        contentType: 'image/png',
+      });
     });
   });
 });
