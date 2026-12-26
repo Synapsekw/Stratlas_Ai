@@ -6,6 +6,7 @@
 import type { VolumetricModel, VolumetricT } from '@aio/project/export';
 import type { ReportPageId, ReportTextFile, VolumetricTextId } from '@aio/schema';
 import { t } from '@aio/ui';
+import { workspace } from '@aio/workspace';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { authorName } from '../../author';
 import {
@@ -92,6 +93,12 @@ interface TextSession {
 // Failed writes survive closing the editor during this application session. Clean sessions leave
 // the cache, so reopening ordinarily reads disk. A draft is never recovered into another project.
 const pendingTexts = new Map<string, TextSession>();
+// A delayed refusal belongs to the project that issued the write. The reload prompt acts on
+// whichever project is open, so defer the warning until the failed draft is reopened there.
+function reportTextConflict(projectId: string, error: string | null): void {
+  if (error && workspace.getState().project?.id === projectId) reportIfChangedOnDisk(error);
+}
+
 function textSession(
   projectId: string,
   initial: ReportTextFile | null,
@@ -125,7 +132,7 @@ function textSession(
   registerVolumetricSave(projectId, session.save);
   session.save.subscribe((value) => {
     // Closing the editor detaches its React listener while the last write may still fail.
-    if (value.error) reportIfChangedOnDisk(value.error);
+    reportTextConflict(projectId, value.error);
     if (value.pending) pendingTexts.set(projectId, session);
     else if (pendingTexts.get(projectId) === session) pendingTexts.delete(projectId);
   });
@@ -190,8 +197,9 @@ export function useVolumetric(opts: VolumetricOptions): VolumetricEditor {
         fileRef.current = value?.file ?? res.file;
         setFile(fileRef.current);
         setSaveState(owner?.conflict ? 'error' : (value?.state ?? 'idle'));
-        setSaveError(owner?.conflict ?? value?.error ?? null);
-        if (owner?.conflict) reportIfChangedOnDisk(owner.conflict);
+        const pendingError = owner?.conflict ?? value?.error ?? null;
+        setSaveError(pendingError);
+        reportTextConflict(projectId, pendingError);
         detach = owner?.save.subscribe((snapshot) => {
           if (!current || sessionRef.current !== owner) return;
           fileRef.current = snapshot.file;

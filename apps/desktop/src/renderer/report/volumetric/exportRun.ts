@@ -25,6 +25,7 @@ import {
 } from './editorView';
 import { takeReportPictures } from './liveStage';
 import { showPictureProgress } from './PictureProgress';
+import { flushVolumetricText } from './textOutputs';
 
 export { exportRun, type ExportRunPhase, type ExportRunState, type VolumetricFormat };
 
@@ -155,6 +156,7 @@ async function run(format: VolumetricFormat | null, src: ExportSource): Promise<
   let hide: (() => void) | null = null;
   try {
     await src.flush?.();
+    await flushVolumetricText(project.id);
     const source = await sourceOf(project.id, src, title);
     if (!source.ok) {
       say(title, source.error);

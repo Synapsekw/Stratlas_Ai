@@ -37,6 +37,8 @@ const prepare = vi.hoisted(() =>
   ),
 );
 vi.mock('../exports/savedIssues', () => ({ prepareIssueExport: prepare }));
+const { textFlush } = vi.hoisted(() => ({ textFlush: vi.fn<() => Promise<void>>() }));
+vi.mock('../report/volumetric/textOutputs', () => ({ flushVolumetricText: textFlush }));
 vi.mock('@aio/workspace', () => {
   const state = () => ({ project: { id: 'p1', manifest: { name: 'Quarry' } } });
   return {
@@ -86,6 +88,8 @@ let host: HTMLDivElement;
 let root: Root | undefined;
 const flush = () => act(() => Promise.resolve());
 beforeEach(() => {
+  textFlush.mockReset().mockResolvedValue(undefined);
+  prepare.mockClear();
   app.sent = [];
   (window as unknown as { aio: object }).aio = { on: () => () => undefined };
   host = document.createElement('div');
@@ -127,6 +131,19 @@ it('keeps a failed save out of the archive and displays the reason', async () =>
   });
   expect(app.sent.some((s) => s.channel === 'package:export')).toBe(false);
   expect(document.body.textContent).toContain('Could not save the latest edits.');
+});
+
+it('refuses delivery when a retained report draft cannot reach disk', async () => {
+  textFlush.mockRejectedValueOnce(new Error('The report text could not be saved.'));
+  await open();
+  await act(async () => {
+    document.querySelector<HTMLButtonElement>('[data-testid="pkg-export"]')?.click();
+    await Promise.resolve();
+  });
+  expect(textFlush).toHaveBeenCalledWith('p1');
+  expect(prepare).not.toHaveBeenCalled();
+  expect(app.sent.some((s) => s.channel === 'package:export')).toBe(false);
+  expect(document.body.textContent).toContain('The report text could not be saved.');
 });
 
 describe('PackageExport imagery and terrain', () => {

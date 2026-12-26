@@ -10,6 +10,7 @@ import { useWorkspace } from '@aio/workspace';
 import { useEffect, useMemo, useState } from 'react';
 import { EXPORT_CHOICES, groupLayers, toggleGroup, validatePassphrase } from '../packageModel';
 import { prepareIssueExport } from '../exports/savedIssues';
+import { flushVolumetricText } from '../report/volumetric/textOutputs';
 import { bridge, shell, useShell } from '../shell';
 
 type Phase =
@@ -104,6 +105,12 @@ function ExportForm({ projectId, name }: { projectId: string; name: string }) {
     if (passError) return;
     const jobId = newJobId();
     setPhase({ kind: 'running', jobId, progress: null });
+    try {
+      await flushVolumetricText(projectId);
+    } catch (error) {
+      setPhase({ kind: 'error', message: error instanceof Error ? error.message : String(error) });
+      return;
+    }
     const saved = await prepareIssueExport(projectId);
     if (!saved.ok) {
       setPhase({ kind: 'error', message: saved.error });

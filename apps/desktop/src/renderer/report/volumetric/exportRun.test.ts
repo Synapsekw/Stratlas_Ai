@@ -9,6 +9,8 @@ const { call, opened } = vi.hoisted(() => ({
   call: vi.fn(),
   opened: { pkg: null as { header: { exports: string[] } } | null },
 }));
+const { textFlush } = vi.hoisted(() => ({ textFlush: vi.fn<() => Promise<void>>() }));
+vi.mock('./textOutputs', () => ({ flushVolumetricText: textFlush }));
 vi.mock('../../shell', () => ({
   bridge: { call },
   shell: { getState: () => ({ pkg: opened.pkg }) },
@@ -108,6 +110,7 @@ const finished = () => toast.finish.mock.calls.map((c) => [c[1], c[2]] as [unkno
 let log: string[] = [];
 
 beforeEach(() => {
+  textFlush.mockReset().mockResolvedValue(undefined);
   log = [];
   opened.pkg = null;
   call.mockReset();
@@ -154,6 +157,35 @@ describe('captureRequest', () => {
 
 describe('exportVolumetric', () => {
   const given = (frame: ReportViewsFrame | null) => ({ model: modelWith(frame), measurements });
+
+  it.each(['volumetric-pdf', 'volumetric-html'] as const)(
+    'refuses %s outside the editor when retained report text cannot be saved',
+    async (format) => {
+      textFlush.mockRejectedValueOnce(new Error('Report edits were not saved.'));
+      expect(await exportVolumetric(format, given(null))).toBe('failed');
+      expect(textFlush).toHaveBeenCalledWith('p1');
+      expect(takeReportPictures).not.toHaveBeenCalled();
+      expect(exportIssues).not.toHaveBeenCalled();
+      expect(finished()).toContainEqual(['error', 'Report edits were not saved.']);
+    },
+  );
+
+  it('waits for the project text writer before preparing pictures for a menu export', async () => {
+    let release: () => void = () => undefined;
+    textFlush.mockImplementationOnce(
+      () =>
+        new Promise<void>((done) => {
+          release = done;
+        }),
+    );
+    const running = exportVolumetric('volumetric-pdf', given(null));
+    await Promise.resolve();
+    const startedEarly = takeReportPictures.mock.calls.length;
+    release();
+    expect(await running).toBe('done');
+    expect(startedEarly).toBe(0);
+    expect(textFlush).toHaveBeenCalledWith('p1');
+  });
 
   it('takes no pictures when they are current, and writes the file with no card', async () => {
     const end = await exportVolumetric('volumetric-pdf', given(frameOf(current)));

@@ -13,6 +13,8 @@ const { call, disk, reportIfChangedOnDisk } = vi.hoisted(() => ({
   disk: { reloads: 0 },
   reportIfChangedOnDisk: vi.fn(),
 }));
+const openWorkspace = vi.hoisted(() => ({ project: null as { id: string } | null }));
+vi.mock('@aio/workspace', () => ({ workspace: { getState: () => openWorkspace } }));
 vi.mock('../../shell', () => ({ bridge: { call } }));
 vi.mock('../../author', () => ({ authorName: () => 'Surveyor' }));
 vi.mock('../../diskChanged', () => ({
@@ -53,6 +55,7 @@ function Probe(props: VolumetricOptions) {
   return null;
 }
 async function render(opts = options) {
+  openWorkspace.project = opts.projectId === null ? null : { id: opts.projectId };
   root ??= createRoot(document.createElement('div'));
   await act(async () => {
     root?.render(<Probe {...opts} />);
@@ -304,6 +307,28 @@ describe('volumetric report persistence', () => {
     expect(editor.texts.title.text).toBe('Accepted while closed');
   });
 
+  it('keeps a late conflict with its draft instead of offering to reload a different project', async () => {
+    await render();
+    const hold = holdWrite();
+    write = () => hold.promise;
+    act(() => {
+      editor.setText('title', 'Keep the first project draft');
+    });
+    await render({ ...options, projectId: 'other-project' });
+    expect(writes).toHaveLength(1);
+    const error = 'Report text was changed by someone else since you opened it.';
+    reportIfChangedOnDisk.mockClear();
+    hold.resolve({ ok: false, error });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reportIfChangedOnDisk).not.toHaveBeenCalled();
+    expect(editor.saveError).toBeNull();
+    expect(editor.texts.title.text).not.toBe('Keep the first project draft');
+
+    await render();
+    expect(editor.texts.title.text).toBe('Keep the first project draft');
+    expect(editor.saveError).toBe(error);
+    expect(reportIfChangedOnDisk).toHaveBeenCalledWith(error);
+  });
   it('reports a disk conflict when a write finishes after the editor unmounts', async () => {
     await render();
     const hold = holdWrite();
