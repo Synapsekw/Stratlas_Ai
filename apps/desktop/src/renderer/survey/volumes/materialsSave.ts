@@ -15,6 +15,19 @@ interface Entry {
   failed: string | null;
 }
 
+const listeners = new Set<() => void>();
+const changed = () => {
+  for (const listener of listeners) listener();
+};
+
+/** Called when a Save starts, ends or is cancelled: a refused preview is then worth asking again. */
+export function subscribeMaterialsSave(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
 const entries = new Map<string, Entry>();
 const entryOf = (projectId: string): Entry => {
   const have = entries.get(projectId);
@@ -31,6 +44,7 @@ export function beginMaterialsSave(projectId: string): number {
   e.running++;
   e.latest = e.generation;
   e.failed = null;
+  changed();
   return e.generation;
 }
 
@@ -40,6 +54,7 @@ export function endMaterialsSave(projectId: string, save: number, error: string 
   e.generation++;
   e.running--;
   if (e.latest === save) e.failed = error;
+  changed();
 }
 
 /** The person cancelled the draft: what reached the disk stands. A write still out is waited for. */
@@ -49,6 +64,7 @@ export function cancelMaterialsSave(projectId: string): void {
   e.generation++;
   e.latest = null;
   e.failed = null;
+  changed();
 }
 
 export const materialsSaveGeneration = (projectId: string): number =>

@@ -59,6 +59,8 @@ const model = volumetricModel(input);
 const { workspace } = await import('@aio/workspace');
 const { emptyMeasurements, defaultSurveySettings } = await import('@aio/schema');
 const { measureStore, saveSiteSettings } = await import('../../survey/measureStore');
+const { beginMaterialsSave, cancelMaterialsSave, endMaterialsSave } =
+  await import('../../survey/volumes/materialsSave');
 
 let saved: ReportTextFile | null = null;
 let readOnly = false;
@@ -186,6 +188,26 @@ describe('useVolumetric', () => {
     });
     expect(ed.ready).toBe(true);
     expect(ed.error).toBeNull();
+    expect(modelCalls).toHaveLength(1);
+  });
+
+  it('asks again once a Materials Save ends or its failed draft is cancelled', async () => {
+    const save = beginMaterialsSave('p1');
+    await mount();
+    expect(ed.ready).toBe(false);
+    expect(ed.error).toMatch(/materials are still being saved/i);
+    await act(async () => {
+      endMaterialsSave('p1', save, 'Disk full');
+      await vi.runOnlyPendingTimersAsync();
+    });
+    expect(ed.error).toMatch(/Disk full/);
+    expect(modelCalls).toHaveLength(0);
+    await act(async () => {
+      cancelMaterialsSave('p1');
+      await vi.runOnlyPendingTimersAsync();
+    });
+    expect(ed.error).toBeNull();
+    expect(ed.ready).toBe(true);
     expect(modelCalls).toHaveLength(1);
   });
 

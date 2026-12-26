@@ -7,7 +7,7 @@ import type { VolumetricModel, VolumetricT } from '@aio/project/export';
 import type { ReportPageId, ReportTextFile, VolumetricTextId } from '@aio/schema';
 import { t } from '@aio/ui';
 import { useWorkspace, workspace } from '@aio/workspace';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { authorName } from '../../author';
 import {
@@ -18,6 +18,10 @@ import {
 } from '../../diskChanged';
 import { bridge } from '../../shell';
 import { isDirty, useMeasure } from '../../survey/measureStore';
+import {
+  materialsSaveGeneration,
+  subscribeMaterialsSave,
+} from '../../survey/volumes/materialsSave';
 import { savedVolumetricModel } from './savedModel';
 import {
   editPileNote,
@@ -168,6 +172,10 @@ export function useVolumetric(opts: VolumetricOptions): VolumetricEditor {
     }),
   );
   const reloads = useDiskChanged((s) => s.reloads);
+  // A Materials Save refuses the model while it runs or has failed: ask again when that changes.
+  const materials = useSyncExternalStore(subscribeMaterialsSave, () =>
+    projectId === null ? 0 : materialsSaveGeneration(projectId),
+  );
   // A finished background job replaces the manifest: a new project object under the same id. The
   // saved-revision guard compares that object, so the preview has to follow it too.
   const project = useWorkspace((s) => (s.project?.id === projectId ? s.project : null));
@@ -175,8 +183,8 @@ export function useVolumetric(opts: VolumetricOptions): VolumetricEditor {
   // replacement, saved settings, a new manifest or Reload can change it without changing the
   // parent's dataKey.
   const modelSource = useMemo(
-    () => ({ measurementSnapshot, reloads, project }),
-    [measurementSnapshot, reloads, project],
+    () => ({ measurementSnapshot, reloads, project, materials }),
+    [measurementSnapshot, reloads, project, materials],
   );
   const loadKey = projectId === null ? null : `${projectId}#${String(reloads)}`;
 
