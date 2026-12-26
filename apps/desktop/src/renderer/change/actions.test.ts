@@ -202,6 +202,7 @@ describe('making issues from aligned Construction changes', () => {
     const row = open({
       kind: 'detection',
       id: 'detection:1',
+      classId: 'damage',
       verdict: 'new',
       toIds: ['pass.json#box-1'],
     });

@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 import { volumetricModel } from '@aio/project/export';
-import type { ReportTextFile } from '@aio/schema';
+import { emptyMeasurements, ProjectManifest, type ReportTextFile } from '@aio/schema';
+import { workspace } from '@aio/workspace';
 import { act, useEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { measureStore } from '../../survey/measureStore';
 import { flushVolumetricText } from './textOutputs';
 import { useVolumetric, type VolumetricEditor, type VolumetricOptions } from './useVolumetric';
 
@@ -13,8 +15,7 @@ const { call, disk, reportIfChangedOnDisk } = vi.hoisted(() => ({
   disk: { reloads: 0 },
   reportIfChangedOnDisk: vi.fn(),
 }));
-const openWorkspace = vi.hoisted(() => ({ project: null as { id: string } | null }));
-vi.mock('@aio/workspace', () => ({ workspace: { getState: () => openWorkspace } }));
+
 vi.mock('../../shell', () => ({ bridge: { call } }));
 vi.mock('../../author', () => ({ authorName: () => 'Surveyor' }));
 vi.mock('../../diskChanged', () => ({
@@ -24,6 +25,9 @@ vi.mock('../../diskChanged', () => ({
   useDiskChanged: (pick: (s: { reloads: number }) => unknown) => pick(disk),
 }));
 
+const priorWorkspace = workspace.getState();
+const priorMeasurements = measureStore.getState();
+const revision = 'a'.repeat(64);
 const model = volumetricModel({
   captures: [{ id: 'date-1', date: '2026-01-01', label: 'Survey' }],
   piles: [],
@@ -55,7 +59,34 @@ function Probe(props: VolumetricOptions) {
   return null;
 }
 async function render(opts = options) {
-  openWorkspace.project = opts.projectId === null ? null : { id: opts.projectId };
+  const id = opts.projectId;
+  if (id === null) throw new Error('This fixture needs an open project');
+  if (workspace.getState().project?.id !== id) {
+    const manifest = ProjectManifest.parse({
+      schema: 'aio.project/1',
+      id,
+      name: 'Demo yard',
+      type: 'volumetric',
+      crs: { epsg: 32639 },
+      origin: [0, 0, 0],
+      captures: [{ id: 'date-1', date: '2026-01-01', label: 'Survey' }],
+      layers: [],
+      severityModels: [],
+      classCatalogues: [],
+    });
+    workspace.setState({ project: { id, root: 'C:/' + id, manifest } });
+    const file = emptyMeasurements();
+    measureStore.setState({
+      projectId: id,
+      status: 'ready',
+      file,
+      savedText: JSON.stringify(file),
+      saving: false,
+      readOnly: false,
+      autosave: false,
+      resultsUnwritten: false,
+    });
+  }
   root ??= createRoot(document.createElement('div'));
   await act(async () => {
     root?.render(<Probe {...opts} />);
@@ -85,6 +116,11 @@ beforeEach(() => {
   call.mockImplementation(async (channel: string, req: Write) => {
     if (channel === 'report:readText')
       return { ok: true, value: { ok: true, file: saved, readOnly: false } };
+    if (channel === 'survey:readMeasurements')
+      return {
+        ok: true,
+        value: { ok: true, file: emptyMeasurements(), readOnly: false, revision },
+      };
     if (channel === 'report:volumetricModel') return { ok: true, value: { ok: true, model } };
     if (channel === 'report:writeText') {
       writes.push(req);
@@ -100,6 +136,8 @@ afterEach(async () => {
     await Promise.resolve();
   });
   root = undefined;
+  workspace.setState(priorWorkspace, true);
+  measureStore.setState(priorMeasurements, true);
   vi.useRealTimers();
 });
 
@@ -204,6 +242,10 @@ describe('volumetric report persistence', () => {
     });
     await render({ ...options, projectId: `${options.projectId}-other` });
     const nextReady = editor.ready;
+    expect(call).toHaveBeenCalledWith('report:volumetricModel', {
+      projectId: `${options.projectId}-other`,
+      measurementRevision: revision,
+    });
     await act(async () => {
       hold.resolve({ ok: true });
       await Promise.resolve();

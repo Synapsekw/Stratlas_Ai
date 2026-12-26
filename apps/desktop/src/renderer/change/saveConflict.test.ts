@@ -16,7 +16,7 @@ vi.mock('../shell', () => ({
   bridge: {
     call: async (channel: never, request: never) => ({
       ok: true,
-      value: await (globalThis as { aio: AioBridge }).aio.invoke(channel, request),
+      value: await (globalThis as unknown as { aio: AioBridge }).aio.invoke(channel, request),
     }),
   },
 }));

@@ -1,9 +1,16 @@
 // @vitest-environment jsdom
 import { volumetricModel, type VolumetricInput, type VolumetricModel } from '@aio/project/export';
-import type { ReportTextFile, SurveyMeasurement } from '@aio/schema';
+import {
+  MeasurementsFile,
+  ProjectManifest,
+  type ReportTextFile,
+  type SurveyMeasurement,
+} from '@aio/schema';
+import { workspace } from '@aio/workspace';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { forgetMeasureWrites, measureStore } from '../../survey/measureStore';
 import { editText } from './editorModel';
 import { exportRun, picturesFingerprint, volumetricView } from './editorView';
 import { VolumetricEditor } from './VolumetricEditor';
@@ -69,21 +76,47 @@ const oneDate = volumetricModel({
   piles: input.piles.map((p) => ({ ...p, dates: p.dates.slice(1) })),
 });
 
-const measurements = [
-  {
-    id: 'm1',
-    tool: 'volume',
-    family: 'polygon',
-    label: 'SP1',
-    points: [
-      [0, 0, 0],
-      [10, 0, 0],
-      [10, 10, 0],
-    ],
-    items: [{ from: { kind: 'lowest' }, to: { kind: 'current' } }],
-    results: [],
-  },
-] as unknown as SurveyMeasurement[];
+const measurementFile = MeasurementsFile.parse({
+  schema: 'aio.measurements/1',
+  measurements: [
+    {
+      id: 'm1',
+      tool: 'volume',
+      family: 'polygon',
+      label: 'SP1',
+      scope: { kind: 'site' },
+      points: [
+        [0, 0, 0],
+        [10, 0, 0],
+        [10, 10, 0],
+      ],
+      items: [
+        {
+          id: 'volume',
+          from: { kind: 'reference', mode: 'interior-min' },
+          to: { kind: 'current' },
+          useDeadband: false,
+        },
+      ],
+      results: [],
+      createdAt: '2026-01-01T00:00:00Z',
+    },
+  ],
+});
+const measurements = measurementFile.measurements;
+const manifest = ProjectManifest.parse({
+  schema: 'aio.project/1',
+  id: 'p1',
+  name: input.project.name,
+  crs: { epsg: 32639 },
+  origin: [0, 0, 0],
+  captures: input.captures,
+  layers: [],
+  severityModels: [],
+  classCatalogues: [],
+});
+const originalWorkspace = workspace.getState();
+const originalMeasurements = measureStore.getState();
 
 const frameOf = (fingerprint: string): VolumetricModel['frame'] => ({
   schema: 'aio.report-views/1',
@@ -105,6 +138,7 @@ let host: HTMLDivElement;
 let root: Root | undefined;
 
 async function mount(props: { exportsAllowed?: boolean } = {}) {
+  measureStore.setState({ readOnly });
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
@@ -147,6 +181,18 @@ const blur = (el: HTMLElement) => {
 };
 
 beforeEach(() => {
+  forgetMeasureWrites();
+  workspace.setState({ project: { id: 'p1', root: 'C:/p1', manifest } });
+  measureStore.setState({
+    projectId: 'p1',
+    status: 'ready',
+    file: measurementFile,
+    savedText: JSON.stringify(measurementFile),
+    saving: false,
+    readOnly: false,
+    autosave: false,
+    resultsUnwritten: false,
+  });
   model = twoDates;
   saved = null;
   readOnly = false;
@@ -161,6 +207,16 @@ beforeEach(() => {
   takePicturesNow.mockResolvedValue('done');
   call.mockReset();
   call.mockImplementation((channel: string, req: Record<string, unknown>) => {
+    if (channel === 'survey:readMeasurements')
+      return Promise.resolve({
+        ok: true,
+        value: {
+          ok: true,
+          file: measurementFile,
+          readOnly,
+          revision: 'a'.repeat(64),
+        },
+      });
     if (channel === 'report:readText')
       return Promise.resolve({ ok: true, value: { ok: true, file: saved, readOnly } });
     if (channel === 'report:writeText') {
@@ -178,6 +234,9 @@ afterEach(() => {
   host.remove();
   volumetricView.setState({ openFor: null, taken: {} });
   exportRun.setState({ phase: 'idle', format: null, error: null });
+  workspace.setState(originalWorkspace, true);
+  measureStore.setState(originalMeasurements, true);
+  forgetMeasureWrites();
 });
 
 describe('the volumetric report editor', () => {

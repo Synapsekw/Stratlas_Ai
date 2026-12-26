@@ -3,9 +3,11 @@
  * design surface as LandXML and DXF in the site grid, a prepared DSM as GeoTIFF in WGS 84 and the
  * measurements as CSV, each through **Export survey data**: the save dialog first (stubbed to a
  * folder), then `survey.export` writes there. The files carry the expected suffixes and parse
- * (the GeoTIFF read back by rasterio with its CRS), and nothing is left in the project.
+ * (the GeoTIFF read back by rasterio with its CRS). Measurements are saved before their export;
+ * delivery files stay outside the project.
  * Off-screen, zero network, pipeline Python needed.
  */
+import { MeasurementsFile } from '@aio/schema';
 import { spawnSync } from 'node:child_process';
 import { mkdir, readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -39,6 +41,8 @@ test('the design as LandXML and DXF, a DSM as GeoTIFF in WGS 84, measurements as
   await prepareSurveys(win, root);
   const survey = join(root, 'survey');
   const before = (await listFiles(survey)).sort();
+  const measurementsPath = join(survey, 'measurements.json');
+  const measurementsBefore = await readFile(measurementsPath, 'utf8');
 
   // the save dialog answers the offered name in our folder
   const out = join(dataRoot.base, 'exports');
@@ -132,6 +136,9 @@ test('the design as LandXML and DXF, a DSM as GeoTIFF in WGS 84, measurements as
   await dlg.getByTestId('survey-export-measurements').selectOption('all');
   await dlg.getByTestId('survey-export-format').selectOption('csv');
   await dlg.getByTestId('survey-export-crs').selectOption('site');
+  const requestedMeasurements = await win.evaluate(() =>
+    (window as unknown as { __stratlas: { measurements(): unknown } }).__stratlas.measurements(),
+  );
   const csvPath = await exportAs('_site-grid_m.csv');
   const rows = (await readFile(csvPath, 'utf8')).trim().split('\n');
   expect(rows.length).toBe(20); // five polygons of four vertices
@@ -142,8 +149,13 @@ test('the design as LandXML and DXF, a DSM as GeoTIFF in WGS 84, measurements as
     expect(Number(c[1])).toBeGreaterThan(2_000_000); // northing first
   }
 
-  // nothing was written into the project: survey/ is as it was, and no export is anywhere in it
-  expect((await listFiles(survey)).sort()).toEqual(before);
+  // Export persists pending measurement results. Only that record and its exact prior backup
+  // may change; the delivery files still belong outside the project.
+  expect((await listFiles(survey)).sort()).toEqual([...before, `${measurementsPath}.bak`].sort());
+  expect(await readFile(`${measurementsPath}.bak`, 'utf8')).toBe(measurementsBefore);
+  expect(MeasurementsFile.parse(JSON.parse(await readFile(measurementsPath, 'utf8')))).toEqual(
+    MeasurementsFile.parse(requestedMeasurements),
+  );
   const all = await listFiles(root);
   expect(all.filter((f) => /_(site-grid|wgs84)_m\.(xml|dxf|tif|csv|txt)$/.test(f))).toEqual([]);
 });
