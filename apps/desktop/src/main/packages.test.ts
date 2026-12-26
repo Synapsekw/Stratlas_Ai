@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile as writeFileFs } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { imageryPack } from '../../e2e/m10Fixtures';
 import { saveConversation } from './conversations';
 import { listLibrary } from './library';
@@ -381,6 +381,82 @@ describe('package export jobs', () => {
     });
     return { jobs, id: opened.id };
   }
+
+  it('refuses a package when the report text changed after it was checked', async () => {
+    const path = join(root, 'report', 'volumetric.json');
+    await mkdir(join(root, 'report'), { recursive: true });
+    const before = JSON.stringify({ schema: 'aio.report-text/1', report: 'volumetric', parts: {} });
+    await writeFileFs(path, `${before}\n`);
+    const target = join(base, 'changed-text.aio');
+    const { jobs, id } = await setup(target);
+    expect(
+      await jobs.export({
+        jobId: 'changed-text',
+        options: options(id),
+        textRevision: createHash('sha256').update(before).digest('hex'),
+      }),
+    ).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/report text.*changed/i) as unknown,
+    });
+    expect(existsSync(target)).toBe(false);
+  });
+
+  it('pins the checked report text when it is saved again during archive streaming', async () => {
+    const path = join(root, 'report', 'volumetric.json');
+    await mkdir(join(root, 'report'), { recursive: true });
+    const before = JSON.stringify({ schema: 'aio.report-text/1', report: 'volumetric', parts: {} });
+    await writeFileFs(path, before);
+    const target = join(base, 'pinned-text.aio');
+    const { jobs, id } = await setup(target, () => {
+      writeFileSync(path, `${before}\n`);
+    });
+    expect(
+      await jobs.export({
+        jobId: 'pinned-text',
+        options: options(id),
+        textRevision: createHash('sha256').update(before).digest('hex'),
+      }),
+    ).toMatchObject({ ok: true });
+    const zip = await openZip(target);
+    expect((await zip.read('report/volumetric.json')).toString('utf8')).toBe(before);
+  });
+
+  it('leaves out report text that first appears after the check', async () => {
+    const target = join(base, 'late-text.aio');
+    const { jobs, id } = await setup(target);
+    // the text is saved between its check and the scan of the project folder
+    const spy = vi
+      .spyOn(crypto.subtle, 'digest')
+      .mockImplementationOnce(async (algorithm, data) => {
+        spy.mockRestore();
+        await mkdir(join(root, 'report'), { recursive: true });
+        await writeFileFs(join(root, 'report', 'volumetric.json'), '{"later":true}');
+        return crypto.subtle.digest(algorithm, data);
+      });
+    expect(
+      await jobs.export({
+        jobId: 'late-text',
+        options: options(id),
+        textRevision: createHash('sha256').update('').digest('hex'),
+      }),
+    ).toMatchObject({ ok: true });
+    expect(existsSync(join(root, 'report', 'volumetric.json'))).toBe(true);
+    expect((await openZip(target)).entries.has('report/volumetric.json')).toBe(false);
+  });
+
+  it('adds no report text to the package of a project without any', async () => {
+    const target = join(base, 'no-text.aio');
+    const { jobs, id } = await setup(target);
+    expect(
+      await jobs.export({
+        jobId: 'no-text',
+        options: options(id),
+        textRevision: createHash('sha256').update('').digest('hex'),
+      }),
+    ).toMatchObject({ ok: true });
+    expect((await openZip(target)).entries.has('report/volumetric.json')).toBe(false);
+  });
 
   it('pins the verified measurement bytes when the saved file changes during archive streaming', async () => {
     const path = join(root, 'survey', 'measurements.json');

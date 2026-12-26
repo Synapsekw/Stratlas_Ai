@@ -1,4 +1,4 @@
-import { emptyMeasurements, Issue, MeasurementsFile } from '@aio/schema';
+import { emptyMeasurements, Issue, MeasurementsFile, ReportTextFile } from '@aio/schema';
 
 /** Revision of the exact bytes read; a missing optional file has the empty-byte revision. */
 export async function savedFileRevision(bytes: Uint8Array | null): Promise<string> {
@@ -15,6 +15,17 @@ export async function verifiedMeasurementFile(
     throw new Error('The saved measurements changed. Check the measurements and export again.');
   if (bytes === null) return emptyMeasurements();
   return MeasurementsFile.parse(JSON.parse(new TextDecoder().decode(bytes).replace(/^\uFEFF/, '')));
+}
+
+/** The report edits of exactly the bytes an export checked; null when the project has none. */
+export async function verifiedReportText(
+  bytes: Uint8Array | null,
+  expected: string,
+): Promise<ReportTextFile | null> {
+  if ((await savedFileRevision(bytes)) !== expected)
+    throw new Error('The saved report text changed. Check the report and export again.');
+  if (bytes === null) return null;
+  return ReportTextFile.parse(JSON.parse(new TextDecoder().decode(bytes).replace(/^\uFEFF/, '')));
 }
 
 /** A revision of the complete saved issue list, including status, notes, pins and evidence.

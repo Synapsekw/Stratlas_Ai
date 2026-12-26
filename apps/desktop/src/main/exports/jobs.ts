@@ -87,6 +87,7 @@ export interface ExportDeps {
       issueIds?: string[] | undefined;
       issueRevision?: string | undefined;
       measurementRevision?: string | undefined;
+      textRevision?: string | undefined;
       kind: ReportKind;
     },
     progress: (p: ExportProgress) => void,
@@ -207,6 +208,7 @@ export function createExportJobs(deps: ExportDeps): ExportJobs {
                 issueIds: req.issueIds,
                 issueRevision: req.issueRevision,
                 measurementRevision: req.measurementRevision,
+                textRevision: req.textRevision,
                 kind:
                   survey ??
                   (req.format === 'house-pdf'

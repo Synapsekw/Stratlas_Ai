@@ -4,10 +4,11 @@
  * (`narrative.ts`): compare-before-write, a `.bak` of the previous file, the newer-version guard;
  * a package's file is read in place and never written.
  */
+import { savedFileRevision } from '@aio/project/export';
 import { ReportTextFile, reportTextPath, type IpcResponse, type ReportTypeId } from '@aio/schema';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { isChangedOnDisk, readJson, readJsonSeen, writeJsonSeen } from './fsutil';
+import { isChangedOnDisk, readBytesSeen, writeJsonSeen } from './fsutil';
 import { newerOnDisk, newerThanThisBuild } from './newer';
 
 const FAMILY = 'aio.report-text';
@@ -25,12 +26,20 @@ function why(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
-function parse(raw: unknown, rel: string, readOnly: boolean): IpcResponse<'report:readText'> {
+/** The edits in these bytes with their revision, so an export can bind to exactly them. */
+async function parse(
+  bytes: Buffer | null,
+  rel: string,
+  readOnly: boolean,
+): Promise<IpcResponse<'report:readText'>> {
+  const revision = await savedFileRevision(bytes);
+  if (bytes === null) return { ok: true, file: null, readOnly, revision };
+  const raw: unknown = JSON.parse(bytes.toString('utf8').replace(/^\uFEFF/, ''));
   const newer = newerThanThisBuild(raw, FAMILY, rel);
   if (newer) return { ok: false, error: newer };
   const parsed = ReportTextFile.safeParse(raw);
   return parsed.success
-    ? { ok: true, file: parsed.data, readOnly }
+    ? { ok: true, file: parsed.data, readOnly, revision }
     : { ok: false, error: invalid(rel, parsed.error) };
 }
 
@@ -40,15 +49,19 @@ export async function readReportText(
   verificationOnly = false,
 ): Promise<IpcResponse<'report:readText'>> {
   const rel = reportTextPath(report);
-  let raw: unknown;
+  const path = join(root, rel);
   try {
     // Editor loads acknowledge a baseline; export observers must preserve the loaded one.
-    raw = await (verificationOnly ? readJson(join(root, rel)) : readJsonSeen(join(root, rel)));
+    const bytes = await (verificationOnly
+      ? readFile(path).catch((e: unknown) => {
+          if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
+          throw e;
+        })
+      : readBytesSeen(path));
+    return await parse(bytes, rel, false);
   } catch (e) {
     return { ok: false, error: `Could not read the report edits: ${why(e)}` };
   }
-  if (raw === undefined) return { ok: true, file: null, readOnly: false };
-  return parse(raw, rel, false);
 }
 
 /** A package's report edits, read from the archive in place. */
@@ -57,10 +70,8 @@ export async function readPackageReportText(
   report: ReportTypeId,
 ): Promise<IpcResponse<'report:readText'>> {
   const rel = reportTextPath(report);
-  if (!archive.entries.has(rel)) return { ok: true, file: null, readOnly: true };
   try {
-    const raw: unknown = JSON.parse((await archive.read(rel)).toString('utf8'));
-    return parse(raw, rel, true);
+    return await parse(archive.entries.has(rel) ? await archive.read(rel) : null, rel, true);
   } catch (e) {
     return { ok: false, error: `Could not read the report edits from the package: ${why(e)}` };
   }

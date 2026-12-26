@@ -25,7 +25,11 @@ const { call, opened } = vi.hoisted(() => ({
   opened: { pkg: null as { header: { exports: string[] } } | null },
 }));
 const { textFlush } = vi.hoisted(() => ({ textFlush: vi.fn<() => Promise<void>>() }));
-vi.mock('./textOutputs', () => ({ flushVolumetricText: textFlush }));
+vi.mock('./textOutputs', () => ({
+  flushVolumetricText: textFlush,
+  captureVolumetricText: (projectId: string) => ({ projectId, generation: 0 }),
+  verifyVolumetricText: () => null,
+}));
 vi.mock('../../shell', () => ({
   bridge: { call },
   shell: { getState: () => ({ pkg: opened.pkg }) },
@@ -152,7 +156,10 @@ beforeEach(() => {
     if (channel === 'report:volumetricModel')
       return Promise.resolve({ ok: true, value: { ok: true, model: savedModel } });
     if (channel === 'report:readText')
-      return Promise.resolve({ ok: true, value: { ok: true, file: null, readOnly: false } });
+      return Promise.resolve({
+        ok: true,
+        value: { ok: true, file: null, readOnly: false, revision: 'b'.repeat(64) },
+      });
     return Promise.resolve({ ok: false, error: `unexpected ${channel}` });
   });
   takeReportPictures.mockReset();
@@ -314,7 +321,10 @@ describe('exportVolumetric', () => {
             value: await writeMeasurements(projects, 'p1', req.file as MeasurementsFile),
           };
         if (channel === 'report:readText')
-          return { ok: true, value: { ok: true, file: null, readOnly: false } };
+          return {
+            ok: true,
+            value: { ok: true, file: null, readOnly: false, revision: 'b'.repeat(64) },
+          };
         return { ok: false, error: `Unexpected ${channel}` };
       });
       expect(await exportVolumetric('volumetric-pdf')).toBe('failed');
@@ -530,7 +540,12 @@ describe('exportVolumetric', () => {
       if (channel === 'report:readText')
         return Promise.resolve({
           ok: true,
-          value: { ok: true, file: { compareWith: 'c1' }, readOnly: false },
+          value: {
+            ok: true,
+            file: { compareWith: 'c1' },
+            readOnly: false,
+            revision: 'b'.repeat(64),
+          },
         });
       if (channel === 'survey:readMeasurements')
         return Promise.resolve({

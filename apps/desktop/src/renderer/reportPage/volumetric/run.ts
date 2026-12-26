@@ -22,6 +22,7 @@ import {
   type VolumetricModel,
   type VolumetricPileProfile,
   type VolumetricT,
+  verifiedReportText,
 } from '@aio/project/export';
 import {
   ReportTextFile,
@@ -85,6 +86,8 @@ export interface VolumetricRun {
   build: (files: SurveyFiles) => Promise<ReportSurveyData>;
   /** `volumetric-model` only: the date the editor compares with (query `compare`). */
   compare: string | null;
+  /** The exports: the saved report text's revision the app checked; other bytes refuse. */
+  textRevision?: string | null;
   /** Settings, Report branding, company name: the generated "Prepared by". */
   companyName: string | null;
   /** The URL of a project file (`assetUrl`). */
@@ -288,7 +291,11 @@ export async function runVolumetric(r: VolumetricRun): Promise<void> {
   if (!files || !volumetricTemplate.offered({ manifest: files.manifest, survey: files }))
     throw new Error(t('vreport.error.notOffered'));
   const [file, frame] = await Promise.all([
-    readParsed(r.read, reportTextPath('volumetric'), ReportTextFile),
+    r.textRevision
+      ? r.read
+          .bytes(reportTextPath('volumetric'))
+          .then((bytes) => verifiedReportText(bytes, r.textRevision ?? ''))
+      : readParsed(r.read, reportTextPath('volumetric'), ReportTextFile),
     readParsed(r.read, `${reportViewsDir('volumetric')}/frame.json`, ReportViewsFrame),
   ]);
   const exporting = r.kind !== 'volumetric-model';

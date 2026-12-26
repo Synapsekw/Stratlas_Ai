@@ -39,6 +39,10 @@ export type ExportOutcome = 'done' | 'cancelled' | 'error';
 export interface ExportScope {
   /** Only these issues (a report of one space); every issue of the project when absent. */
   issueIds?: readonly string[] | undefined;
+  /** The volumetric report: the saved report text this export was prepared for. */
+  textRevision?: string | undefined;
+  /** Asked right before the file is written: why it must not be, or null. */
+  check?: (() => string | null) | undefined;
 }
 
 /**
@@ -103,12 +107,18 @@ export async function exportIssues(
     }
     measurementRevision = data.value.measurementRevision;
   }
+  const stale = scope.check?.() ?? null;
+  if (stale !== null) {
+    t.finish(id, 'error', stale);
+    return 'error';
+  }
   const r = await bridge.call('export:run', {
     jobId: id,
     projectId: project.id,
     format,
     issueRevision: saved.value,
     ...(outPath ? { outPath, measurementRevision } : {}),
+    ...(scope.textRevision ? { textRevision: scope.textRevision } : {}),
     ...(scope.issueIds ? { issueIds: [...scope.issueIds] } : {}),
   });
   if (!r.ok) {

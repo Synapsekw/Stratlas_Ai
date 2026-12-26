@@ -202,6 +202,7 @@ async function volumetric(
         },
       }),
     compare: params.get('compare'),
+    textRevision: params.get('textRevision'),
     companyName: branding.name,
     pictureUrl: (path) => assetUrl(projectId, { path }),
     root: document.getElementById('report'),

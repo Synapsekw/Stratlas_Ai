@@ -135,6 +135,8 @@ export function pageQuery(
     projectId: string;
     issueIds?: string[] | undefined;
     issueRevision?: string | undefined;
+    /** Volumetric exports: the saved report text's revision, checked again as the page reads it. */
+    textRevision?: string | undefined;
     measurementRevision?: string | undefined;
     kind?: ReportKind | undefined;
     compareWith?: string | undefined;
@@ -164,6 +166,7 @@ export function pageQuery(
       opts.branding,
     );
     query.only = args.kind ?? '';
+    if (args.textRevision) query.textRevision = args.textRevision;
     if (args.compareWith) query.compare = args.compareWith;
     if (opts.surveySurfaces?.length) query.surfaces = opts.surveySurfaces.join(',');
     return query;
@@ -283,6 +286,7 @@ export async function printReport(
     outPath: string;
     issueIds?: string[] | undefined;
     issueRevision?: string | undefined;
+    textRevision?: string | undefined;
     measurementRevision?: string | undefined;
     /** `processing`: the house page with the processing section alone (`photo-report-pdf`). */
     kind?: ReportKind;

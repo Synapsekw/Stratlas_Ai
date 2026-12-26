@@ -10,7 +10,11 @@ import { useWorkspace } from '@aio/workspace';
 import { useEffect, useMemo, useState } from 'react';
 import { EXPORT_CHOICES, groupLayers, toggleGroup, validatePassphrase } from '../packageModel';
 import { prepareIssueExport } from '../exports/savedIssues';
-import { flushVolumetricText } from '../report/volumetric/textOutputs';
+import {
+  captureVolumetricText,
+  flushVolumetricText,
+  verifyVolumetricText,
+} from '../report/volumetric/textOutputs';
 import {
   captureProjectData,
   flushProjectData,
@@ -121,6 +125,23 @@ function ExportForm({ projectId, name }: { projectId: string; name: string }) {
       setPhase({ kind: 'error', message: error instanceof Error ? error.message : String(error) });
       return;
     }
+    const textToken = captureVolumetricText(projectId);
+    const text = await bridge.call('report:readText', {
+      projectId,
+      report: 'volumetric',
+      verificationOnly: true,
+    });
+    if (!text.ok || !text.value.ok || !text.value.revision) {
+      setPhase({
+        kind: 'error',
+        message: !text.ok
+          ? text.error
+          : !text.value.ok
+            ? text.value.error
+            : 'The saved report text could not be verified. Try again.',
+      });
+      return;
+    }
     const saved = await prepareIssueExport(projectId);
     if (!saved.ok) {
       setPhase({ kind: 'error', message: saved.error });
@@ -142,7 +163,7 @@ function ExportForm({ projectId, name }: { projectId: string; name: string }) {
       return;
     }
     const data = await flushProjectData(dataToken.value);
-    const changed = verifyProjectData(dataToken.value);
+    const changed = verifyProjectData(dataToken.value) ?? verifyVolumetricText(textToken);
     if (!data.ok || changed) {
       setPhase({
         kind: 'error',
@@ -156,6 +177,7 @@ function ExportForm({ projectId, name }: { projectId: string; name: string }) {
       issueRevision: saved.value,
       outPath: chosen.value.path,
       ...data.value,
+      textRevision: text.value.revision,
       options: {
         projectId,
         exclude: [...excluded],

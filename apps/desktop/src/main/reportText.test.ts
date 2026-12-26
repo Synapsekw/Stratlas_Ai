@@ -1,4 +1,5 @@
 import { REPORT_TEXT_SCHEMA, withVersion, type ReportTextFile } from '@aio/schema';
+import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -15,6 +16,7 @@ afterEach(async () => {
 });
 
 const REL = 'report/volumetric.json';
+const revisionOf = (bytes: string | Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 
 const text = (summary: string, extra: Partial<ReportTextFile> = {}): ReportTextFile => ({
   schema: REPORT_TEXT_SCHEMA,
@@ -35,6 +37,7 @@ describe('report text store', () => {
       ok: true,
       file: null,
       readOnly: false,
+      revision: revisionOf(''),
     });
     const one = text('First', { pages: { change: false }, compareWith: 'cap-1' });
     expect(await writeReportText(root, 'volumetric', one)).toEqual({ ok: true });
@@ -42,6 +45,7 @@ describe('report text store', () => {
       ok: true,
       file: one,
       readOnly: false,
+      revision: revisionOf(await readFile(join(root, REL))),
     });
     const two = text('Second');
     expect(await writeReportText(root, 'volumetric', two)).toEqual({ ok: true });
@@ -104,6 +108,7 @@ describe('report text store', () => {
         ok: true,
         file: change === 'replacement' ? text('External B') : null,
         readOnly: false,
+        revision: revisionOf(change === 'replacement' ? theirs : ''),
       });
       const saved = await writeReportText(root, 'volumetric', text('Unsaved A prime'));
       expect(saved).toMatchObject({
@@ -153,9 +158,10 @@ describe('report text store', () => {
       ok: true,
       file,
       readOnly: true,
+      revision: revisionOf(await archive.read()),
     });
     expect(
       await readPackageReportText({ entries: new Map(), read: archive.read }, 'volumetric'),
-    ).toEqual({ ok: true, file: null, readOnly: true });
+    ).toEqual({ ok: true, file: null, readOnly: true, revision: revisionOf('') });
   });
 });

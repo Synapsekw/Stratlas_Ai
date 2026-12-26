@@ -6,7 +6,12 @@
 // exports refuse and the model kind carries on. The model's input keeps every pile (one never
 // computed too), names the overlapping pairs and carries each pile's profile, sampled against the
 // date the model compares with.
-import { pagePlan, type VolumetricModel, type VolumetricPileProfile } from '@aio/project/export';
+import {
+  pagePlan,
+  savedFileRevision,
+  type VolumetricModel,
+  type VolumetricPileProfile,
+} from '@aio/project/export';
 import type {
   ProjectManifest,
   ReportTextFile,
@@ -367,6 +372,36 @@ describe('every pile, overlaps and profiles in the input', () => {
 });
 
 describe('the volumetric run', () => {
+  const bytesOf = (v: unknown) => new TextEncoder().encode(JSON.stringify(v));
+
+  it('refuses report text that is not the revision the export checked', async () => {
+    const read = { ...reader(), bytes: () => Promise.resolve(bytesOf({ ...TEXT, later: true })) };
+    const h = harness('volumetric-pdf', {
+      read,
+      textRevision: await savedFileRevision(bytesOf(TEXT)),
+    });
+    await expect(runVolumetric(h.run)).rejects.toThrow(/report text.*changed/i);
+    expect(h.root.innerHTML).toBe('');
+  });
+
+  it('prints the checked bytes, not a later read of the text file', async () => {
+    const paths: string[] = [];
+    const read = {
+      ...reader({ text: { ...TEXT, parts: {} } }),
+      bytes: (path: string) => {
+        paths.push(path);
+        return Promise.resolve(bytesOf(TEXT));
+      },
+    };
+    const h = harness('volumetric-pdf', {
+      read,
+      textRevision: await savedFileRevision(bytesOf(TEXT)),
+    });
+    await runVolumetric(h.run);
+    expect(paths).toEqual(['report/volumetric.json']);
+    expect(h.root.textContent).toContain('Our own words.');
+  });
+
   it('publishes the model for the editor and lays nothing out', async () => {
     const h = harness('volumetric-model', { compare: 'c1' });
     await runVolumetric(h.run);

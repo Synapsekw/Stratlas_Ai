@@ -20,7 +20,7 @@ import { exportIssues, runExportAction, toasts } from './exports';
 const original = workspace.getState();
 let calls: { channel: string; req: Record<string, unknown> }[] = [];
 let disk: MeasurementsFile;
-let dialogChange: (() => void) | null;
+let dialogChange: (() => unknown) | null;
 let saveError: string | null;
 
 beforeEach(() => {
@@ -131,6 +131,30 @@ describe('the issues an export asks for', () => {
       expect(runs()).toHaveLength(0);
     },
   );
+  it('carries the report text revision and asks once more right before dispatch', async () => {
+    const order: string[] = [];
+    dialogChange = () => order.push('dialog');
+    const check = () => {
+      order.push(runs().length === 0 ? 'check' : 'late');
+      return null;
+    };
+    const textRevision = 'b'.repeat(64);
+    expect(await exportIssues('volumetric-pdf', { textRevision, check })).toBe('done');
+    expect(order).toEqual(['dialog', 'check']);
+    expect(runs()[0]).toMatchObject({ textRevision });
+  });
+  it('does not dispatch a report whose text changed while the save dialog was open', async () => {
+    let changed: string | null = null;
+    dialogChange = () => {
+      changed = 'The report text changed.';
+    };
+    const textRevision = 'b'.repeat(64);
+    expect(await exportIssues('volumetric-html', { textRevision, check: () => changed })).toBe(
+      'error',
+    );
+    expect(runs()).toHaveLength(0);
+    expect(toasts.getState().toasts.at(-1)?.message).toBe('The report text changed.');
+  });
   it.each(['report-pdf', 'house-pdf', 'csv'] as const)(
     'does not dispatch %s after a failed write',
     async (format) => {

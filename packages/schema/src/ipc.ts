@@ -1712,6 +1712,11 @@ export const ipc = {
           .string()
           .regex(/^[a-f0-9]{64}$/)
           .optional(),
+        /** Exact-byte revision of `report/volumetric.json` the editor saved and checked. */
+        textRevision: z
+          .string()
+          .regex(/^[a-f0-9]{64}$/)
+          .optional(),
         changeRevisions: z
           .array(
             z
@@ -1764,6 +1769,11 @@ export const ipc = {
         format: ExportFormat,
         outPath: z.string().min(1).max(1024).optional(),
         measurementRevision: z
+          .string()
+          .regex(/^[a-f0-9]{64}$/)
+          .optional(),
+        /** Exact-byte revision of `report/volumetric.json` the editor saved and checked. */
+        textRevision: z
           .string()
           .regex(/^[a-f0-9]{64}$/)
           .optional(),
@@ -1946,7 +1956,16 @@ export const ipc = {
       })
       .strict(),
     response: z.discriminatedUnion('ok', [
-      z.object({ ok: z.literal(true), file: ReportTextFile.nullable(), readOnly: z.boolean() }),
+      z.object({
+        ok: z.literal(true),
+        file: ReportTextFile.nullable(),
+        readOnly: z.boolean(),
+        /** SHA-256 of the exact bytes read; the empty-byte revision when there is no file. */
+        revision: z
+          .string()
+          .regex(/^[a-f0-9]{64}$/)
+          .optional(),
+      }),
       z.object({ ok: z.literal(false), error: z.string() }),
     ]),
   },

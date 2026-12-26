@@ -30,8 +30,13 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join } from 'node:path';
 import { embedSummary, planEmbed, writeEmbed } from './packs/embed';
 import { chooseRasterEmbeds, planRasterEmbeds, writeRasterEmbeds } from './packs/rasterEmbed';
-import { savedFileRevision, verifiedIssues, verifiedMeasurementFile } from '@aio/project/export';
-import { ChangeSet } from '@aio/schema';
+import {
+  savedFileRevision,
+  verifiedIssues,
+  verifiedMeasurementFile,
+  verifiedReportText,
+} from '@aio/project/export';
+import { ChangeSet, reportTextPath } from '@aio/schema';
 import {
   ISSUES_SCHEMA,
   readIssues,
@@ -287,6 +292,7 @@ export function createPackageJobs(deps: PackageJobDeps) {
       options,
       issueRevision,
       measurementRevision,
+      textRevision,
       changeRevisions,
       outPath,
     }: IpcRequest<'package:export'>): Promise<IpcResponse<'package:export'>> {
@@ -355,6 +361,18 @@ export function createPackageJobs(deps: PackageJobDeps) {
             data: bytes ?? Buffer.from(JSON.stringify(file)),
           });
         }
+        const omit: string[] = [];
+        if (textRevision) {
+          const name = reportTextPath('volumetric');
+          const bytes = await readFile(join(m.root, ...name.split('/'))).catch((error: unknown) => {
+            if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+            throw error;
+          });
+          await verifiedReportText(bytes, textRevision);
+          if (bytes) issueMembers.push({ name, data: bytes });
+          // text first saved from here on was not checked, so it stays out
+          else omit.push(name);
+        }
         if (issueRevision) {
           const saved = await readIssues(m.root);
           if (!saved.ok) throw new Error(saved.error);
@@ -383,6 +401,7 @@ export function createPackageJobs(deps: PackageJobDeps) {
             deps.progress({ jobId, ...p });
           },
           extra: [...extraMembers, ...issueMembers],
+          omit,
         });
         return { ok: true, path: out, bytes: r.bytes };
       } catch (e) {
