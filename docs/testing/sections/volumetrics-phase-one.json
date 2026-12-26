@@ -3,7 +3,7 @@
   "id": "volumetrics-phase-one",
   "prefix": "vp",
   "title": "Volumetrics Phase 1",
-  "order": 5,
+  "order": 6,
   "state": "building",
   "plan": "docs/superpowers/plans/2026-12-26-volumetrics-phase-1.md",
   "data": {
@@ -89,7 +89,8 @@
             "apps/desktop/src/renderer/survey/measureStore.ts",
             "apps/desktop/src/renderer/survey/volumes/materialsDraft.ts",
             "apps/desktop/src/renderer/survey/volumes/MaterialsPane.tsx",
-            "apps/desktop/src/renderer/survey/pile/PileHeader.tsx"
+            "apps/desktop/src/renderer/survey/pile/PileHeader.tsx",
+            "apps/desktop/src/renderer/survey/volumes/materialsSave.ts"
           ],
           "proof": [
             {
@@ -234,9 +235,14 @@
               "test": "@realdata volumetric preview and palette PDF use the edited base with autosave off"
             },
             {
-              "type": "planned",
-              "task": "4",
-              "what": "Verify the shared measurement save check before preview and export after integration."
+              "type": "unit",
+              "file": "apps/desktop/src/renderer/report/volumetric/useVolumetric.test.tsx",
+              "test": "keeps a changed-file preview blocked while dirty and fetches the newly saved model after Save"
+            },
+            {
+              "type": "unit",
+              "file": "apps/desktop/src/renderer/report/volumetric/useVolumetric.test.tsx",
+              "test": "asks again once a Materials Save ends or its failed draft is cancelled"
             },
             {
               "type": "eye",
@@ -267,7 +273,9 @@
           "covers": [
             "apps/desktop/src/renderer/report/volumetric/useVolumetric.ts",
             "apps/desktop/src/renderer/report/volumetric/VolumetricEditor.tsx",
-            "apps/desktop/src/renderer/report/volumetric/exportRun.ts"
+            "apps/desktop/src/renderer/report/volumetric/exportRun.ts",
+            "apps/desktop/src/renderer/report/volumetric/textOutputs.ts",
+            "apps/desktop/src/renderer/shell/PackageExport.tsx"
           ],
           "proof": [
             {
@@ -286,9 +294,14 @@
               "test": "@realdata failed report text blocks delivery until the preserved draft reaches disk"
             },
             {
-              "type": "planned",
-              "task": "4",
-              "what": "Verify blocked writes in the editor, app menu, command search and package on the integrated build."
+              "type": "unit",
+              "file": "apps/desktop/src/renderer/report/volumetric/textDelivery.test.ts",
+              "test": "writes no file when an edit during the save dialog could not be saved"
+            },
+            {
+              "type": "unit",
+              "file": "apps/desktop/src/renderer/shell/PackageExport.test.tsx",
+              "test": "refuses a package when the report text changed while the save dialog was open"
             },
             {
               "type": "eye",

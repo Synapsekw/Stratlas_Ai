@@ -58,26 +58,26 @@ Tasks 1 and 2, and Task 3's report-text lifecycle, can proceed independently in 
 
 **Interface:** Construction supplies capture/verify/flush measurement-save tokens and a persisted exact-byte revision consumed by output readers. Volumetrics uses that contract for preview/export rather than a second implementation. Report flush reports failure explicitly and awaits an already-running write.
 
-- [ ] Inspect and integrate the tested Construction commit after confirming ownership handoff.
+- [x] Inspect and integrate the tested Construction commit after confirming ownership handoff.
 - [x] Add RED hook/export tests for a delayed write plus a second flush, refusal then retry, edits during save, rejected transport, and project switch/unmount.
 - [x] Serialize report-text writes and drain pending edits before returning from a flush. Retain failed edits and reject the flush on failure.
-- [ ] Integrate the failed-flush check across output routes. Invalidate and rebuild previews after the shared measurement check establishes the saved revision.
-- [ ] Verify PDF/HTML/menu/palette/package routes covered by the shared change, and add any missing Volumetrics route integration. Run focused regression suites and typecheck.
+- [x] Integrate the failed-flush check across output routes. Invalidate and rebuild previews after the shared measurement check establishes the saved revision.
+- [x] Verify PDF/HTML/menu/palette/package routes covered by the shared change, and add any missing Volumetrics route integration. Run focused regression suites and typecheck.
 
 ## Task 4: Protected real-project verification and handoff
 
 **Files:** focused `apps/desktop/e2e/` spec(s), anonymized test-hub proof entries, session note and north-star refresh. All client evidence, scripts and logs stay outside git.
 
-- [ ] Prepare fresh protected copies and isolated app build/profile/output. Record original hashes and exact tested commit/build.
+- [x] Prepare fresh protected copies and isolated app build/profile/output. Record original hashes and exact tested commit/build.
 - [x] Save a pile assignment in Materials alone with Autosave off and confirm it survives a fresh process on a protected real-project copy.
 - [x] Verify negative stock on the preview and exported PDF cover, including the generated summary.
 - [x] Repeat the restart check with the saved material density and displayed tonnage.
 - [x] Rerun the stale-history check with the chart assertions for stale bars, no percentage change and no latest marker.
-- [ ] Compare a live base change with the preview and exported PDF on a protected project copy after C1 integration.
-- [ ] Exercise PDF/HTML/package and clean-recipient results for saved-state agreement; check failed-save UI with deliberate isolated fault injection.
-- [ ] Run changed e2e specs at 1100x720, scale 1, WARP with all demos built. Run `pnpm check` and applicable test-hub readiness/public-text checks.
-- [ ] Obtain a fresh whole-branch review; fix important findings with RED/GREEN tests. Recheck original hashes, close only owned apps and write private evidence report.
-- [ ] Commit isolated changes and hand off branch/SHA, exact checks, remaining scope and how to test. Do not merge, publish or replace the user's preview.
+- [x] Compare a live base change with the preview and exported PDF on a protected project copy after C1 integration.
+- [x] Exercise PDF/HTML/package and clean-recipient results for saved-state agreement; check failed-save UI with deliberate isolated fault injection.
+- [x] Run changed e2e specs at 1100x720, scale 1, WARP with all demos built. Run `pnpm check` and applicable test-hub readiness/public-text checks.
+- [x] Obtain a fresh whole-branch review; fix important findings with RED/GREEN tests. Recheck original hashes, close only owned apps and write private evidence report.
+- [x] Commit isolated changes and hand off branch/SHA, exact checks, remaining scope and how to test. Do not merge, publish or replace the user's preview.
 
 ## Execution ledger
 
@@ -85,3 +85,8 @@ Tasks 1 and 2, and Task 3's report-text lifecycle, can proceed independently in 
 - Ruling: managed worktree creation did not return and no attachment/checkout appeared; used Git creation and attached the resulting isolated checkout successfully. No other checkout was edited.
 - Ruling: rebased the isolated branch onto landed `6427e775e` before shared integration, matching Construction's baseline. Cost: repeat combined verification after the handoff.
 - Construction approved text-only output calls in this checkout while its measurement implementation was frozen. These calls now cover report output and package export; their focused tests pass. Runtime proof and explicit merge of revision checks remain pending.
+- The independent review found seven Important issues. All are repaired with tests that failed first: explicit project scope for saves, material retry, late reload, export refusal, stale previews, the editor's save baseline and pinned report text.
+- Two shared repairs came from the Construction branch as cherry-picks (report baseline, preview re-read), plus its spec helper that saves before opening the report. No second whole-branch review was run.
+- Joining the work showed one more case: the preview stayed blocked after a failed Materials Save was cancelled. The screenshots showed another: a package refusal stood out of view in a small window. Both are fixed.
+- Ruling: Reload after a conflict does not read the measurements again. It predates this phase, and reading again could drop unsaved measurement edits, so it is a follow-up.
+- Ruling: the test section stays in `building` until the branch lands and the disposable copies for the founder's steps exist. Its readiness check passes.
