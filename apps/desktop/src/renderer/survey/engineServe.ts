@@ -77,6 +77,7 @@ export class EngineSession {
         designs: this.ctx.designs,
         ...(this.ctx.shifts ? { shifts: this.ctx.shifts } : {}),
         ...(this.ctx.turns ? { turns: this.ctx.turns } : {}),
+        ...(this.ctx.dates ? { dates: this.ctx.dates } : {}),
         fetchBytes: (path) => this.fetch(joinUrl(this.ctx.base, path)),
         cache: this.cache,
       });
@@ -161,6 +162,9 @@ export class EngineSession {
       shifts.ringCurrent,
       shifts.ringCurrentTurn,
       neighbours,
+      undefined,
+      shifts.ringShift,
+      shifts.ringTurn,
     );
   }
 

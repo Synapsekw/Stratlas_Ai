@@ -129,6 +129,46 @@ describe('the survey engine worker with a lined-up date', () => {
       b.close();
     }
   });
+
+  it('moves a custom base with its ring, and names that in the fingerprint it checks with', async () => {
+    const custom = (r: readonly [number, number][]) => ({
+      ...item,
+      from: {
+        kind: 'custom' as const,
+        vertices: r.map(([e, n], k) => ({ e, n, ...(k % 2 ? { z: 100.2 } : { offsetM: -0.1 }) })),
+      },
+    });
+    const plain = engine();
+    const moved = engine(0, lined);
+    try {
+      const want = (await plain.client.run({ ring, items: [custom(ring)] })).results[0];
+      const req = { ring: stored, items: [custom(stored)], capture: 'c2' };
+      const got = (await moved.client.run(req)).results[0];
+      expect(got?.fillM3).toBeCloseTo(want?.fillM3 ?? 0, 6);
+      // the check that computes nothing gives the print of the result just computed: not stale
+      expect(await moved.client.fingerprints(req)).toEqual([got?.fingerprint]);
+      // each date of a run over time too
+      const series = { ring: stored, item: custom(stored), captures: ['c2'], scope: 'c2' };
+      const [over] = await moved.client.series(series);
+      expect(over?.fillM3).toBeCloseTo(want?.fillM3 ?? 0, 6);
+      expect(over?.fingerprint).toBe(got?.fingerprint);
+    } finally {
+      plain.close();
+      moved.close();
+    }
+  });
+
+  it('refuses a surface named with another date, by the dates of the project', async () => {
+    const { client, close } = engine(0, { dates: { c1: '2026-05-01', c2: '2026-06-01' } });
+    try {
+      const to = { kind: 'survey' as const, surface: 'cone', capture: 'c1' };
+      const r = await client.run({ ring, items: [{ ...item, to }] });
+      expect(r.results[0]?.status).toBe('refused');
+      expect(r.results[0]?.reason).toContain('belongs to 2026-06-01, not 2026-05-01.');
+    } finally {
+      close();
+    }
+  });
 });
 
 describe('the survey engine worker', () => {

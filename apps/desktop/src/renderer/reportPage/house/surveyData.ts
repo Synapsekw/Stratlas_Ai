@@ -511,6 +511,7 @@ class Engine {
       base: ENGINE_BASE,
       surfaces: files.surfaces,
       captures: captures.map((c) => c.id),
+      dates: Object.fromEntries(captures.map((c) => [c.id, c.date])),
       designs: files.designs,
       site: {
         verticalDatum: s.verticalDatum,

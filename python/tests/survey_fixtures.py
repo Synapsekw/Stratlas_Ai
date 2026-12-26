@@ -341,6 +341,63 @@ def cases() -> list[dict[str, Any]]:
         ),
         "Custom base: absolute heights and offsets from the surface",
     )
+    # a custom base is stored in the ring's frame: on a lined-up date its vertices take the prepared
+    # line-up the ring takes, so each of these is the volume of the last one, which nothing moves (the
+    # ring and vertices stored where the line-up's inverse puts them). ``baseLineUp`` in the
+    # fingerprint says they were moved. Uneven radii: no four vertices on one circle
+    hexagon = [circle(10, 10, r, 6)[k] for k, r in enumerate((8.0, 7.5, 8.2, 7.8, 8.1, 7.6))]
+
+    def custom(points):
+        return {
+            "kind": "custom",
+            "vertices": [
+                {"e": p[0], "n": p[1], **({"z": 100.2} if k % 2 else {"offsetM": -0.1})}
+                for k, p in enumerate(points)
+            ],
+        }
+
+    def stored(turn=None):
+        up = Similarity.from_line_up({"eastM": 2.0, "northM": -1.0}, turn).inverse()
+        return [list(up.apply_en(e, n)) for e, n in hexagon]
+
+    add(
+        "custom-base-lined-up",
+        stored(),
+        item("a", custom(stored()), SV("cone")),
+        "A custom base on a lined-up date: its vertices are shifted with the ring",
+        lineUp={"ringShift": [2.0, -1.0], "ringCurrent": [3.5, 0.5]},
+    )
+    add(
+        "custom-base-turned",
+        stored(TURN),
+        item("a", SV("cone"), custom(stored(TURN))),
+        "A custom base on the To side of a turned date: its vertices are turned with the ring",
+        lineUp={"ringShift": [2.0, -1.0]},
+        lineUpTurn={"ring": TURN},
+    )
+    scaled = {**TURN, "scale": 1.01}
+    add(
+        "custom-base-scaled",
+        stored(scaled),
+        item("a", custom(stored(scaled)), SV("cone")),
+        "A custom base on a turned and scaled date",
+        lineUp={"ringShift": [2.0, -1.0]},
+        lineUpTurn={"ring": scaled},
+    )
+    add(
+        "custom-base-line-up-removed",
+        stored(),
+        item("a", custom(stored()), SV("cone")),
+        "The date's line-up is taken off, its surface is not prepared again: the base still moves",
+        lineUp={"ringShift": [2.0, -1.0], "ringCurrent": [0.0, 0.0]},
+    )
+    add(
+        "custom-base-prepared-before-line-up",
+        hexagon,
+        item("a", custom(hexagon), SV("cone")),
+        "Lined up after its surface was prepared: neither the ring nor the base moves",
+        lineUp={"ringShift": [0.0, 0.0], "ringCurrent": [2.0, -1.0]},
+    )
     add(
         "deadband-noise",
         rect(2, 2, 18, 18),

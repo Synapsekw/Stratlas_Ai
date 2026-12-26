@@ -30,6 +30,8 @@ export interface ProjectSurfacesInput {
   shifts?: Readonly<Record<string, Shift>>;
   /** The turn beside each date's line-up now (its `lineUpTurn`, absent: none), for fingerprints. */
   turns?: Readonly<Record<string, Turn>>;
+  /** Each survey date's day (a capture's `date`), to name a date in a message (absent: its id). */
+  dates?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -63,6 +65,16 @@ export function ringShifts(
 }
 
 export class SurfaceNotFound extends Error {}
+
+/**
+ * Two survey dates in words: their days, with the id when both are of one day, and the id alone for
+ * a date the project does not know. Python: `ProjectSurfaces._date_names`.
+ */
+function dateNames(dates: ProjectSurfacesInput['dates'], a: string, b: string): [string, string] {
+  const na = dates?.[a] ?? a;
+  const nb = dates?.[b] ?? b;
+  return na === nb ? [`${na} (${a})`, `${nb} (${b})`] : [na, nb];
+}
 
 export function projectResolver(inp: ProjectSurfacesInput): Resolve {
   const cache = inp.cache ?? new TileCache();
@@ -105,6 +117,16 @@ export function projectResolver(inp: ProjectSurfacesInput): Resolve {
               `The surface "${ref.surface}" is not prepared; run Prepare surfaces first.`,
             ),
           );
+        // a surface of another date than the one it is named with; one without a date takes it
+        if (ref.capture && s.capture && ref.capture !== s.capture) {
+          const [own, asked] = dateNames(inp.dates, s.capture, ref.capture);
+          return Promise.reject(
+            new SurfaceNotFound(
+              `The surface "${s.name}" belongs to ${own}, not ${asked}. ` +
+                'Choose a surface of that date, or prepare the surfaces again.',
+            ),
+          );
+        }
         return Promise.resolve(grid(s, ref.capture));
       }
       case 'current':

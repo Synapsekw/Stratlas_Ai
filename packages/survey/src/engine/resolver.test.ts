@@ -143,3 +143,41 @@ describe('ringShifts', () => {
     expect((await resolve({ kind: 'current' })).current).toEqual([3.5, 0.5]);
   });
 });
+
+describe('a surface and its own date', () => {
+  const undated: HeightTiles = { ...cone, id: 'undated' };
+  delete undated.capture;
+  const resolve = projectResolver({
+    surfaces: [
+      { ...cone, name: 'DSM 1', capture: 'c1' },
+      undated,
+      { ...cone, id: 'old', name: 'DSM 0', capture: 'c0' },
+    ],
+    captures: ['c0', 'c1', 'c2'],
+    dates: { c0: '2026-06-01', c1: '2026-06-01', c2: '2026-07-01' },
+    fetchBytes: () => Promise.resolve(null),
+  });
+  const named = (surface: string, capture: string) =>
+    resolve({ kind: 'survey', surface, capture }).then(
+      (r) => r.capture,
+      (e: unknown) => (e as Error).message,
+    );
+
+  it('refuses a surface named with another date, with the words of the Python core', async () => {
+    expect(await named('cone', 'c2')).toBe(
+      'The surface "DSM 1" belongs to 2026-06-01, not 2026-07-01. ' +
+        'Choose a surface of that date, or prepare the surfaces again.',
+    );
+    // two dates of one day are told apart, a date the project does not know is named by its id
+    expect(await named('cone', 'c0')).toContain('belongs to 2026-06-01 (c1), not 2026-06-01 (c0).');
+    expect(await named('cone', 'gone')).toContain('belongs to 2026-06-01, not gone.');
+  });
+
+  it('takes its own date, and the given one when it was prepared without', async () => {
+    expect(await named('cone', 'c1')).toBe('c1');
+    expect(await named('undated', 'c2')).toBe('c2');
+    // current and previous name the surface's own date
+    expect((await resolve({ kind: 'current' })).capture).toBe('c1');
+    expect((await resolve({ kind: 'previous' })).capture).toBe('c0');
+  });
+});

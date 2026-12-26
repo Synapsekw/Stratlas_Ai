@@ -319,6 +319,7 @@ function pushContext(projectId: string, surfaces: HeightTiles[], designs: Design
     base: `aio://project/${encodeURIComponent(projectId)}/`,
     surfaces,
     captures: get().captures.map((c) => c.id),
+    dates: Object.fromEntries(get().captures.map((c) => [c.id, c.date])),
     designs,
     // the same line-ups the report's engine is handed (`seriesRule.ts`)
     ...lineUps(manifest),

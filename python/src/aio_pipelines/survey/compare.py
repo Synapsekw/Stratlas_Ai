@@ -234,6 +234,7 @@ def fingerprint(
     ring_current: LineUp = ZERO,
     neighbours: list[Any] | None = None,
     overlap_only: bool = False,
+    ring_shift: LineUp = ZERO,
 ) -> str:
     touching = touching_rings(ring, neighbours) if _on_perimeter(item) else []
     obj: dict[str, Any] = {
@@ -267,6 +268,13 @@ def fingerprint(
     # the whole site's overlap box (absent otherwise, so every other result keeps its print)
     if overlap_only:
         obj["overlapOnly"] = True
+    # a custom base moved with its ring, by the line-up the surface was prepared with (absent when
+    # nothing is moved, so every other result keeps its print; results from before the base was
+    # moved read stale)
+    placed = _line_up(ring_shift)
+    if not placed.is_identity() and "custom" in (item["from"].get("kind"), item["to"].get("kind")):
+        t = placed.to_turn()
+        obj["baseLineUp"] = {"shift": [placed.east_m, placed.north_m], **({"turn": t} if t else {})}
     return "sha256:" + hashlib.sha256(canonical(obj).encode("utf-8")).hexdigest()
 
 
@@ -458,6 +466,8 @@ def compare_item(
     (that surface's ``dateShiftM``, turned by its ``dateTurn``) is put on it before sampling;
     ``ring_current`` (the date's line-up now, default ``ring_shift``) joins the fingerprint, so a
     result reads stale after a line-up. A site-wide ring is already in the lined-up frame (no shift).
+    The vertices of a custom base are stored as the ring is and take ``ring_shift`` with it, before
+    a height is read under them.
 
     ``neighbours``: the outlines of the other piles on the same date, stored as ``ring`` is (the
     same frame, placed with it). Where the ring's edge comes within ``NEIGHBOUR_M`` of one, the two
@@ -491,6 +501,7 @@ def compare_item(
         ring_shift if ring_current is None else ring_current,
         neighbours,
         overlap_only,
+        ring_shift,
     )
     touching = touching_rings(ring_n, neighbours) if _on_perimeter(item) else []
     placed = _line_up(ring_shift)
@@ -530,11 +541,11 @@ def compare_item(
         if grids:
             res["cellM"] = cell
             tot, labels = _grid_path(
-                lring, item, rf, rt, surf, le, ln, cell, deadband, use_db, check, grid_out, free
+                lring, item, rf, rt, surf, le, ln, cell, deadband, use_db, check, grid_out, free, placed
             )
         else:
             tot, labels = _exact_path(
-                lring, item, rf, rt, surf, le, ln, deadband if use_db else 0.0, check, free
+                lring, item, rf, rt, surf, le, ln, deadband if use_db else 0.0, check, free, placed
             )
     except Refused as e:
         return _refuse(res, str(e))
@@ -578,6 +589,7 @@ def _make_base(
     le: float,
     ln: float,
     free: list[list[tuple[float, float]]] | None = None,
+    placed: Similarity = NONE,
 ) -> tuple[Planar | Tin, str]:
     cache: dict[str, Samples] = {}
 
@@ -595,10 +607,12 @@ def _make_base(
             cache["s"] = Samples(xs[ok], ys[ok], zs[ok])
         return cache["s"]
 
-    return build_base(spec, lring, perimeter, interior, s_points, lambda e, n: (e - le, n - ln))
+    return build_base(spec, lring, perimeter, interior, s_points, lambda e, n: (e - le, n - ln), placed)
 
 
-def _grid_path(lring, item, rf, rt, surf, le, ln, cell, deadband, use_db, check, grid_out, free=None):
+def _grid_path(
+    lring, item, rf, rt, surf, le, ln, cell, deadband, use_db, check, grid_out, free=None, placed=NONE
+):
     win = Window.over(lring, cell)
 
     def side_of(r: Resolved):
@@ -624,7 +638,7 @@ def _grid_path(lring, item, rf, rt, surf, le, ln, cell, deadband, use_db, check,
             return None if lo == math.inf else (lo, hi)
 
         side_name = "from" if surf is rt else "to"
-        base, label = _make_base(item[side_name], lring, s.points, cell, interior, le, ln, free)
+        base, label = _make_base(item[side_name], lring, s.points, cell, interior, le, ln, free, placed)
         sides[side_name] = _PlanarSide(base) if isinstance(base, Planar) else _TinSide(base, extend=True)
         labels[side_name] = label
     tot = Totals()
@@ -658,7 +672,7 @@ def _grid_path(lring, item, rf, rt, surf, le, ln, cell, deadband, use_db, check,
     return tot, labels
 
 
-def _exact_path(lring, item, rf, rt, surf, le, ln, db, check, free=None):
+def _exact_path(lring, item, rf, rt, surf, le, ln, db, check, free=None, placed=NONE):
     ptris = ear_clip(lring)
     sides: dict[str, Any] = {}
     labels: dict[str, str] = {}
@@ -679,6 +693,7 @@ def _exact_path(lring, item, rf, rt, surf, le, ln, db, check, free=None):
             le,
             ln,
             free,
+            placed,
         )
         sides[side_name] = base
         labels[side_name] = label
@@ -822,10 +837,30 @@ class ProjectSurfaces:
                 best = (rank, sid)
         return best[1] if best else None
 
+    def _date_names(self, a: str, b: str) -> tuple[str, str]:
+        """Two survey dates in words: their dates, with the id when both are of one day, and the id
+        alone for a date the project does not know. TypeScript: ``dateNames`` in the resolver."""
+        dates: dict[str, str] = {}
+        if (self.project / "manifest.json").is_file():
+            for c in self.manifest().get("captures") or []:
+                if isinstance(c, dict) and c.get("id") and c.get("date"):
+                    dates[str(c["id"])] = str(c["date"])
+        na, nb = dates.get(a, a), dates.get(b, b)
+        return (f"{na} ({a})", f"{nb} ({b})") if na == nb else (na, nb)
+
     def grid(self, sid: str, capture: str | None = None) -> Resolved:
+        """A prepared surface. ``capture`` names the date it is read as: a surface of another date
+        is refused, one prepared without a date takes it."""
         meta = self.metas().get(sid)
         if meta is None:
             raise JobError(f'The surface "{sid}" is not prepared; run Prepare surfaces first.')
+        own = meta.get("capture")
+        if capture and own and capture != own:
+            is_of, asked = self._date_names(str(own), capture)
+            raise JobError(
+                f'The surface "{meta.get("name") or sid}" belongs to {is_of}, not {asked}. '
+                "Choose a surface of that date, or prepare the surfaces again."
+            )
         if sid not in self._grids:
             self._grids[sid] = TileSurface(self.project / "survey" / "surfaces" / sid, meta)
         cap = capture or meta.get("capture")
