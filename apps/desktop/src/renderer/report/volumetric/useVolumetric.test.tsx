@@ -14,6 +14,8 @@ vi.mock('../../shell', () => ({ bridge: { call } }));
 vi.mock('../../author', () => ({ authorName: () => 'Surveyor' }));
 const { reportIfChangedOnDisk } = vi.hoisted(() => ({ reportIfChangedOnDisk: vi.fn() }));
 vi.mock('../../diskChanged', () => ({
+  diskChanged: { getState: () => ({ reloads: 0 }) },
+  CHANGED_ON_DISK_PHRASE: 'was changed by someone else since you opened it.',
   reportIfChangedOnDisk,
   useDiskChanged: (pick: (s: { reloads: number }) => unknown) => pick({ reloads: 0 }),
 }));

@@ -28,7 +28,7 @@ import { createStore, type StoreApi } from 'zustand/vanilla';
 import { timeline } from '../../workspace/timeline';
 import { showBench } from '../../workspace/workbench/followTool';
 import { workbench, type WorkbenchState } from '../../workspace/workbench/workbenchStore';
-import { measureStore, replaceMeasurements, saveSiteSettings } from '../measureStore';
+import { measureStore, saveMaterials } from '../measureStore';
 import { captureDateOf, datedCaptures, type DatedCapture } from './surveyDates';
 import { volumesPane } from './volumesPane';
 
@@ -274,6 +274,8 @@ export interface MaterialsDraftState {
   assignments: Assignments;
   /** The density edit per material (its value and the date it applies from). */
   densityEdits: Readonly<Record<string, DensityEdit>>;
+  saving: boolean;
+  saveError: string | null;
   /** True while anything is unsaved. */
   dirty(): boolean;
   /** The materials as they would be saved. */
@@ -377,12 +379,17 @@ export function createMaterialsDraft(deps: MaterialsDraftDeps): StoreApi<Materia
       if (f !== null && dated.some((c) => c.id === f)) return f;
       return dated.at(-1)?.id ?? null;
     };
-    const cleared = { draft: null, since: null, assignments: {}, densityEdits: {} };
-    return {
+    let generation = 0;
+    const cleared = {
       draft: null,
       since: null,
       assignments: {},
       densityEdits: {},
+      saving: false,
+      saveError: null,
+    };
+    return {
+      ...cleared,
       dirty: () => {
         const s = get();
         return s.draft !== null || Object.keys(s.assignments).length > 0;
@@ -461,11 +468,18 @@ export function createMaterialsDraft(deps: MaterialsDraftDeps): StoreApi<Materia
         return { read: got.materials.length, problems: got.problems };
       },
       cancel: () => {
+        generation++;
         set(cleared);
       },
       save: async () => {
-        if (deps.readOnly()) return t('materials.error.readOnly');
+        const started = generation;
+        const fail = (saveError: string) => {
+          if (generation === started) set({ saveError });
+          return saveError;
+        };
+        if (deps.readOnly()) return fail(t('materials.error.readOnly'));
         const s = get();
+        if (s.saving) return 'Materials are already being saved.';
         const list =
           s.draft !== null && s.since !== null
             ? rebaseMaterials(s.draft, s.since, deps.base(), s.densityEdits, deps.captures())
@@ -475,28 +489,58 @@ export function createMaterialsDraft(deps: MaterialsDraftDeps): StoreApi<Materia
           const p = SiteMaterialSchema.safeParse(m);
           if (!p.success) {
             const i = p.error.issues[0];
-            return t('materials.error.invalid', {
-              material: m.name || t('materials.error.nth', { n: k + 1 }),
-              problem: i
-                ? `${i.path.join('.') || t('materials.error.field')} ${i.message}`
-                : t('materials.error.notMaterial'),
-            });
+            return fail(
+              t('materials.error.invalid', {
+                material: m.name || t('materials.error.nth', { n: k + 1 }),
+                problem: i
+                  ? `${i.path.join('.') || t('materials.error.field')} ${i.message}`
+                  : t('materials.error.notMaterial'),
+              }),
+            );
           }
-          if (ids.has(m.id)) return t('materials.error.idTwice', { id: m.id });
+          if (ids.has(m.id)) return fail(t('materials.error.idTwice', { id: m.id }));
           ids.add(m.id);
         }
-        const err = await deps.save(list, get().assignments);
-        if (err) return err;
-        set(cleared);
-        return null;
+        set({ saving: true, saveError: null });
+        try {
+          const err = await deps.save(list, s.assignments);
+          if (generation !== started) return 'The project or material draft changed during Save.';
+          if (err) return fail(err);
+          const live = get();
+          // Retire only the edits sent by this Save. A later edit can even restore a field
+          // to its old value, so its next comparison must start with the submitted draft.
+          const assignments = Object.fromEntries(
+            Object.entries(live.assignments).filter(([id, value]) => s.assignments[id] !== value),
+          );
+          if (s.draft === live.draft) set({ ...cleared, assignments });
+          else
+            set({
+              assignments,
+              since: s.draft ?? list,
+              densityEdits: Object.fromEntries(
+                Object.entries(live.densityEdits).filter(
+                  ([id, edit]) => s.densityEdits[id] !== edit,
+                ),
+              ),
+            });
+          return null;
+        } catch (e) {
+          return fail(
+            t('materials.error.notSaved', {
+              error: e instanceof Error ? e.message : String(e),
+            }),
+          );
+        } finally {
+          if (generation === started && get().saving) set({ saving: false });
+        }
       },
     };
   });
 }
 
 /**
- * Drop the draft and the pending pile assignments when another project opens (or the project
- * closes): they belong to the project they were made in, never to the next one's Save.
+ * Clear ordinary drafts on project change. Keep a failed or interrupted save in memory for retry only
+ * in its original project. A late completion cannot publish into a different load.
  */
 export function followProject(
   draft: StoreApi<MaterialsDraftState>,
@@ -505,12 +549,30 @@ export function followProject(
     subscribe(listener: (s: { project: { id: string } | null }) => void): () => void;
   },
 ): () => void {
+  const interrupted = new Map<
+    string,
+    Pick<MaterialsDraftState, 'draft' | 'since' | 'assignments' | 'densityEdits' | 'saveError'>
+  >();
   let id = projects.getState().project?.id ?? null;
   return projects.subscribe((s) => {
     const next = s.project?.id ?? null;
     if (next === id) return;
+    const { saving, saveError, draft: list, since, assignments, densityEdits } = draft.getState();
+    if (id && (saving || saveError))
+      interrupted.set(id, {
+        draft: list,
+        since,
+        assignments,
+        densityEdits,
+        saveError: saveError ?? 'Save interrupted. Review the assignments and retry.',
+      });
     id = next;
     draft.getState().cancel();
+    if (id) {
+      const retry = interrupted.get(id);
+      if (retry) draft.setState(retry);
+      interrupted.delete(id);
+    }
   });
 }
 
@@ -520,25 +582,9 @@ export const materialsDraft = createMaterialsDraft({
   captures: () => workspace.getState().project?.manifest.captures ?? [],
   readOnly: () => measureStore.getState().readOnly,
   focus: () => timeline.getState().focus,
-  // from the first edit on, a project change drops the draft (never at import: tests mock stores)
+  // Watch from the first edit only (never at import: tests mock stores).
   watch: () => {
     followProject(materialsDraft, workspace);
   },
-  save: async (materials, assignments) => {
-    const s = measureStore.getState();
-    const err = await saveSiteSettings({ ...s.settings, materials });
-    if (err) return t('materials.error.notSaved', { error: err });
-    const next = measureStore
-      .getState()
-      .file.measurements.filter((m) => m.id in assignments)
-      .map((m) => {
-        const next = { ...m };
-        const id = assignments[m.id];
-        if (id) next.material = id;
-        else delete next.material;
-        return next;
-      });
-    if (next.length > 0) replaceMeasurements(next);
-    return null;
-  },
+  save: (materials, assignments) => saveMaterials(materials, assignments),
 });

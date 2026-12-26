@@ -7,7 +7,14 @@
  */
 import type { PreviousResult, SitePoint, SurveyMeasurement } from '@aio/schema';
 import type { NumberLocale } from '@aio/geo';
-import { pileAxis, seriesDate, type ChartSeries, type PileAxis, type TimeRow } from '@aio/survey';
+import {
+  hasCurrentVolume,
+  pileAxis,
+  seriesDate,
+  type ChartSeries,
+  type PileAxis,
+  type TimeRow,
+} from '@aio/survey';
 import { useStore } from 'zustand';
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import type { PileSurfaceMode } from './pileLook';
@@ -104,9 +111,9 @@ export interface PileFigures {
 
 /** The latest figure and the change since the date before it that has one (never estimated). */
 export function pileFigures(rows: readonly TimeRow[]): PileFigures {
-  const withValue = rows.filter((r) => r.valueM3 !== null);
-  const current = withValue.at(-1) ?? null;
-  const previous = withValue.at(-2) ?? null;
+  const eligible = rows.filter(hasCurrentVolume);
+  const current = eligible.at(-1) ?? null;
+  const previous = eligible.at(-2) ?? null;
   const now = current?.valueM3 ?? null;
   const before = previous?.valueM3 ?? null;
   const changeM3 = now !== null && before !== null ? now - before : null;

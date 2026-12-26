@@ -811,11 +811,33 @@ describe('VolumeDetail', () => {
     expect(figures?.hasAttribute('data-stale')).toBe(true);
     expect(figures?.querySelector('tr[data-key="net"] td')?.textContent).toBe(v(3482));
     const latest = host.querySelector('[data-testid="vol-time-table"] tr[data-latest]');
-    expect(latest?.querySelector('td')?.textContent).toBe(bare(3482));
-    expect(latest?.hasAttribute('data-stale')).toBe(true);
-    expect(host.querySelector('[data-testid="vol-since"] dd')?.textContent).toBe(`+${v(412)}`);
+    expect(latest?.querySelector('td')?.textContent).toBe(bare(3070));
+    const stale = host.querySelector('[data-testid="vol-time-table"] tr[data-stale]');
+    expect(stale?.querySelector('td')?.textContent).toBe(bare(3482));
+    expect(stale?.hasAttribute('data-latest')).toBe(false);
+    expect(byTestId('vol-since')).toHaveLength(0);
     // the older figure for that date is nowhere on the card
     expect(host.textContent).not.toContain(v(3400));
+  });
+
+  it('names the eligible date used for change when an intervening figure is stale', () => {
+    s.compare.captures = [
+      { id: 'c1', label: '05 Sep', date: '2026-09-05' },
+      { id: 'c2', label: '05 Oct', date: '2026-10-05' },
+      { id: 'c3', label: '05 Nov', date: '2026-11-05' },
+    ];
+    show(
+      pile({
+        series: [
+          result({ toCapture: 'c1', netM3: 100 }),
+          result({ toCapture: 'c2', netM3: 900, status: 'stale' }),
+        ],
+        results: [result({ toCapture: 'c3', netM3: 120, status: 'partial' })],
+      }),
+    );
+    const since = host.querySelector('[data-testid="vol-since"]');
+    expect(since?.querySelector('dd')?.textContent).toBe(`+${v(20)}`);
+    expect(since?.querySelector('dt')?.textContent).toBe('Since 05 Sep');
   });
 
   it('a failed series clears when its inputs change, and refused or stale come first', async () => {

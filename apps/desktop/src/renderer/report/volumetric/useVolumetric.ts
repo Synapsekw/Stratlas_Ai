@@ -8,7 +8,12 @@ import type { ReportPageId, ReportTextFile, VolumetricTextId } from '@aio/schema
 import { t } from '@aio/ui';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { authorName } from '../../author';
-import { reportIfChangedOnDisk, useDiskChanged } from '../../diskChanged';
+import {
+  CHANGED_ON_DISK_PHRASE,
+  diskChanged,
+  reportIfChangedOnDisk,
+  useDiskChanged,
+} from '../../diskChanged';
 import { bridge } from '../../shell';
 import {
   editPileNote,
@@ -27,6 +32,7 @@ import {
   type ResolvedTexts,
   type Texts,
 } from './editorModel';
+import { createReportTextSave, type ReportTextSave } from './textSave';
 
 export interface VolumetricOptions {
   projectId: string | null;
@@ -74,6 +80,79 @@ const words = t as VolumetricT;
 
 type ModelState = { key: string; model: VolumetricModel } | { key: string; error: string };
 
+interface TextSession {
+  projectId: string;
+  generated: Texts | null;
+  save: ReportTextSave;
+  baseline: string;
+  conflict: string | null;
+}
+
+// Failed writes survive closing the editor during this application session. Clean sessions leave
+// the cache, so reopening ordinarily reads disk. A draft is never recovered into another project.
+const pendingTexts = new Map<string, TextSession>();
+const committers = new Map<string, Set<() => void>>();
+
+/** Include the editor's short-lived field drafts when an output starts outside its toolbar. */
+export function registerVolumetricCommit(projectId: string, commit: () => void): () => void {
+  const entries = committers.get(projectId) ?? new Set<() => void>();
+  entries.add(commit);
+  committers.set(projectId, entries);
+  return () => {
+    entries.delete(commit);
+    if (!entries.size) committers.delete(projectId);
+  };
+}
+
+/** Shared by editor, menu and package output routes, including after the editor closes. */
+export async function flushVolumetricText(projectId: string): Promise<void> {
+  for (const commit of committers.get(projectId) ?? []) commit();
+  const session = pendingTexts.get(projectId);
+  if (!session) return;
+  const error = await session.save.flush();
+  if (error !== null) {
+    reportIfChangedOnDisk(error);
+    throw new Error(error);
+  }
+}
+
+function textSession(
+  projectId: string,
+  initial: ReportTextFile | null,
+  kept?: TextSession,
+): TextSession {
+  if (kept?.save.snapshot.pending) {
+    if (kept.baseline !== JSON.stringify(initial))
+      kept.conflict = `Report text ${CHANGED_ON_DISK_PHRASE}`;
+    return kept;
+  }
+  const session: TextSession = {
+    projectId,
+    generated: null,
+    baseline: JSON.stringify(initial),
+    conflict: null,
+    save: createReportTextSave(initial, {
+      prepare: (file) => (session.generated ? recordGenerated(file, session.generated) : file),
+      write: async (file) => {
+        if (session.conflict !== null) return session.conflict;
+        const r = await bridge.call('report:writeText', { projectId, report: 'volumetric', file });
+        const error = !r.ok
+          ? r.error
+          : r.value.ok
+            ? null
+            : (r.value.error ?? 'The report edits were not saved.');
+        if (error === null) session.baseline = JSON.stringify(file);
+        return error;
+      },
+    }),
+  };
+  session.save.subscribe((value) => {
+    if (value.pending) pendingTexts.set(projectId, session);
+    else if (pendingTexts.get(projectId) === session) pendingTexts.delete(projectId);
+  });
+  return session;
+}
+
 export function useVolumetric(opts: VolumetricOptions): VolumetricEditor {
   const { projectId, dataKey, customer, companyName } = opts;
   const reloads = useDiskChanged((s) => s.reloads);
@@ -88,10 +167,8 @@ export function useVolumetric(opts: VolumetricOptions): VolumetricEditor {
   const [saveError, setSaveError] = useState<string | null>(null);
 
   const fileRef = useRef<ReportTextFile | null>(null);
-  const pending = useRef(false);
+  const sessionRef = useRef<TextSession | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const generatedRef = useRef<Texts | null>(null);
-  const live = useRef(true);
   const models = useRef(new Map<string, VolumetricModel>());
   const target = useRef<{ projectId: string | null; readOnly: boolean }>({
     projectId,
@@ -103,25 +180,66 @@ export function useVolumetric(opts: VolumetricOptions): VolumetricEditor {
 
   // the saved edits, once per project (and again after a reload from disk)
   useEffect(() => {
-    if (projectId === null || loadKey === null || loaded === loadKey) return;
+    // Capture before waiting: completion can remove a clean session from the pending cache.
+    const prior = projectId === null ? undefined : pendingTexts.get(projectId);
+    const previous = sessionRef.current;
+    sessionRef.current = null;
+    fileRef.current = null;
+    if (projectId === null || loadKey === null) return;
     let current = true;
-    void bridge.call('report:readText', { projectId, report: 'volumetric' }).then((r) => {
-      if (!current) return;
+    const isCurrent = () => current;
+    let owner: TextSession | null = null;
+    let detach: (() => void) | undefined;
+    void (async () => {
+      await Promise.resolve();
+      if (!isCurrent()) return;
+      setFile(null);
+      setSaveState('idle');
+      setSaveError(null);
+      // A disk read establishes the shared-file write baseline. Never acknowledge an older
+      // file while an already-issued text write is still completing.
+      if (previous?.projectId === projectId) await previous.save.settled();
+      if (prior !== previous) await prior?.save.settled();
+      if (!isCurrent()) return;
+      const r = await bridge.call('report:readText', { projectId, report: 'volumetric' });
+      if (!isCurrent()) return;
       const res = r.ok ? r.value : { ok: false as const, error: r.error };
       if (res.ok) {
-        fileRef.current = res.file;
-        setFile(res.file);
+        owner = res.readOnly ? null : textSession(projectId, res.file, prior);
+        sessionRef.current = owner;
+        const value = owner?.save.snapshot;
+        fileRef.current = value?.file ?? res.file;
+        setFile(fileRef.current);
+        setSaveState(owner?.conflict ? 'error' : (value?.state ?? 'idle'));
+        setSaveError(owner?.conflict ?? value?.error ?? null);
+        if (owner?.conflict) reportIfChangedOnDisk(owner.conflict);
+        detach = owner?.save.subscribe((snapshot) => {
+          if (!current || sessionRef.current !== owner) return;
+          fileRef.current = snapshot.file;
+          setFile(snapshot.file);
+          setSaveState(snapshot.state);
+          setSaveError(snapshot.error);
+          if (snapshot.error) reportIfChangedOnDisk(snapshot.error);
+        });
         setReadOnly(res.readOnly);
         setLoadError(null);
       } else {
         setLoadError(res.error);
       }
       setLoaded(loadKey);
-    });
+    })();
     return () => {
       current = false;
+      detach?.();
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = null;
+      // The captured session writes its own project even after selection or the editor changes.
+      if (owner) {
+        if (diskChanged.getState().reloads !== reloads) owner.save.discard(t('reports.changed'));
+        else void owner.save.flush();
+      }
     };
-  }, [projectId, loadKey, loaded]);
+  }, [projectId, loadKey, reloads]);
 
   const compareWith = file?.compareWith ?? null;
   const ready = loadKey !== null && loaded === loadKey;
@@ -171,8 +289,9 @@ export function useVolumetric(opts: VolumetricOptions): VolumetricEditor {
     [model, customer, companyName],
   );
   useEffect(() => {
-    generatedRef.current = model ? generated : null;
-  }, [model, generated]);
+    const session = sessionRef.current;
+    if (session?.projectId === projectId) session.generated = model ? generated : null;
+  }, [model, generated, projectId, loaded]);
   const texts = useMemo(() => resolveTexts(file, generated), [file, generated]);
   const preview = useMemo(
     () => (model ? previewModel(model, texts, file) : null),
@@ -183,58 +302,34 @@ export function useVolumetric(opts: VolumetricOptions): VolumetricEditor {
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
     const { projectId: id, readOnly: locked } = target.current;
-    const edited = fileRef.current;
-    if (!pending.current || locked || id === null || edited === null) return;
-    pending.current = false;
-    const next = generatedRef.current ? recordGenerated(edited, generatedRef.current) : edited;
-    if (live.current) setSaveState('saving');
-    const r = await bridge.call('report:writeText', {
-      projectId: id,
-      report: 'volumetric',
-      file: next,
-    });
-    const res = r.ok ? r.value : { ok: false, error: r.error };
-    if (!res.ok) {
-      reportIfChangedOnDisk(res.error);
-      if (live.current) {
-        setSaveState('error');
-        setSaveError(res.error ?? '');
-      }
-      return;
-    }
-    if (fileRef.current === edited && next !== edited) {
-      fileRef.current = next;
-      if (live.current) setFile(next);
-    }
-    if (live.current) {
-      setSaveState('saved');
-      setSaveError(null);
-    }
+    const session = sessionRef.current;
+    if (locked) return;
+    if (id === null || session === null) throw new Error(t('reports.changed'));
+    if (session.projectId !== id) throw new Error(t('reports.changed'));
+    const error = await session.save.flush();
+    if (error !== null) throw new Error(error);
+    if (sessionRef.current !== session || target.current.projectId !== id)
+      throw new Error(t('reports.changed'));
   }, []);
 
   const update = useCallback(
     (change: (f: ReportTextFile | null) => ReportTextFile) => {
       if (target.current.readOnly || target.current.projectId === null) return;
+      const session = sessionRef.current;
+      if (session?.projectId !== target.current.projectId) return;
       const before = fileRef.current;
       const next = change(before);
       if (next === before) return;
-      fileRef.current = next;
-      setFile(next);
-      pending.current = true;
+      session.save.edit(next);
       if (timer.current) clearTimeout(timer.current);
-      timer.current = setTimeout(() => void write(), SAVE_DELAY_MS);
+      timer.current = setTimeout(() => {
+        // The error is displayed by the session subscription; automatic writes never reject
+        // unobserved. Explicit flush still rejects so export cannot continue after failure.
+        void write().catch(() => undefined);
+      }, SAVE_DELAY_MS);
     },
     [write],
   );
-
-  // save what is pending when the editor closes
-  useEffect(() => {
-    live.current = true;
-    return () => {
-      live.current = false;
-      void write();
-    };
-  }, [write]);
 
   const author = () => {
     const name = authorName();

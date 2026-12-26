@@ -20,6 +20,7 @@ import {
   deadbandFromStops,
   defaultItem,
   effectiveUnits,
+  hasCurrentVolume,
   isBase,
   isTerrain,
   itemProblem,
@@ -972,7 +973,7 @@ function Facts({
   const t = useT();
   const at = rows.findIndex((r) => r.latest);
   const latest = rows[at];
-  const before = rows.slice(0, Math.max(0, at)).findLast((r) => r.valueM3 !== null);
+  const before = rows.slice(0, Math.max(0, at)).findLast(hasCurrentVolume);
   return (
     <dl className="vd-facts">
       {latest?.changeM3 != null && before && (

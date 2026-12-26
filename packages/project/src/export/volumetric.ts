@@ -569,6 +569,11 @@ export function formatVolumeM3(m3: number): string {
   return `${v.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })} m³`;
 }
 
+/** Stock keeps its sign unless the rounded volume would read as negative zero. */
+export function formatStockM3(m3: number): string {
+  return `${m3 <= -0.05 ? '−' : ''}${formatVolumeM3(m3)}`;
+}
+
 /** A survey date in words: "3 September 2026". */
 export function formatReportDate(iso: string): string {
   const d = new Date(`${iso.slice(0, 10)}T00:00:00Z`);
@@ -614,7 +619,7 @@ const COUNTER_SHARE = 0.05;
  * The "In short" sentence (spec section 5): the site total's rise or fall since the compared date
  * (or "held steady" under 1 % of the stock), up to two piles that moved most the same way, then the
  * largest pile that moved the other way when its change is at least 5 % of the total's. With one
- * date, the stock on hand across the piles. Never a minus sign or a dash.
+ * date, the signed stock on hand across the piles. Changes use words for the direction.
  */
 export function inShortSentence(
   model: VolumetricModel,
@@ -626,7 +631,7 @@ export function inShortSentence(
   const { kpis, latest, compared } = model;
   if (!compared || kpis.changeM3 === null)
     return t('vreport.short.oneDate', {
-      volume: vol(kpis.stockM3),
+      volume: (opts.volume ?? formatStockM3)(kpis.stockM3),
       count: kpis.piles,
       date: latest ? date(latest.date) : '',
     });

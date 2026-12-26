@@ -33,6 +33,11 @@ export interface TimeRow {
   latest: boolean;
 }
 
+/** Only fresh, measured rows can be a headline or a baseline for change. */
+export function hasCurrentVolume(row: TimeRow): row is TimeRow & { valueM3: number } {
+  return row.valueM3 !== null && !row.stale && (row.status === 'ok' || row.status === 'partial');
+}
+
 export function volumeRows(
   series: readonly ComparisonResult[],
   captures: readonly { id: string; date: string; label: string }[],
@@ -55,22 +60,26 @@ export function volumeRows(
           ? r.totalM3
           : r.netM3
         : null;
-    rows.push({
+    const row: TimeRow = {
       capture: c.id,
       date: c.date,
       label: c.label,
       valueM3,
-      changeM3: valueM3 !== null && prev !== null ? valueM3 - prev : null,
+      changeM3: null,
       tonnes:
         valueM3 !== null && opts.densityTPerM3 !== undefined ? valueM3 * opts.densityTPerM3 : null,
       status: r ? r.status : 'missing',
       ...(r?.reason !== undefined ? { reason: r.reason } : {}),
-      stale: r ? opts.isStale(r) : false,
+      stale: r ? r.status === 'stale' || opts.isStale(r) : false,
       latest: false,
-    });
-    if (valueM3 !== null) prev = valueM3;
+    };
+    if (hasCurrentVolume(row)) {
+      if (prev !== null) row.changeM3 = row.valueM3 - prev;
+      prev = row.valueM3;
+    }
+    rows.push(row);
   }
-  const latest = rows.findLast((r) => r.valueM3 !== null);
+  const latest = rows.findLast(hasCurrentVolume);
   if (latest) latest.latest = true;
   return rows;
 }

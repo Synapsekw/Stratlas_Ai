@@ -9,6 +9,7 @@
 // twelfth continue on "A, continued" pages (`pagePlan`). No text is cut: the texts grow with
 // their length and the photo row gives them the room, by counts (`leadHeightMm`).
 import {
+  formatStockM3,
   formatVolumeM3,
   pileTonnesShown,
   type VolumetricModel,
@@ -132,7 +133,7 @@ function Kpis({ model }: { model: VolumetricModel }): ReactElement {
     <div className="vr-kpis">
       <div className="vr-kpi vr-kpi-stock">
         <span className="vr-kpi-label">{t('vreport.kpi.stock')}</span>
-        <span className="vr-kpi-figure">{formatVolumeM3(k.stockM3)}</span>
+        <span className="vr-kpi-figure">{formatStockM3(k.stockM3)}</span>
         {tonnesLine ? <span className="vr-kpi-sub">{tonnesLine}</span> : null}
       </div>
       {change !== null && model.compared ? (

@@ -29,7 +29,7 @@ import { dateText } from '../../reportPage/volumetric/chrome';
 import { PAGE_IDS, PILE_NOTE_MAX } from './editorModel';
 import { exportRun, figuresKey, picturesFingerprint, volumetricView } from './editorView';
 import { exportVolumetric, takePicturesNow, type VolumetricFormat } from './exportRun';
-import { useVolumetric } from './useVolumetric';
+import { registerVolumetricCommit, useVolumetric } from './useVolumetric';
 import './volumetricEditor.css';
 
 type Key = Parameters<typeof t>[0];
@@ -326,6 +326,13 @@ export function VolumetricEditor(props: VolumetricEditorProps) {
   useEffect(() => {
     commitNow.current = commit;
   });
+  useEffect(
+    () =>
+      registerVolumetricCommit(projectId, () => {
+        commitNow.current();
+      }),
+    [projectId],
+  );
   const commitLater = () => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(commit, COMMIT_MS);

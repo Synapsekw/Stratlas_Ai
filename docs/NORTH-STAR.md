@@ -1,6 +1,6 @@
 ---
 type: north-star
-last-updated: 2026-12-23
+last-updated: 2026-12-26
 ---
 
 # North star
@@ -26,6 +26,8 @@ The full table, with plans, is [plans/ROADMAP.md](plans/ROADMAP.md). Status and 
 - **M12 Licensing**: last, by founder decision.
 
 ## 3. Now
+
+- **[Volumetrics Phase 1](sessions/2026-12-26-1407-volumetrics-phase-one.md)** is isolated on `codex/volumetrics-phase-1` from `33f847c1f`. A material assignment survived restart on a protected project copy with Autosave off. The negative stock total kept its sign in preview and PDF. The chart and restart checks await reruns for stale percentages and displayed tonnage. The shared Construction C1 measurement check and combined verification are pending. The [new Test Hub section](testing/sections/volumetrics-phase-one.json) remains in `building`.
 
 - **Phase**: the Windows release target is **installer 0.33.0 with pipeline pack 0.39.0**. Install the matching processing tools separately for Inspector imports. Formal approval for delivery remains a separate step. Earlier builds are recorded in the release session notes and the `QuadrionAI-<version>-BUILT-FROM.txt` beside each build.
 - **Way of working** (founder, 18 Nov 2026): a feature freeze. One section of the product is finalized at a time, tested by the founder and approved before the next: volumetrics, telecom, confined spaces, vertical asset inspection. Volumetrics is approved (28 Nov 2026) and telecom is approved (28 Nov 2026); the section in focus next is confined spaces, then vertical asset inspection. Tools are shown by project type (below).

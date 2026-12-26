@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { editText } from './editorModel';
 import { exportRun, picturesFingerprint, volumetricView } from './editorView';
 import { VolumetricEditor } from './VolumetricEditor';
+import { flushVolumetricText } from './useVolumetric';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -14,6 +15,8 @@ const { call } = vi.hoisted(() => ({ call: vi.fn() }));
 vi.mock('../../shell', () => ({ bridge: { call } }));
 vi.mock('../../author', () => ({ authorName: () => 'Surveyor' }));
 vi.mock('../../diskChanged', () => ({
+  diskChanged: { getState: () => ({ reloads: 0 }) },
+  CHANGED_ON_DISK_PHRASE: 'was changed by someone else since you opened it.',
   reportIfChangedOnDisk: vi.fn(),
   useDiskChanged: (pick: (s: { reloads: number }) => unknown) => pick({ reloads: 0 }),
 }));
@@ -178,6 +181,15 @@ afterEach(() => {
 });
 
 describe('the volumetric report editor', () => {
+  it('flushes an unblurred field before an output outside the editor toolbar', async () => {
+    await mount();
+    const title = field('Title');
+    if (!title) throw new Error('Title field missing');
+    type(title, 'Menu export title');
+    expect(writes).toHaveLength(0);
+    await act(async () => flushVolumetricText('p1'));
+    expect(writes.at(-1)?.parts.title?.versions.at(-1)?.text).toBe('Menu export title');
+  });
   it('shows the fields with their defaults and the preview pages', async () => {
     await mount();
     expect(field('Title')?.value).toBe('Volumetric report');

@@ -536,6 +536,23 @@ describe('inShortSentence', () => {
     );
   });
 
+  it.each([
+    [-3.9, '−3.9 m³'],
+    [-0.05, '−0.1 m³'],
+    [-0.04, '0.0 m³'],
+  ] as const)(
+    'preserves the sign of one-date stock %s unless it rounds to zero',
+    (volumeM3, expected) => {
+      const dates = pile(1)
+        .dates.slice(1)
+        .map((d) => ({ ...d, volumeM3 }));
+      const model = volumetricModel(input({ captures: [C2], piles: [pile(1, { dates })] }));
+      expect(inShortSentence(model, t)).toBe(
+        `Stock on hand is ${expected} across 1 pile on 1 October 2026.`,
+      );
+    },
+  );
+
   it('gives the stock on hand with one date only', () => {
     const piles = ORDER.map((i) => pile(i, { dates: pile(i).dates.slice(1) }));
     const m = volumetricModel(input({ piles }));

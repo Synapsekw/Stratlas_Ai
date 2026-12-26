@@ -1115,6 +1115,115 @@ export async function saveMeasurements(): Promise<boolean> {
   return ok;
 }
 
+/**
+ * Materials Save owns the site materials and the requested pile assignments only. Start from the
+ * saved measurement file so this never commits a different edit (including a pending deletion).
+ * An assigned pile drawn since the last save needs its whole record on disk for the first time.
+ */
+export async function saveMaterials(
+  materials: SiteMaterial[],
+  assignments: Readonly<Record<string, string | null>>,
+): Promise<string | null> {
+  const start = get();
+  const projectId = start.projectId;
+  const epoch = loadEpoch;
+  const current = () => get().projectId === projectId && loadEpoch === epoch;
+  if (!projectId || start.status !== 'ready') return 'The measurements are not ready.';
+  if (start.readOnly) return t('materials.error.readOnly');
+
+  const targets = new Map(Object.entries(assignments));
+  const available = new Set(materials.map((m) => m.id));
+  const valid = (m: SurveyMeasurement) => m.family === 'polygon' && m.tool === 'volume';
+  const original = new Map(
+    start.file.measurements.filter((m) => targets.has(m.id) && valid(m)).map((m) => [m.id, m]),
+  );
+  const missing = 'An assigned pile or material is no longer available. Review the assignments.';
+  if (
+    original.size !== targets.size ||
+    [...targets.values()].some((id) => id !== null && !available.has(id))
+  )
+    return missing;
+
+  const err = await saveSiteSettings({ ...start.settings, materials });
+  if (err) return t('materials.error.notSaved', { error: err });
+  if (!targets.size) return null;
+
+  const partial = (why: string) => 'Site materials saved. Pile assignments were not saved. ' + why;
+  if (!(await writesSettled(projectId)) || !current())
+    return partial('The project changed or is still saving.');
+  const state = get();
+  if (state.saving) return partial('Measurements are still being saved. Try again.');
+  if (state.readOnly || state.status !== 'ready') return partial(t('materials.error.readOnly'));
+  const matches = (m: SurveyMeasurement) => {
+    const before = original.get(m.id);
+    return before && valid(m) && m.createdAt === before.createdAt && m.material === before.material;
+  };
+  if (state.file.measurements.filter(matches).length !== targets.size) return partial(missing);
+  const assign = (m: SurveyMeasurement) => {
+    const id = targets.get(m.id);
+    if (id === undefined) return m;
+    const next = { ...m };
+    if (id === null) delete next.material;
+    else next.material = id;
+    return next;
+  };
+  const baseline = JSON.parse(state.savedText) as MeasurementsFile;
+  const savedIds = new Set(baseline.measurements.map((m) => m.id));
+  if (
+    baseline.measurements.some(
+      (m) => targets.has(m.id) && (!valid(m) || original.get(m.id)?.createdAt !== m.createdAt),
+    )
+  )
+    return partial(missing);
+  const added = [...original.values()].filter((m) => !savedIds.has(m.id));
+  const withAssignments = (file: MeasurementsFile): MeasurementsFile => {
+    const present = file === baseline ? savedIds : new Set(file.measurements.map((m) => m.id));
+    return {
+      ...file,
+      measurements: [...file.measurements, ...added.filter((m) => !present.has(m.id))].map(assign),
+    };
+  };
+  const written = withAssignments(baseline);
+  set({ saving: true });
+  let failure: string | null;
+  try {
+    const result = await writeFile(projectId, written);
+    failure = !result.ok ? result.error : result.value.ok ? null : result.value.error;
+  } catch (e) {
+    failure = e instanceof Error ? e.message : String(e);
+  }
+  if (!current())
+    return 'The project changed while saving materials. Check the assignments in the original project.';
+  if (failure !== null) {
+    set({ saving: false });
+    return partial(failure);
+  }
+  const live = get();
+  // Calculated results can refresh the baseline while the file is being written. Keep them,
+  // and never overwrite a later edit to a pile or resurrect a pile the person removed.
+  const sameBaseline = live.savedText === state.savedText;
+  const saved = sameBaseline
+    ? written
+    : withAssignments(JSON.parse(live.savedText) as MeasurementsFile);
+  const file = {
+    ...live.file,
+    measurements: live.file.measurements.map((m) => (matches(m) ? assign(m) : m)),
+  };
+  set({
+    file,
+    savedText: text(saved),
+    saving: false,
+    ...(sameBaseline ? { resultsUnwritten: false } : {}),
+  });
+  // A recompute during the assignment write updates both the file and savedText. It can
+  // therefore be clean but still waiting for the autosave blocked by this write.
+  const after = get();
+  if (after.autosave && (after.resultsUnwritten || isDirty(after))) void saveMeasurements();
+  return live.file.measurements.filter(matches).length === targets.size
+    ? null
+    : 'A pile changed during Save. Review the assignments.';
+}
+
 /** Put the file back as it was last saved. */
 export function revertMeasurements(): void {
   const s = get();
@@ -2147,7 +2256,10 @@ async function writeTemplates(
 export async function saveSiteSettings(settings: SurveySettings): Promise<string | null> {
   const s = get();
   if (!s.projectId) return 'No project is open.';
+  const epoch = loadEpoch;
   const r = await bridge.call('survey:writeSettings', { projectId: s.projectId, settings });
+  if (loadEpoch !== epoch || get().projectId !== s.projectId)
+    return 'The project changed while saving site settings.';
   if (!r.ok) return r.error;
   if (!r.value.ok) return r.value.error;
   set({ settings, settingsExist: true });

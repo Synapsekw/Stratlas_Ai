@@ -15,8 +15,7 @@ import {
 
 vi.mock('../measureStore', () => ({
   measureStore: { getState: () => ({ settings: { materials: [] }, readOnly: false }) },
-  saveSiteSettings: vi.fn(),
-  replaceMeasurements: vi.fn(),
+  saveMaterials: vi.fn(),
 }));
 
 const result = (to: string, net: number): ComparisonResult => ({
@@ -203,6 +202,116 @@ describe('the draft store', () => {
     store.getState().setDensityFrom('agg', 'd2', 1.62);
     expect(await store.getState().save()).toBe('disk full');
     expect(store.getState().draft).not.toBeNull();
+  });
+
+  it('retains the assignment on failure and newer edits on successful retry', async () => {
+    const { store, save } = make();
+    store.getState().assign('agg', ['p3']);
+    save.mockResolvedValueOnce('Settings saved, assignment failed');
+    expect(await store.getState().save()).toContain('failed');
+    expect(store.getState().assignments).toEqual({ p3: 'agg' });
+    let finish!: (s: string | null) => void;
+    save.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const pending = store.getState().save();
+    store.getState().assign('sand', ['p3']);
+    store.getState().edit('agg', { name: 'Newer name' });
+    finish(null);
+    await pending;
+    expect(store.getState().assignments).toEqual({ p3: 'sand' });
+    expect(store.getState().materials()[0]?.name).toBe('Newer name');
+    expect(store.getState().dirty()).toBe(true);
+  });
+
+  it('does not clear a new project draft and restores an interrupted save for retry', async () => {
+    const { store, save } = make();
+    const ws = createStore<{ project: { id: string } | null }>(() => ({ project: { id: 'A' } }));
+    const off = followProject(store, ws);
+    let finish!: (s: string | null) => void;
+    save.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    store.getState().assign('agg', ['p3']);
+    const pending = store.getState().save();
+    ws.setState({ project: { id: 'B' } });
+    expect(store.getState().dirty()).toBe(false);
+    store.getState().assign('sand', ['p2']);
+    finish(null);
+    expect(await pending).toBeTruthy();
+    expect(store.getState().assignments).toEqual({ p2: 'sand' });
+    ws.setState({ project: { id: 'A' } });
+    expect(store.getState().assignments).toEqual({ p3: 'agg' });
+    expect(await store.getState().save()).toBeNull();
+    expect(store.getState().dirty()).toBe(false);
+    off();
+  });
+
+  it('does not replay a saved assignment when only another pile was edited later', async () => {
+    const { store, save } = make();
+    store.getState().assign('agg', ['p3']);
+    const pending = store.getState().save();
+    store.getState().unassign('p1');
+    await pending;
+    expect(store.getState().assignments).toEqual({ p1: null });
+    await store.getState().save();
+    expect(save.mock.calls[1]?.[1]).toEqual({ p1: null });
+  });
+
+  it('keeps a change back to the original name made while Save was in flight', async () => {
+    let base = MATERIALS;
+    const store = createMaterialsDraft({
+      base: () => base,
+      captures: () => CAPTURES,
+      readOnly: () => false,
+      save: (materials) => {
+        base = materials;
+        return Promise.resolve(null);
+      },
+    });
+    store.getState().edit('agg', { name: 'Changed name' });
+    const first = store.getState().save();
+    store.getState().edit('agg', { name: AGG.name });
+    await first;
+    await store.getState().save();
+    expect(base[0]?.name).toBe(AGG.name);
+  });
+
+  it('keeps a failed draft through project switches until retry or cancel', async () => {
+    const { store, save } = make();
+    const ws = createStore<{ project: { id: string } | null }>(() => ({ project: { id: 'A' } }));
+    const off = followProject(store, ws);
+    store.getState().setDensityFrom('agg', 'd2', 1.62);
+    store.getState().assign('agg', ['p3']);
+    save.mockResolvedValueOnce('Assignment write failed');
+    expect(await store.getState().save()).toContain('failed');
+    for (let n = 0; n < 2; n++) {
+      ws.setState({ project: { id: 'B' } });
+      expect(store.getState().dirty()).toBe(false);
+      ws.setState({ project: { id: 'A' } });
+      expect(store.getState().assignments).toEqual({ p3: 'agg' });
+      expect(store.getState().densityEdits.agg?.tPerM3).toBe(1.62);
+    }
+    expect(await store.getState().save()).toBeNull();
+    ws.setState({ project: { id: 'B' } });
+    ws.setState({ project: { id: 'A' } });
+    expect(store.getState().dirty()).toBe(false);
+    off();
+  });
+
+  it('allows retry after a rejected transport', async () => {
+    const { store, save } = make();
+    save.mockRejectedValueOnce(new Error('Connection lost'));
+    store.getState().assign('agg', ['p3']);
+    expect(await store.getState().save()).toContain('Connection lost');
+    expect(store.getState().dirty()).toBe(true);
+    expect(await store.getState().save()).toBeNull();
   });
 
   it('Cancel drops the draft', () => {

@@ -21,6 +21,8 @@ import {
   loadMeasurements,
   measureStore,
   saveMeasurements,
+  saveMaterials,
+  saveSiteSettings,
   startEditing,
   startTool,
   stopTool,
@@ -56,6 +58,7 @@ import { createMeasureVisibilityMemory } from './measureVisibility';
 const io = vi.hoisted(() => ({
   saved: emptyFile(),
   writes: 0,
+  settingsFail: false,
   readOnly: false,
   /** Writes per project. */
   writesTo: new Map<string, number>(),
@@ -71,6 +74,11 @@ vi.mock('../shell', () => ({
   bridge: {
     call: async (channel: string, payload: { file?: unknown; projectId?: string }) => {
       if (io.gate?.channel === channel) await io.gate.wait;
+      if (channel === 'survey:writeSettings')
+        return {
+          ok: true,
+          value: io.settingsFail ? { ok: false, error: 'Settings locked' } : { ok: true },
+        };
       if (channel === 'survey:writeMeasurements') {
         if (io.writeFails) return { ok: true, value: { ok: false, error: 'Disk full' } };
         io.saved = MeasurementsFile.parse(JSON.parse(JSON.stringify(payload.file)) as unknown);
@@ -138,6 +146,7 @@ beforeEach(() => {
   io.writesTo.clear();
   io.gate = null;
   io.writeFails = false;
+  io.settingsFail = false;
   forgetMeasureWrites();
   memory = createMeasureVisibilityMemory(memoryStorage());
   setMeasureVisibilityMemory(memory);
@@ -528,6 +537,190 @@ describe('an autosave and the undo against what happens meanwhile', () => {
   const flush = async () => {
     for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
   };
+
+  const rock = [{ id: 'rock', name: 'Rock', densityTPerM3: 1.6 }];
+  const stockpile = (id: string) => ({
+    ...measurement(id),
+    family: 'polygon' as const,
+    tool: 'volume' as const,
+    points: [
+      [0, 0, 0],
+      [1, 0, 0],
+      [0, 1, 0],
+    ] as SitePoint[],
+  });
+  const loadPiles = async () => {
+    io.saved = MeasurementsFile.parse({
+      ...emptyFile(),
+      measurements: [stockpile('a'), stockpile('b')],
+    });
+    await loadMeasurements('yard');
+  };
+  it.each([false, true])('Materials Save awaits its own write with autosave %s', async (auto) => {
+    await loadPiles();
+    setAutosave(auto);
+    const release = gate('survey:writeMeasurements');
+    let finished = false;
+    const save = saveMaterials(rock, { a: 'rock' }).then((err) => {
+      finished = true;
+      return err;
+    });
+    await flush();
+    expect(finished).toBe(false);
+    release();
+    expect(await save).toBeNull();
+    expect(io.writes).toBe(1);
+    expect(isDirty(measureStore.getState())).toBe(false);
+    await loadMeasurements(null);
+    await loadMeasurements('yard');
+    expect(measureStore.getState().file.measurements[0]?.material).toBe('rock');
+  });
+
+  it('saves only targeted materials and new assigned piles, retaining unrelated pending edits', async () => {
+    await loadPiles();
+    renameMeasurement('a', 'Unsaved name');
+    deleteMeasurements(['b']);
+    addMeasurement(stockpile('c'));
+    addMeasurement(stockpile('other'));
+    expect(await saveMaterials(rock, { a: 'rock', c: 'rock' })).toBeNull();
+    expect(io.saved.measurements.map((m) => [m.id, m.label, m.material])).toEqual([
+      ['a', 'a', 'rock'],
+      ['b', 'b', undefined],
+      ['c', 'c', 'rock'],
+    ]);
+    const state = measureStore.getState();
+    expect(state.file.measurements.map((m) => m.label)).toEqual(['Unsaved name', 'c', 'other']);
+    expect(isDirty(state)).toBe(true);
+    expect(await saveMaterials(rock, { a: null })).toBeNull();
+    expect(io.saved.measurements[0]?.material).toBeUndefined();
+  });
+
+  it('surfaces settings failure, then assignment failure, then succeeds on retry', async () => {
+    await loadPiles();
+    io.settingsFail = true;
+    expect(await saveMaterials(rock, { a: 'rock' })).toContain('Settings locked');
+    expect(io.writes).toBe(0);
+    io.settingsFail = false;
+    io.writeFails = true;
+    expect(await saveMaterials(rock, { a: 'rock' })).toMatch(/saved.*Disk full/i);
+    expect(measureStore.getState().settings.materials).toEqual(rock);
+    expect(measureStore.getState().file.measurements[0]?.material).toBeUndefined();
+    expect(measureStore.getState().saving).toBe(false);
+    io.writeFails = false;
+    expect(await saveMaterials(rock, { a: 'rock' })).toBeNull();
+    expect(io.saved.measurements[0]?.material).toBe('rock');
+  });
+
+  it('rejects removed or incompatible assignment targets', async () => {
+    await loadPiles();
+    deleteMeasurements(['a']);
+    addMeasurement(measurement('line'));
+    expect(await saveMaterials(rock, { a: 'rock' })).toBeTruthy();
+    expect(await saveMaterials(rock, { line: 'rock' })).toBeTruthy();
+    expect(io.writes).toBe(0);
+  });
+
+  it('waits for a prior save and preserves edits made during the material write', async () => {
+    await loadPiles();
+    renameMeasurement('a', 'First');
+    const release = gate('survey:writeMeasurements');
+    const first = saveMeasurements();
+    const material = saveMaterials(rock, { a: 'rock' });
+    await flush();
+    const release2 = gate('survey:writeMeasurements');
+    const secondGate = io.gate;
+    release();
+    io.gate = secondGate;
+    await first;
+    await flush();
+    expect(io.writes).toBe(1);
+    renameMeasurement('a', 'Later');
+    release2();
+    expect(await material).toBeNull();
+    expect(io.saved.measurements[0]).toMatchObject({ label: 'First', material: 'rock' });
+    expect(measureStore.getState().file.measurements[0]).toMatchObject({
+      label: 'Later',
+      material: 'rock',
+    });
+    expect(isDirty(measureStore.getState())).toBe(true);
+  });
+
+  it('does not duplicate a new assigned row that appears in a refreshed baseline', async () => {
+    await loadPiles();
+    addMeasurement(stockpile('c'));
+    const release = gate('survey:writeMeasurements');
+    const save = saveMaterials(rock, { c: 'rock' });
+    await flush();
+    const state = measureStore.getState();
+    measureStore.setState({ savedText: JSON.stringify(state.file) });
+    release();
+    expect(await save).toBeNull();
+    const baseline = JSON.parse(measureStore.getState().savedText) as MeasurementsFile;
+    expect(baseline.measurements.map((m) => m.id)).toEqual(['a', 'b', 'c']);
+    expect(baseline.measurements.at(-1)?.material).toBe('rock');
+  });
+
+  it('keeps the newer material if the target was reassigned while writing', async () => {
+    await loadPiles();
+    const release = gate('survey:writeMeasurements');
+    const save = saveMaterials(rock, { a: 'rock' });
+    await flush();
+    updateMeasurement('a', (m) => ({ ...m, material: 'sand' }));
+    release();
+    expect(await save).toBeTruthy();
+    expect(io.saved.measurements[0]?.material).toBe('rock');
+    expect(measureStore.getState().file.measurements[0]?.material).toBe('sand');
+    expect(isDirty(measureStore.getState())).toBe(true);
+  });
+
+  it('keeps autosave working for edits while the assignment is in flight', async () => {
+    await loadPiles();
+    setAutosave(true);
+    const release = gate('survey:writeMeasurements');
+    const save = saveMaterials(rock, { a: 'rock' });
+    await flush();
+    renameMeasurement('a', 'Edited');
+    release();
+    expect(await save).toBeNull();
+    await flush();
+    expect(io.saved.measurements[0]).toMatchObject({ label: 'Edited', material: 'rock' });
+    expect(isDirty(measureStore.getState())).toBe(false);
+    expect(io.writes).toBe(2);
+  });
+
+  it('does not publish a late settings write after A to B to A', async () => {
+    await loadPiles();
+    const release = gate('survey:writeSettings');
+    const save = saveSiteSettings({ ...measureStore.getState().settings, materials: rock });
+    await loadMeasurements('elsewhere');
+    await loadMeasurements('yard');
+    release();
+    expect(await save).toBeTruthy();
+    expect(measureStore.getState().settings.materials).not.toEqual(rock);
+  });
+
+  it('does not assign to another project when settings finish late', async () => {
+    await loadPiles();
+    const release = gate('survey:writeSettings');
+    const save = saveMaterials(rock, { a: 'rock' });
+    await flush();
+    await loadMeasurements('elsewhere');
+    release();
+    expect(await save).toBeTruthy();
+    expect(io.writes).toBe(0);
+  });
+
+  it('does not publish a late assignment write onto another load', async () => {
+    await loadPiles();
+    const release = gate('survey:writeMeasurements');
+    const save = saveMaterials(rock, { a: 'rock' });
+    await flush();
+    await loadMeasurements('elsewhere');
+    release();
+    expect(await save).toBeTruthy();
+    expect(measureStore.getState().file.measurements[0]?.material).toBeUndefined();
+    expect(io.writesTo.get('elsewhere')).toBeUndefined();
+  });
 
   it('a save still writing for one project does not touch, or save, the next one', async () => {
     await loadFile([measurement('m1'), measurement('m2')]);
@@ -1086,7 +1279,7 @@ describe('replacing measurements as one undoable edit', () => {
   });
 });
 
-describe('a recompute after a base change, with Autosave on', () => {
+describe('a recompute after a base change', () => {
   const result = (over: Partial<ComparisonResult>): ComparisonResult => ({
     item: 'a',
     status: 'ok',
@@ -1137,6 +1330,55 @@ describe('a recompute after a base change, with Autosave on', () => {
   };
   const smart = () =>
     result({ fromLabel: 'Smart base (triangulated perimeter)', netM3: 7, fingerprint: 'new' });
+
+  it.each([true, false])(
+    'handles a stale result refreshed during Materials Save with autosave %s',
+    async (auto) => {
+      io.saved = MeasurementsFile.parse({
+        schema: 'aio.measurements/1',
+        measurements: [{ ...pile(), results: [result({ status: 'stale' })] }, measurement('other')],
+      });
+      await loadMeasurements('p1');
+      setAutosave(auto);
+      if (!auto) renameMeasurement('other', 'Local edit');
+      let release!: () => void;
+      io.gate = {
+        channel: 'survey:writeMeasurements',
+        wait: new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+      };
+      const pending = saveMaterials([{ id: 'rock', name: 'Rock' }], { v1: 'rock' });
+      await flush();
+      expect(measureStore.getState().saving).toBe(true);
+      setComputedResults('v1', () => [smart()]);
+      expect(measureStore.getState().resultsUnwritten).toBe(true);
+      io.gate = null;
+      release();
+      expect(await pending).toBeNull();
+      await flush();
+      expect(io.saved.measurements[0]?.material).toBe('rock');
+      expect(io.saved.measurements[1]?.label).toBe('other');
+      expect(measureStore.getState().file.measurements[0]?.results[0]?.fingerprint).toBe('new');
+      if (auto) {
+        expect(io.saved.measurements[0]?.results[0]).toMatchObject({
+          status: 'ok',
+          fingerprint: 'new',
+        });
+        expect(measureStore.getState().resultsUnwritten).toBe(false);
+        expect(isDirty(measureStore.getState())).toBe(false);
+        expect(io.writes).toBe(2);
+        await loadMeasurements(null);
+        await loadMeasurements('p1');
+        expect(measureStore.getState().file.measurements[0]?.results[0]?.fingerprint).toBe('new');
+      } else {
+        expect(io.writes).toBe(1);
+        expect(measureStore.getState().file.measurements[1]?.label).toBe('Local edit');
+        expect(isDirty(measureStore.getState())).toBe(true);
+        expect(measureStore.getState().resultsUnwritten).toBe(true);
+      }
+    },
+  );
 
   it('writes the new result in place of the stale one the base change saved', async () => {
     io.saved = MeasurementsFile.parse({ schema: 'aio.measurements/1', measurements: [pile()] });

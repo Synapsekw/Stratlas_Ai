@@ -14,7 +14,7 @@ import {
   type NumberLocale,
 } from '@aio/geo';
 import type { SurveyPrecision, SurveyUnits } from '@aio/schema';
-import { niceStep, type StackRow, type TimeRow } from '@aio/survey';
+import { hasCurrentVolume, niceStep, type StackRow, type TimeRow } from '@aio/survey';
 import { Tip, useT } from '@aio/ui';
 import { shortDates, thinLabels } from './dateTicks';
 import { READOUT_W, readoutFlips } from './readoutSide';
@@ -120,6 +120,7 @@ interface Col {
   label: string;
   t: number;
   value: number | null; // SI: m3 for volume and stack, m for elevation
+  comparable: boolean; // stale volume and tonnes remain visible, never used for change
   change: number | null;
   /** Stack: the change counts only the piles counted on both dates, `piles` of `of`. */
   changeOf?: { piles: number; of: number };
@@ -143,22 +144,26 @@ function columns(data: TimeChartData, valueOf?: TimeValueOf): Col[] {
     // the inventory's change is over the piles counted on both dates (`StackRow.change`, as the
     // table under it), never this total minus the last one
     const stackChange = data.kind === 'stack' ? ((r as StackRow).change ?? null) : null;
+    const row = data.kind === 'volume' ? (r as TimeRow) : undefined;
+    const comparable = value !== null && (!row || hasCurrentVolume(row));
     const change =
-      data.kind === 'volume' && !valueOf
-        ? (r as TimeRow).changeM3
+      row && !valueOf
+        ? comparable
+          ? row.changeM3
+          : null
         : data.kind === 'stack'
           ? (stackChange?.m3 ?? null)
-          : value !== null && prev !== null
+          : comparable && prev !== null
             ? value - prev
             : null;
-    if (value !== null) prev = value;
-    const row = data.kind === 'volume' ? (r as TimeRow) : undefined;
+    if (comparable) prev = value;
     return {
       capture: r.capture,
       date: r.date,
       label: r.label,
       t: Date.parse(r.date),
       value,
+      comparable,
       change,
       ...(stackChange && stackChange.piles < stackChange.of
         ? { changeOf: { piles: stackChange.piles, of: stackChange.of } }
@@ -425,11 +430,11 @@ export function TimeChart(p: TimeChartProps): ReactElement {
 
   const columnsOf = cols.map((c) => ({ c, cx: x(c.t) }));
 
-  /** The History's bar of a date: its value above it, and the change in % since the bar before. */
+  /** Show every historical value, comparing only dates eligible for the pile headline. */
   const barOf = (c: Col, value: number): ReactElement => {
     const px = x(c.t);
     const at = cols.indexOf(c);
-    const before = cols.slice(0, at).findLast((b) => b.value !== null);
+    const before = c.comparable ? cols.slice(0, at).findLast((b) => b.comparable) : undefined;
     const was = before?.value ?? null;
     const pct = before && was !== null && was !== 0 ? ((value - was) / Math.abs(was)) * 100 : null;
     const zero = formatNumber(0, 1, locale);

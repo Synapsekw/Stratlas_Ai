@@ -151,6 +151,20 @@ describe('page A, the cover and summary', () => {
     expect(noError.querySelector('.vr-kpi-error')).toBeNull();
   });
 
+  it.each([
+    [-4100, '−4,100 m³'],
+    [-0.04, '0.0 m³'],
+  ] as const)(
+    'shows signed stock of %s without changing the direction of the change',
+    (stockM3, expected) => {
+      const d = render({ ...model, kpis: { ...model.kpis, stockM3 } });
+      expect(text(d, '.vr-kpi-stock .vr-kpi-figure')).toBe(expected);
+      expect(text(d, '.vr-kpi-change .vr-kpi-figure')).toBe(
+        `−${formatVolumeM3(model.kpis.changeM3 ?? 0)}`,
+      );
+    },
+  );
+
   it('leaves the change out with one date', () => {
     const one = volumetricModel(
       input({ captures: [{ id: 'c2', label: 'Survey 2', date: '2026-10-01' }] }),
