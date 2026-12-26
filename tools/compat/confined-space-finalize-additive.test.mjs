@@ -79,13 +79,18 @@ describe('the confined-space finalization is additive', () => {
     expect(r.success).toBe(true);
     expect(r.data).not.toHaveProperty('space');
     expect(r.data).not.toHaveProperty('external');
+    expect(r.data).not.toHaveProperty('inspectionReview');
     const rest = Object.fromEntries(
-      Object.entries(finding).filter(([k]) => k !== 'space' && k !== 'external'),
+      Object.entries(finding).filter(
+        ([k]) => k !== 'space' && k !== 'external' && k !== 'inspectionReview',
+      ),
     );
     expect(r.data).toEqual({
       ...rest,
       sightings: finding.sightings.map((s) =>
-        Object.fromEntries(Object.entries(s).filter(([k]) => k !== 'evidenceOnly')),
+        Object.fromEntries(
+          Object.entries(s).filter(([k]) => k !== 'evidenceOnly' && k !== 'inspectorLabel'),
+        ),
       ),
     });
   });
