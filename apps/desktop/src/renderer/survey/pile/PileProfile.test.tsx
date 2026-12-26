@@ -101,6 +101,7 @@ vi.mock('../../charts/ProfileChart', () => ({
   },
 }));
 vi.mock('@aio/workspace', () => ({
+  captureShift: () => null,
   useWorkspace: (sel: (x: unknown) => unknown) =>
     sel({ project: { id: 'p1', manifest: { captures: [], layers: [] } } }),
 }));
@@ -130,10 +131,10 @@ const settings = defaultSurveySettings();
 
 let host: HTMLDivElement;
 let root: Root | undefined;
-const render = async () => {
+const render = async (pile: SurveyMeasurement = m) => {
   root ??= createRoot(host);
   await act(async () => {
-    root?.render(<PileProfile m={m} />);
+    root?.render(<PileProfile m={pile} />);
     await Promise.resolve();
   });
   await act(async () => {
@@ -233,6 +234,7 @@ describe('PileProfile', () => {
     ];
     expect(req.items[0]?.from).toEqual({ kind: 'survey', surface: 's1', capture: 'c1' });
     expect(req.items[0]?.to).toEqual({ kind: 'survey', surface: 's2', capture: 'c2' });
+    expect(req).not.toHaveProperty('capture');
     expect(text('[data-testid="pile-cut"]')).toContain('4 403.1');
     expect(text('[data-testid="pile-fill"]')).toContain('19.6');
     // in the project's distance precision
@@ -241,6 +243,12 @@ describe('PileProfile', () => {
     // a sentence in the UI font: only its figures are set in mono
     const figures = [...(q('[data-testid="pile-drop"]')?.querySelectorAll('.mono') ?? [])];
     expect(figures.map((f) => f.textContent)).toEqual([`−${drop}`, '22 m']);
+  });
+
+  it("a survey's own pile runs in that survey's frame, so its line-up is put on the ring", async () => {
+    await render({ ...m, scope: { kind: 'survey', capture: 'c2' } });
+    const [req] = calls.run.mock.calls[0] as unknown as [{ capture?: string }];
+    expect(req.capture).toBe('c2');
   });
 
   it('while a date prepares the placeholder names it and the ready line still draws', async () => {

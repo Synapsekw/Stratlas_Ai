@@ -248,9 +248,10 @@ export function PileProfile({ m }: { m: SurveyMeasurement }): ReactElement {
   const shadeVs = view.shade && later && earlier ? earlier.key : null;
   const drop = later && earlier ? largestDrop(later, earlier) : null;
 
+  const scope = m.scope.kind === 'survey' ? m.scope.capture : null;
   const pairKey =
     later && earlier && engineStatus === 'ready' && m.points.length >= 3
-      ? [m.id, earlier.key, later.key, JSON.stringify(m.points)]
+      ? [m.id, scope ?? '', earlier.key, later.key, JSON.stringify(m.points)]
           .concat([earlier.key, later.key].map((k) => tilesOf(k)?.fingerprint ?? ''))
           .join('|')
       : null;
@@ -264,6 +265,8 @@ export function PileProfile({ m }: { m: SurveyMeasurement }): ReactElement {
       .run(
         {
           ring: ringOf(m.points),
+          // a survey's own pile is stored without its line-up: the engine puts it on
+          ...(scope !== null ? { capture: scope } : {}),
           items: [
             {
               id: 'dates',
