@@ -2,9 +2,10 @@
 
 /* ---------- marks drawn over pictures (card previews, Media tiles) ---------- */
 .mk {
-  fill: color-mix(in oklch, var(--c) 16%, transparent);
+  fill: color-mix(in oklch, var(--c) 8%, transparent);
   stroke: var(--c);
-  stroke-width: 2;
+  stroke-width: 2.5;
+  filter: drop-shadow(0 0 1px #10212e) drop-shadow(0 0 1px #10212e);
   vector-effect: non-scaling-stroke;
 }
 .mk.pt circle {

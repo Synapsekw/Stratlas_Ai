@@ -5,13 +5,20 @@
  * severity and its colour, and the shapes to draw on the thumbnail.
  */
 import type { Detection } from '@aio/annotate/detections';
-import type { Issue, ProjectManifest, SeverityModel } from '@aio/schema';
+import { photoMarkColor } from '@aio/annotate/photo';
+import {
+  isInspectorFrame,
+  type Issue,
+  type ProjectManifest,
+  type SeverityModel,
+} from '@aio/schema';
 import type { MarkGeom } from '../issueCard/model';
 
 const NEUTRAL = '#8a94a6';
 
 export interface FindingShape {
   geom: MarkGeom;
+  inspector?: boolean;
   /** Pixel grid of `geom` ([1, 1] normalized); null: the photo file's pixels. */
   grid: [number, number] | null;
   color: string;
@@ -129,8 +136,14 @@ export function findingsIndex(
           e.confirmedColor = color;
         }
       }
-      if (s.geom.type !== 'mask')
-        e.shapes.push({ geom: s.geom, grid: null, color, draft: issue.status === 'draft' });
+      if (s.geom.type !== 'mask' && !s.evidenceOnly)
+        e.shapes.push({
+          geom: s.geom,
+          grid: null,
+          color: photoMarkColor(issue.severity, color),
+          draft: issue.status === 'draft',
+          ...(issue.external ? { inspector: true } : {}),
+        });
     }
   }
 
@@ -194,26 +207,28 @@ export function shapesInPhoto(
   shapes: readonly FindingShape[],
   size: readonly [number, number],
 ): FindingShape[] {
-  return shapes.map((s) => {
-    if (!s.grid || (s.grid[0] === size[0] && s.grid[1] === size[1])) return s;
-    const kx = size[0] / s.grid[0];
-    const ky = size[1] / s.grid[1];
-    const g = s.geom;
-    let geom: MarkGeom;
-    switch (g.type) {
-      case 'box':
-        geom = { ...g, x: g.x * kx, y: g.y * ky, w: g.w * kx, h: g.h * ky };
-        break;
-      case 'rotbox':
-        geom = { ...g, x: g.x * kx, y: g.y * ky, w: g.w * kx, h: g.h * ky };
-        break;
-      case 'polygon':
-        geom = { ...g, points: g.points.map(([x, y]) => [x * kx, y * ky] as [number, number]) };
-        break;
-      case 'point':
-        geom = { ...g, x: g.x * kx, y: g.y * ky };
-        break;
-    }
-    return { ...s, geom, grid: null };
-  });
+  return shapes
+    .filter((s) => !s.inspector || !isInspectorFrame(s.geom, size[0], size[1]))
+    .map((s) => {
+      if (!s.grid || (s.grid[0] === size[0] && s.grid[1] === size[1])) return s;
+      const kx = size[0] / s.grid[0];
+      const ky = size[1] / s.grid[1];
+      const g = s.geom;
+      let geom: MarkGeom;
+      switch (g.type) {
+        case 'box':
+          geom = { ...g, x: g.x * kx, y: g.y * ky, w: g.w * kx, h: g.h * ky };
+          break;
+        case 'rotbox':
+          geom = { ...g, x: g.x * kx, y: g.y * ky, w: g.w * kx, h: g.h * ky };
+          break;
+        case 'polygon':
+          geom = { ...g, points: g.points.map(([x, y]) => [x * kx, y * ky] as [number, number]) };
+          break;
+        case 'point':
+          geom = { ...g, x: g.x * kx, y: g.y * ky };
+          break;
+      }
+      return { ...s, geom, grid: null };
+    });
 }

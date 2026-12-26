@@ -14,6 +14,7 @@ import {
   severityColor,
   useAnnotateReadOnly,
 } from '@aio/annotate';
+import { photoMarkColor } from '@aio/annotate/photo';
 import { issueFrame, issueLocalPlace, issueLocation, isThermalPhoto } from '@aio/project/export';
 import { DEFAULT_SPACE_ID, isLocalFrame, isLocalSpace, spacesOf, type Issue } from '@aio/schema';
 import {
@@ -55,6 +56,7 @@ import {
   issueOrder,
   photoEvidence,
   previewCrop,
+  visiblePhotoMarks,
   removedLayersOf,
   stepIssue,
   type Box4,
@@ -130,7 +132,8 @@ export function PhotoPreview({
   if (!url) return <div className="ic-ph empty">{t('card.photoMissing', { photo: ev.photo })}</div>;
   if (!size) return <div className="ic-ph loading" aria-busy="true" />;
   if ('failed' in size) return <div className="ic-ph empty">{t('card.photoFailed')}</div>;
-  const box: Box4 = crop ? previewCrop(ev.box, size.w, size.h) : [0, 0, size.w, size.h];
+  const marks = visiblePhotoMarks(ev, size.w, size.h);
+  const box: Box4 = crop ? previewCrop(marks.box, size.w, size.h) : [0, 0, size.w, size.h];
   const pointR = Math.max(box[2], box[3]) / 28;
   return (
     <svg
@@ -160,7 +163,7 @@ export function PhotoPreview({
             />
           ) : null;
         })}
-      {ev.shapes.map((g, i) => (
+      {marks.shapes.map((g, i) => (
         <Mark key={i} geom={g} color={color} pointR={pointR} />
       ))}
     </svg>
@@ -463,6 +466,7 @@ export function IssueCard({
   const facts = issueFacts(m, issue);
   const model = m.severityModels.find((s) => s.id === issue.severityModelId);
   const color = severityColor(model, issue.severity);
+  const markColor = photoMarkColor(issue.severity, color);
   // where its pin is drawn: the sighting's date shift added (line up dates). The place is read in
   // the frame of the issue's own space: a grid position there, or plain metres in a local frame
   // (which has no grid position and no latitude and longitude).
@@ -615,11 +619,11 @@ export function IssueCard({
             issue={issue}
             readOnly={readOnly}
             Preview={PhotoPreview}
-            color={color}
+            color={markColor}
           />
         )}
         {(!issue.external || issue.sightings.some((s) => s.on === 'video')) && (
-          <Evidence issue={issue} color={color} />
+          <Evidence issue={issue} color={markColor} />
         )}
         {!issue.external && localFinding(m, issue) && (
           <FindingMeasurementEvidence key={issue.id} issue={issue} readOnly={readOnly} />

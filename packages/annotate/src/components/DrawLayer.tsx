@@ -60,6 +60,8 @@ export interface DrawLayerProps {
    * under the pointer thickens and comes to the front, and with one selected the others dim.
    */
   look?: 'plain' | 'detections';
+  /** Keep a contrasting edge when viewing a photo without detection labels. */
+  outline?: boolean;
 }
 
 type Gesture =
@@ -383,7 +385,7 @@ export function DrawLayer(props: DrawLayerProps) {
         return (
           <g key={s.key} style={style}>
             {s.title && <title>{s.title}</title>}
-            {det &&
+            {(det || props.outline) &&
               (g.type === 'point' ? (
                 <circle
                   className={`halo${s.selected ? ' sel' : ''}${hov ? ' hov' : ''}`}

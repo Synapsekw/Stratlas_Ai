@@ -30,6 +30,36 @@ const model = (
 ): ReturnType<typeof reportModel> => reportModel({ manifest, issues }, { branding, now });
 
 describe('inspection evidence in the two print models', () => {
+  it('keeps a manually drawn room polygon on the full inspection photo path', () => {
+    const issue = spacesIssues()[0];
+    const image = issue?.sightings.find((s) => s.on === 'image');
+    if (!issue || !image) throw new Error('Missing image fixture');
+    const row = model(spacesManifest(), [
+      {
+        ...issue,
+        source: 'human',
+        external: undefined,
+        inspectionReview: undefined,
+        sightings: [
+          {
+            on: 'image',
+            layer: image.layer,
+            photo: 'snap-1',
+            geom: {
+              type: 'polygon',
+              points: [
+                [20, 20],
+                [45, 20],
+                [35, 65],
+              ],
+            },
+          },
+        ],
+      },
+    ]).rows[0];
+    expect(row?.inspectionPhotos?.map((p) => p.photo)).toEqual(['snap-1']);
+  });
+
   it('preserves the explicit lead, a missing selection and the order without re-including omitted photos', () => {
     const issue = spacesIssues()[0];
     if (!issue) throw new Error('fixture');

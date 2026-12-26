@@ -445,7 +445,7 @@ export function photoCandidates(m: ProjectManifest, issue: Issue): PhotoPick[] {
       photo: s.photo,
       thermal: isThermalPhoto(m, s.layer, s.photo),
       src: photoSrc(m, s.layer, s.photo),
-      box: imageBox(s.geom),
+      box: s.evidenceOnly ? null : imageBox(s.geom),
     });
   }
   const area = (p: PhotoPick) => (p.box ? Math.max(1, p.box[2] * p.box[3]) : 0);

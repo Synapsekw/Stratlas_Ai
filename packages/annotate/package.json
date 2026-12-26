@@ -6,6 +6,7 @@
   "description": "Annotation suite: issues, sightings, severity models, tools, back-projection.",
   "exports": {
     ".": "./src/index.ts",
+    "./photo": "./src/image/photo.ts",
     "./detections": "./src/detections/index.ts"
   },
   "scripts": {

@@ -9,6 +9,7 @@ import {
   lightboxReducer,
   overlayPath,
   photoEvidence,
+  visiblePhotoMarks,
   previewCrop,
   removedLayersOf,
   splitWithEvidence,
@@ -93,6 +94,33 @@ function issue(over: Partial<Issue> = {}): Issue {
 }
 
 describe('issue evidence', () => {
+  it('ignores the import frame for both the preview crop and the outline, retaining the photo', () => {
+    const photo = { on: 'image', layer: 'photos', photo: 'p1' } as const;
+    const mark = { type: 'box', x: 0, y: 0, w: 120, h: 80 } as const;
+    const original = issue({
+      external: {
+        source: 'flyability',
+        poi: 'poi',
+        snapshots: ['p1'],
+        locationCheck: 'unchecked',
+        wallDistanceM: null,
+        hitDistanceM: null,
+      },
+      sightings: [{ ...photo, geom: { type: 'box', x: 0, y: 0, w: 4000, h: 3000 } }],
+    });
+    const preview = (i: Issue) => {
+      const photos = photoEvidence(issueEvidence(manifest, i));
+      expect(photos).toHaveLength(1);
+      if (!photos[0]) throw new Error('Missing evidence photo');
+      return visiblePhotoMarks(photos[0], 4000, 3000);
+    };
+    expect(preview(original)).toMatchObject({ shapes: [], box: null });
+    expect(
+      preview({ ...original, sightings: [...original.sightings, { ...photo, geom: mark }] }),
+    ).toMatchObject({ shapes: [mark], box: [0, 0, 120, 80] });
+    expect(preview({ ...original, external: undefined }).shapes).toHaveLength(1);
+  });
+
   it('limits ranked photos and stepping to the displayed room', () => {
     const rooms = ['a', 'b'];
     const m = {

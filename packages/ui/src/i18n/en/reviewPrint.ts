@@ -1,7 +1,7 @@
 /** Inspection evidence printed in the register and project reports. */
 export const reviewPrint = {
   'reviewPrint.original': 'Original',
-  'reviewPrint.marked': 'Marked',
+  'reviewPrint.marked': 'Inspector copy',
   'reviewPrint.photos': 'Photos',
   'reviewPrint.missing': 'One or more linked photos are unavailable.',
   'reviewPrint.omitted_one': '{count} linked photo left out of this report.',

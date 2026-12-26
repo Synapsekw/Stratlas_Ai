@@ -1,5 +1,6 @@
 import { correctedPhoto, photoCorrection } from '@aio/geo';
 import {
+  isInspectorFrame,
   isLocalFrame,
   layersOfSpace,
   shiftLocal,
@@ -28,6 +29,7 @@ import {
   type Size,
   type ViewTransform,
 } from '../image/geometry';
+import { photoMarkColor } from '../image/photo';
 import {
   annotateUi,
   beginSighting,
@@ -253,11 +255,13 @@ export function PhotoViewer({
       for (const [i, s] of issue.sightings.entries()) {
         if (s.on !== 'image' || s.layer !== layerId || s.photo !== photoId) continue;
         onPhoto = true;
-        if (s.geom.type === 'mask') continue;
+        if (s.geom.type === 'mask' || s.evidenceOnly) continue;
+        if (issue.external && natural && isInspectorFrame(s.geom, natural.width, natural.height))
+          continue;
         out.push({
           key: `${issue.id}:${i}`,
           geom: s.geom,
-          color,
+          color: photoMarkColor(issue.severity, color),
           label: issue.code,
           selected,
           editable: selected && editOutlines && !readOnly,
@@ -480,6 +484,7 @@ export function PhotoViewer({
           tool={tool}
           shapes={drawn}
           look={look}
+          outline
           onCreate={onCreate}
           onEdit={onEdit}
           onSelect={(key) => {

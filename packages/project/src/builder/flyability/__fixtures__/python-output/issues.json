@@ -45,6 +45,7 @@
           "photo": "c5db956e-2ec2-4fa5-b99d-b6559031fb3e"
         },
         {
+          "evidenceOnly": true,
           "geom": {
             "h": 6,
             "type": "box",
@@ -57,6 +58,7 @@
           "photo": "c5db956e-2ec2-4fa5-b99d-b6559031fb3e-annotated"
         },
         {
+          "evidenceOnly": true,
           "geom": {
             "h": 6,
             "type": "box",
@@ -115,6 +117,7 @@
           "on": "pointcloud"
         },
         {
+          "evidenceOnly": true,
           "geom": {
             "h": 6,
             "type": "box",
@@ -137,6 +140,7 @@
           "photo": "3d581895-9d1f-4841-8daf-9df15c1216c8"
         },
         {
+          "evidenceOnly": true,
           "geom": {
             "h": 6,
             "type": "box",
@@ -149,6 +153,7 @@
           "photo": "abdc9cc7-df83-4fa0-a0c4-d484f5ce5038-annotated"
         },
         {
+          "evidenceOnly": true,
           "geom": {
             "h": 6,
             "type": "box",
@@ -161,6 +166,7 @@
           "photo": "3d581895-9d1f-4841-8daf-9df15c1216c8-annotated"
         },
         {
+          "evidenceOnly": true,
           "geom": {
             "h": 6,
             "type": "box",
@@ -173,6 +179,7 @@
           "photo": "abdc9cc7-df83-4fa0-a0c4-d484f5ce5038-thermal"
         },
         {
+          "evidenceOnly": true,
           "geom": {
             "h": 6,
             "type": "box",
@@ -218,6 +225,7 @@
       "severityModelId": "confined-space-4",
       "sightings": [
         {
+          "evidenceOnly": true,
           "geom": {
             "h": 6,
             "type": "box",
@@ -230,6 +238,7 @@
           "photo": "28c9ad96-6c67-4ad3-8abd-5d711b2641b3"
         },
         {
+          "evidenceOnly": true,
           "geom": {
             "h": 6,
             "type": "box",
@@ -242,6 +251,7 @@
           "photo": "28c9ad96-6c67-4ad3-8abd-5d711b2641b3-annotated"
         },
         {
+          "evidenceOnly": true,
           "geom": {
             "h": 6,
             "type": "box",

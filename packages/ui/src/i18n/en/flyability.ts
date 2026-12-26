@@ -181,7 +181,7 @@ export const enFlyability = {
   // the caption of a finding's thermal picture, on the card and in the reports
   'fly.card.thermal': 'Thermal',
   'fly.card.original': 'Original {number}',
-  'fly.card.marked': 'Marked {number}',
+  'fly.card.marked': 'Inspector copy {number}',
   'fly.card.photo': 'Photo {number}',
   'fly.report.reviewDrafts_one': '{count} draft',
   'fly.report.reviewDrafts_other': '{count} drafts',

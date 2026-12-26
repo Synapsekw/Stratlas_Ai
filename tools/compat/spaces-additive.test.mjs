@@ -64,14 +64,18 @@ describe('spaces and the flyability import are additive', () => {
     }
   });
 
-  it('0.21 drops Issue.external and keeps the rest of the finding', () => {
+  it('0.21 drops external, space and evidenceOnly and keeps every photo and geometry', () => {
+    expect(issues.some((i) => i.sightings.some((s) => s.evidenceOnly))).toBe(true);
     for (const issue of issues) {
       const r = v021.Issue.safeParse(issue);
       expect(r.success).toBe(true);
       expect(r.data).not.toHaveProperty('external');
       // `Issue.space` (29 Nov 2026) is dropped the same way: confined-space-finalize-additive
       expect(r.data).not.toHaveProperty('space');
-      expect(r.data).toEqual(without(without(issue, 'external'), 'space'));
+      expect(r.data).toEqual({
+        ...without(without(issue, 'external'), 'space'),
+        sightings: issue.sightings.map((s) => without(s, 'evidenceOnly')),
+      });
     }
   });
 

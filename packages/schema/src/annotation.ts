@@ -85,7 +85,14 @@ export const ProjectedFrom = z.object({ sighting: z.number().int().nonnegative()
 
 export const Sighting = z.discriminatedUnion('on', [
   z.object({ on: z.literal('mesh'), layer: Id, geom: MeshGeom, from: ProjectedFrom.optional() }),
-  z.object({ on: z.literal('image'), layer: Id, photo: Id, geom: ImageGeom }),
+  z.object({
+    on: z.literal('image'),
+    layer: Id,
+    photo: Id,
+    geom: ImageGeom,
+    /** Imported picture linked for evidence. Its compatibility box is not a defect outline. */
+    evidenceOnly: z.literal(true).optional(),
+  }),
   z.object({
     on: z.literal('video'),
     layer: Id,
@@ -280,6 +287,23 @@ export type Sighting = z.infer<typeof Sighting>;
 export type IssueStatus = z.infer<typeof IssueStatus>;
 export type ExternalFinding = z.infer<typeof ExternalFinding>;
 export type Issue = z.infer<typeof Issue>;
+
+/**
+ * Older Inspector imports used the image extent as the photo link. Some of these
+ * rectangles were dragged, or nudged by a few pixels at the bottom-right handle.
+ * Only test imported frames against the decoded image, never the thumbnail size.
+ */
+export function isInspectorFrame(geom: ImageGeom, width: number, height: number): boolean {
+  if (geom.type !== 'box' || width <= 0 || height <= 0) return false;
+  if (geom.w === width && geom.h === height) return true;
+  return (
+    geom.x === 0 &&
+    geom.y === 0 &&
+    (geom.w > width || geom.h > height) &&
+    Math.abs(geom.w - width) <= width * 0.002 &&
+    Math.abs(geom.h - height) <= height * 0.002
+  );
+}
 
 /** Check an issue's severity against the severity model it names. */
 export function validateIssueAgainstModel(issue: Issue, model: SeverityModel): Result<Issue> {

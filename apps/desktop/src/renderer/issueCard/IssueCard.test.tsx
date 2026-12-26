@@ -275,7 +275,7 @@ describe('the card of a finding in a space', () => {
     const photos = [...host.querySelectorAll<HTMLButtonElement>('.ic-ev .ic-photo')];
     expect(photos.map((p) => p.querySelector('.ic-cap')?.textContent)).toEqual([
       'Original 1 · 1/3',
-      'Marked 1',
+      'Inspector copy 1',
       'Thermal',
     ]);
     const marked = photos[1];
@@ -296,7 +296,7 @@ describe('the card of a finding in a space', () => {
     } finally {
       vi.useRealTimers();
     }
-    expect(photos[1]?.getAttribute('aria-label')).toContain('Marked 1');
+    expect(photos[1]?.getAttribute('aria-label')).toContain('Inspector copy 1');
   });
 
   it('captions the thermal picture Thermal, the other pictures by their names', () => {

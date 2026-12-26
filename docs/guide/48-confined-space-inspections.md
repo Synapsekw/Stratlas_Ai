@@ -177,7 +177,7 @@ Each point of interest that has a snapshot becomes a finding. Findings are issue
 
 Besides the usual fields the card of an imported finding shows:
 
-- **The pictures**: the original, the annotated one and, when the export has it, the thermal one with the caption **Thermal**.
+- **The pictures** include the original, the **Inspector copy** and, when available, the **Thermal** photo. The Inspector copy can be unmarked.
 - **The title and note**: the name the inspector gave the point of interest.
 - **Space**: the space the finding is in, and its position as X, Y and Z under **Local frame of ...**.
 - **Flight and time**: "Flight 3, ..." with the time the snapshot was taken.
@@ -185,6 +185,8 @@ Besides the usual fields the card of an imported finding shows:
 - **The location line** (below).
 
 A finding the export did not rate carries no rating. Set its severity on the card.
+
+Linking a photo to a finding keeps it in the list even when the inspector supplied no drawing. In **Inspect**, select the finding and draw around the defect on the exact photo that shows it. Choose **Add to** followed by the finding code to save the drawing with that finding.
 
 ### The location line
 
@@ -282,6 +284,8 @@ Which of these tools a project has at all depends on its tool sets (see [Tools b
 - It needs processing tools 0.37.0 or later, for the noise run too. With an older version it is refused before it starts, and the message names both versions: an older version would file the copy outside the spaces.
 
 ## Reports
+
+The issue register and project report show saved markings only on the photo and finding they belong to. A 3D pin stays in the 3D view. A photo without a drawing prints without an added outline. Export a new PDF to include later edits.
 
 ### The issue register, by space
 

@@ -181,7 +181,7 @@ def build_issue(poi: Poi, ctx: FindingContext) -> dict[str, Any] | None:
                 "geom": {"type": "point3", "p": list(ctx.scene_point[placed[0].id] or [])},
             }
         )
-    # (2) the annotation points of each photo (a whole-image box without any)
+    # (2) actual annotation points, or an evidence link with a box for older readers
     for s in snaps:
         size = _size(s)
         if s.photo is None or size is None:
@@ -195,7 +195,13 @@ def build_issue(poi: Poi, ctx: FindingContext) -> dict[str, Any] | None:
                 )
         else:
             sightings.append(
-                {"on": "image", "layer": ctx.photos_layer, "photo": cap_id(s.id), "geom": _box(w, h)}
+                {
+                    "on": "image",
+                    "layer": ctx.photos_layer,
+                    "photo": cap_id(s.id),
+                    "geom": _box(w, h),
+                    "evidenceOnly": True,
+                }
             )
     # (3) the annotated image of each snapshot
     for s in snaps:
@@ -208,6 +214,7 @@ def build_issue(poi: Poi, ctx: FindingContext) -> dict[str, Any] | None:
                 "layer": ctx.photos_layer,
                 "photo": cap_id(f"{s.id}-annotated"),
                 "geom": _box(*size),
+                "evidenceOnly": True,
             }
         )
     if not sightings:

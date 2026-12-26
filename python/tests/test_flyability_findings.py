@@ -138,6 +138,11 @@ def test_annotation_points_in_pixels(tmp_path: Path) -> None:
     assert [s["geom"] for s in pts] == [{"type": "point", "x": 2000.0, "y": 750.0}]
     box = [s for s in issue["sightings"] if s.get("photo", "").endswith("-annotated")]
     assert box[0]["geom"] == {"type": "box", "x": 0, "y": 0, "w": 4000, "h": 3000}
+    assert box[0]["evidenceOnly"] is True
+    assert "evidenceOnly" not in pts[0]
+    bare = dataclasses.replace(poi, snapshots=[dataclasses.replace(snap, points=[])])
+    photos = [s for s in build_issue(bare, _context(syn, [bare]))["sightings"] if s["on"] == "image"]
+    assert len(photos) == 2 and all(s["evidenceOnly"] is True for s in photos)
 
 
 def test_pin_uses_its_flights_layer(tmp_path: Path) -> None:

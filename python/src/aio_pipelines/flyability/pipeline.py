@@ -921,6 +921,7 @@ class FlyabilityImport:
                                 "on": "image",
                                 "layer": fctx.photos_layer,
                                 "photo": _thermal_id(s.id),
+                                "evidenceOnly": True,
                                 "geom": {"type": "box", "x": 0, "y": 0, "w": size[0], "h": size[1]},
                             }
                         )

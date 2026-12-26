@@ -16,7 +16,7 @@ import {
   severityInfo,
   classInfo,
 } from '@aio/project/export';
-import { spaceOfIssue, spaceOfLayer } from '@aio/schema';
+import { isInspectorFrame, spaceOfIssue, spaceOfLayer } from '@aio/schema';
 import type { AssetRef, FrameGeom, ImageGeom, Issue, ProjectManifest } from '@aio/schema';
 import type { PaneKind, SplitPref } from '../workspace/splitModel';
 
@@ -32,6 +32,8 @@ export interface PhotoEvidence {
   src: AssetRef | null;
   /** The issue's shapes on this photo, in photo pixels. */
   shapes: MarkGeom[];
+  /** Older Inspector images need their decoded dimensions to recognise the frame. */
+  inspector?: boolean;
   /** Project paths of the coloured overlays of the issue's class masks on this photo. */
   masks: string[];
   /** Bounds [x, y, w, h] of the shapes (null when only a mask marks the photo). */
@@ -75,6 +77,14 @@ function unionBox(boxes: readonly Box4[]): Box4 | null {
   return [x0, y0, x1 - x0, y1 - y0];
 }
 
+/** A reference frame must neither draw a border nor enlarge the crop of a real mark. */
+export function visiblePhotoMarks(ev: PhotoEvidence, width: number, height: number) {
+  if (!ev.inspector) return ev;
+  const shapes = ev.shapes.filter((g) => !isInspectorFrame(g, width, height));
+  if (shapes.length === ev.shapes.length) return ev;
+  return { shapes, box: unionBox(shapes.map(imageBox).filter((b): b is Box4 => b !== null)) };
+}
+
 /** The photos and video frames an issue is marked on, best photo first. */
 export function issueEvidence(
   manifest: ProjectManifest,
@@ -100,12 +110,14 @@ export function issueEvidence(
           photo: s.photo,
           src: item?.src ?? null,
           shapes: [],
+          ...(issue.external ? { inspector: true } : {}),
           masks: [],
           box: null,
           boxes: [],
         };
         photos.set(key, e);
       }
+      if (s.evidenceOnly) continue;
       if (s.geom.type === 'mask') {
         if ('path' in s.geom.src) e.masks.push(overlayPath(s.geom.src.path));
       } else {

@@ -389,6 +389,40 @@ describe('the photo viewer with suggestions (Inspect)', () => {
     return { overlay, toStage };
   };
 
+  it('keeps linked Inspector photos selectable without treating their frames as editable marks', () => {
+    const photo = { on: 'image', layer: 'photos', photo: 'F01' } as const;
+    const frame = { type: 'box', x: 0, y: 0, w: 800, h: 600 } as const;
+    const finding = makeIssue({
+      source: 'import',
+      severity: 'uncertain',
+      external: {
+        source: 'flyability',
+        poi: 'poi',
+        snapshots: ['F01'],
+        locationCheck: 'unchecked',
+        wallDistanceM: null,
+        hitDistanceM: null,
+      },
+      sightings: [
+        { ...photo, geom: frame },
+        { ...photo, geom: BOX },
+        { ...photo, geom: { type: 'point', x: 560, y: 280 } },
+      ],
+    });
+    workspace.getState().openProject({ id: 'hcl', root: 'r', manifest }, [finding]);
+    workspace.getState().select({ kind: 'issue', id: finding.id });
+    renderViewer({ look: 'detections' });
+    loaded();
+    expect(host.querySelectorAll('svg .shape')).toHaveLength(2);
+    expect(host.querySelector('svg .shape')?.closest('g')?.style.getPropertyValue('--c')).toBe(
+      '#00efff',
+    );
+    renderViewer({ viewOnly: true });
+    expect(host.querySelectorAll('svg .shape')).toHaveLength(2);
+    expect(host.querySelectorAll('svg .halo')).toHaveLength(2);
+    expect(workspace.getState().issues[0]?.sightings).toEqual(finding.sightings);
+  });
+
   it.each([
     { frame: 'room', expected: ['F01', 'F04'] },
     { frame: 'local project', expected: ['F01', 'F04'] },

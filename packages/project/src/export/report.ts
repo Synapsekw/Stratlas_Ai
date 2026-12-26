@@ -1,5 +1,6 @@
 import {
   DEFAULT_SPACE_ID,
+  isLocalCrs,
   spaceOfIssue,
   spaceOfLayer,
   spacesOf,
@@ -345,8 +346,15 @@ export function reportModel(
   }));
 
   const rows: ReportRow[] = issues.map((issue) => {
+    const frame = issueFrame(m, issue);
+    // A hand-drawn room finding also needs exact geometry, not the generic report's bounding crop.
+    const roomPhoto =
+      isLocalCrs(frame.crs) &&
+      issue.sightings.some((s) => s.on === 'image' && s.geom.type !== 'mask');
     const options =
-      issue.external || issue.inspectionReview ? inspectionPhotoOptions(m, issue) : undefined;
+      issue.external || issue.inspectionReview || roomPhoto
+        ? inspectionPhotoOptions(m, issue)
+        : undefined;
     const selected = options ? inspectionEvidence(m, issue, options) : undefined;
     const photos = options ?? photoCandidates(m, issue);
     const alternates =
@@ -357,7 +365,6 @@ export function reportModel(
     const sev = severityInfo(m, issue);
     const cls = classInfo(m, issue.classId);
     // a finding of a local frame has no grid coordinates and no latitude and longitude
-    const frame = issueFrame(m, issue);
     const local = issueLocalPlace(m, issue, ctx.shiftOf);
     const loc = issueLocation(m, issue, ctx.shiftOf);
     const coords = loc

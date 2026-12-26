@@ -228,7 +228,7 @@ describe('inspection evidence in the card', () => {
     expect(current()?.measurementPhoto).toEqual({ layer: 'photos-a', photo: 'snap-1-annotated' });
     clickPicture('snap-1-thermal', 'lead');
     expect(select.value).toBe(value);
-    expect(select.selectedOptions[0]?.textContent).toMatch(/3.*Marked/i);
+    expect(select.selectedOptions[0]?.textContent).toMatch(/3.*Inspector copy/i);
     clickPicture('snap-1-annotated', 'include');
     expect(current()?.measurementPhoto).toBeUndefined();
     expect(current()?.measurementId).toBe('seam');
@@ -237,7 +237,7 @@ describe('inspection evidence in the card', () => {
     });
     expect(current()?.measurementPhoto?.photo).toBe('snap-1-annotated');
     show('fly-1', true);
-    expect(host.textContent).toMatch(/3.*Marked/i);
+    expect(host.textContent).toMatch(/3.*Inspector copy/i);
     expect(host.querySelector('select')).toBeNull();
     show();
     choose('inspection-measurement', '');

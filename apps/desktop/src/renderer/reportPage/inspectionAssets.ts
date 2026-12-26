@@ -1,3 +1,4 @@
+import { photoMarkColor } from '@aio/annotate/photo';
 import { verifiedIssues, type InspectionPhoto, type ReportRow } from '@aio/project/export';
 import {
   DEFAULT_SPACE_ID,
@@ -17,10 +18,16 @@ import { linkedMeasurementText } from '../inspectionReview/measurement';
 import { noViewLine, wantedIds } from './layout';
 import { deliveryScope, issuedMeasurements } from './delivery';
 import { prepareInspection, type InspectionViews } from './reviewPrint';
+import { drawInspectionMarks, inspectionOutlines } from './photoMarks';
 import type { Snapshotter } from './snapshots';
 
 /** Fit the whole camera frame, including edge annotations, without stretching portrait photos. */
-async function fullPhoto(projectId: string, pick: InspectionPhoto): Promise<string | null> {
+async function fullPhoto(
+  projectId: string,
+  pick: InspectionPhoto,
+  issue: Issue,
+  color: string,
+): Promise<string | null> {
   if (!pick.item) return null;
   const response = await fetch(assetUrl(projectId, pick.item.src));
   if (!response.ok) return null;
@@ -33,6 +40,14 @@ async function fullPhoto(projectId: string, pick: InspectionPhoto): Promise<stri
     const g = canvas.getContext('2d');
     if (!g) return null;
     g.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const outlines = inspectionOutlines(issue, pick, bitmap.width, bitmap.height);
+    drawInspectionMarks(
+      g,
+      outlines,
+      bitmap.width,
+      bitmap.height,
+      photoMarkColor(issue.severity, color),
+    );
     const blob = await new Promise<Blob | null>((resolve) => {
       canvas.toBlob(resolve, 'image/jpeg', 0.82);
     });
@@ -138,7 +153,7 @@ export async function inspectionLoader(
       : videoMoment(manifest, issue, null)?.state === 'nomoment' &&
         (await probeInspectionVideo(projectId, manifest, issue));
     const print = await prepareInspection(manifest, issue, row, {
-      photo: (pick) => fullPhoto(projectId, pick),
+      photo: (pick) => fullPhoto(projectId, pick, issue, row.severityColor),
       missingPhotos: files.missingPhotos.has(issue.id),
       videoAvailable,
       measurement: linkedMeasurementText(issue, manifest, measurements, settings),

@@ -73,6 +73,25 @@ function det(over: Partial<Detection>): Detection {
 const box = { type: 'box', x: 10, y: 20, w: 30, h: 40 } as const;
 
 describe('findings per photo', () => {
+  it('counts a linked Inspector photo without drawing its frame on the thumbnail', () => {
+    const image = { on: 'image', layer: 'photos', photo: 'p1' } as const;
+    const finding = issue('1', 1, [
+      { ...image, geom: { type: 'box', x: 0, y: 0, w: 4000, h: 3000 } },
+      { ...image, geom: box },
+    ]);
+    finding.external = {
+      source: 'flyability',
+      poi: 'poi',
+      snapshots: ['p1'],
+      wallDistanceM: null,
+      hitDistanceM: null,
+      locationCheck: 'unchecked',
+    };
+    const entry = findingsIndex(manifest, [finding], []).get(photoKey('photos', 'p1'));
+    expect(entry?.issues).toBe(1);
+    expect(shapesInPhoto(entry?.shapes ?? [], [4000, 3000]).map((s) => s.geom)).toEqual([box]);
+  });
+
   const issues = [
     issue('1', 1, [
       { on: 'image', layer: 'photos', photo: 'p1', geom: box },

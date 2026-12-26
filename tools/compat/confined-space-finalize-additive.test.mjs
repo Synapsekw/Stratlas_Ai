@@ -74,7 +74,7 @@ describe('the confined-space finalization is additive', () => {
     );
   });
 
-  it('0.21 drops Issue.space and the video moment and keeps the rest of the finding', () => {
+  it('0.21 drops space, external and evidenceOnly but keeps the linked photos', () => {
     const r = v021.Issue.safeParse(finding);
     expect(r.success).toBe(true);
     expect(r.data).not.toHaveProperty('space');
@@ -82,7 +82,12 @@ describe('the confined-space finalization is additive', () => {
     const rest = Object.fromEntries(
       Object.entries(finding).filter(([k]) => k !== 'space' && k !== 'external'),
     );
-    expect(r.data).toEqual(rest);
+    expect(r.data).toEqual({
+      ...rest,
+      sightings: finding.sightings.map((s) =>
+        Object.fromEntries(Object.entries(s).filter(([k]) => k !== 'evidenceOnly')),
+      ),
+    });
   });
 
   it('a summary this build cannot read is dropped, and the space stays', () => {
