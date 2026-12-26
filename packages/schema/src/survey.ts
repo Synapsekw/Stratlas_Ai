@@ -538,7 +538,8 @@ export const MethodReview = z.looseObject({
     .array(
       z.looseObject({
         item: SurveyId,
-        capture: Id,
+        /** Empty when the date of the old figure is not known. */
+        capture: z.union([Id, z.literal('')]),
         netM3: z.number(),
         base: z.string().min(1).max(200),
         cellM: z.number().nonnegative(),

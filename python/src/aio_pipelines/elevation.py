@@ -119,6 +119,33 @@ def _masked_apart(ds: Any, band: int) -> bool:
     return MaskFlags.per_dataset in flags or MaskFlags.alpha in flags
 
 
+def _source_window(ds: Any, shape: tuple[int, int], kw: dict[str, Any]) -> Any:
+    """The part of ``ds`` a resample onto ``shape`` reads, with room for the kernel; None: nothing.
+
+    A masked source is decoded in memory, and a large raster is resampled in many blocks: each
+    reads its own part, never the whole file.
+    """
+    from rasterio.warp import transform
+    from rasterio.windows import Window
+
+    h, w = shape
+    n = 21  # edge samples: a warp can bow an edge
+    t = np.linspace(0.0, 1.0, n)
+    cols = np.concatenate([t * w, t * w, np.zeros(n), np.full(n, w)])
+    rows = np.concatenate([np.zeros(n), np.full(n, h), t * h, t * h])
+    xs, ys = kw["dst_transform"] * (cols, rows)
+    if kw["src_crs"] != kw["dst_crs"]:
+        xs, ys = (np.asarray(v) for v in transform(kw["dst_crs"], kw["src_crs"], xs, ys))
+    c, r = ~ds.transform * (np.asarray(xs), np.asarray(ys))
+    if not (np.isfinite(c).all() and np.isfinite(r).all()):
+        return Window(0, 0, ds.width, ds.height)
+    # source pixels per target cell: the bilinear kernel widens with it
+    pad = 4 + 2 * math.ceil(max(np.ptp(c) / w, np.ptp(r) / h, 1.0))
+    c0, c1 = max(0, math.floor(c.min()) - pad), min(ds.width, math.ceil(c.max()) + pad)
+    r0, r1 = max(0, math.floor(r.min()) - pad), min(ds.height, math.ceil(r.max()) + pad)
+    return Window(c0, r0, c1 - c0, r1 - r0) if c1 > c0 and r1 > r0 else None
+
+
 def reproject_heights(ds: Any, shape: tuple[int, int], band: int = 1, **kw: Any) -> np.ndarray:
     """``band`` resampled bilinearly onto ``shape`` (``dst_transform``, ``src_crs`` and ``dst_crs``
     in ``kw``), in metres, NaN where there is none."""
@@ -128,8 +155,14 @@ def reproject_heights(ds: Any, shape: tuple[int, int], band: int = 1, **kw: Any)
 
     enc = encoding_of(ds, band)
     nodata = -3.0e38
+    src_transform = ds.transform
     if _masked_apart(ds, band):
-        source: Any = np.where(np.isfinite(z := read_heights(ds, band=band)), z, nodata)
+        window = _source_window(ds, shape, kw)
+        if window is None:
+            return np.full(shape, np.nan)
+        z = read_heights(ds, window, band)
+        source: Any = np.where(np.isfinite(z), z, nodata)
+        src_transform = ds.window_transform(window)
         src_nodata: float | None = nodata
         enc = Encoding()
     else:
@@ -139,7 +172,7 @@ def reproject_heights(ds: Any, shape: tuple[int, int], band: int = 1, **kw: Any)
     reproject(
         source,
         out,
-        src_transform=ds.transform,
+        src_transform=src_transform,
         src_nodata=src_nodata,
         dst_nodata=nodata,
         resampling=Resampling.bilinear,

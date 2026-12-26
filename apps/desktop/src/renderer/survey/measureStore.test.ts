@@ -1209,6 +1209,29 @@ describe('a new measurement takes its source layer and date', () => {
     expect(flipped?.pickedOn).toEqual(['model', 'model', 'ground']);
   });
 
+  it('copyToSurvey makes a new measurement: not the kit pile, nor its figures, nor its review', () => {
+    const m = triangle([on('dsm-jan', 'model'), on('dsm-jan', 'ground'), on('dsm-jan', 'model')]);
+    updateMeasurement(m.id, (x) => ({
+      ...x,
+      origin: { kind: 'kit-pile', pile: 'p01' },
+      series: [],
+      previousResults: [
+        { netM3: 60, totalM3: 60, label: 'kit, Triangulated', replacedAt: x.createdAt },
+      ],
+      methodReview: {
+        from: 'kit',
+        changedAt: x.createdAt,
+        rows: [],
+        acceptedAt: x.createdAt,
+        acceptedBy: 'A',
+      },
+    }));
+    copyToSurvey(m.id, 'jun');
+    const copy = measureStore.getState().file.measurements.find((x) => x.id !== m.id);
+    for (const key of ['origin', 'series', 'previousResults', 'methodReview'])
+      expect(copy).not.toHaveProperty(key);
+  });
+
   it('copyToSurvey keeps pickedOn', () => {
     const m = triangle([on('dsm-jan', 'model'), on('dsm-jan', 'ground'), on('dsm-jan', 'model')]);
     copyToSurvey(m.id, 'jun');

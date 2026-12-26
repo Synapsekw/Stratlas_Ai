@@ -185,3 +185,44 @@ def test_the_build_grid_honours_an_internal_mask(tmp_path, res):
     n = got.shape[0] / 200
     assert np.isnan(got[int(60 * n), int(60 * n)])
     assert np.nanmin(got) == pytest.approx(100.0) and np.nanmax(got) == pytest.approx(100.0)
+
+
+def test_a_masked_raster_is_read_part_by_part(tmp_path, monkeypatch):
+    """Each block of a large masked raster reads its own part, with the heights of a whole read."""
+    import rasterio
+    from rasterio.transform import from_origin
+
+    from aio_pipelines import elevation
+
+    src = tmp_path / "dsm.tif"
+    y, x = np.mgrid[0:400, 0:300]
+    z = (10 + 0.02 * x + 0.03 * y + np.sin(x / 9.0)).astype(np.float32)
+    keep = np.ones(z.shape, bool)
+    keep[180:220, 100:160] = False
+    profile = dict(driver="GTiff", dtype="float32", count=1, width=300, height=400, crs="EPSG:32639")
+    with (
+        rasterio.Env(GDAL_TIFF_INTERNAL_MASK=True),
+        rasterio.open(src, "w", transform=from_origin(5000, 9000, 1, 1), **profile) as ds,
+    ):
+        ds.write(z, 1)
+        ds.write_mask(keep)
+    reads = []
+    plain = elevation.read_heights
+    monkeypatch.setattr(elevation, "read_heights", lambda *a, **k: reads.append(plain(*a, **k)) or reads[-1])
+
+    def block(ds, top, rows):
+        return elevation.reproject_heights(
+            ds,
+            (rows, 700),
+            src_crs=ds.crs,
+            dst_crs=ds.crs,
+            dst_transform=from_origin(4980, top, 0.5, 0.5),
+        )
+
+    with rasterio.open(src) as ds:
+        parts = np.vstack([block(ds, 9010 - 0.5 * r, 60) for r in range(0, 840, 60)])
+        assert max(p.shape[0] for p in reads) < 60
+        whole = block(ds, 9010, 840)
+    assert np.isnan(parts).any() and np.isfinite(parts).any()
+    np.testing.assert_array_equal(np.isnan(parts), np.isnan(whole))
+    np.testing.assert_allclose(parts, whole, atol=1e-4, equal_nan=True)

@@ -19,10 +19,20 @@ export function newFigure(m: SurveyMeasurement, r: ComparisonResult | undefined)
   return stale ? null : r.netM3;
 }
 
-/** The pile waits for review and has a new, current figure to accept. */
+/**
+ * The pile waits for review and everything to review is there: a current figure, and an answer
+ * (a figure, or that there can be none) on every date of the project it had an old figure on.
+ */
 export function canAcceptMethod(m: SurveyMeasurement): boolean {
   const review = methodReviewOf(m);
-  return review?.pending === true && review.rows.some((r) => newFigure(m, r.now) !== null);
+  if (review?.pending !== true) return false;
+  const headline = m.results.find((r) => r.item === m.items[0]?.id);
+  const figures = [headline, ...review.rows.map((r) => r.now)];
+  if (!figures.some((r) => newFigure(m, r) !== null)) return false;
+  const captures = new Set(compareStore.getState().captures.map((c) => c.id));
+  return review.rows.every(
+    (r) => !captures.has(r.capture) || r.now?.status === 'refused' || newFigure(m, r.now) !== null,
+  );
 }
 
 /** Accept the new figures of those of `ms` that can be; how many were. */

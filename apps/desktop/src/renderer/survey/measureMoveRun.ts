@@ -7,7 +7,7 @@
 import { isAnnotateReadOnly } from '@aio/annotate';
 import { getActiveScene, type SceneHandle } from '@aio/engine';
 import { localToProject, projectToLocal } from '@aio/geo';
-import type { ProjectManifest, SitePoint, SurveyMeasurement } from '@aio/schema';
+import type { ProjectManifest, SitePoint, SurfaceRef, SurveyMeasurement } from '@aio/schema';
 import { formatDate, t } from '@aio/ui';
 import { captureIndex, workspace, type CaptureIndex } from '@aio/workspace';
 import { Vector3, type Object3D } from 'three';
@@ -309,16 +309,43 @@ export function followLayerDates(): () => void {
     const was = captureIndex(a.manifest).of;
     const now = captureIndex(b.manifest).of;
     const captures = new Set(b.manifest.captures.map((c) => c.id));
+    // a comparison side that names a surface with its date goes with the surface's layer
+    const layerOf = new Map(
+      compareStore
+        .getState()
+        .surfaces.flatMap((x) => ('layer' in x.source ? [[x.id, x.source.layer] as const] : [])),
+    );
+    const refMoved = (ref: SurfaceRef): SurfaceRef => {
+      if (ref.kind !== 'survey' || !ref.capture) return ref;
+      const layer = layerOf.get(ref.surface) ?? '';
+      const to = now[layer];
+      return to && to !== ref.capture && was[layer] === ref.capture && captures.has(to)
+        ? { ...ref, capture: to }
+        : ref;
+    };
     const next: SurveyMeasurement[] = [];
     for (const m of measureStore.getState().file.measurements) {
-      const layer = m.source?.layer;
-      if (!layer || m.scope.kind !== 'survey') continue;
+      const items = m.items.map((it) => {
+        const from = refMoved(it.from);
+        const to = refMoved(it.to);
+        return from === it.from && to === it.to ? it : { ...it, from, to };
+      });
+      const refs = items.some((it, k) => it !== m.items[k]);
+      const layer = m.source?.layer ?? '';
       const from = was[layer];
       const to = now[layer];
-      if (!from || !to || from === to || !captures.has(to) || m.scope.capture !== from) continue;
+      const goes =
+        m.scope.kind === 'survey' &&
+        from !== undefined &&
+        to !== undefined &&
+        from !== to &&
+        captures.has(to) &&
+        m.scope.capture === from;
+      if (!goes && !refs) continue;
       next.push({
         ...m,
-        scope: { kind: 'survey', capture: to },
+        ...(goes ? { scope: { kind: 'survey', capture: to } } : {}),
+        ...(refs ? { items } : {}),
         results: m.results.map((r) => ({ ...r, status: 'stale' as const })),
       });
     }

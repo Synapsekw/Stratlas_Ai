@@ -48,7 +48,7 @@ import { fetchKitText } from './kitHeights';
 import { prepareKitSurfaces } from './kitSurface';
 import { inLocalFrame, type FrameManifest } from '../tools/localFrame';
 import { refreshQa, sourceOfCapture } from './qaStore';
-import { prepareRunningOn, preparedSurfaces } from './surfaceStates';
+import { movedTo, prepareRunningOn, preparedSurfaces } from './surfaceStates';
 import { carriedItem, datesToRun, lineUps, seriesDate, seriesKeyOf } from './seriesRule';
 import {
   acceptKitQuietly,
@@ -535,7 +535,9 @@ async function computeNow(
           // it, so the change of calculation waits for no review
           const next = acceptStandard(x, r.results);
           const done = { ...next, results: merged(next, false) };
-          return hasCarried(x)
+          const headline = done.results.find((y) => y.item === x.items[0]?.id);
+          // with no figure there is nothing accepted yet
+          return hasCarried(x) && headline && headline.status !== 'refused'
             ? acceptMethodReview(done, new Date().toISOString(), authorName())
             : done;
         });
@@ -1052,11 +1054,27 @@ const safeId = (s: string) =>
     .replace(/^[^A-Za-z0-9]+/, '')
     .slice(0, 80) || 'surface';
 
+/** The prepared surfaces whose layer is on another date now, each with that date, to record again. */
+export function redatedSurfaces(
+  manifest: Pick<ProjectManifest, 'captures'> & FrameManifest,
+  prepared: readonly HeightTiles[],
+): SurveyPrepareParams['surfaces'] {
+  const label = new Map(manifest.captures.map((c) => [c.id, c.label]));
+  return prepared.flatMap((p) => {
+    const capture = movedTo(p, manifest);
+    const { source } = p;
+    if (capture === null || (source.kind !== 'dsm' && source.kind !== 'cloud')) return [];
+    const kind = source.kind === 'dsm' ? 'DSM' : 'cloud';
+    return [{ id: p.id, name: `${label.get(capture) ?? capture} ${kind}`, source, capture }];
+  });
+}
+
 /**
  * `survey.prepare` parameters for every survey date without a prepared surface: its DSM raster,
  * else its point cloud (as the QA checks prepare one), each with its `capture`. A DSM with no date
  * is prepared too, unless `only` names the dates to cover. A layer in a local frame is left out:
- * it cannot be made a survey surface.
+ * it cannot be made a survey surface. A surface whose layer went to another date since is always
+ * asked for again under its own id: the job then writes the new date without new tiles.
  */
 export function prepareParams(
   manifest: Pick<ProjectManifest, 'captures'> & FrameManifest,
@@ -1064,10 +1082,11 @@ export function prepareParams(
   only?: readonly string[],
 ): SurveyPrepareParams | null {
   const haveLayer = new Set(prepared.flatMap((p) => ('layer' in p.source ? [p.source.layer] : [])));
-  const haveDate = new Set(prepared.flatMap((p) => (p.capture ? [p.capture] : [])));
+  const surfaces: SurveyPrepareParams['surfaces'] = redatedSurfaces(manifest, prepared);
+  const redated = new Map(surfaces.map((s) => [s.id, s.capture]));
+  const haveDate = new Set(prepared.flatMap((p) => redated.get(p.id) ?? p.capture ?? []));
   const label = new Map(manifest.captures.map((c) => [c.id, c.label]));
   const wanted = only ? new Set(only) : null;
-  const surfaces: SurveyPrepareParams['surfaces'] = [];
   const taken = new Set<string>();
   for (const l of manifest.layers) {
     if (l.kind !== 'raster' || l.role !== 'dsm' || l.capture || wanted || haveLayer.has(l.id))

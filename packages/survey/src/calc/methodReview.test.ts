@@ -1,4 +1,4 @@
-import type { ComparisonResult, SurveyMeasurement } from '@aio/schema';
+import { MeasurementsFile, type ComparisonResult, type SurveyMeasurement } from '@aio/schema';
 import { describe, expect, it } from 'vitest';
 import { acceptMethodReview, methodReviewOf, methodReviewOfCarried } from './methodReview';
 
@@ -97,6 +97,24 @@ describe('the change of calculation of an old kit pile', () => {
       previousResults: [{ ...v, netM3: 1, totalM3: 1, label: 'x', replacedAt: T0 }],
     };
     expect(methodReviewOf(other as SurveyMeasurement)).toBeNull();
+  });
+
+  it('does not guess the date of an old figure once a newer one took its place', () => {
+    const m = pile({
+      results: [res('c3', 3000, { computedAt: T1 })],
+      previousResults: [{ netM3: 1000, totalM3: 1000, label: 'kit, Triangulated', replacedAt: T0 }],
+    });
+    expect(methodReviewOf(m)?.rows).toMatchObject([{ capture: '', oldM3: 1000, now: undefined }]);
+    const done = acceptMethodReview(m, T1);
+    expect(done.methodReview?.rows[0]).not.toHaveProperty('acceptedM3');
+    expect(
+      MeasurementsFile.safeParse({ schema: 'aio.measurements/1', measurements: [done] }).success,
+    ).toBe(true);
+  });
+
+  it('keeps no old figure for a date that had none', () => {
+    const m = pile({ series: [kit('c1', 50), { ...kit('c2', 0), status: 'refused' }] });
+    expect(methodReviewOfCarried(m, T1)?.rows.map((r) => r.capture)).toEqual(['c1']);
   });
 
   it('accepting records who, when and the figures then; once', () => {

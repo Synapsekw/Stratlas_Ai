@@ -82,10 +82,11 @@ const pile = (id: string, over: Partial<SurveyMeasurement> = {}): SurveyMeasurem
   createdAt: T,
   ...over,
 });
-/** Moved by the app: 200 to 190 on the second date, the first not worked out yet. */
+/** Moved by the app: 150 to 148 on the first date, 200 to 190 on the second. */
 const moved = (id: string, over: Partial<SurveyMeasurement> = {}) =>
   pile(id, {
     results: [result(190, 'c2')],
+    series: [result(148, 'c1')],
     methodReview: {
       from: 'kit',
       changedAt: T,
@@ -138,7 +139,7 @@ describe('MethodReview', () => {
   });
 
   it('says how many, and opens to the old and new figure, difference, date, method and grid', () => {
-    render([moved('a'), pile('x')]);
+    render([moved('a', { series: [] }), pile('x')]);
     expect(host.textContent).toContain('1 pile moved to the current calculation');
     expect(all('volumes-method-pile')).toHaveLength(0);
     const button = all('volumes-method-review')[0];
@@ -157,7 +158,8 @@ describe('MethodReview', () => {
   });
 
   it('accepts one pile, or all that have a new figure, as an edit with Undo', () => {
-    const none = moved('c', { results: [] });
+    // one of its dates is not worked out yet
+    const none = moved('c', { series: [] });
     render([moved('a'), moved('b'), none]);
     click(all('volumes-method-review')[0]);
     click(all('volumes-method-accept')[0]);
@@ -173,6 +175,20 @@ describe('MethodReview', () => {
     click(all('volumes-method-accept-all')[0]);
     const [both] = s.replaced.mock.calls[1] as [SurveyMeasurement[]];
     expect(both.map((m) => m.id)).toEqual(['a', 'b']);
+  });
+
+  it('an old figure whose date is not known stands without a comparison, and can be accepted', () => {
+    const was = { netM3: 60, totalM3: 60, label: 'kit, Triangulated' };
+    render([
+      pile('a', {
+        results: [result(190, 'c2')],
+        previousResults: [{ ...was, replacedAt: '2026-10-01T00:00:00.000Z' }],
+      }),
+    ]);
+    click(all('volumes-method-review')[0]);
+    expect(host.querySelector('tbody')?.textContent).toBe('Date not known60.0Not compared');
+    click(all('volumes-method-accept')[0]);
+    expect(s.replaced).toHaveBeenCalledTimes(1);
   });
 
   it('shows no stale figure as the new one', () => {

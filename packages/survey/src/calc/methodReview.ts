@@ -17,6 +17,7 @@ const KIT_WAS = 'kit, ';
 
 /** One survey date of a moved pile: the figure it had, and the one it has now. */
 export interface MethodReviewRow {
+  /** Empty when the file does not say which date the old figure was for. */
   capture: string;
   oldM3: number;
   /** The kit base's id (`tin`), named at display; a label this build does not know as it is. */
@@ -44,7 +45,7 @@ export function methodReviewOfCarried(m: Reviewed, changedAt: string): MethodRev
   // the headline last: it is the figure shown for its own date
   for (const r of [...(m.series ?? []), ...m.results]) {
     const capture = seriesDate(r);
-    if (!r.carried || capture === '') continue;
+    if (!r.carried || r.status === 'refused' || capture === '') continue;
     rows.set(`${r.item} ${capture}`, {
       item: r.item,
       capture,
@@ -63,16 +64,20 @@ function baseOfWas(label: string): string {
 }
 
 /**
- * The record of a pile moved before the record existed: its last kit figure kept as "was", on the
- * date of the stored figure that replaced it. The file does not say whether the app or a person
- * moved it, so it is listed for review.
+ * The record of a pile moved before the record existed: its last kit figure kept as "was". Its
+ * date is that of the figure that replaced it, as long as that figure is still there (worked out
+ * at the moment the kit's was replaced); after a newer run or survey the date is not known, and
+ * the old figure stands beside none. The file does not say whether the app or a person moved it,
+ * so it is listed for review.
  */
 function olderReview(m: Reviewed): MethodReview | undefined {
   const was = (m.previousResults ?? []).filter((r) => r.label.startsWith(KIT_WAS)).at(-1);
   const item = m.items[0];
-  const stored = item ? m.results.find((r) => r.item === item.id) : undefined;
-  const capture = stored ? seriesDate(stored) : '';
-  if (!was || !item || capture === '') return undefined;
+  if (!was || !item) return undefined;
+  const then = [...m.results, ...(m.series ?? [])].find(
+    (r) => r.item === item.id && r.computedAt === was.replacedAt,
+  );
+  const capture = then ? seriesDate(then) : '';
   return {
     from: 'kit',
     changedAt: was.replacedAt,
@@ -108,7 +113,7 @@ export function methodReviewOf(m: Reviewed): MethodReviewView | null {
       oldM3: r.netM3,
       oldBase: r.base,
       oldCellM: r.cellM,
-      now: now.find((x) => seriesDate(x) === r.capture),
+      now: r.capture === '' ? undefined : now.find((x) => seriesDate(x) === r.capture),
     }));
   if (rows.length === 0) return null;
   return {
@@ -131,6 +136,7 @@ export function acceptMethodReview<M extends Reviewed>(m: M, at: string, by?: st
   const record = recordOf(m);
   if (record?.acceptedAt !== undefined || !record) return m;
   const rows = record.rows.map((r) => {
+    if (r.capture === '') return r;
     const now = pileSeries(m, r.item).series.find((x) => seriesDate(x) === r.capture);
     return now && now.status !== 'refused' ? { ...r, acceptedM3: now.netM3 } : r;
   });

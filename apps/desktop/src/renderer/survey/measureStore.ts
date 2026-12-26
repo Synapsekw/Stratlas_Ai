@@ -1748,6 +1748,12 @@ export function copyToSurvey(id: string, capture: string): void {
     createdAt: now(),
   };
   delete copy.updatedAt;
+  // a new measurement: not the kit pile the original came from, and none of its older figures or
+  // of the review of them
+  delete copy.origin;
+  delete copy.series;
+  delete copy.previousResults;
+  delete copy.methodReview;
   const by = authorName();
   if (by) copy.createdBy = by;
   else delete copy.createdBy;

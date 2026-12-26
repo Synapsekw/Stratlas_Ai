@@ -45,6 +45,22 @@ export interface KitDates {
 
 export const preparedSurfaces = createPreparedSurfaces();
 
+/**
+ * The date a prepared surface's own layer is on now, when that is another than the one the surface
+ * was recorded with; null when they agree, or the layer is gone, undated or not a map layer.
+ */
+export function movedTo(
+  p: Pick<HeightTiles, 'capture' | 'source'>,
+  manifest: Pick<ProjectManifest, 'captures'> & FrameManifest,
+): string | null {
+  const { source } = p;
+  if (!p.capture || (source.kind !== 'dsm' && source.kind !== 'cloud')) return null;
+  const layer = manifest.layers.find((l) => l.id === source.layer);
+  const now = layer?.capture;
+  if (!layer || !now || now === p.capture || inLocalFrame(manifest, layer)) return null;
+  return manifest.captures.some((c) => c.id === now) ? now : null;
+}
+
 /** The dates a `survey.prepare` job's params cover: each surface's capture, else its layer's. */
 function datesOf(job: JobRecord, layerDate: ReadonlyMap<string, string>): string[] {
   const list = job.params.surfaces;
@@ -88,6 +104,8 @@ export function surfaceStates(
   for (const d of kit?.dates ?? []) hasSource.add(d);
   const ready = new Set<string>();
   for (const p of prepared) {
+    // recorded with a date its layer left: ready on neither until it is recorded again
+    if (movedTo(p, manifest) !== null) continue;
     const d = p.capture ?? ('layer' in p.source ? layerDate.get(p.source.layer) : undefined);
     if (d) ready.add(d);
   }

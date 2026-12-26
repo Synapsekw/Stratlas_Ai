@@ -132,16 +132,20 @@ export function MethodReview({ piles, onPile }: MethodReviewProps): ReactElement
                       const date = dateOf(r.capture);
                       return (
                         <tr key={r.capture} data-capture={r.capture}>
-                          <th scope="row">{date ? formatDate(date) : r.capture}</th>
+                          <th scope="row">
+                            {date ? formatDate(date) : r.capture || t('vol.method.noDate')}
+                          </th>
                           <td>{vol(r.oldM3)}</td>
                           {now === null || diff === null ? (
                             <td colSpan={2} className="vi-why">
                               {t(
-                                r.now?.status === 'refused'
-                                  ? 'vol.status.refused'
-                                  : r.now
-                                    ? 'vol.status.stale'
-                                    : 'vol.status.notComputed',
+                                r.capture === ''
+                                  ? 'vol.method.notCompared'
+                                  : r.now?.status === 'refused'
+                                    ? 'vol.status.refused'
+                                    : r.now
+                                      ? 'vol.status.stale'
+                                      : 'vol.status.notComputed',
                               )}
                             </td>
                           ) : (

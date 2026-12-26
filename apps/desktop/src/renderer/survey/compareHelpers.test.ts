@@ -7,6 +7,7 @@ vi.mock('../author', () => ({ authorName: () => '' }));
 const { groundVertices, interpolateRun, levelVertices, moveVertices, runOf } =
   await import('./BaseEditor');
 const { prepareParams } = await import('./compareStore');
+const { surfaceStates } = await import('./surfaceStates');
 
 type Custom = Extract<BaseSpec, { kind: 'custom' }>;
 
@@ -140,6 +141,33 @@ describe('preparing surfaces', () => {
         { source: { kind: 'dsm', layer: 'dsm-d2' } } as unknown as HeightTiles,
       ]),
     ).toBeNull();
+  });
+
+  it('asks again, under its own id, for a surface whose DSM went to another date', () => {
+    const at = (id: string, layer: string, capture: string) =>
+      ({ id, capture, source: { kind: 'dsm', layer } }) as unknown as HeightTiles;
+    // dsm-d1 was prepared on d2 and its layer is on d1 now; dsm-d2 has no surface yet
+    const had = [at('dsm-old', 'dsm-d1', 'd2')];
+    expect(prepareParams(manifest, had, [])?.surfaces).toEqual([
+      {
+        id: 'dsm-old',
+        name: 'Survey 2 March 2026 DSM',
+        source: { kind: 'dsm', layer: 'dsm-d1' },
+        capture: 'd1',
+      },
+    ]);
+    // the date it left wants a surface of its own DSM, the date it went to has this one
+    expect(prepareParams(manifest, had)?.surfaces.map((s) => [s.id, s.capture])).toEqual([
+      ['dsm-old', 'd1'],
+      ['dsm-d2', 'd2'],
+    ]);
+    // until it is recorded again it stands for neither date
+    const states = surfaceStates(manifest, had, []);
+    expect([states.get('d1')?.kind, states.get('d2')?.kind]).toEqual(['missing', 'missing']);
+    // recorded again, and for a layer that is gone, there is nothing to ask
+    const done = [at('dsm-old', 'dsm-d1', 'd1'), at('dsm-d2', 'dsm-d2', 'd2')];
+    expect(prepareParams(manifest, done)).toBeNull();
+    expect(prepareParams(manifest, [...done, at('gone', 'gone', 'd1')])).toBeNull();
   });
 
   it('prepareParams falls back to the cloud and sets capture', () => {

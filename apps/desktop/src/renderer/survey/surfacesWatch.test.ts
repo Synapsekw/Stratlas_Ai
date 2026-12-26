@@ -219,6 +219,33 @@ describe('connectSurfacesWatch', () => {
     w.stop();
   });
 
+  it('records a surface on the new date of its layer, once, and prepares the date it left', async () => {
+    const tiles = (id: string, layer: string, capture: string) =>
+      ({ id, capture, source: { kind: 'dsm', layer } }) as unknown as HeightTiles;
+    const s = setup({
+      have: [tiles('dsm1', 'dsm1', 'd1'), tiles('dsm2', 'dsm2', 'd2'), tiles('pc3', 'dsm3', 'd3')],
+    });
+    s.open();
+    await flush();
+    expect(s.start).not.toHaveBeenCalled();
+    const manifest = s.workspace.getState().project?.manifest;
+    if (!manifest) throw new Error('no project');
+    const moved = {
+      ...manifest,
+      layers: manifest.layers.map((l) => (l.id === 'dsm1' ? { ...l, capture: 'd2' } : l)),
+    };
+    s.workspace.getState().replaceManifest(moved);
+    await flush();
+    expect(s.start).toHaveBeenCalledTimes(1);
+    expect(s.start.mock.calls[0]?.[0].params).toMatchObject({
+      surfaces: [{ id: 'dsm1', source: { kind: 'dsm', layer: 'dsm1' }, capture: 'd2' }],
+    });
+    // a job that changed nothing is not started over and over
+    s.end('j1', 'failed');
+    await flush();
+    expect(s.start).toHaveBeenCalledTimes(1);
+  });
+
   it('waits for the pipeline Python, and starts nothing when the setting is off or read-only', async () => {
     const w = setup({ python: false });
     w.open();
