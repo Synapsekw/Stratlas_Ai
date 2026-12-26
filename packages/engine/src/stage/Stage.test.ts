@@ -1024,7 +1024,11 @@ describe('Stage', () => {
     const camera = (stage as unknown as { camera: PerspectiveCamera }).camera;
     env.update(camera, stage.controls.target, 0);
     expect(camera.far).toBeGreaterThanOrEqual(400 * 20);
-    expect(fits().position).toEqual(home.position);
+    // Recomputing the camera can round the last bit of a coordinate.
+    const position = fits().position;
+    home.position.forEach((value, axis) => {
+      expect(position[axis]).toBeCloseTo(value, 12);
+    });
     off();
     expect(stage.controls.maxDistance).toBe(range);
     stage.dispose();

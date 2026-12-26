@@ -615,7 +615,8 @@ test('a pile picked with the right workbench folded opens it with its panel', as
   await right.click();
   await expect(win.locator('.ws.right-off')).toHaveCount(1);
   await expect(win.getByTestId('pile-panel')).toHaveCount(0);
-  const body = await labelAnchor3d(win, SP1_ID);
+  // The grid resizes after the fold animation, moving the pile under the pointer.
+  const body = await settled(win, SP1_ID);
   await win.mouse.click(body.x, body.y);
   const panel = win.getByTestId('pile-panel');
   await expect(panel).toBeVisible();

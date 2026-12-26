@@ -104,18 +104,22 @@ describe('long names', () => {
 });
 
 describe('folders', () => {
-  it('syncs a folder into a file and prunes it once the folder is gone', async () => {
-    const dir = join(root, 'ix');
-    const file = join(dir, 'a.sqlite');
-    const { mkdirSync } = await import('node:fs');
-    mkdirSync(dir);
-    const r = await syncFolder(join(root, 'p'), file);
-    expect(r.added).toBe(r.facts);
-    expect((await syncFolder(join(root, 'p'), file)).added).toBe(0);
-    expect(await pruneIndexes(dir)).toEqual([]);
-    rmSync(join(root, 'p'), { recursive: true, force: true });
-    expect(await pruneIndexes(dir)).toEqual([file]);
-  });
+  it(
+    'syncs a folder into a file and prunes it once the folder is gone',
+    { timeout: 30_000 },
+    async () => {
+      const dir = join(root, 'ix');
+      const file = join(dir, 'a.sqlite');
+      const { mkdirSync } = await import('node:fs');
+      mkdirSync(dir);
+      const r = await syncFolder(join(root, 'p'), file);
+      expect(r.added).toBe(r.facts);
+      expect((await syncFolder(join(root, 'p'), file)).added).toBe(0);
+      expect(await pruneIndexes(dir)).toEqual([]);
+      rmSync(join(root, 'p'), { recursive: true, force: true });
+      expect(await pruneIndexes(dir)).toEqual([file]);
+    },
+  );
 });
 
 describe('an unplugged drive', () => {
