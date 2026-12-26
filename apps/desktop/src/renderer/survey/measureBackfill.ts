@@ -11,7 +11,7 @@ import { t } from '@aio/ui';
 import { captureIndex, workspace, type CaptureIndex } from '@aio/workspace';
 import { compareStore, computeAll } from './compareStore';
 import { groundAt, hasPrepared } from './dateSurfaces';
-import { storedPoints } from './measureDates';
+import { storedItems, storedPoints } from './measureDates';
 import type { Repicker } from './measureMove';
 import { baseLayer } from './measureSource';
 import {
@@ -61,6 +61,7 @@ function filedOn(
     scope,
     // a site-wide measurement is drawn where it is stored
     points: storedPoints(m.points, scope, manifest),
+    items: storedItems(m, scope, manifest),
     pickedOn,
     // measured against its date's data now: the site-wide results are worked out again
     results: m.results.map((r) => ({ ...r, status: 'stale' as const })),

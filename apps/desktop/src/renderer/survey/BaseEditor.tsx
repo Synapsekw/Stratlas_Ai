@@ -10,10 +10,12 @@
  * metres.
  */
 import { fromSI, toSI, unitLabel } from '@aio/geo';
-import type { BaseSpec, CustomBaseVertex, SurveyMeasurement } from '@aio/schema';
+import { shiftEN, type BaseSpec, type CustomBaseVertex, type SurveyMeasurement } from '@aio/schema';
 import { customBase, effectiveUnits } from '@aio/survey';
 import { Menu, Tip, type MenuEntry } from '@aio/ui';
+import { useWorkspace } from '@aio/workspace';
 import { useRef, useState } from 'react';
+import { scopeShift } from './measureDates';
 import { useMeasure } from './measureStore';
 
 type Custom = Extract<BaseSpec, { kind: 'custom' }>;
@@ -135,6 +137,10 @@ export function BaseEditor({
   const settings = useMeasure((s) => s.settings);
   const unit = effectiveUnits(settings.units, m.units).distance;
   const dec = settings.precision.distance;
+  // `base` and `m.points` are both as saved, without their date's line-up, and stay so in every
+  // edit; only the E and N columns show the vertices where the polygon is drawn
+  const manifest = useWorkspace((s) => s.project?.manifest ?? null);
+  const shift = scopeShift(m.scope, manifest);
   const [sel, setSel] = useState<Set<number>>(() => new Set());
   const [anchor, setAnchor] = useState<number | null>(null);
   const [moveBy, setMoveBy] = useState('');
@@ -224,22 +230,23 @@ export function BaseEditor({
           <tbody>
             {base.vertices.slice(0, MAX_ROWS).map((v, k) => {
               const on = sel.has(k);
+              const [e, n] = shiftEN<[number, number]>([v.e, v.n], shift);
               return (
                 <tr
                   key={k}
                   aria-selected={on}
                   className={on ? 'on' : undefined}
                   data-testid="survey-base-row"
-                  onContextMenu={(e) => {
+                  onContextMenu={(ev) => {
                     if (disabled) return;
-                    e.preventDefault();
+                    ev.preventDefault();
                     // a right-click outside the selection selects that vertex alone
                     const chosen = on ? sel : new Set([k]);
                     if (!on) {
                       setSel(new Set(chosen));
                       setAnchor(k);
                     }
-                    menuOpener.current = e.currentTarget.querySelector('button');
+                    menuOpener.current = ev.currentTarget.querySelector('button');
                     setMenu(chosen);
                   }}
                 >
@@ -249,15 +256,15 @@ export function BaseEditor({
                       className="btn ghost sm mono"
                       aria-pressed={on}
                       aria-label={`Select vertex ${String(k + 1)}`}
-                      onClick={(e) => {
-                        click(k, e.shiftKey);
+                      onClick={(ev) => {
+                        click(k, ev.shiftKey);
                       }}
                     >
                       {k + 1}
                     </button>
                   </td>
-                  <td className="mono">{show(settings.order === 'ENZ' ? v.e : v.n)}</td>
-                  <td className="mono">{show(settings.order === 'ENZ' ? v.n : v.e)}</td>
+                  <td className="mono">{show(settings.order === 'ENZ' ? e : n)}</td>
+                  <td className="mono">{show(settings.order === 'ENZ' ? n : e)}</td>
                   <td>
                     <select
                       className="sv-input"
