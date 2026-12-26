@@ -96,6 +96,8 @@ test('three marked rows share one menu: Hide and Move to date act on all three',
   const own = win.getByTestId('move-menu');
   await expect(own).toContainText('Move to date');
   await expect(own).toContainText('Design');
-  await expect(own).not.toContainText('datasets');
+  await expect(own).toHaveAccessibleName('Design outline menu');
+  await expect(own.getByTestId('ctx-item-layer.rename')).toBeVisible();
+  await expect(own.getByTestId('ctx-item-layer.properties')).toBeVisible();
   await expect(win.locator('.titem.marked')).toHaveCount(marks);
 });

@@ -2763,7 +2763,7 @@
             {
               "type": "e2e",
               "spec": "flyability-import.spec.ts",
-              "test": "an export without point clouds says its findings get no location check"
+              "test": "an export without point clouds says its observations get no location check"
             },
             {
               "type": "unit",

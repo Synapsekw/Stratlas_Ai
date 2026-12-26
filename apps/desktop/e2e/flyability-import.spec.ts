@@ -886,7 +886,7 @@ test.describe('Flyability Inspector import', () => {
     await expect(win.getByTestId('inspector-picker')).toHaveCount(0);
   });
 
-  test('an export without point clouds says its findings get no location check', async ({
+  test('an export without point clouds says its observations get no location check', async ({
     app,
     win,
   }) => {
@@ -903,7 +903,7 @@ test.describe('Flyability Inspector import', () => {
     const row = win.getByTestId(`inspector-row-${first.inspection_id}`);
     await expect(row).toContainText('No merged model in this export');
     await expect(win.getByTestId(`inspector-nocloud-${first.inspection_id}`)).toHaveText(
-      'No point cloud: findings will have no location check',
+      'No point cloud: observations will have no location check',
     );
     expect((await arriveLines(win, first.inspection_id)).slice(0, 3)).toEqual([
       '0 point clouds',

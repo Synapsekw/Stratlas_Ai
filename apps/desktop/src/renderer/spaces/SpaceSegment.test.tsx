@@ -548,7 +548,7 @@ describe('the crumb: Delete space', () => {
     );
     expect(
       [...(q('space-delete-lines')?.querySelectorAll('li') ?? [])].map((li) => li.textContent),
-    ).toEqual(['1 dataset', '2 findings', '1 measurement']);
+    ).toEqual(['1 dataset', '2 inspection records', '1 measurement']);
     expect(q('space-delete-confirm')?.textContent).toContain('Delete space');
     // nothing went yet
     expect(workspace.getState().issues).toHaveLength(3);
@@ -595,7 +595,7 @@ describe('the crumb: Delete space', () => {
     await settle();
     expect(
       [...(q('space-delete-lines')?.querySelectorAll('li') ?? [])].map((li) => li.textContent),
-    ).toEqual(['1 dataset', '2 findings', '2 measurements']);
+    ).toEqual(['1 dataset', '2 inspection records', '2 measurements']);
   });
 
   it('Delete counts the flight videos of the space among its datasets, with their size', async () => {
@@ -620,7 +620,7 @@ describe('the crumb: Delete space', () => {
     await settle();
     expect(
       [...(q('space-delete-lines')?.querySelectorAll('li') ?? [])].map((li) => li.textContent),
-    ).toEqual(['3 datasets', '2 findings', '1 measurement']);
+    ).toEqual(['3 datasets', '2 inspection records', '1 measurement']);
     expect(q('space-delete-space')?.textContent).toContain('3.0 GB');
   });
 
@@ -632,7 +632,7 @@ describe('the crumb: Delete space', () => {
     const dialog = document.body.querySelector('[role="alertdialog"]');
     const described = document.getElementById(dialog?.getAttribute('aria-describedby') ?? '');
     expect(described?.textContent).toContain('The space goes with everything in it.');
-    expect(described?.textContent).toContain('2 findings');
+    expect(described?.textContent).toContain('2 inspection records');
     expect(described?.textContent).toContain('1 measurement');
   });
 

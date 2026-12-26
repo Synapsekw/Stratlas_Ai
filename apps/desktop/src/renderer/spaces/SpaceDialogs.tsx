@@ -145,14 +145,14 @@ export function spaceDeleteLines(
 ): string[] {
   const counts = [
     ['fly.space.delete.layers', plan.layers.length],
-    ['fly.space.delete.findings', plan.touches.issues],
+    ['fly.space.delete.records', plan.touches.issues],
     ['fly.space.delete.measurements', measurements ?? plan.touches.measurements ?? 0],
   ] as const;
   return counts.flatMap(([key, count]) => (count > 0 ? [t(key, { count })] : []));
 }
 
 /**
- * "Delete [space]?": asks main what goes with the space, lists it (datasets, findings,
+ * "Delete [space]?": asks main what goes with the space, lists it (datasets, inspection records,
  * measurements) and deletes on confirm. A refused plan shows its reason and only Close.
  */
 export function DeleteSpaceDialog({

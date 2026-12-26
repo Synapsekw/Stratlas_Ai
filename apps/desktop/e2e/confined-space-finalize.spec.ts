@@ -1319,7 +1319,7 @@ test.describe('Confined spaces, finalized', () => {
         const datasets = m.layers.filter((l) => l.space === north.id).length;
         await expect(dialog.getByTestId('space-delete-lines').locator('li')).toHaveText([
           `${String(datasets)} datasets`,
-          '3 observations',
+          '3 inspection records',
           '1 measurement',
         ]);
         await dialog.getByTestId('space-delete-confirm').click();
