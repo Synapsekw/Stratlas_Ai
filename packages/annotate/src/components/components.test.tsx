@@ -389,6 +389,92 @@ describe('the photo viewer with suggestions (Inspect)', () => {
     return { overlay, toStage };
   };
 
+  it.each([
+    { frame: 'room', expected: ['F01', 'F04'] },
+    { frame: 'local project', expected: ['F01', 'F04'] },
+    { frame: 'map', expected: ['F01', 'F02 (3D)', 'F04'] },
+  ])('shows exact photo markings and only eligible 3D pins in a $frame', ({ frame, expected }) => {
+    const local = { local: 'flyability' };
+    const space = frame === 'room' ? 'north' : undefined;
+    const m: ProjectManifest = {
+      ...manifest,
+      crs: frame === 'local project' ? local : manifest.crs,
+      spaces: ['north', 'south'].map((id) => ({
+        id,
+        name: id,
+        crs: local,
+        origin: manifest.origin,
+      })),
+      layers: [
+        {
+          kind: 'photos',
+          id: 'photos',
+          name: 'Photos',
+          space,
+          visible: true,
+          items: [
+            {
+              id: 'F01',
+              src: { path: 'photos/F01.jpg' },
+              pos: [0, 0, 0],
+              q: [0, 0, 0, 1],
+              lens: { model: 'ftheta', hfovDeg: 114, aspect: 4 / 3 },
+            },
+            { id: 'other', src: { path: 'photos/other.jpg' } },
+          ],
+        },
+        {
+          kind: 'pointcloud',
+          id: 'scan',
+          name: 'Scan',
+          space,
+          visible: true,
+          format: 'copc',
+          src: { path: 'scan.laz' },
+        },
+        {
+          kind: 'pointcloud',
+          id: 'south-scan',
+          name: 'South',
+          space: 'south',
+          visible: true,
+          format: 'copc',
+          src: { path: 'south.laz' },
+        },
+      ],
+    };
+    // Both points project inside the photo. Only F01 and F04 were marked on this exact image.
+    workspace.getState().openProject({ id: 'hcl', root: 'r', manifest: m }, [
+      makeIssue({ sightings: [photoSighting] }),
+      makeIssue({
+        id: 'second',
+        code: 'F02',
+        sightings: [
+          { on: 'pointcloud', layer: 'scan', geom: { type: 'point3', p: [0, 0, -3] } },
+          { on: 'image', layer: 'photos', photo: 'other', geom: BOX },
+        ],
+      }),
+      makeIssue({
+        id: 'third',
+        code: 'F03',
+        sightings: [
+          { on: 'pointcloud', layer: 'south-scan', geom: { type: 'point3', p: [1, 0, -3] } },
+        ],
+      }),
+      makeIssue({
+        id: 'fourth',
+        code: 'F04',
+        sightings: [{ on: 'image', layer: 'photos', photo: 'F01', geom: BOX }],
+      }),
+    ]);
+    renderViewer({ look: 'detections' });
+    loaded();
+    const labels = () => [...host.querySelectorAll('svg text')].map((el) => el.textContent).sort();
+    expect(labels()).toEqual(expected);
+    renderViewer({ viewOnly: true, projected: false });
+    expect(labels()).toEqual(['F01', 'F04']);
+  });
+
   it('draws extra shapes dashed after the issue shapes and reports their clicks', () => {
     const onExtraSelect = vi.fn();
     const { overlay, toStage } = capture();

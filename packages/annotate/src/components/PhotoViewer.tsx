@@ -1,5 +1,12 @@
 import { correctedPhoto, photoCorrection } from '@aio/geo';
-import { shiftLocal, type ImageGeom, type Sighting } from '@aio/schema';
+import {
+  isLocalFrame,
+  layersOfSpace,
+  shiftLocal,
+  spaceOfLayer,
+  type ImageGeom,
+  type Sighting,
+} from '@aio/schema';
 import { assetUrl, issuesOnScreen, useWorkspace, workspace } from '@aio/workspace';
 import {
   useCallback,
@@ -93,7 +100,7 @@ export function PhotoViewer({
   viewOnly?: boolean;
   /** Issue shapes and mask overlays drawn (default true). */
   marks?: boolean;
-  /** Issues marked only in 3D drawn where this posed photo sees them (default true). */
+  /** Allow same-space 3D projections on posed map photos (default true). */
   projected?: boolean;
   handle?: Ref<PhotoViewerHandle>;
   /**
@@ -230,6 +237,13 @@ export function PhotoViewer({
   }, []);
 
   const shiftOf = useMemo(() => shiftOfManifest(project?.manifest), [project]);
+  // A room pin falling inside the camera frustum is not evidence on this inspection
+  // photo. Keep exact image sightings below, including their original edit indices.
+  const projectionLayers = useMemo(() => {
+    if (!projected || !project || !layer || isLocalFrame(project.manifest, layer)) return null;
+    const m = project.manifest;
+    return new Set(layersOfSpace(m, spaceOfLayer(layer, m)).map((l) => l.id));
+  }, [projected, project, layer]);
   const shapes = useMemo<ShapeItem[]>(() => {
     const out: ShapeItem[] = [];
     for (const issue of issues) {
@@ -249,10 +263,12 @@ export function PhotoViewer({
           editable: selected && editOutlines && !readOnly,
         });
       }
-      // ANN-9: a 3D sighting shows in every posed photo that sees it.
-      // project with both as drawn: the photo's camera and the 3D anchor each take their date's shift
-      if (projected && !onPhoto && natural && photo?.pos && photo.q && photo.lens) {
-        const p = bestAnchor(issue, shiftOf);
+      // ANN-9: restrict anchors to the camera's frame before choosing the best one.
+      if (projectionLayers && !onPhoto && natural && photo?.pos && photo.q && photo.lens) {
+        const local = issue.sightings.every((s) => projectionLayers.has(s.layer))
+          ? issue
+          : { ...issue, sightings: issue.sightings.filter((s) => projectionLayers.has(s.layer)) };
+        const p = bestAnchor(local, shiftOf);
         const pos = shiftLocal(photo.pos, shiftOf(layerId));
         const px = p
           ? worldToPixel({ pos, q: photo.q }, photo.lens, p, [natural.width, natural.height])
@@ -279,7 +295,7 @@ export function PhotoViewer({
     photo,
     readOnly,
     editOutlines,
-    projected,
+    projectionLayers,
     shiftOf,
   ]);
 
