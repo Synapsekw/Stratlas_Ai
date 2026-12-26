@@ -587,6 +587,7 @@ describe('the volume over time CSV', () => {
       'Tonnage (t)',
       'Status',
       'From an earlier version',
+      'New calculation',
     ]);
     expect(out).toHaveLength(7);
     expect(out.slice(1, 4).map((r) => r[2])).toEqual(['2026-01-31', '2026-02-28', '2026-03-31']);
@@ -645,11 +646,23 @@ describe('the volume over time CSV', () => {
       at(150, 'c3'),
     ]);
     const out = volumeSeriesCsv([a], caps, units, precision);
-    expect(lines(out)[2]).toBe('Pile a,,2026-02-28,Survey 2,,,,refused: 23% outside the survey,no');
+    expect(lines(out)[2]).toBe(
+      'Pile a,,2026-02-28,Survey 2,,,,refused: 23% outside the survey,no,',
+    );
     expect(rowsOf(out)[3]?.[5]).toBe('50');
   });
 
-  it('carried rows say yes in the last column', () => {
+  it('says of a pile moved to the new calculation whether it was accepted', () => {
+    const [a, b] = [sm('a', [at(100, 'c1')]), sm('b', [at(90, 'c1')])];
+    const out = rowsOf(
+      volumeSeriesCsv([a, b], caps.slice(0, 1), units, precision, {
+        review: (m) => (m.id === a.id ? 'waiting for review' : ''),
+      }),
+    );
+    expect(out.slice(1).map((r) => r[9])).toEqual(['waiting for review', '']);
+  });
+
+  it('carried rows say yes in their column', () => {
     const carried = { from: 'kit' as const, base: 'smart', pile: 'p1', epoch: 'e1' };
     const a = sm('a', [at(100, 'c1', { carried }), at(90, 'c2')]);
     const out = rowsOf(volumeSeriesCsv([a], caps, units, precision));

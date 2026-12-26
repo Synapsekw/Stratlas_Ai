@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ProjectManifest } from '@aio/schema';
+import { methodReviewOf } from '@aio/survey';
 import { t } from '@aio/ui';
 import { workspace } from '@aio/workspace';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -50,8 +51,15 @@ const {
   spreadItem,
   setEngineStarter,
 } = await import('./compareStore');
-const { isDirty, measureStore, patchMeasurement, revertMeasurements, saveMeasurements } =
-  await import('./measureStore');
+const {
+  isDirty,
+  measureStore,
+  patchMeasurement,
+  revertMeasurements,
+  saveMeasurements,
+  undoMeasureChange,
+} = await import('./measureStore');
+const { acceptMethod } = await import('./methodAccept');
 const { serveEngine } = await import('./engineServe');
 const { RunCancelled } = await import('./engineClient');
 
@@ -906,6 +914,12 @@ describe('results over time and the spread across bases', () => {
     ]);
     // the carried figures over time go; the engine computes those dates on demand
     expect(m?.series).toBeUndefined();
+    // both dates' old figures stay on record, and the person's own Recompute is the acceptance
+    expect(m?.methodReview?.rows.map((x) => [x.capture, x.netM3, x.base])).toEqual([
+      ['c1', 60, 'plane'],
+      [fresh.toCapture, 60, 'plane'],
+    ]);
+    expect(m?.methodReview?.acceptedAt).toBeDefined();
     // the person accepted it: an edit
     expect(m?.updatedAt).not.toBe(UPDATED);
     expect(isStale(compareStore.getState(), must(m), must(m?.results[0]))).toBe(false);
@@ -964,6 +978,29 @@ describe('results over time and the spread across bases', () => {
       expect.objectContaining({ netM3: 60, totalM3: 64, label: 'kit, Best-fit plane' }),
     ]);
     expect(carriedIds(['m1'])).toEqual([]);
+    // moved by the app: waits for a person, on disk too
+    expect(disk?.methodReview?.rows).toHaveLength(1);
+    expect(disk?.methodReview?.acceptedAt).toBeUndefined();
+    expect(methodReviewOf(must(disk))?.pending).toBe(true);
+    // accepted: an ordinary edit that one Undo takes back
+    expect(acceptMethod([must(stored())])).toBe(1);
+    expect(methodReviewOf(must(stored()))?.pending).toBe(false);
+    expect(isDirty(measureStore.getState())).toBe(true);
+    const { undoChange } = measureStore.getState();
+    expect(undoMeasureChange(must(undoChange).seq)).toBe(true);
+    expect(methodReviewOf(must(stored()))?.pending).toBe(true);
+  });
+
+  it('a new figure that is stale cannot be accepted, nor any in a read-only project', async () => {
+    await carriedSaved();
+    await acceptCarriedQuietly(['m1']);
+    const m = must(stored());
+    expect(
+      acceptMethod([{ ...m, results: m.results.map((x) => ({ ...x, status: 'stale' })) }]),
+    ).toBe(0);
+    measureStore.setState({ readOnly: true });
+    expect(acceptMethod([m])).toBe(0);
+    expect(methodReviewOf(must(stored()))?.pending).toBe(true);
   });
 
   it('acceptCarriedQuietly leaves a person edit unsaved and unwritten', async () => {

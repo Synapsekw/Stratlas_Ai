@@ -124,3 +124,62 @@ describe('moving a measurement to another scope', () => {
     ]);
   });
 });
+
+describe('a custom base when its measurement changes scope', () => {
+  const vertices = [
+    { e: 100, n: 200, z: 4 },
+    { e: 103, n: 204, offsetM: -0.5 },
+    { e: 100, n: 204, z: 4 },
+  ];
+  const withBase = (id: string, scope: SurveyMeasurement['scope']): SurveyMeasurement => ({
+    ...measurement(id, scope),
+    items: [
+      {
+        id: 'a',
+        from: { kind: 'custom', vertices },
+        to: { kind: 'current' },
+        useDeadband: false,
+      },
+    ],
+  });
+  const baseOf = (m: SurveyMeasurement | undefined) => {
+    const from = m?.items[0]?.from;
+    return from?.kind === 'custom' ? from.vertices : null;
+  };
+  beforeEach(() => {
+    measureStore.setState({
+      file: {
+        schema: 'aio.measurements/1',
+        measurements: [
+          withBase('m-site', { kind: 'site' }),
+          withBase('m-jun', { kind: 'survey', capture: 'jun' }),
+        ],
+      },
+    });
+  });
+
+  it('stays under its polygon: saved in the new frame, heights and offsets kept', () => {
+    setScope('m-site', { kind: 'survey', capture: 'jun' });
+    expect(baseOf(stored('m-site'))).toEqual([
+      { e: 98, n: 201, z: 4 },
+      { e: 101, n: 205, offsetM: -0.5 },
+      { e: 98, n: 205, z: 4 },
+    ]);
+  });
+
+  it('a copy on another date carries it along', () => {
+    copyToSurvey('m-jun', 'jan');
+    const copy = measureStore.getState().file.measurements.at(-1);
+    expect(baseOf(copy)?.[0]).toEqual({ e: 102, n: 199, z: 4 });
+    // the original is left alone
+    expect(baseOf(stored('m-jun'))).toEqual(vertices);
+  });
+
+  it('is not touched by a vertex edit or by a change between equal frames', () => {
+    startEditing();
+    editEvent({ type: 'set', vertex: 0, coords: { e: 112 } });
+    expect(baseOf(stored('m-jun'))).toEqual(vertices);
+    setScope('m-site', { kind: 'survey', capture: 'jan' });
+    expect(baseOf(stored('m-site'))).toBe(vertices);
+  });
+});

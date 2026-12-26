@@ -281,6 +281,7 @@ export async function copyMeasurementToDate(id: string, capture: string): Promis
   delete copy.origin;
   delete copy.series;
   delete copy.previousResults;
+  delete copy.methodReview;
   const by = authorName();
   if (by) copy.createdBy = by;
   else delete copy.createdBy;

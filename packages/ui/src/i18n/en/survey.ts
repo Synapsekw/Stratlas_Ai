@@ -149,7 +149,9 @@ export const enSurvey = {
   'base.mean': 'Average edge level',
   'base.meanHint': "a rough check against the toe's average height",
   // the old stockpile kit's triangulated base (carried figures only, never a live base)
-  'base.kitTin': 'Toe surface',
+  // the old kit's smooth surface through the toe line: another method than `base.smart`, so
+  // another name (Volumetrics Phase 2)
+  'base.kitTin': 'Smooth toe surface',
   'vol.ignoreSmaller': 'Ignore changes smaller than',
   'vol.highPrecision': 'High precision',
   'vol.gridCell': 'Grid {cell}',
@@ -279,6 +281,30 @@ export const enSurvey = {
   'chart.keys': 'Left and right arrows move along the line, Enter pins the point, Esc clears it.',
   'chart.keysFly':
     'Left and right arrows move along the line, Enter pins the point, F flies the view there, Esc clears it.',
+  // piles the app moved from the old kit's calculation to its own, until a person accepts them
+  'vol.method.notice_one': '{count} pile moved to the current calculation',
+  'vol.method.notice_other': '{count} piles moved to the current calculation',
+  'vol.method.why':
+    'The app now works these volumes out itself. Check the new figures against the old ones, then accept them. Reports say they are waiting for review until you do.',
+  'vol.method.review': 'Review',
+  'vol.method.hide': 'Hide',
+  'vol.method.accept': 'Accept',
+  'vol.method.acceptPile': 'Accept the new figures of {name}',
+  'vol.method.acceptAll': 'Accept all {count}',
+  'vol.method.accepted_one': 'New figures accepted for {count} pile.',
+  'vol.method.accepted_other': 'New figures accepted for {count} piles.',
+  'vol.method.old': 'Old {unit}',
+  'vol.method.new': 'New {unit}',
+  'vol.method.diff': 'Difference',
+  'vol.method.moved': 'Moved {date}',
+  'vol.method.grid': '{base}, {cell} grid',
+  'vol.method.exact': '{base}, exact surface',
+  'vol.method.from': 'Old: {method}',
+  'vol.method.to': 'New: {method}',
+  'vol.method.noFigure': 'A pile can be accepted once it has a new figure.',
+  'vol.method.pending': 'New calculation, waiting for review',
+  'vol.method.pendingWas': 'New calculation, waiting for review. The old figure was {value}.',
+  'vol.method.base': '{base} (new calculation, waiting for review)',
   'volumes.title': 'Stockpile inventory',
   'volumes.source': '{date} · {source}',
   'volumes.export': 'Export',

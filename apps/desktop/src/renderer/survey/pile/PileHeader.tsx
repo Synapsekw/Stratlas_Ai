@@ -8,7 +8,7 @@
  */
 import { formatNumber, formatQuantity, fromSI, unitLabel, type NumberLocale } from '@aio/geo';
 import type { BaseSpec, ComparisonItem, SitePoint, SurfaceRef, SurveyUnits } from '@aio/schema';
-import { densityOn, sideOptions, withDensityFrom } from '@aio/survey';
+import { densityOn, methodReviewOf, sideOptions, withDensityFrom } from '@aio/survey';
 import { Button, Tip, useT } from '@aio/ui';
 import { useId, useMemo, useState, type ReactElement } from 'react';
 import { BasePicker, DEFAULT_BASE } from '../card/BasePicker';
@@ -16,6 +16,7 @@ import { CardMenu } from '../card/CardActions';
 import type { DatedSurface } from '../card/pointHistory';
 import { useCompare } from '../compareStore';
 import { saveSiteSettings, updateMeasurement } from '../measureStore';
+import { acceptMethod, canAcceptMethod } from '../methodAccept';
 import type { PileData } from './PilePanel';
 import type { PileSurfaceMode } from './pileLook';
 import { footprintM2, minusSigned, parseDecimal, pilePosition, usePileView } from './pileView';
@@ -261,6 +262,8 @@ export function PileHeader({
         </p>
       )}
 
+      <MethodPending data={data} />
+
       <dl className="pp-facts" data-testid="pile-facts">
         <div data-testid="pile-footprint">
           <dt className="pp-cap">{t('pile.footprint')}</dt>
@@ -289,6 +292,38 @@ export function PileHeader({
         <SurfaceFact />
       </dl>
     </header>
+  );
+}
+
+/** A pile the app moved to its own calculation: said, with the old figure, until accepted. */
+function MethodPending({ data }: { data: PileData }): ReactElement | null {
+  const t = useT();
+  const { m, readOnly, figures, units, settings, locale } = data;
+  const review = methodReviewOf(m);
+  if (!review?.pending) return null;
+  const old = review.rows.find((r) => r.capture === figures.current?.capture);
+  const was = old ? volumeParts(old.oldM3, units, settings.precision.volume, locale) : null;
+  return (
+    <div className="pp-row pp-method" data-testid="pile-method">
+      <p className="pp-note">
+        {was
+          ? t('vol.method.pendingWas', { value: `${was.num} ${was.unit}` })
+          : t('vol.method.pending')}
+      </p>
+      {!readOnly && (
+        <Button
+          variant="secondary"
+          aria-label={t('vol.method.acceptPile', { name: m.label })}
+          disabledReason={canAcceptMethod(m) ? undefined : t('vol.method.noFigure')}
+          data-testid="pile-method-accept"
+          onClick={() => {
+            acceptMethod([m]);
+          }}
+        >
+          {t('vol.method.accept')}
+        </Button>
+      )}
+    </div>
   );
 }
 

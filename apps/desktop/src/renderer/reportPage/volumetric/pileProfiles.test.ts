@@ -64,6 +64,7 @@ function source(over: Partial<PileProfileSource> = {}): PileProfileSource {
   return {
     m: pile({ kind: 'smart' }),
     ring: RING,
+    placed: null,
     latest: LATEST,
     compared,
     surfaces: (line) =>
@@ -108,6 +109,20 @@ describe("a pile's elevation profile", () => {
     expect(p?.lengthM).toBeCloseTo(axis.lengthM, 6);
     // the model is read through JSON
     expect(JSON.parse(JSON.stringify(p))).toEqual(p);
+  });
+
+  it('draws a custom base saved before a line-up under the boundary as drawn', async () => {
+    const at0 = (dE: number, dN: number): BaseSpec => ({
+      kind: 'custom',
+      vertices: RING.map(([e, n]) => ({ e: e - dE, n: n - dN, offsetM: -1 })),
+    });
+    const want = await seriesOf(source({ m: pile(at0(0, 0)) }), 'base');
+    const got = await seriesOf(
+      source({ m: pile(at0(8, -3)), placed: { eastM: 8, northM: -3 } }),
+      'base',
+    );
+    expect(want?.z.some((v) => v !== null)).toBe(true);
+    expect(got?.z).toEqual(want?.z);
   });
 
   it('has no earlier line with one survey date', async () => {

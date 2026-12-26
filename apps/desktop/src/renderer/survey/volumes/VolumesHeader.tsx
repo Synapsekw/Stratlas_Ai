@@ -19,6 +19,7 @@ import { useMeasure } from '../measureStore';
 import { useInventory } from '../useInventory';
 import { captureDateOf } from './surveyDates';
 import { useTimelapseSurveys } from '../../workspace/dates/timelapse';
+import { reviewCell } from '../card/baseNames';
 import { massParts, pctText, volumeParts } from '../pile/PileHeader';
 import { minusSigned } from '../pile/pileView';
 import type { InventoryModel } from './inventory';
@@ -66,6 +67,7 @@ export function VolumesHeader({ model, piles }: VolumesHeaderProps): ReactElemen
     const data = volumeSeriesCsv(ms, captures, units, settings.precision, {
       densityOf: density,
       isStale: staleRow,
+      review: reviewCell,
     });
     try {
       // named after what it holds ("Stockpile inventory (CSV)" is another file, on Exports)

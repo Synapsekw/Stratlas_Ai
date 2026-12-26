@@ -771,7 +771,8 @@ export function stockpileCsv(
  * to the same answers): net volume per date, the change since the previous date with a value, and
  * tonnes when `opts.densityOf` gives a density on that date. A refused or missing date has an empty volume and
  * says why in Status; a stale one (`opts.isStale`, the card's rule) says "stale" with its figure;
- * a figure carried over from an earlier version says yes in the last column. Tonnage is rounded
+ * a figure carried over from an earlier version says yes in its column. The last column says of a
+ * pile the app moved to its own calculation whether a person accepted that. Tonnage is rounded
  * to the mass precision (the volume's, as the cards format it).
  */
 export function volumeSeriesCsv(
@@ -787,6 +788,8 @@ export function volumeSeriesCsv(
     densityOf?(m: SurveyMeasurement, capture: string): number | null;
     /** Whether a row's figure is not current (the card's and the inventory's rule). */
     isStale?(m: SurveyMeasurement, r: ComparisonResult): boolean;
+    /** What is said of a pile the app moved to its own calculation ("waiting for review"). */
+    review?(m: SurveyMeasurement): string;
   } = {},
 ): string {
   const vu = unitLabel(units.volume);
@@ -806,6 +809,7 @@ export function volumeSeriesCsv(
       `Tonnage (${mu})`,
       'Status',
       'From an earlier version',
+      'New calculation',
     ],
   ];
   const statusOf = (m: SurveyMeasurement, r: ComparisonResult): string => {
@@ -832,6 +836,7 @@ export function volumeSeriesCsv(
           : places(fromSI(si * density * 1000, 'mass', units.mass)),
         r ? statusOf(m, r) : 'missing',
         r?.carried ? 'yes' : 'no',
+        opts.review?.(m) ?? '',
       ]);
       if (si !== null) prev = si;
     }

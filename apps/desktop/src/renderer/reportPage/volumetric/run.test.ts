@@ -269,6 +269,23 @@ describe("the model's input from the app's figures", () => {
     ]);
   });
 
+  it('says of a pile moved to the new calculation that it waits, until a person accepts', () => {
+    const f = files();
+    const [a] = f.measurements;
+    if (!a) throw new Error('no pile');
+    const moved = {
+      from: 'kit' as const,
+      changedAt: '2026-12-05T00:00:00.000Z',
+      rows: [{ item: a.items[0]?.id ?? '', capture: 'c2', netM3: 9, base: 'tin', cellM: 0.1 }],
+    };
+    a.methodReview = moved;
+    const base = () =>
+      volumetricInputOf(f, survey(), { compareWith: null, frame: null }).piles[0]?.base;
+    expect(base()).toBe('Toe surface (new calculation, waiting for review)');
+    a.methodReview = { ...moved, acceptedAt: '2026-12-06T00:00:00.000Z' };
+    expect(base()).toBe('Toe surface');
+  });
+
   it('leaves out a stale date', () => {
     const s = survey();
     const row = s.volumes.piles[1]?.rows[0];

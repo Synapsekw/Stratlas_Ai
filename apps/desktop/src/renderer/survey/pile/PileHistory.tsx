@@ -18,6 +18,7 @@ import { useMemo, useState, type ReactElement } from 'react';
 import { TimeChart, type TimeValueOf } from '../../charts/TimeChart';
 import { addToReport } from '../../report/templateStore';
 import { saveMeasuredCsv } from '../../exports/measuredCsv';
+import { reviewCell } from '../card/baseNames';
 import { recomputeVolume } from '../card/VolumeDetail';
 import { recomputeStandard, useCompare } from '../compareStore';
 import { fileBase } from '../exportHelpers';
@@ -110,6 +111,7 @@ export function PileHistory({ data }: { data: PileData }): ReactElement {
       units,
       settings.precision,
       {
+        review: reviewCell,
         densityOf: (_m, capture) => densityAt(capture) ?? null,
         isStale: (_m, r: ComparisonResult) =>
           r.status === 'stale' || staleOf.get(seriesDate(r)) === true,

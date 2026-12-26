@@ -39,7 +39,7 @@ export const kitBaseLabel = (base: string): string =>
   (KIT_BASE_LABEL as Readonly<Record<string, string>>)[base] ?? base;
 
 /** The kit computed pile volumes on 10 cm grids. */
-const KIT_CELL_M = 0.1;
+export const KIT_CELL_M = 0.1;
 /** The schema's longest measurement label. */
 const LABEL_MAX = 200;
 

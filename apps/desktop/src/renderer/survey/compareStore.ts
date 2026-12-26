@@ -15,6 +15,7 @@
  */
 import { useEffect } from 'react';
 import {
+  acceptMethodReview,
   outlineOn,
   pileNeighbours,
   SPREAD_BASES,
@@ -37,6 +38,7 @@ import type {
 import { t } from '@aio/ui';
 import { createStore, useStore } from 'zustand';
 import { captureShift, shiftKey, workspace } from '@aio/workspace';
+import { authorName } from '../author';
 import { bridge, jobs } from '../shell';
 import { connectEngine, RunCancelled, startEngineWorker, type EngineClient } from './engineClient';
 import { designs as designsStore } from './designsStore';
@@ -529,9 +531,13 @@ async function computeNow(
         opts.onAccepted({ m: { ...next, results: merged(next, false) }, key: asked });
       } else
         updateMeasurement(id, (x) => {
-          // accepted: the carried kit figures are replaced and kept as "was"
+          // accepted: the carried kit figures are replaced and kept as "was". The person asked for
+          // it, so the change of calculation waits for no review
           const next = acceptStandard(x, r.results);
-          return { ...next, results: merged(next, false) };
+          const done = { ...next, results: merged(next, false) };
+          return hasCarried(x)
+            ? acceptMethodReview(done, new Date().toISOString(), authorName())
+            : done;
         });
       if (accepting) carriedInputs.delete(id);
       set({

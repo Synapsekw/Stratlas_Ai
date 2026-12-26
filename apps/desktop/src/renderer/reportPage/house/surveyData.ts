@@ -106,7 +106,7 @@ import {
 import { localeOf } from '@aio/geo';
 import { DEFAULT_ANGLES, isLocalSpace, spaceOfMeasurement, spacesOf } from '@aio/schema';
 import { t, type MessageKey } from '@aio/ui';
-import { baseName, kitBaseName } from '../../survey/card/baseNames';
+import { baseName, kitBaseName, reviewedBase } from '../../survey/card/baseNames';
 import { cardModel, type CardModel } from '../../survey/card/cardModel';
 import {
   dsmHeightAt,
@@ -121,7 +121,7 @@ import { presample, readsSurface } from '../../survey/card/terrain';
 import type { EngineContext } from '../../survey/engineProtocol';
 import { EngineSession } from '../../survey/engineServe';
 import { drawnShifts, onDrawnPoints } from '../../survey/dateReadout';
-import { drawnPoints } from '../../survey/measureDates';
+import { drawnPoints, scopeShift } from '../../survey/measureDates';
 import { editedOutline } from '../../survey/measureMove';
 import { pileProfile } from '../volumetric/pileProfiles';
 import { captureDateOf, weighRows } from '../../survey/volumes/surveyDates';
@@ -626,9 +626,12 @@ export interface PileOverTime {
   label: string;
   folder: string | null;
   material: SiteMaterial | null;
-  /** The base in words: its standard name, or the survey or design it is. */
+  /**
+   * The base in words: its standard name, or the survey or design it is. A pile moved to the app's
+   * own calculation says there that it waits for review, until a person accepts it.
+   */
   base: string;
-  /** "From an earlier version (kit, Toe surface)" when its figures are carried over, else null. */
+  /** "From an earlier version (kit, Smooth toe surface)" when its figures are carried over, else null. */
   carried: string | null;
   /** One row per survey date (`volumeRows` of `pileSeries`), stale rows marked. */
   rows: TimeRow[];
@@ -892,7 +895,7 @@ async function volumesOverTime(
         label: m.label,
         folder: m.folder?.trim() ? m.folder.trim() : null,
         material: info.material(m),
-        base: it ? standardBaseName(it.from) : '',
+        base: it ? reviewedBase(standardBaseName(it.from), m, tk) : '',
         carried: carried ? tk('vol.status.carried', { base: kitBaseName(carried.base, tk) }) : null,
         // each date weighs at the material's density on that date (`densityOn`)
         rows,
@@ -1428,6 +1431,7 @@ export async function buildSurveyData(
       out[m.id] = await pileProfile({
         m,
         ring: drawnPoints({ scope: m.scope, points: [...editedOutline(m, latest.id)] }, manifest),
+        placed: scopeShift(m.scope, manifest),
         latest,
         compared: compared && earlier ? compared : null,
         surfaces: (line) =>

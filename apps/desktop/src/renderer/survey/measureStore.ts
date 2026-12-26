@@ -53,6 +53,7 @@ import {
   telecomProblem,
   flipFace,
   kitBaseLabel,
+  methodReviewOfCarried,
   kitConversion,
   measurementFrom,
   MIN_POINTS,
@@ -99,7 +100,7 @@ import {
   wantsKitHeights,
   type DsmCache,
 } from './kitHeights';
-import { drawnPoints, scopeShift, storedPoints } from './measureDates';
+import { drawnPoints, scopeShift, storedItems, storedPoints } from './measureDates';
 import { editedOutline, outlineEdit } from './measureMove';
 import { alignPicks, creationDating, realignPickedOn, type VertexPick } from './measureSource';
 import {
@@ -958,6 +959,7 @@ const holdsCarried = (m: SurveyMeasurement): boolean =>
 function withAccepted(m: SurveyMeasurement, a: SurveyMeasurement): SurveyMeasurement {
   const next: SurveyMeasurement = { ...m, results: a.results };
   if (a.previousResults) next.previousResults = a.previousResults;
+  if (a.methodReview) next.methodReview = a.methodReview;
   if (a.series) next.series = a.series;
   else delete next.series;
   return next;
@@ -1273,6 +1275,7 @@ const asReplaced = (m: SurveyMeasurement | undefined): string =>
         results: undefined,
         series: undefined,
         previousResults: undefined,
+        methodReview: undefined,
         updatedAt: undefined,
       })
     : '';
@@ -1460,7 +1463,8 @@ export function setSeries(id: string, results: readonly ComparisonResult[]): voi
 /**
  * The measurement with a standard-base result in place of the one for the same item. A carried
  * kit figure it replaces is kept in `previousResults` ("was X m³"), and the carried figures over
- * time are dropped (the engine computes those dates on demand). Pure: `recomputeStandard`
+ * time are dropped (the engine computes those dates on demand). Every carried figure is kept per
+ * date in `methodReview`, waiting for a person to accept the change. Pure: `recomputeStandard`
  * (compareStore) runs the engine and stores this as an edit.
  */
 export function replaceWithStandard(
@@ -1470,6 +1474,8 @@ export function replaceWithStandard(
   const old = m.results.find((r) => r.item === result.item);
   const results = old ? m.results.map((r) => (r === old ? result : r)) : [...m.results, result];
   const next: SurveyMeasurement = { ...m, results };
+  const review = methodReviewOfCarried(m, result.computedAt);
+  if (review) next.methodReview = review;
   if (old?.carried)
     next.previousResults = [
       ...(m.previousResults ?? []),
@@ -1747,8 +1753,10 @@ export function copyToSurvey(id: string, capture: string): void {
   else delete copy.createdBy;
   // it stays where the original is drawn, whatever shift either date carries
   const manifest = openManifest();
-  if (shiftKey(scopeShift(m.scope, manifest)) !== shiftKey(scopeShift(copy.scope, manifest)))
+  if (shiftKey(scopeShift(m.scope, manifest)) !== shiftKey(scopeShift(copy.scope, manifest))) {
     copy.points = storedPoints(drawnPoints(m, manifest), copy.scope, manifest);
+    copy.items = storedItems(m, copy.scope, manifest);
+  }
   addMeasurement(copy);
 }
 
@@ -1765,6 +1773,7 @@ export function setScope(id: string, scope: MeasurementScope): void {
   patchMeasurement(id, {
     scope,
     points: storedPoints(drawnPoints(m, manifest), scope, manifest),
+    items: storedItems(m, scope, manifest),
     results: m.results.map((r) => ({ ...r, status: 'stale' as const })),
   });
 }
@@ -2223,7 +2232,13 @@ export function editEvent(e: EditEvent, surface?: VertexPick): void {
         pickedOn = pickedOn.map((kind, i) => (i === vertex ? surface.on : kind));
       patchMeasurement(m.id, {
         ...patch,
-        ...(dating ? { scope: dating.scope, source: dating.source } : {}),
+        ...(dating
+          ? {
+              scope: dating.scope,
+              source: dating.source,
+              items: storedItems(m, dating.scope, manifest),
+            }
+          : {}),
         ...(patch.points && pickedOn ? { pickedOn } : {}),
         results: m.results.map((r) => ({ ...r, status: 'stale' as const })),
       });

@@ -208,7 +208,7 @@ describe('VolumeDetail', () => {
     const m = pile({ results: [carried] });
     show(m);
     expect(byTestId('survey-cmp-status')[0]?.textContent).toBe(
-      'From an earlier version (kit, Toe surface)',
+      'From an earlier version (kit, Smooth toe surface)',
     );
     expect(buttonNamed('Recompute with the standard base')).toBeDefined();
     // no cut/fill area split and no method line for a carried figure
@@ -222,7 +222,7 @@ describe('VolumeDetail', () => {
     s.compare.surfaces = [];
     show(m);
     expect(byTestId('survey-cmp-status')[0]?.textContent).toBe(
-      'From an earlier version (kit, Toe surface)',
+      'From an earlier version (kit, Smooth toe surface)',
     );
     expect(buttonNamed('Recompute with the standard base')).toBeUndefined();
 
@@ -708,7 +708,7 @@ describe('VolumeDetail', () => {
     s.compare.status = 'ready';
     act(() => root?.render(<VolumeDetail m={m} />));
     expect(byTestId('survey-cmp-status')[0]?.textContent).toBe(
-      'From an earlier version (kit, Toe surface)',
+      'From an earlier version (kit, Smooth toe surface)',
     );
 
     s.compare.error = 'The surfaces could not be prepared.';

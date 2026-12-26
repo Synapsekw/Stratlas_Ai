@@ -8,7 +8,7 @@
 // Pure but for the samplers it is handed: site coordinates in, a JSON safe profile out. A pile
 // whose profile cannot be sampled gives null; nothing throws.
 import type { VolumetricPileProfile, VolumetricProfileSeries } from '@aio/project/export';
-import type { SitePoint, SurveyMeasurement } from '@aio/schema';
+import type { DateShift, SitePoint, SurveyMeasurement } from '@aio/schema';
 import { pileAxis } from '@aio/survey';
 import {
   baseSpecOf,
@@ -39,6 +39,8 @@ export interface PileProfileSource {
   m: Pick<SurveyMeasurement, 'items'>;
   /** Its boundary as drawn on the latest date (site coordinates, with its own heights). */
   ring: readonly SitePoint[];
+  /** The line-up that boundary was drawn with (`scopeShift`), null for none. */
+  placed: DateShift | null;
   latest: ProfileDate;
   /** The date the report compares with, or null with one date. */
   compared: ProfileDate | null;
@@ -91,6 +93,7 @@ export async function pileProfile(src: PileProfileSource): Promise<VolumetricPil
     const input: PileBaseInput = {
       spec: baseSpecOf(src.m),
       ring,
+      placed: src.placed,
       step: grid.step,
       at: ground,
       interior: () => heightExtent(zs),

@@ -48,7 +48,7 @@ import {
   resolveTexts,
 } from '../../report/volumetric/editorModel';
 import { captureDateOf } from '../../survey/volumes/surveyDates';
-import { kitBaseName } from '../../survey/card/baseNames';
+import { kitBaseName, reviewedBase } from '../../survey/card/baseNames';
 import {
   standardBaseName,
   type ReportSurveyData,
@@ -119,7 +119,8 @@ function ringArea(ring: readonly (readonly [number, number])[]): number {
 /**
  * A pile's base by the base picker's name, from its measurement's base spec (the first item's
  * `from`, as the Volumes view reads it); a figure carried over from the kit is named by the kit
- * base it was computed on.
+ * base it was computed on, and a pile moved to the app's own calculation says it waits for review
+ * until a person accepts it.
  */
 function baseOf(
   m: SurveyFiles['measurements'][number],
@@ -128,7 +129,7 @@ function baseOf(
   const carried = series.find((r) => r.carried)?.carried;
   if (carried) return kitBaseName(carried.base, t);
   const it = m.items[0];
-  return it ? standardBaseName(it.from) : '';
+  return it ? reviewedBase(standardBaseName(it.from), m, t) : '';
 }
 
 /** Each pile's sampled profile by measurement id; a pile left out, or null, has none. */

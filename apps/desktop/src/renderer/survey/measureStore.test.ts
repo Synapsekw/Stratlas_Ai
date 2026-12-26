@@ -1117,6 +1117,19 @@ describe('a new measurement takes its source layer and date', () => {
     workspace.getState().setDates(captureIndex(local));
     const m = triangle([on(null, 'model'), on(null, 'model'), on(null, 'model')]);
     expect(m.source).toBeUndefined();
+    // its custom base stays under the vertices that stay
+    const vertices = m.points.map((p) => ({ e: p[0], n: p[1], z: 1 }));
+    updateMeasurement(m.id, (x) => ({
+      ...x,
+      items: [
+        {
+          id: 'a',
+          from: { kind: 'custom', vertices },
+          to: { kind: 'current' },
+          useDeadband: false,
+        },
+      ],
+    }));
     select([m.id], m.id);
     startEditing();
     editEvent({ type: 'down', vertex: 0 });
@@ -1127,6 +1140,8 @@ describe('a new measurement takes its source layer and date', () => {
     expect(saved?.scope).toEqual({ kind: 'survey', capture: 'jun' });
     expect(saved?.points[0]).toEqual([1, 22, 3]);
     expect(saved?.points[1]?.[1]).toBe((m.points[1]?.[1] ?? 0) + 20);
+    const base = saved?.items[0]?.from;
+    expect(base?.kind === 'custom' && base.vertices[1]?.n).toBe(saved?.points[1]?.[1]);
   });
 
   it('a vertex edit keeps pickedOn as long as points', async () => {

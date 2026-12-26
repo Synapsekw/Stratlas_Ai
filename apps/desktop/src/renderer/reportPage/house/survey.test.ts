@@ -903,13 +903,42 @@ describe('the survey sections', () => {
     expect(v?.text.total).toBe(formatVolume(data.volumes.inventory.at(-1)?.totalM3 ?? 0));
   });
 
+  it('a pile moved to the new calculation says it waits for review, in the report and the CSV', async () => {
+    const read = await readSurveyFiles(kitReader(), manifest, []);
+    const kit = read?.measurements.find((m) => m.results.some((r) => r.carried));
+    const old = kit?.results[0];
+    if (!read || !kit || !old) throw new Error('no kit pile');
+    const now = { ...old, status: 'ok' as const, netM3: 170, fingerprint: 'engine' };
+    delete now.carried;
+    kit.results = [now];
+    delete kit.series;
+    kit.methodReview = {
+      from: 'kit',
+      changedAt: old.computedAt,
+      rows: [
+        { item: old.item, capture: old.toCapture ?? '', netM3: old.netM3, base: 'tin', cellM: 0.1 },
+      ],
+    };
+    const note = 'Toe surface (new calculation, waiting for review)';
+    const root = layout(
+      ['stockpiles'],
+      await buildSurveyData(read, reader.bytes, { need: 'report' }),
+    );
+    expect(text(root)).toContain(note);
+    const csv = async () =>
+      stockpileCsv(await buildSurveyData(read, reader.bytes, { need: 'stockpile-csv' }));
+    expect(await csv()).toContain(note);
+    kit.methodReview.acceptedAt = old.computedAt;
+    expect(await csv()).not.toContain('waiting for review');
+  });
+
   it('old project report prints the carried kit figure, labelled', async () => {
     const read = await readSurveyFiles(kitReader(), manifest, []);
     if (!read) throw new Error('no kit pile');
     const d = await buildSurveyData(read, reader.bytes, { need: 'report' });
     const root = layout(['stockpiles', 'volume-over-time'], d);
     const t = text(root);
-    expect(t).toContain('From an earlier version (kit, Toe surface)');
+    expect(t).toContain('From an earlier version (kit, Smooth toe surface)');
     const row = [...root.querySelectorAll('table.sv-piles tr')]
       .map(text)
       .find((r) => r.includes('Kit pile 1'));

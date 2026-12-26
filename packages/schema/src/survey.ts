@@ -525,6 +525,32 @@ export const PreviousResult = z.looseObject({
 });
 export type PreviousResult = z.infer<typeof PreviousResult>;
 
+/**
+ * The app replaced the stockpile kit's figures of this measurement with its own calculation at
+ * `changedAt`: each replaced figure (`netM3` on the kit base `base`, on a grid of `cellM`) by item
+ * and survey date. Without `acceptedAt` it waits for a person's review; accepting it records who,
+ * when and the figure of each date then (`acceptedM3`). Loose, absent on every older file.
+ */
+export const MethodReview = z.looseObject({
+  from: z.literal('kit'),
+  changedAt: IsoTime,
+  rows: z
+    .array(
+      z.looseObject({
+        item: SurveyId,
+        capture: Id,
+        netM3: z.number(),
+        base: z.string().min(1).max(200),
+        cellM: z.number().nonnegative(),
+        acceptedM3: z.number().optional(),
+      }),
+    )
+    .max(1000),
+  acceptedAt: IsoTime.optional(),
+  acceptedBy: z.string().max(200).optional(),
+});
+export type MethodReview = z.infer<typeof MethodReview>;
+
 /** The measurement came from a kit pile; `pile` is its id. Absent on every older file. */
 export const MeasurementOrigin = z.looseObject({
   kind: z.literal('kit-pile'),
@@ -589,6 +615,8 @@ export const SurveyMeasurement = z.looseObject({
   series: z.array(ComparisonResult).max(1000).optional(),
   /** Results a recompute replaced. Absent on every older file. */
   previousResults: z.array(PreviousResult).max(20).optional(),
+  /** Its move from the kit's calculation to the app's, for a person to accept. */
+  methodReview: MethodReview.optional(),
   /** Outlines per survey date, one per capture; `points` is used on any other date. */
   outlines: MeasurementOutlines.optional(),
   createdAt: IsoTime,
