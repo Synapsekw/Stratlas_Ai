@@ -389,7 +389,11 @@
   outline: 1px solid var(--acc);
   outline-offset: 2px;
 }
-/* four columns in the docked panel: the cells sit close, the percentage under its difference */
+/* four columns in the docked panel: small figures close together, the percentage under its
+   difference, so a five-digit volume leaves room for its date on two lines */
+.vm .vi-table {
+  font-size: var(--t-11);
+}
 .vm .vi-table th,
 .vm .vi-table td {
   padding-inline: var(--sp-2);
