@@ -19,7 +19,7 @@ import { mkdir, readdir, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, hasPipelinePython, PIPELINE_ENV, test, VENV_PYTHON } from './fixtures';
 import { openOffline } from './htmlOffline';
-import { volumesView } from './island';
+import { saveMeasures, volumesView } from './island';
 import { pdfText } from './pdf';
 import { openDemo } from './surveyJobs';
 import type { SurveyDemoProject } from './surveyFixtures';
@@ -171,6 +171,7 @@ test('the volumetric report shows the Volumes tab figures, prints them to PDF an
   }
 
   // ---- the editor's preview: the ranked table and the KPIs
+  await saveMeasures(win);
   await win.locator('.sb-nav .nav-item', { hasText: 'Reports' }).first().click();
   const block = win.getByTestId('customer-reports');
   await expect(block).toBeVisible({ timeout: 60_000 });

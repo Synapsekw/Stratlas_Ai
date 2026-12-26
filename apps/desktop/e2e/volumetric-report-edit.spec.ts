@@ -15,7 +15,7 @@ import type { ElectronApplication, Locator, Page } from '@playwright/test';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, hasPipelinePython, PIPELINE_ENV, test } from './fixtures';
-import { measureTree } from './island';
+import { measureTree, saveMeasures } from './island';
 import { focusMeasure, volumeSettled } from './measureCard';
 import { pdfText } from './pdf';
 import { openDemo, setAutoPrepare } from './surveyJobs';
@@ -108,6 +108,7 @@ async function prepared(win: Page, name: string, id: string): Promise<void> {
   await card.getByTestId('survey-prepare').click();
   await expect(card.getByTestId('survey-prepare')).toHaveCount(0, { timeout: 240_000 });
   await volumeSettled(card, 1, 120_000);
+  await saveMeasures(win);
 }
 
 /** Reports, Customer reports, Open volumetric report: the editor with its fields ready. */

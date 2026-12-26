@@ -12,7 +12,7 @@
 import type { Locator, Page } from '@playwright/test';
 import { existsSync } from 'node:fs';
 import { expect, hasPipelinePython, PIPELINE_ENV, test } from './fixtures';
-import { measureTree } from './island';
+import { measureTree, saveMeasures } from './island';
 import { focusMeasure, volumeSettled } from './measureCard';
 import { writeRfProject } from './rfFixtures';
 import { openDemo, setAutoPrepare } from './surveyJobs';
@@ -63,6 +63,7 @@ test('the picture progress card traps focus and closes on Escape', async ({
   await card.getByTestId('survey-prepare').click();
   await expect(card.getByTestId('survey-prepare')).toHaveCount(0, { timeout: 240_000 });
   await volumeSettled(card, 1, 120_000);
+  await saveMeasures(win);
 
   await win.locator('.sb-nav .nav-item', { hasText: 'Reports' }).first().click();
   const block = win.getByTestId('customer-reports');
