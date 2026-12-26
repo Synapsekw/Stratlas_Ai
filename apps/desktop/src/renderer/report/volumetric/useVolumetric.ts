@@ -6,8 +6,9 @@
 import type { VolumetricModel, VolumetricT } from '@aio/project/export';
 import type { ReportPageId, ReportTextFile, VolumetricTextId } from '@aio/schema';
 import { t } from '@aio/ui';
-import { workspace } from '@aio/workspace';
+import { useWorkspace, workspace } from '@aio/workspace';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { authorName } from '../../author';
 import {
   CHANGED_ON_DISK_PHRASE,
@@ -61,6 +62,12 @@ export interface VolumetricEditor {
   /** The model from main, and the model with the edits on it, for the preview and export. */
   model: VolumetricModel | null;
   preview: VolumetricModel | null;
+  /**
+   * What the fields are written against: the model, or while it is read again for new saved data
+   * the one it replaces, so a finished job never takes a field away from someone typing. Never
+   * for the preview or an export.
+   */
+  fieldsModel: VolumetricModel | null;
   texts: ResolvedTexts;
   /** The texts generated from the figures (what Reset to generated restores). */
   generated: Texts;
@@ -82,7 +89,12 @@ export interface VolumetricEditor {
 const NO_TEXT = Object.fromEntries(TEXT_IDS.map((id) => [id, ''])) as Texts;
 const words = t as VolumetricT;
 
-type ModelState = { key: string; model: VolumetricModel } | { key: string; error: string };
+/** The models read for one saved-data snapshot, by compared date, and the last failed read. */
+interface ModelState {
+  source: object;
+  models: Record<string, VolumetricModel>;
+  failed: { key: string; error: string } | null;
+}
 
 interface TextSession {
   projectId: string;
@@ -143,10 +155,29 @@ function textSession(
 
 export function useVolumetric(opts: VolumetricOptions): VolumetricEditor {
   const { projectId, dataKey, customer, companyName } = opts;
-  const measurementPending = useMeasure(
-    (s) => s.projectId === projectId && (isDirty(s) || s.resultsUnwritten),
+  const measurementSnapshot = useMeasure(
+    useShallow((s) => {
+      const mine = s.projectId === projectId;
+      return {
+        projectId: s.projectId,
+        status: mine ? s.status : null,
+        file: mine ? s.file : null,
+        settings: mine ? s.settings : null,
+        pending: mine && (isDirty(s) || s.resultsUnwritten),
+      };
+    }),
   );
   const reloads = useDiskChanged((s) => s.reloads);
+  // A finished background job replaces the manifest: a new project object under the same id. The
+  // saved-revision guard compares that object, so the preview has to follow it too.
+  const project = useWorkspace((s) => (s.project?.id === projectId ? s.project : null));
+  // Cache compared dates only for the current saved-data snapshot. Readiness, a clean file
+  // replacement, saved settings, a new manifest or Reload can change it without changing the
+  // parent's dataKey.
+  const modelSource = useMemo(
+    () => ({ measurementSnapshot, reloads, project }),
+    [measurementSnapshot, reloads, project],
+  );
   const loadKey = projectId === null ? null : `${projectId}#${String(reloads)}`;
 
   const [file, setFile] = useState<ReportTextFile | null>(null);
@@ -160,7 +191,6 @@ export function useVolumetric(opts: VolumetricOptions): VolumetricEditor {
   const fileRef = useRef<ReportTextFile | null>(null);
   const sessionRef = useRef<TextSession | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const models = useRef(new Map<string, VolumetricModel>());
   const target = useRef<{ projectId: string | null; readOnly: boolean }>({
     projectId,
     readOnly,
@@ -234,48 +264,49 @@ export function useVolumetric(opts: VolumetricOptions): VolumetricEditor {
 
   const compareWith = file?.compareWith ?? null;
   const ready = loadKey !== null && loaded === loadKey;
-  const modelKey =
-    projectId === null
-      ? null
-      : `${projectId}|${dataKey}|${compareWith ?? ''}|${String(measurementPending)}`;
+  const modelKey = projectId === null ? null : `${projectId}|${dataKey}|${compareWith ?? ''}`;
+
+  const current = modelState?.source === modelSource ? modelState : null;
+  // still the replaced snapshot's model until the new one is in or refused
+  const held = modelKey === null ? null : (modelState?.models[modelKey] ?? null);
+  const model = current ? held : null;
+  const modelError = current?.failed?.key === modelKey ? current.failed.error : null;
+  const haveModel = model !== null;
 
   // the model, once per compared date and data fingerprint
   useEffect(() => {
-    if (!ready || projectId === null || modelKey === null) return;
-    const cached = models.current.get(modelKey);
-    if (cached) {
-      setModelState({ key: modelKey, model: cached });
-      return;
-    }
-    let current = true;
+    if (!ready || projectId === null || modelKey === null || haveModel) return;
+    let live = true;
     void savedVolumetricModel(projectId, compareWith).then((r) => {
-      if (!current) return;
+      if (!live) return;
       const res = r.ok ? r.value : { ok: false as const, error: r.error };
-      if (res.ok) {
-        const model = res.model as VolumetricModel;
-        models.current.set(modelKey, model);
-        setModelState({ key: modelKey, model });
-      } else setModelState({ key: modelKey, error: res.error });
+      setModelState((before) => {
+        const models = before?.source === modelSource ? before.models : {};
+        return res.ok
+          ? {
+              source: modelSource,
+              models: { ...models, [modelKey]: res.model as VolumetricModel },
+              failed: null,
+            }
+          : { source: modelSource, models, failed: { key: modelKey, error: res.error } };
+      });
     });
     return () => {
-      current = false;
+      live = false;
     };
-  }, [ready, projectId, modelKey, compareWith]);
-
-  const shown = modelState?.key === modelKey ? modelState : null;
-  const model = shown && 'model' in shown ? shown.model : null;
+  }, [ready, projectId, modelKey, compareWith, modelSource, haveModel]);
 
   const generated = useMemo(
     () =>
-      model
-        ? generatedTexts(model, {
+      held
+        ? generatedTexts(held, {
             title: t('vreport.field.title.default'),
             customer,
             companyName,
             t: words,
           })
         : NO_TEXT,
-    [model, customer, companyName],
+    [held, customer, companyName],
   );
   useEffect(() => {
     const session = sessionRef.current;
@@ -327,11 +358,12 @@ export function useVolumetric(opts: VolumetricOptions): VolumetricEditor {
 
   return {
     ready: ready && model !== null,
-    error: loadError ?? (shown && 'error' in shown ? shown.error : null),
+    error: loadError ?? modelError,
     readOnly,
     file,
     model,
     preview,
+    fieldsModel: ready ? held : null,
     texts,
     generated,
     pileNotes: pileNotesOf(file),
@@ -343,7 +375,7 @@ export function useVolumetric(opts: VolumetricOptions): VolumetricEditor {
       update((f) => editText(f, id, text, author()));
     },
     reset: (id) => {
-      if (model) update((f) => resetText(f, id, generated[id]));
+      if (held) update((f) => resetText(f, id, generated[id]));
     },
     setPileNote: (pileId, text) => {
       update((f) => editPileNote(f, pileId, text, author()));

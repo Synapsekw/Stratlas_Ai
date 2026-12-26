@@ -281,6 +281,75 @@ describe('the volumetric report editor', () => {
     });
   });
 
+  /** A finished background job swaps the manifest; the model read again waits for `finish`. */
+  function jobFinishes() {
+    let finish: (value: unknown) => void = () => undefined;
+    const pending = new Promise((resolve) => {
+      finish = resolve;
+    });
+    const original = call.getMockImplementation();
+    call.mockImplementation((channel: string, req: Record<string, unknown>): unknown =>
+      channel === 'report:volumetricModel' ? pending : original?.(channel, req),
+    );
+    act(() => {
+      workspace.getState().replaceManifest({ ...manifest });
+    });
+    return (value: unknown) =>
+      act(async () => {
+        finish({ ok: true, value });
+        await Promise.resolve();
+      });
+  }
+
+  it('keeps the field, its focus and a cleared text while a finished job refreshes the preview', async () => {
+    await mount();
+    const summary = field('In short');
+    if (!summary) throw new Error('no summary field');
+    summary.focus();
+    type(summary, '');
+    const finish = jobFinishes();
+    await act(() => new Promise((r) => setTimeout(r, 550)));
+    // the old figures are gone and nothing can be exported, but the person keeps typing
+    expect(preview()).toBeNull();
+    expect(button('Export PDF')?.disabled).toBe(true);
+    expect(field('In short')).toBe(summary);
+    expect(document.activeElement).toBe(summary);
+    expect(summary.value).toBe('');
+    await finish({ ok: true, model });
+    await act(() => new Promise((r) => setTimeout(r, 700)));
+    expect(preview()).not.toBeNull();
+    expect(field('In short')).toBe(summary);
+    expect(summary.value).toBe('');
+    expect(writes.at(-1)?.parts.summary?.versions.at(-1)).toMatchObject({
+      text: '',
+      source: 'user',
+    });
+  });
+
+  it('does not save an unchanged generated text as an edit while the preview refreshes', async () => {
+    await mount();
+    const summary = field('In short');
+    if (!summary) throw new Error('no summary field');
+    const generated = summary.value;
+    type(summary, 'x');
+    type(summary, generated);
+    const finish = jobFinishes();
+    await act(() => new Promise((r) => setTimeout(r, 550)));
+    await finish({ ok: true, model });
+    await act(() => new Promise((r) => setTimeout(r, 700)));
+    expect(writes).toHaveLength(0);
+    expect(field('In short')?.value).toBe(generated);
+  });
+
+  it('hides the old fields and says why when the refreshed figures cannot be read', async () => {
+    await mount();
+    const finish = jobFinishes();
+    await finish({ ok: false, error: 'no figures' });
+    expect(field('In short')).toBeNull();
+    expect(preview()).toBeNull();
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain('no figures');
+  });
+
   it('puts the generated sentence back with Reset to generated', async () => {
     saved = editText(null, 'summary', 'Written by hand.');
     await mount();

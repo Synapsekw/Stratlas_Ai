@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { volumetricModel, type VolumetricInput } from '@aio/project/export';
-import type { ReportTextFile } from '@aio/schema';
+import type { MeasurementsFile, ReportTextFile } from '@aio/schema';
 import { act, useEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -12,12 +12,15 @@ import { useVolumetric, type VolumetricEditor, type VolumetricOptions } from './
 const { call } = vi.hoisted(() => ({ call: vi.fn() }));
 vi.mock('../../shell', () => ({ bridge: { call } }));
 vi.mock('../../author', () => ({ authorName: () => 'Surveyor' }));
-const { reportIfChangedOnDisk } = vi.hoisted(() => ({ reportIfChangedOnDisk: vi.fn() }));
+const { reportIfChangedOnDisk, disk } = vi.hoisted(() => ({
+  reportIfChangedOnDisk: vi.fn(),
+  disk: { reloads: 0 },
+}));
 vi.mock('../../diskChanged', () => ({
   diskChanged: { getState: () => ({ reloads: 0 }) },
   CHANGED_ON_DISK_PHRASE: 'was changed by someone else since you opened it.',
   reportIfChangedOnDisk,
-  useDiskChanged: (pick: (s: { reloads: number }) => unknown) => pick({ reloads: 0 }),
+  useDiskChanged: (pick: (s: { reloads: number }) => unknown) => pick(disk),
 }));
 
 const pileDate = (capture: string, volumeM3: number) => ({
@@ -54,23 +57,48 @@ const input: VolumetricInput = {
 };
 const model = volumetricModel(input);
 const { workspace } = await import('@aio/workspace');
-const { emptyMeasurements } = await import('@aio/schema');
-const { measureStore } = await import('../../survey/measureStore');
+const { emptyMeasurements, defaultSurveySettings } = await import('@aio/schema');
+const { measureStore, saveSiteSettings } = await import('../../survey/measureStore');
 
 let saved: ReportTextFile | null = null;
 let readOnly = false;
 const writes: ReportTextFile[] = [];
 const modelCalls: { compareWith?: string }[] = [];
+let measurementFile: MeasurementsFile;
+let savedModel = model;
+const replacement = (): MeasurementsFile => ({
+  ...emptyMeasurements(),
+  measurements: [
+    {
+      id: 'line',
+      family: 'line',
+      tool: 'distance',
+      label: 'New saved measurement',
+      scope: { kind: 'site' },
+      points: [
+        [0, 0, 0],
+        [2, 0, 0],
+      ],
+      items: [],
+      results: [],
+      createdAt: '2026-10-06T09:00:00Z',
+    },
+  ],
+});
 
 beforeEach(() => {
+  disk.reloads = 0;
+  savedModel = model;
+  measurementFile = emptyMeasurements();
   workspace.setState({
     project: { id: 'p1', root: 'C:/p1', manifest: { captures: [], layers: [] } },
   } as never);
   measureStore.setState({
     projectId: 'p1',
     status: 'ready',
-    file: emptyMeasurements(),
-    savedText: JSON.stringify(emptyMeasurements()),
+    file: measurementFile,
+    savedText: JSON.stringify(measurementFile),
+    settings: defaultSurveySettings(),
     saving: false,
     readOnly: false,
     autosave: false,
@@ -90,7 +118,7 @@ beforeEach(() => {
         ok: true,
         value: {
           ok: true,
-          file: emptyMeasurements(),
+          file: measurementFile,
           readOnly,
           revision: 'a'.repeat(64),
         },
@@ -99,9 +127,11 @@ beforeEach(() => {
       writes.push(req.file as ReportTextFile);
       return Promise.resolve({ ok: true, value: { ok: true } });
     }
+    if (channel === 'survey:writeSettings')
+      return Promise.resolve({ ok: true, value: { ok: true } });
     if (channel === 'report:volumetricModel') {
       modelCalls.push({ ...(req.compareWith ? { compareWith: req.compareWith as string } : {}) });
-      return Promise.resolve({ ok: true, value: { ok: true, model } });
+      return Promise.resolve({ ok: true, value: { ok: true, model: savedModel } });
     }
     return Promise.resolve({ ok: false, error: `unexpected ${channel}` });
   });
@@ -144,6 +174,212 @@ const rerender = async (o: VolumetricOptions) =>
 const settle = () => act(() => vi.advanceTimersByTimeAsync(0));
 
 describe('useVolumetric', () => {
+  it('retries a loading refusal when measurements become ready without changed props', async () => {
+    measureStore.setState({ status: 'loading' });
+    await mount();
+    expect(ed.ready).toBe(false);
+    expect(ed.error).toMatch(/not ready/i);
+    expect(modelCalls).toHaveLength(0);
+    await act(async () => {
+      measureStore.setState({ status: 'ready' });
+      await vi.runOnlyPendingTimersAsync();
+    });
+    expect(ed.ready).toBe(true);
+    expect(ed.error).toBeNull();
+    expect(modelCalls).toHaveLength(1);
+  });
+
+  it('retries a clean file replacement during the guarded model request and ignores the old response', async () => {
+    let finish: (value: unknown) => void = () => undefined;
+    const pending = new Promise((resolve) => {
+      finish = resolve;
+    });
+    const originalCall = call.getMockImplementation();
+    let first = true;
+    call.mockImplementation((channel: string, req: Record<string, unknown>): unknown => {
+      if (channel === 'report:volumetricModel' && first) {
+        first = false;
+        modelCalls.push({});
+        return pending;
+      }
+      return originalCall?.(channel, req);
+    });
+    await mount();
+    expect(modelCalls).toHaveLength(1);
+    measurementFile = replacement();
+    savedModel = volumetricModel({
+      ...input,
+      project: { ...input.project, name: 'Saved replacement' },
+    });
+    await act(async () => {
+      measureStore.setState({ file: measurementFile, savedText: JSON.stringify(measurementFile) });
+      finish({ ok: true, value: { ok: true, model } });
+      await vi.runOnlyPendingTimersAsync();
+    });
+    expect(modelCalls).toHaveLength(2);
+    expect(ed.error).toBeNull();
+    expect(ed.model).toBe(savedModel);
+    expect(ed.ready).toBe(true);
+  });
+
+  it('invalidates every compared-date cache when the clean saved file changes', async () => {
+    await mount();
+    await act(async () => {
+      ed.setCompareWith('c1');
+      await vi.runOnlyPendingTimersAsync();
+    });
+    expect(modelCalls).toHaveLength(2);
+    measurementFile = replacement();
+    savedModel = volumetricModel({ ...input, project: { ...input.project, name: 'New figures' } });
+    await act(async () => {
+      measureStore.setState({ file: measurementFile, savedText: JSON.stringify(measurementFile) });
+      await vi.runOnlyPendingTimersAsync();
+    });
+    expect(ed.model).toBe(savedModel);
+    await act(async () => {
+      ed.setCompareWith(null);
+      await vi.runOnlyPendingTimersAsync();
+    });
+    expect(modelCalls).toHaveLength(4);
+    expect(ed.model).toBe(savedModel);
+  });
+
+  it('invalidates a cached clean model on explicit reload even with unchanged measurements and props', async () => {
+    await mount();
+    savedModel = volumetricModel({
+      ...input,
+      project: { ...input.project, name: 'Reloaded figures' },
+    });
+    disk.reloads += 1;
+    await rerender({ ...opts });
+    expect(modelCalls).toHaveLength(2);
+    expect(ed.model).toBe(savedModel);
+  });
+
+  it('refreshes a clean preview after site settings were saved, without changing measurement props', async () => {
+    await mount();
+    savedModel = volumetricModel({
+      ...input,
+      project: { ...input.project, name: 'Saved settings' },
+    });
+    await act(async () => {
+      expect(
+        await saveSiteSettings({
+          ...measureStore.getState().settings,
+          materials: [{ id: 'aggregate', name: 'Aggregate', densityTPerM3: 1.8 }],
+        }),
+      ).toBeNull();
+      await vi.runOnlyPendingTimersAsync();
+    });
+    expect(modelCalls).toHaveLength(2);
+    expect(ed.model).toBe(savedModel);
+  });
+
+  it('keeps a changed-file preview blocked while dirty and fetches the newly saved model after Save', async () => {
+    await mount();
+    const edited = replacement();
+    await act(async () => {
+      measureStore.setState({ file: edited });
+      await vi.runOnlyPendingTimersAsync();
+    });
+    expect(ed.model).toBeNull();
+    expect(ed.error).toMatch(/save.*measurements/i);
+    expect(modelCalls).toHaveLength(1);
+    measurementFile = edited;
+    savedModel = volumetricModel({ ...input, project: { ...input.project, name: 'After Save' } });
+    await act(async () => {
+      measureStore.setState({ savedText: JSON.stringify(edited) });
+      await vi.runOnlyPendingTimersAsync();
+    });
+    expect(modelCalls).toHaveLength(2);
+    expect(ed.ready).toBe(true);
+    expect(ed.model).toBe(savedModel);
+    expect(measureStore.getState().autosave).toBe(false);
+  });
+
+  // a finished background job swaps the manifest: a new project object under the same id
+  const replaceSameProject = () => {
+    const ws = workspace.getState();
+    if (!ws.project) throw new Error('no project is open');
+    ws.replaceManifest({ ...ws.project.manifest });
+  };
+
+  it('retries when the same project gets a new manifest during the guarded model request', async () => {
+    let finish: (value: unknown) => void = () => undefined;
+    const pending = new Promise((resolve) => {
+      finish = resolve;
+    });
+    const originalCall = call.getMockImplementation();
+    let first = true;
+    call.mockImplementation((channel: string, req: Record<string, unknown>): unknown => {
+      if (channel === 'report:volumetricModel' && first) {
+        first = false;
+        modelCalls.push({});
+        return pending;
+      }
+      return originalCall?.(channel, req);
+    });
+    await mount();
+    expect(modelCalls).toHaveLength(1);
+    savedModel = volumetricModel({
+      ...input,
+      project: { ...input.project, name: 'Replaced project' },
+    });
+    await act(async () => {
+      replaceSameProject();
+      finish({ ok: true, value: { ok: true, model } });
+      await vi.runOnlyPendingTimersAsync();
+    });
+    expect(modelCalls).toHaveLength(2);
+    expect(ed.error).toBeNull();
+    expect(ed.model).toBe(savedModel);
+    expect(ed.ready).toBe(true);
+  });
+
+  it('drops every cached model when the same project gets a new manifest, then reuses the new ones', async () => {
+    await mount();
+    await act(async () => {
+      ed.setCompareWith('c1');
+      await vi.runOnlyPendingTimersAsync();
+    });
+    expect(modelCalls).toHaveLength(2);
+    savedModel = volumetricModel({
+      ...input,
+      project: { ...input.project, name: 'Replaced project' },
+    });
+    await act(async () => {
+      replaceSameProject();
+      await vi.runOnlyPendingTimersAsync();
+    });
+    expect(modelCalls).toHaveLength(3);
+    expect(ed.model).toBe(savedModel);
+    await act(async () => {
+      ed.setCompareWith(null);
+      await vi.runOnlyPendingTimersAsync();
+    });
+    expect(modelCalls).toHaveLength(4);
+    expect(ed.model).toBe(savedModel);
+    await act(async () => {
+      ed.setCompareWith('c1');
+      await vi.runOnlyPendingTimersAsync();
+    });
+    expect(modelCalls).toHaveLength(4);
+    expect(ed.model).toBe(savedModel);
+  });
+
+  it('keeps refusing a dirty preview when the same project gets a new manifest', async () => {
+    measureStore.setState({ resultsUnwritten: true });
+    await mount();
+    await act(async () => {
+      replaceSameProject();
+      await vi.runOnlyPendingTimersAsync();
+    });
+    expect(ed.model).toBeNull();
+    expect(ed.error).toMatch(/save.*measurements/i);
+    expect(modelCalls).toHaveLength(0);
+    expect(measureStore.getState().autosave).toBe(false);
+  });
+
   it('refuses a stale saved-data preview when the measurements have unsaved edits', async () => {
     measureStore.setState({ resultsUnwritten: true });
     await mount();

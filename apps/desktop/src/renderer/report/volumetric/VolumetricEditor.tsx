@@ -339,9 +339,12 @@ export function VolumetricEditor(props: VolumetricEditorProps) {
     timer.current = setTimeout(commit, COMMIT_MS);
   };
   const model = ed.preview;
-  const latestDate = model?.latest ?? null;
-  const compared = model?.compared ?? null;
-  const pair = latestDate && compared ? { from: compared.id, to: latestDate.id } : null;
+  // the fields stay while the figures are read again; the preview and the exports wait for them
+  const fields = ed.fieldsModel;
+  const latestDate = fields?.latest ?? null;
+  const compared = fields?.compared ?? null;
+  const pair =
+    model?.latest && model.compared ? { from: model.compared.id, to: model.latest.id } : null;
   const dates = useMemo(() => model?.dates.map((d) => d.id) ?? [], [model]);
   const fingerprint = useMemo(
     () => picturesFingerprint(measurements, dates, pair),
@@ -424,7 +427,7 @@ export function VolumetricEditor(props: VolumetricEditorProps) {
     />
   );
 
-  const oneDate = model !== null && model.compared === null;
+  const oneDate = fields !== null && fields.compared === null;
   const pagesOn = PAGE_IDS.filter((p) => ed.pages[p]);
   const pageOff = (id: ReportPageId) => id === 'change' && oneDate;
   const saveNote: ReactNode =
@@ -469,7 +472,7 @@ export function VolumetricEditor(props: VolumetricEditorProps) {
                 {t('vreport.preview.loading')}
               </p>
             )}
-            {ed.ready && model && (
+            {fields && (
               <>
                 {FIELDS_TOP.map(field)}
                 {!oneDate && (
@@ -490,7 +493,7 @@ export function VolumetricEditor(props: VolumetricEditorProps) {
                         ed.setCompareWith(e.target.value || null);
                       }}
                     >
-                      {[...model.dates]
+                      {[...fields.dates]
                         .filter((d) => d.id !== latestDate?.id)
                         .reverse()
                         .map((d) => (
@@ -505,13 +508,13 @@ export function VolumetricEditor(props: VolumetricEditorProps) {
                   </div>
                 )}
                 {FIELDS_TEXT.map(field)}
-                {model.piles.length > 0 && (
+                {fields.piles.length > 0 && (
                   <fieldset className="vre-notes">
                     <legend className="caps">{t('vreport.field.pileNotes')}</legend>
                     <p className="faint small vre-hint">
                       {t('vreport.field.pileNote.hint', { max: PILE_NOTE_MAX })}
                     </p>
-                    {model.piles.map((p) => {
+                    {fields.piles.map((p) => {
                       const label = t('vreport.field.pileNote', { pile: p.label });
                       return (
                         <label key={p.id} className="vre-note">
