@@ -102,7 +102,11 @@ export function inspectionPhotoOptions(m: ProjectManifest, issue: Issue): Inspec
   // Prefer the snapshot that raised the finding. Original beats marked and thermal, then
   // use the ordinary photo ranking (largest mark, stable on ties) if capture times are absent.
   const at = issue.external?.capturedAt ? Date.parse(issue.external.capturedAt) : null;
-  const marked = new Set(defectMarks(issue).map(keyOf));
+  // Keep the capture order for observations. A confirmed finding needs its marked
+  // snapshot in the default delivery selection, even when another was rated higher.
+  const marked = new Set(
+    issue.inspectionReview?.classification === 'confirmed' ? defectMarks(issue).map(keyOf) : [],
+  );
   const priority = (p: InspectionPhoto) =>
     (p.item ? 0 : 20) +
     (marked.has(keyOf(p)) ? 0 : 8) +
