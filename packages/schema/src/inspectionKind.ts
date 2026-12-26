@@ -7,7 +7,31 @@ export type InspectionKind = NonNullable<InspectionReview['classification']>;
 export function describesDefect(text: string): boolean {
   const value = text.trim();
   return (
-    !!value && !/^(?:poi(?:[\s_-]*\d+)*|finding|observation|photo|[a-z]{1,3}\d{2,4})$/i.test(value)
+    !!value &&
+    !/^(?:poi(?:[\s_-]*\d+)*|finding|observation|photo|[a-z]{1,3}\d{2,4}|none|n\/a|unknown)$/i.test(
+      value,
+    )
+  );
+}
+
+/** A cast pin or an old compatibility rectangle cannot establish where a defect is. */
+export function defectMarks(issue: Issue) {
+  return issue.sightings.filter(
+    (s): s is Extract<Issue['sightings'][number], { on: 'image' }> =>
+      s.on === 'image' &&
+      !s.evidenceOnly &&
+      s.geom.type !== 'mask' &&
+      (!issue.external || s.geom.type !== 'box' || !!s.drawn),
+  );
+}
+
+export function hasDefectMark(issue: Issue): boolean {
+  if (defectMarks(issue).length) return true;
+  // A directly placed 3D finding can be the only evidence in a scan-only project.
+  return (
+    !issue.external &&
+    !issue.sightings.some((s) => s.on === 'image') &&
+    issue.sightings.some((s) => s.on === 'pointcloud' && !s.from)
   );
 }
 
@@ -17,6 +41,7 @@ export function isConfirmedFinding(issue: Issue): boolean {
     issue.inspectionReview?.classification === 'confirmed' &&
     issue.status !== 'draft' &&
     issue.severity !== 'uncertain' &&
+    hasDefectMark(issue) &&
     (describesDefect(issue.title) || describesDefect(issue.note))
   );
 }

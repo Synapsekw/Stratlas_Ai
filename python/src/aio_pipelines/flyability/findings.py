@@ -158,6 +158,31 @@ def finding_id(poi_id: str, inspection_id: str | None = None) -> str:
     return cap_id(f"fly-{len(inspection_id)}-{inspection_id}-{poi_id}")
 
 
+def _described(text: str) -> bool:
+    return bool(text.strip()) and not re.fullmatch(
+        r"poi(?:[\s_-]*\d+)*|finding|observation|photo|[a-z]{1,3}\d{2,4}|none|n/a|unknown",
+        text.strip(),
+        re.IGNORECASE,
+    )
+
+
+def photo_points(
+    points: list[tuple[float, float, str]], size: tuple[int, int], layer: str, photo: str
+) -> list[dict[str, Any]]:
+    """Only attach a marker to the camera image whose coordinate system it uses."""
+    w, h = size
+    return [
+        {
+            "on": "image",
+            "layer": layer,
+            "photo": photo,
+            "geom": {"type": "point", "x": nx * w, "y": ny * h},
+            **({"inspectorLabel": label} if label else {}),
+        }
+        for nx, ny, label in points
+    ]
+
+
 def build_issue(poi: Poi, ctx: FindingContext) -> dict[str, Any] | None:
     """The finding for a POI, or None when it has no sighting at all (the caller counts a skip)."""
     snaps = poi.snapshots
@@ -166,8 +191,11 @@ def build_issue(poi: Poi, ctx: FindingContext) -> dict[str, Any] | None:
     top = max(snaps, key=lambda s: SEVERITY.get(s.criticality or "", 0)) if snaps else None
 
     comments = [s.comment.strip() for s in snaps if s.comment.strip()]
-    title = comments[0] if comments else (poi.description.strip() or poi.name.strip() or poi.id)
-    note = "\n".join(x for x in [poi.name.strip(), poi.description.strip(), *comments] if x)
+    labels = list(dict.fromkeys(label for s in snaps for _, _, label in s.points if _described(label)))
+    description = next((x for x in [*comments, poi.description.strip()] if _described(x)), "")
+    title = description or ", ".join(labels) or poi.name.strip() or poi.id
+    note = "\n".join(dict.fromkeys(x for x in [poi.name.strip(), poi.description.strip(), *comments] if x))
+    confirmed = False
 
     sightings: list[dict[str, Any]] = []
     # (1) the cloud point: the worst snapshot's, else the first placed one; never from a bad pose
@@ -188,11 +216,12 @@ def build_issue(poi: Poi, ctx: FindingContext) -> dict[str, Any] | None:
             continue
         w, h = size
         if s.points:
-            for nx, ny, _ in s.points:
-                geom = {"type": "point", "x": nx * w, "y": ny * h}
-                sightings.append(
-                    {"on": "image", "layer": ctx.photos_layer, "photo": cap_id(s.id), "geom": geom}
-                )
+            sightings.extend(photo_points(s.points, size, ctx.photos_layer, cap_id(s.id)))
+            # A grade on an unrelated snapshot or an unmarked image is insufficient.
+            if s.criticality in SEVERITY and any(
+                _described(t) for t in (s.comment, poi.description, *(p[2] for p in s.points))
+            ):
+                confirmed = True
         else:
             sightings.append(
                 {
@@ -252,7 +281,12 @@ def build_issue(poi: Poi, ctx: FindingContext) -> dict[str, Any] | None:
         "classId": ctx.class_of.get(poi.id, DEFAULT_CLASS),
         "severityModelId": ctx.severity_model_id,
         "severity": severity,
-        "status": "draft",
+        "status": "reviewed" if confirmed else "draft",
+        **(
+            {"inspectionReview": {"classification": "confirmed", "confirmationSource": "inspector"}}
+            if confirmed
+            else {}
+        ),
         "title": title,
         "note": note,
         "author": AUTHOR,

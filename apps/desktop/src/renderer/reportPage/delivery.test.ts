@@ -4,6 +4,7 @@ import { SURVEY_SETTINGS_FILE, type Issue, type SurveyMeasurement } from '@aio/s
 import { buildSurveyData, readIssuedSurveyFiles } from './house/surveyData';
 import { describe, expect, it } from 'vitest';
 import {
+  forPrint,
   spacesIssues,
   spacesManifest,
 } from '../../../../../packages/project/src/export/spaceFixtures';
@@ -35,7 +36,7 @@ function fixture() {
   const [a, b] = spacesIssues();
   if (!a || !b) throw new Error('fixture');
   const issue: Issue = {
-    ...a,
+    ...forPrint(a),
     status: 'approved',
     inspectionReview: {
       classification: 'confirmed',
@@ -61,6 +62,13 @@ function fixture() {
   return { manifest, issue, other, params };
 }
 describe('issued inspection print scope', () => {
+  it('refuses a selection that would silently drop a finding from both reports', () => {
+    const { manifest, params, issue } = fixture();
+    issue.sightings = issue.sightings.map((s) =>
+      s.on === 'image' && s.photo !== 'snap-1' ? { ...s, evidenceOnly: true } : s,
+    );
+    expect(() => deliveryScope(params, manifest, [issue])).toThrow(/marked photo/i);
+  });
   it('refuses a measurement bound to a photo outside the issued selection', () => {
     const { manifest, issue } = fixture();
     issue.inspectionReview = {

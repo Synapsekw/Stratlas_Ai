@@ -913,7 +913,7 @@ describe('Flyability Inspector exports', () => {
     expect(r.ok && r.items[0]).toMatchObject({
       kind: 'flyability',
       status: 'error',
-      message: expect.stringContaining('0.37.0') as string,
+      message: expect.stringContaining('0.39.0') as string,
     });
     expect(t.started).toHaveLength(0);
   });
@@ -1216,16 +1216,16 @@ describe('a folder inside an export', () => {
 });
 
 describe('flyabilityPackRefusal', () => {
-  it('refuses flyability.import on processing tools older than 0.37.0 only', () => {
-    expect(FLYABILITY_MIN_PACK).toBe('0.37.0');
-    expect(flyabilityPackRefusal('flyability.import', '0.30.0')).toContain('0.37.0');
+  it('refuses flyability.import on processing tools older than 0.39.0 only', () => {
+    expect(FLYABILITY_MIN_PACK).toBe('0.39.0');
+    expect(flyabilityPackRefusal('flyability.import', '0.30.0')).toContain('0.39.0');
     // the packs that ran the import before this round: refused, and the sentence names both versions
     expect(flyabilityPackRefusal('flyability.import', '0.33.0')).toBe(
-      'Importing Flyability Inspector exports needs processing tools 0.37.0 or later (these are 0.33.0). Update them in Settings, Processing tools.',
+      'Importing Flyability Inspector exports needs processing tools 0.39.0 or later (these are 0.33.0). Update them in Settings, Processing tools.',
     );
-    expect(flyabilityPackRefusal('flyability.import', '0.36.0')).toContain('0.37.0');
-    expect(flyabilityPackRefusal('flyability.import', '0.37.0')).toBeNull();
-    expect(flyabilityPackRefusal('flyability.import', '0.38.1')).toBeNull();
+    expect(flyabilityPackRefusal('flyability.import', '0.38.0')).toContain('0.39.0');
+    expect(flyabilityPackRefusal('flyability.import', '0.39.0')).toBeNull();
+    expect(flyabilityPackRefusal('flyability.import', '0.39.1')).toBeNull();
     expect(flyabilityPackRefusal('flyability.import', 'dev')).toBeNull();
     expect(flyabilityPackRefusal('flyability.import', null)).toBeNull();
     expect(flyabilityPackRefusal('pano.stitch', '0.1.0')).toBeNull();

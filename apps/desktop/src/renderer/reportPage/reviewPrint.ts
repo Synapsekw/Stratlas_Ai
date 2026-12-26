@@ -73,6 +73,16 @@ export async function prepareInspection(
   const paired = measurementPhoto(manifest, issue, selected);
   let contextPhoto: InspectionPrint['photos'][number] | undefined;
   const details: InspectionPrint['details'] = [];
+  if (issue.inspectionReview?.classification === 'confirmed') {
+    details.push([
+      t('inspection.source'),
+      t(
+        issue.inspectionReview.confirmationSource === 'inspector'
+          ? 'inspection.byInspector'
+          : 'inspection.byQuadrion',
+      ),
+    ]);
+  }
   const represented = new Set<string>();
   const key = (p: Pick<InspectionPhoto, 'layer' | 'photo'>) => JSON.stringify([p.layer, p.photo]);
   for (const choice of [...selected, ...(row.inspectionAlternates ?? [])]) {

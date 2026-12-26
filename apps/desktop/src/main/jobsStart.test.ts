@@ -180,25 +180,25 @@ describe('jobs:start resume feature gate', () => {
     expect(await current.handle(req)).toEqual(started);
   });
 
-  it('refuses flyability.import on a pack below 0.37.0, the new minimum', async () => {
+  it('refuses flyability.import on a pack below 0.39.0, the new minimum', async () => {
     const req = { pipeline: 'flyability.import' as const, project: 'synthetic', params: {} };
     // 0.31.0 to 0.36.x ran the import before 29 Nov 2026 and are refused now, with the version
-    for (const v of ['0.30.0', '0.33.0', '0.36.0']) {
+    for (const v of ['0.30.0', '0.33.0', '0.36.0', '0.37.0', '0.38.0']) {
       const old = jobsStart(v, 'failed');
       const answer = await old.handle(req);
       expect(answer).toEqual({ ok: false, error: flyabilityPackRefusal('flyability.import', v) });
-      expect(JSON.stringify(answer)).toContain(`0.37.0 or later (these are ${v})`);
+      expect(JSON.stringify(answer)).toContain(`0.39.0 or later (these are ${v})`);
       expect(old.start).not.toHaveBeenCalled();
       expect(old.laneStart).not.toHaveBeenCalled();
     }
-    const current = jobsStart('0.37.0', 'failed');
+    const current = jobsStart('0.39.0', 'failed');
     expect(await current.handle(req)).toEqual(started);
     // through the one-at-a-time Inspector lane, a resume too; a waiting one says so
     expect(current.laneStart).toHaveBeenCalledWith(req);
     expect(current.start).not.toHaveBeenCalled();
     current.laneStart.mockResolvedValueOnce({ ok: true, queued: true });
     expect(await current.handle(req)).toEqual({ ok: false, error: INSPECTOR_QUEUED });
-    const resumed = jobsStart('0.37.0', 'failed', {
+    const resumed = jobsStart('0.39.0', 'failed', {
       params: {},
       packVersion: '0.33.0',
       pipeline: 'flyability.import',
@@ -209,9 +209,9 @@ describe('jobs:start resume feature gate', () => {
 
   it('sends a copy job of flight videos, new or resumed, through the video lane, which can answer that it runs', async () => {
     const req = { pipeline: 'flyability.videos' as const, project: 'synthetic', params: {} };
-    const t = jobsStart('0.37.0', 'cancelled', {
+    const t = jobsStart('0.39.0', 'cancelled', {
       params: {},
-      packVersion: '0.37.0',
+      packVersion: '0.39.0',
       pipeline: 'flyability.videos',
     });
     expect(await t.handle(req)).toEqual({ ok: true, job: copyJob });

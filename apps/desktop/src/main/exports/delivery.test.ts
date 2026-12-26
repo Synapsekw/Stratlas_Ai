@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  forPrint,
   spacesIssues,
   spacesManifest,
 } from '../../../../../packages/project/src/export/spaceFixtures';
@@ -50,6 +51,7 @@ async function setup() {
   const i = rows[0];
   if (!i) throw Error('fixture');
   i.status = 'approved';
+  i.sightings = forPrint(i).sightings;
   i.inspectionReview = {
     classification: 'confirmed',
     decisions: [

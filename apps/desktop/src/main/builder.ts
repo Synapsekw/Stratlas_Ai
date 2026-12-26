@@ -401,13 +401,10 @@ export async function saveTwinCorrections(root: string, fixes: TwinPlacements): 
 }
 
 /**
- * The pipeline pack an Inspector import needs: 0.37.0, the pack of the confined-space round
- * (29 Nov 2026), which refuses survey jobs on a local frame, makes space names unique, counts
- * what arrived and brings the thermal picture, the videos and the reworked location check. The
- * import first shipped in 0.31.0 (31 Oct 2026); 0.31.0 to 0.36.x gave more false location
- * warnings and could drop a layer, so the app refuses them and says which version it found.
+ * Older tools miss Inspector's nested photo markers and cannot distinguish a documented
+ * defect from a snapshot. Require the first pack that preserves this evidence.
  */
-export const FLYABILITY_MIN_PACK = '0.37.0';
+export const FLYABILITY_MIN_PACK = '0.39.0';
 export const FLYABILITY_FEATURE = 'Importing Flyability Inspector exports';
 export const FLYABILITY_PACK_FEATURE = {
   label: FLYABILITY_FEATURE,

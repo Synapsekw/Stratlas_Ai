@@ -53,6 +53,7 @@ class Snapshot:
     adjusted: bool = False  # `picture.result`: the original with brightness and contrast applied
     camera_frame: bool = False  # `camera_image`: the same view from the video
     thumbnail: bool = False
+    thermal_points: list[tuple[float, float, str]] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -268,11 +269,21 @@ def _snapshot(folder: Path, data: dict[str, Any]) -> Snapshot:
 
     ann = pic.get("annotations")
     raw_points = ann.get("points") if isinstance(ann, dict) else None
-    points = [
-        (float(p["x"]), float(p["y"]), str(p.get("text") or ""))
-        for p in (raw_points or [])
-        if isinstance(p, dict) and _number(p.get("x")) is not None and _number(p.get("y")) is not None
-    ]
+    points: list[tuple[float, float, str]] = []
+    thermal_points: list[tuple[float, float, str]] = []
+    for entry in raw_points if isinstance(raw_points, list) else []:
+        if not isinstance(entry, dict):
+            continue
+        # Inspector wraps normalised coordinates in "point". Older exports store x/y directly.
+        position = entry.get("point", entry)
+        if not isinstance(position, dict):
+            continue
+        x, y = _number(position.get("x")), _number(position.get("y"))
+        if x is None or y is None or not (0 <= x <= 1 and 0 <= y <= 1):
+            continue
+        label = entry.get("text")
+        target = thermal_points if entry.get("thermal") is True else points
+        target.append((x, y, label.strip() if isinstance(label, str) else ""))
     props = pic.get("properties")
     size = props.get("image_size") if isinstance(props, dict) else None
     image_size = None
@@ -295,6 +306,7 @@ def _snapshot(folder: Path, data: dict[str, Any]) -> Snapshot:
         photo=image("original_rbg"),
         annotated=image("result_annotated"),
         points=points,
+        thermal_points=thermal_points,
         image_size=image_size,
         folder=folder,
         pose_valid=_pose_valid(cam),

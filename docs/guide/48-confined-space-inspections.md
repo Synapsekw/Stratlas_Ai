@@ -4,7 +4,7 @@ A confined space inspection is flown inside a tank, a vessel, a duct or a chambe
 
 Everything in a space is in the space's own frame: plain metres from the point where the drone's scan began. A space has no map, no latitude and no longitude.
 
-Importing needs the processing tools, version 0.37.0 or later (see [Processing tools](12-settings.md#processing-tools)). With an older version the import is refused before anything is made, and the message names the installed version and the one it needs.
+Importing needs the processing tools, version 0.39.0 or later (see [Processing tools](12-settings.md#processing-tools)). With an older version the import is refused before anything is made, and the message names the installed version and the one it needs.
 
 ## What an Inspector export is
 
@@ -171,14 +171,14 @@ A finding or a measurement that names no space, or a space the project no longer
 
 ## Findings
 
-A **photo** is evidence. An Inspector point of interest with a snapshot starts as an **observation**. Its code, such as F01, identifies the record. Several pictures can belong to the same observation.
+A **photo** is evidence. A rated Inspector snapshot with a defect description or marker label and a valid mark on the original photo becomes a **confirmed finding**. It still needs separate approval for delivery. A snapshot without that evidence starts as an **observation**. Its code, such as F01, identifies the record. Several pictures can belong to the same observation.
 
 1. Open **Issues** and choose the observation. Check its pictures and location.
 2. If the pictures are only for context, choose **Keep as reference photo**. This keeps the record and all its pictures together. Leave the record as an observation if it still needs review.
-3. If you identify a defect, choose **Confirm finding**, describe it, choose a severity and select **Confirm defect**. Each confirmed finding counts once, however many pictures it has.
+3. If there is no mark, select **Mark defect on photo**, draw a point, box or polygon and choose **Add to** with the record code. Return to **Issues**. Choose **Confirm finding**, describe it, choose a severity and select **Confirm defect**. Each confirmed finding counts once, however many pictures it has.
 4. To reverse either choice, select **Return to observation**. This keeps the evidence and removes the record from defect totals.
 
-Use the **Inspection records** filter to see observations, reference photos or confirmed findings. Older records without an explicit confirmation start as observations, even if they previously had a rating or approval. You can review them without importing again.
+Use the **Inspection records** filter to see observations, reference photos or confirmed findings. Older records without an explicit confirmation start as observations, even if they previously had a rating or approval. Review them here, or import the original export again with processing tools 0.39.0 or later to recover Inspector marks on untouched records. Reimport preserves local review decisions.
 
 ### The card of a finding
 

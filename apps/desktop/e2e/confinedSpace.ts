@@ -191,6 +191,24 @@ export async function issueRegister(win: Page): Promise<Locator> {
 export async function confirmChamberFinding(win: Page, register: Locator, code: string) {
   await issueRowIn(register, code).click();
   await expect(win.getByTestId('record-kind')).toHaveText('Observation');
+  const mark = win.getByTestId('mark-defect');
+  if (await mark.isVisible()) {
+    await expect(win.getByTestId('confirm-finding')).toHaveCount(0);
+    await mark.click();
+    const viewer = win.getByTestId('photo-viewer').filter({ visible: true }).last();
+    const picture = viewer.locator('img.ann-img');
+    await expect(picture).toBeVisible();
+    await picture.evaluate(async (el) => {
+      if (el instanceof HTMLImageElement) await el.decode();
+    });
+    await viewer.getByRole('button', { name: 'Point', exact: true }).click();
+    const area = await picture.boundingBox();
+    if (!area) throw new Error('Missing photo for ' + code);
+    await win.mouse.click(area.x + area.width * 0.46, area.y + area.height * 0.55);
+    await win.getByRole('button', { name: 'Add to ' + code, exact: true }).click();
+    await issueRegister(win);
+    await issueRowIn(register, code).click();
+  }
   await win.getByTestId('confirm-finding').click();
   await win.getByTestId('defect-description').fill('Corrosion on wall ' + code);
   await win.getByTestId('defect-severity').selectOption({ index: 1 });

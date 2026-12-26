@@ -2,6 +2,7 @@
 export const enInspectionPrint = {
   'inspectionPrint.invalidScope':
     'Issued reports require a saved selection of approved or closed findings in the chosen rooms.',
+  'inspectionPrint.needsMark': 'Select a marked photo for {code} before delivery.',
   'inspectionPrint.badPhoto':
     '{code} has a missing or unreadable selected photo. Restore it or review the selection before issuing.',
   'inspectionPrint.badView':

@@ -7,6 +7,15 @@ export const enReviewQueue = {
   'inspection.observationHelp': 'Awaiting review. Excluded from defect totals.',
   'inspection.confirmedHelp': 'Counts as one defect. Approval for delivery is separate.',
   'inspection.confirm': 'Confirm finding',
+  'inspection.byInspector': 'Confirmed in Inspector',
+  'inspection.byQuadrion': 'Confirmed in Quadrion',
+  'inspection.source': 'Confirmation',
+  'inspection.showMarks_one': 'View marked photo · {count} mark',
+  'inspection.showMarks_other': 'View marked photo · {count} marks',
+  'inspection.mark': 'Mark defect on photo',
+  'inspection.needsMark':
+    'No defect is marked. Draw a point, box or polygon, choose “Add to {code}”, then return to Issues.',
+  'inspection.missingPhoto': 'Link a marked photo before confirming this observation.',
   'inspection.save': 'Confirm defect',
   'inspection.describe': 'Defect description',
   'inspection.rate': 'Choose severity',
@@ -82,7 +91,8 @@ export const enReviewQueue = {
   'reviewQueue.earlier': 'The evidence changed. Review the earlier decision again.',
   'reviewQueue.hint.draft': 'Review the record or defer this check with a reason.',
   'reviewQueue.hint.unrated': 'Set the severity, or defer it with a reason.',
-  'reviewQueue.hint.missing-photo': 'Check the original pictures and record what is missing.',
+  'reviewQueue.hint.missing-photo':
+    'Check the original pictures and include a marked photo for each confirmed finding.',
   'reviewQueue.hint.unplaced': 'Place the point or record how you checked the location.',
   'reviewQueue.hint.unchecked': 'Check the point against the pictures and the point cloud.',
   'reviewQueue.hint.conflict':

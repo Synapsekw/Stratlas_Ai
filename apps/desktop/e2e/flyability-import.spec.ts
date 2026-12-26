@@ -67,7 +67,7 @@ interface IssueLite {
   };
 }
 
-/** A manifest-only pack older than the import needs (`FLYABILITY_MIN_PACK`, 0.37.0). */
+/** A manifest-only pack older than the import needs (`FLYABILITY_MIN_PACK`, 0.39.0). */
 const OLD_PACK = join(tmpdir(), `fly-old-pack-${String(process.pid)}`);
 
 let scratch = '';
@@ -977,7 +977,7 @@ test.describe('Flyability Inspector import', () => {
       await dropOnLibrary(win, first.root);
       // refused before anything is made: the notice names the version needed and the one found
       await expect(
-        win.getByText('needs processing tools 0.37.0 or later (these are 0.36.0)').first(),
+        win.getByText('needs processing tools 0.39.0 or later (these are 0.36.0)').first(),
       ).toBeVisible({ timeout: 60_000 });
       await expect(win.getByTestId('inspector-list')).toHaveCount(0);
       expect(await madeProjects(dataRoot)).toEqual([]);

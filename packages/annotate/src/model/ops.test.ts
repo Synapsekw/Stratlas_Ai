@@ -17,6 +17,45 @@ import {
 describe('inspection review', () => {
   const issue = makeIssue({ sightings: [photoSighting] });
   const photos = [{ layer: 'photos', photo: 'F01' }];
+  it('requires a drawn defect and reopens the observation if its last mark is removed', () => {
+    const observation = makeIssue({
+      title: 'Exposed reinforcement',
+      severity: 1,
+      external: {
+        source: 'flyability',
+        poi: '1',
+        snapshots: ['F01'],
+        wallDistanceM: null,
+        hitDistanceM: null,
+        locationCheck: 'unchecked',
+      },
+      sightings: [
+        {
+          on: 'image',
+          layer: 'photos',
+          photo: 'F01',
+          geom: { type: 'box', x: 0, y: 0, w: 4000, h: 3000 },
+        },
+      ],
+    });
+    const patch = { inspectionReview: { classification: 'confirmed' as const } };
+    expect(updateIssue(observation, patch, LATER, ctx).ok).toBe(false);
+    const marked = addSighting(
+      observation,
+      {
+        on: 'image',
+        layer: 'photos',
+        photo: 'F01',
+        geom: { type: 'box', x: 10, y: 12, w: 28, h: 19 },
+      },
+      LATER,
+    );
+    const saved = updateIssue(marked, patch, LATER, ctx);
+    if (!saved.ok) throw new Error(saved.error);
+    const removed = removeSighting(saved.value, 1, LATER);
+    expect(removed.ok && removed.value.inspectionReview?.classification).toBe('observation');
+    expect(removed.ok && removed.value.status).toBe('draft');
+  });
   const decision = {
     kind: 'video',
     outcome: 'deferred',

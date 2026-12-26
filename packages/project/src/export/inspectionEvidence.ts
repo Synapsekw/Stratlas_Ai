@@ -1,4 +1,5 @@
 import {
+  defectMarks,
   spaceOfIssue,
   spaceOfLayer,
   type Issue,
@@ -101,8 +102,12 @@ export function inspectionPhotoOptions(m: ProjectManifest, issue: Issue): Inspec
   // Prefer the snapshot that raised the finding. Original beats marked and thermal, then
   // use the ordinary photo ranking (largest mark, stable on ties) if capture times are absent.
   const at = issue.external?.capturedAt ? Date.parse(issue.external.capturedAt) : null;
+  const marked = new Set(defectMarks(issue).map(keyOf));
   const priority = (p: InspectionPhoto) =>
-    (p.item ? 0 : 10) + (at !== null && p.capturedUtcMs === at ? 0 : 3) + rank[p.kind];
+    (p.item ? 0 : 20) +
+    (marked.has(keyOf(p)) ? 0 : 8) +
+    (at !== null && p.capturedUtcMs === at ? 0 : 3) +
+    rank[p.kind];
   return options.sort((a, b) => priority(a) - priority(b));
 }
 

@@ -263,6 +263,7 @@ describe('local inspection report', () => {
     const other = {
       ...first,
       code: 'F04',
+      external: undefined,
       id: 'other',
       sightings: [
         {
@@ -286,7 +287,7 @@ describe('local inspection report', () => {
     }));
     const { root, h } = report(spacesManifest(), issues);
     const cells = [...root.querySelectorAll('tr.reg td:nth-child(6)')];
-    expect(cells.map((e) => e.textContent)).toEqual(['3', '1', '0']);
+    expect(cells.map((e) => e.textContent)).toEqual(['3', '1', '1']);
     const first = h.base.rows[0];
     if (!first) throw new Error('fixture');
     expect(first.sightings).toBe(8);

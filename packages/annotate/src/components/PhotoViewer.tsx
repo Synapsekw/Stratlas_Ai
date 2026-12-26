@@ -320,7 +320,18 @@ export function PhotoViewer({
     return [...new Set(out)];
   }, [issues, layerId, photoId]);
 
+  const [frameWarning, setFrameWarning] = useState(false);
+  function rejectFrame(geom: ImageGeom, id: string | null) {
+    const reject = !!(
+      natural &&
+      issues.some((i) => i.id === id && i.external) &&
+      isInspectorFrame(geom, natural.width, natural.height)
+    );
+    setFrameWarning(reject);
+    return reject;
+  }
   const onCreate = (geom: ImageGeom, at: Point) => {
+    if (rejectFrame(geom, selectedIssueId)) return;
     const s: Sighting = { on: 'image', layer: layerId, photo: photoId, geom };
     beginSighting(s, at);
   };
@@ -345,7 +356,7 @@ export function PhotoViewer({
       return;
     }
     const [issueId, idx] = key.split(':');
-    if (!issueId || idx === undefined) return;
+    if (!issueId || idx === undefined || rejectFrame(geom, issueId)) return;
     issueEditor.replaceSighting(issueId, Number(idx), {
       on: 'image',
       layer: layerId,
@@ -502,6 +513,18 @@ export function PhotoViewer({
         />
       )}
       {natural && overlay?.(toStage)}
+      {frameWarning && (
+        <button
+          type="button"
+          className="ann-btn ann-toolbar"
+          style={{ top: 54 }}
+          onClick={() => {
+            setFrameWarning(false);
+          }}
+        >
+          Mark just the defect, not the whole photo. ×
+        </button>
+      )}
       {(!viewOnly || !readOnly || toolbarExtra) && (
         <div className="ann-toolbar" role="toolbar" aria-label="Photo annotation tools">
           {!viewOnly &&

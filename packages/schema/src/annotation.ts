@@ -92,6 +92,10 @@ export const Sighting = z.discriminatedUnion('on', [
     geom: ImageGeom,
     /** Imported picture linked for evidence. Its compatibility box is not a defect outline. */
     evidenceOnly: z.literal(true).optional(),
+    /** A user-drawn box on an imported image, distinct from old image-sized links. */
+    drawn: z.literal(true).optional(),
+    /** Inspector's text for this precise point, independent of the POI description. */
+    inspectorLabel: z.string().optional(),
   }),
   z.object({
     on: z.literal('video'),
@@ -211,6 +215,7 @@ export const InspectionReview = z
   .object({
     /** A POI without a decision is an observation, even when Inspector supplied a grade. */
     classification: z.enum(['reference', 'observation', 'confirmed']).optional(),
+    confirmationSource: z.enum(['inspector', 'quadrion']).optional(),
     locator: InspectionLocator.optional(),
     /** Ordered, lead first. An absent list uses the source snapshot and its variants. */
     photos: z

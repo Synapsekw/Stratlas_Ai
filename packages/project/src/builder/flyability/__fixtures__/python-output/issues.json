@@ -18,6 +18,10 @@
         "wallDistanceM": 6.867
       },
       "id": "fly-c2309a74-df64-47f7-92c0-e0d4c718e1f3",
+      "inspectionReview": {
+        "classification": "confirmed",
+        "confirmationSource": "inspector"
+      },
       "note": "POI-1\nfinding 1",
       "severity": 3,
       "severityModelId": "confined-space-4",
@@ -40,6 +44,7 @@
             "x": 4.0,
             "y": 2.4
           },
+          "inspectorLabel": "rust patch",
           "layer": "fly-bbdc79ef-photos",
           "on": "image",
           "photo": "c5db956e-2ec2-4fa5-b99d-b6559031fb3e"
@@ -73,7 +78,7 @@
       ],
       "source": "import",
       "space": "fly-bbdc79ef",
-      "status": "draft",
+      "status": "reviewed",
       "title": "finding 1",
       "updatedAt": "2026-01-01T00:00:00Z"
     },
@@ -100,7 +105,11 @@
         "wallDistanceM": 8.929
       },
       "id": "fly-085ae8c6-9639-4735-bcb4-fc74c396af32",
-      "note": "POI-2\nfinding 2\nfinding 2",
+      "inspectionReview": {
+        "classification": "confirmed",
+        "confirmationSource": "inspector"
+      },
+      "note": "POI-2\nfinding 2",
       "severity": 4,
       "severityModelId": "confined-space-4",
       "sightings": [
@@ -194,7 +203,7 @@
       ],
       "source": "import",
       "space": "fly-bbdc79ef",
-      "status": "draft",
+      "status": "reviewed",
       "title": "finding 2",
       "updatedAt": "2026-01-01T00:00:00Z"
     },

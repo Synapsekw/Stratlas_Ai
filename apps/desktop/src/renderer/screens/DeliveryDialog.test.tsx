@@ -6,6 +6,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  forPrint,
   spacesIssues,
   spacesManifest,
 } from '../../../../../packages/project/src/export/spaceFixtures';
@@ -54,6 +55,8 @@ function findings() {
   a.status = 'approved';
   b.status = 'closed';
   b.severity = 2;
+  a.sightings = forPrint(a).sightings;
+  b.sightings = forPrint(b).sightings;
   b.inspectionReview = { classification: 'confirmed' };
   a.inspectionReview = {
     classification: 'confirmed',

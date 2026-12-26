@@ -859,7 +859,7 @@ class FlyabilityImport:
 
         # ------------------------------------------------------------------------------ findings
         def findings(ctx: StepContext) -> dict[str, Any]:
-            from .findings import FindingContext, build_issue, category_classes
+            from .findings import FindingContext, build_issue, category_classes, photo_points
 
             export = _export(params)
             manifest = _read_manifest(ctx.project)
@@ -915,6 +915,12 @@ class FlyabilityImport:
                         ok = s.thermal is not None and s.thermal.suffix.lower() in PHOTO_SUFFIXES
                         size = _picture_size(s.thermal) if ok else None
                         if size is None:
+                            continue
+                        if s.thermal_points:
+                            issue["sightings"].extend(
+                                photo_points(s.thermal_points, size, fctx.photos_layer, _thermal_id(s.id))
+                            )
+                            thermal.append(_thermal_id(s.id))
                             continue
                         issue["sightings"].append(
                             {

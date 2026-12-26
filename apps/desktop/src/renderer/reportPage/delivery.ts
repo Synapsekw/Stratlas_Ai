@@ -78,7 +78,10 @@ export function deliveryScope(
         ? chosen.has(key(s.layer, s.photo))
         : manifest.layers.some((l) => l.id === s.layer && spaceOfLayer(l, manifest) === room),
     );
-    return { ...issue, space: room, sightings };
+    const scopedIssue = { ...issue, space: room, sightings };
+    if (!isConfirmedFinding(scopedIssue))
+      throw new Error(t('inspectionPrint.needsMark', { code: issue.code }));
+    return scopedIssue;
   });
   if (flights.size !== roomIds.size) throw new Error(t('inspectionPrint.invalidScope'));
   const spaces = rooms.map((room) => {

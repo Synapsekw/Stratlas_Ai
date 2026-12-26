@@ -107,6 +107,19 @@ const base = {
 export function forPrint(issue: Issue): Issue {
   return {
     ...issue,
+    sightings: issue.sightings.some((s) => s.on === 'image')
+      ? issue.sightings.map((s) =>
+          s.on === 'image' ? { ...s, geom: { type: 'point', x: 165, y: 240 } } : s,
+        )
+      : [
+          ...issue.sightings,
+          {
+            on: 'image',
+            layer: 'photos-b',
+            photo: 'snap-2',
+            geom: { type: 'point', x: 220, y: 120 },
+          },
+        ],
     severity: issue.severity === 'uncertain' ? 1 : issue.severity,
     status: issue.status === 'draft' ? 'reviewed' : issue.status,
     inspectionReview: { ...issue.inspectionReview, classification: 'confirmed' },

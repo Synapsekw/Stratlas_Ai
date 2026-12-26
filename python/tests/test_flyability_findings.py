@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from aio_pipelines.flyability.export import read_export
+from aio_pipelines.flyability.export import _snapshot, read_export
 from aio_pipelines.flyability.findings import (
     SEVERITY,
     FindingContext,
@@ -127,6 +127,48 @@ def test_category_falls_back_to_snapshot_tags(tmp_path: Path) -> None:
     cat, by_poi = category_classes([q], _catalogue())
     ids = [c["id"] for c in cat["classes"]]
     assert ids[0] == "crack-joint" and re.fullmatch(r"tag-[0-9a-f]{8}", ids[1])
+
+
+def test_inspector_nested_markers_and_documented_findings(tmp_path: Path) -> None:
+    import json
+
+    syn, pois = _setup(tmp_path)
+    original = pois[0].snapshots[0]
+    data = json.loads((original.folder / "snapshot.json").read_text(encoding="utf-8"))
+    data["comment"] = None
+    data["picture"]["annotations"] = {
+        "points": [
+            {"point": {"x": 0.125, "y": 0.75}, "text": "Corrosion", "thermal": False},
+            {"point": {"x": 0.25, "y": 0.5}, "text": "Crack"},
+            {"x": 0.4, "y": 0.3, "text": "Older format"},
+            {"point": {"x": -0.1, "y": 0.4}},
+            {"point": {"x": True, "y": 0}},
+            {"point": {"x": 1.2, "y": 0.4}},
+            {"point": None},
+            None,
+            {"point": {"x": 0.5, "y": 0.5}, "thermal": True, "text": "Thermal only"},
+        ]
+    }
+    snap = _snapshot(original.folder, data)
+    assert snap.points == [(0.125, 0.75, "Corrosion"), (0.25, 0.5, "Crack"), (0.4, 0.3, "Older format")]
+    poi = dataclasses.replace(pois[0], description="", snapshots=[snap])
+    ctx = _context(syn, [poi])
+    issue = build_issue(poi, ctx)
+    assert issue["inspectionReview"] == {"classification": "confirmed", "confirmationSource": "inspector"}
+    assert issue["status"] == "reviewed"
+    assert "Corrosion" in issue["title"] and "Crack" in issue["title"]
+    markers = [s for s in issue["sightings"] if s.get("photo") == snap.id]
+    assert [s["inspectorLabel"] for s in markers] == ["Corrosion", "Crack", "Older format"]
+    assert all(s["geom"]["type"] == "point" for s in markers)
+    for invalid in [
+        dataclasses.replace(snap, points=[], comment="Corrosion"),
+        dataclasses.replace(snap, criticality="None"),
+        dataclasses.replace(snap, points=[(0.3, 0.5, "")]),
+        dataclasses.replace(snap, photo=None),
+    ]:
+        draft = build_issue(dataclasses.replace(poi, snapshots=[invalid]), ctx)
+        assert draft["status"] == "draft"
+        assert draft.get("inspectionReview", {}).get("classification") != "confirmed"
 
 
 def test_annotation_points_in_pixels(tmp_path: Path) -> None:

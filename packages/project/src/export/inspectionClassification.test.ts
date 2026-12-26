@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Issue, inspectionKind, inspectionScope } from '@aio/schema';
 import { reportModel, resolveReportBranding } from './report';
 import { houseReportModel } from './house';
-import { spacesIssues, spacesManifest } from './spaceFixtures';
+import { forPrint, spacesIssues, spacesManifest } from './spaceFixtures';
 import { sampleIssues, sampleManifest } from './fixtures';
 
 const manifest = spacesManifest();
@@ -10,13 +10,30 @@ const [poi, other, spare] = spacesIssues();
 if (!poi || !other || !spare) throw new Error('missing inspection fixtures');
 const branding = resolveReportBranding(undefined, 'Quadrion AI');
 const confirmed: Issue = {
-  ...poi,
+  ...forPrint(poi),
   status: 'reviewed',
   inspectionReview: { classification: 'confirmed' },
 };
 const reference: Issue = { ...spare, inspectionReview: { classification: 'reference' } };
 
 describe('confined space defect scope', () => {
+  it('rejects legacy frame links, blank evidence and a 3D import pin as proof of a defect', () => {
+    for (const sightings of [
+      confirmed.sightings.filter((s) => s.on === 'pointcloud'),
+      confirmed.sightings.map((s) =>
+        s.on === 'image' ? { ...s, evidenceOnly: true as const } : s,
+      ),
+      [
+        {
+          on: 'image' as const,
+          layer: 'photos-a',
+          photo: 'snap-1',
+          geom: { type: 'box' as const, x: 0, y: 0, w: 4000, h: 3000 },
+        },
+      ],
+    ])
+      expect(inspectionKind(manifest, { ...confirmed, sightings })).toBe('observation');
+  });
   it('keeps imported points as observations until explicitly confirmed, even if rated or approved', () => {
     for (const status of ['draft', 'reviewed', 'approved', 'closed'] as const)
       expect(inspectionKind(manifest, { ...poi, status })).toBe('observation');

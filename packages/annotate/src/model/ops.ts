@@ -1,5 +1,6 @@
 import {
   describesDefect,
+  hasDefectMark,
   Issue as IssueSchema,
   err,
   ok,
@@ -117,8 +118,26 @@ export function createIssue(
   return validateIssue(issue, ctx);
 }
 
+function reconcileMarks(issue: Issue): Issue {
+  if (issue.inspectionReview?.classification !== 'confirmed' || hasDefectMark(issue)) return issue;
+  const review = { ...issue.inspectionReview };
+  delete review.confirmationSource;
+  return {
+    ...issue,
+    status: 'draft',
+    inspectionReview: { ...review, classification: 'observation' },
+  };
+}
+
 export function addSighting(issue: Issue, sighting: Sighting, now: string): Issue {
-  return { ...issue, sightings: [...issue.sightings, sighting], updatedAt: now };
+  const mark =
+    issue.external &&
+    sighting.on === 'image' &&
+    !sighting.evidenceOnly &&
+    sighting.geom.type === 'box'
+      ? { ...sighting, drawn: true as const }
+      : sighting;
+  return { ...issue, sightings: [...issue.sightings, mark], updatedAt: now };
 }
 
 export function replaceSighting(
@@ -131,8 +150,14 @@ export function replaceSighting(
     return err(`Issue ${issue.code} has no sighting ${index + 1}`);
   }
   const sightings = issue.sightings.slice();
-  sightings[index] = sighting;
-  return ok({ ...issue, sightings, updatedAt: now });
+  sightings[index] =
+    issue.external &&
+    sighting.on === 'image' &&
+    !sighting.evidenceOnly &&
+    sighting.geom.type === 'box'
+      ? { ...sighting, drawn: true }
+      : sighting;
+  return ok(reconcileMarks({ ...issue, sightings, updatedAt: now }));
 }
 
 export function removeSighting(issue: Issue, index: number, now: string): Result<Issue> {
@@ -142,11 +167,13 @@ export function removeSighting(issue: Issue, index: number, now: string): Result
   if (issue.sightings.length === 1) {
     return err(`Issue ${issue.code} needs at least one sighting; delete the issue instead`);
   }
-  return ok({
-    ...issue,
-    sightings: keepSightings(issue.sightings, (_, i) => i !== index),
-    updatedAt: now,
-  });
+  return ok(
+    reconcileMarks({
+      ...issue,
+      sightings: keepSightings(issue.sightings, (_, i) => i !== index),
+      updatedAt: now,
+    }),
+  );
 }
 
 /**
@@ -164,8 +191,8 @@ export function moveSighting(
   if (from.id === to.id) return err('A sighting cannot be moved to the issue it belongs to');
   const rest = keepSightings(from.sightings, (_, i) => i !== index);
   return ok({
-    from: rest.length ? { ...from, sightings: rest, updatedAt: now } : null,
-    to: addSighting(to, dropFrom(s), now),
+    from: rest.length ? reconcileMarks({ ...from, sightings: rest, updatedAt: now }) : null,
+    to: { ...to, sightings: [...to.sightings, dropFrom(s)], updatedAt: now },
   });
 }
 
@@ -278,6 +305,7 @@ export function updateIssue(
       if (kind === 'reference' && !issue.sightings.some((s) => s.on === 'image'))
         return err('A reference photo needs a linked image.');
       if (kind === 'confirmed') {
+        if (!hasDefectMark(next)) return err('Mark the defect on its photo before confirming.');
         if (
           next.severity === 'uncertain' ||
           !(describesDefect(next.title) || describesDefect(next.note))
@@ -286,6 +314,8 @@ export function updateIssue(
         next.status = 'reviewed';
       } else {
         next.status = 'draft';
+        next.inspectionReview = { ...next.inspectionReview };
+        delete next.inspectionReview.confirmationSource;
       }
     }
   }

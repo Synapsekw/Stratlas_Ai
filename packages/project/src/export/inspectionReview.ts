@@ -1,4 +1,5 @@
 import {
+  defectMarks,
   findingLocationState,
   type InspectionReviewDecision,
   type InspectionReviewKind,
@@ -110,7 +111,18 @@ export function reviewExceptions(issue: Issue, files: InspectionFiles): Inspecti
   if (issue.severity === 'uncertain') add('unrated');
   const ext = issue.external;
   if (ext?.source !== 'flyability') return entries;
-  if (!issue.sightings.some((s) => s.on === 'image') || files.missingPhotos.has(issue.id))
+  const selected = issue.inspectionReview?.photos;
+  const unmarkedSelection =
+    issue.inspectionReview?.classification === 'confirmed' &&
+    !!selected?.length &&
+    !defectMarks(issue).some((s) =>
+      selected.some((p) => p.layer === s.layer && p.photo === s.photo),
+    );
+  if (
+    unmarkedSelection ||
+    !issue.sightings.some((s) => s.on === 'image') ||
+    files.missingPhotos.has(issue.id)
+  )
     add('missing-photo');
   const location = findingLocationState(issue);
   if (location !== 'agrees') add(location);
