@@ -6,6 +6,7 @@ import {
   NORTH,
   SOUTH,
   answerSaveDialogs,
+  confirmChamberFinding,
   hasChamber,
   issueRegister,
   issueRowIn,
@@ -43,7 +44,7 @@ test.describe('Confined space delivery', () => {
     const prepare = win.getByTestId('prepare-delivery');
     const issue = win.getByTestId('delivery-issue');
     await prepare.click();
-    await expect(finding('F01')).toBeDisabled();
+    await expect(finding('F01')).toHaveCount(0);
     await expect(issue).toBeDisabled();
     await expect(issue).toBeInViewport({ ratio: 1 });
     await win
@@ -52,6 +53,7 @@ test.describe('Confined space delivery', () => {
       .click();
 
     const register = await issueRegister(win);
+    for (const code of ['F01', 'F02', 'F03']) await confirmChamberFinding(win, register, code);
     await register.getByLabel('Select all shown').check();
     await register.getByLabel('Set status').selectOption('approved');
     await issueRowIn(register, 'F01').click();
