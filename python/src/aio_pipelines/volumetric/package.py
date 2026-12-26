@@ -238,7 +238,7 @@ def package(
                     "cut": round(cut, 1),
                     "net": round(fill - cut, 1),
                 }
-        if len(EPS) == 2:
+        if len(EPS) == 2 and P["status"] != "not-covered":
             a, b_ = EPS
             dz = (Q[b_]["z"].astype(np.int32) - Q[a]["z"].astype(np.int32)) / 100.0
             ok = zone10 & Q[a]["valid"] & Q[b_]["valid"]
@@ -307,6 +307,8 @@ def package(
             k: round(sum(P["change"][k] for P in res["piles"] if "change" in P), 1)
             for k in ("fill", "cut", "net")
         }
+        # the piles that total leaves out: a survey does not cover them
+        res["change_not_covered"] = [P["id"] for P in res["piles"] if "change" not in P]
     res["grid"] = {
         "x0": X0,
         "y0": Y0,
@@ -379,7 +381,7 @@ def _register_csv(res: dict, EPS: list[str], path: Path) -> None:
             hdr += [f"{e}_area_m2", f"{e}_height_m"] + [
                 f"{e}_vol_{b}_m3" for b in ("tin", "plane", "avg", "low")
             ]
-            hdr += [f"{e}_survey_err_m3"]
+            hdr += [f"{e}_survey_err_m3", f"{e}_missing_share"]
         hdr += ["change_fill_m3", "change_cut_m3", "change_net_m3", "centre_e", "centre_n"]
         w.writerow(hdr)
         for P in res["piles"]:
@@ -389,10 +391,11 @@ def _register_csv(res: dict, EPS: list[str], path: Path) -> None:
                 r += (
                     [E["area_m2"], E["height_m"]]
                     + [E["vol"][b]["net"] for b in ("tin", "plane", "avg", "low")]
-                    + [E["survey_err_m3"]]
+                    + [E.get("survey_err_m3", "")]  # empty: no checkpoints, so not known
                     if E
                     else [""] * 7
                 )
+                r.append(P["coverage"]["missing"][e])
             ring = np.array(P["zone_ring"])
             ch = P.get("change") or {"fill": "", "cut": "", "net": ""}
             r += [

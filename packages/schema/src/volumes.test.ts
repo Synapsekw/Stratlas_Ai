@@ -101,6 +101,24 @@ describe('volumes.json (aio.volumes/1)', () => {
     expect(VolumesFile.safeParse(f).success).toBe(true);
   });
 
+  it('accepts a pile a survey does not cover: no change, its coverage, no survey error', () => {
+    const file = volumesFile() as unknown as {
+      piles: Record<string, unknown>[];
+      changeNotCovered?: string[];
+    };
+    const p = file.piles[0];
+    if (!p) throw new Error('no pile');
+    Object.assign(p, {
+      status: 'not-covered',
+      change: null,
+      coverage: { common: 0.1, missing: { e1: 0, e2: 0.9 } },
+    });
+    file.changeNotCovered = [String(p.id)];
+    expect(VolumesFile.safeParse(file).success).toBe(true);
+    Object.assign(p, { coverage: { common: 1.2, missing: {} } });
+    expect(VolumesFile.safeParse(file).success).toBe(false);
+  });
+
   it('rejects an unknown default base', () => {
     expect(VolumesFile.safeParse({ ...volumesFile(), defaultBase: 'mean' }).success).toBe(false);
   });

@@ -8,6 +8,7 @@ import pytest
 from aio_pipelines.runtime import Cancelled, Job, JobError
 from aio_pipelines.volumetric.grid import resample_dsm
 from aio_pipelines.volumetric.pipeline import VolumetricProcess
+from aio_pipelines.volumetric.process import pile_status
 from conftest import run_job, write_dsm
 
 X0, Y0, SIZE, RES = 500000.0, 3200000.0, 120.0, 0.1
@@ -157,3 +158,99 @@ def test_job_file_paths_are_relative_to_the_job_file(tmp_path, project):
 def test_config_is_checked(cfg, msg):
     with pytest.raises(JobError, match=msg):
         VolumetricProcess().validate({"config": cfg})
+
+
+# ---------------------------------------------------------------------- coverage (Phase 2, task 2)
+
+
+def hide(cfg, k, share):
+    """Mark the western ``share`` of pile A's footprint as no data in survey ``k``."""
+    import rasterio
+
+    cx, cy, r = PILES["A"]
+    with rasterio.open(cfg["epochs"][k]["dsm"], "r+") as ds:
+        z = ds.read(1)
+        n = z.shape[0]
+        c0, r0 = round((cx - r - 3) / RES), round((SIZE - cy - r - 3) / RES)
+        side = round((2 * r + 6) / RES)
+        z[max(0, r0) : min(n, r0 + side), max(0, c0) : c0 + round(side * share)] = ds.nodata
+        ds.write(z, 1)
+    return cfg
+
+
+def pile_a(tmp_path, project, heights, k=None, share=0.0):
+    cfg = config(tmp_path, heights)
+    if k is not None:
+        hide(cfg, k, share)
+    run_job(VolumetricProcess(), project, {"config": cfg, "out": "volumes/piles.json"})
+    doc = json.loads((project / "volumes" / "piles.json").read_text())
+    x, y = X0 + PILES["A"][0], Y0 + PILES["A"][1]
+
+    def near(p):
+        ring = np.array(p["zone_ring"])
+        return ring[:, 0].min() < x < ring[:, 0].max() and ring[:, 1].min() < y < ring[:, 1].max()
+
+    return next(p for p in doc["piles"] if near(p))
+
+
+def test_a_date_without_survey_is_not_a_removed_pile(tmp_path, project):
+    """The audit's masked survey: same pile on both dates, nothing measured on the later one."""
+    p = pile_a(tmp_path, project, [{"A": 8.0, "B": 7.0}, {"A": 8.0, "B": 7.0}], 1, 1.0)
+    assert p["status"] == "not-covered"
+    assert "change" not in p
+    assert p["coverage"]["common"] < 0.01 and p["coverage"]["missing"]["e2"] > 0.99
+    assert p["coverage"]["missing"]["e1"] == 0
+
+
+def test_a_date_without_survey_is_not_a_new_pile(tmp_path, project):
+    p = pile_a(tmp_path, project, [{"A": 8.0, "B": 7.0}, {"A": 8.0, "B": 7.0}], 0, 1.0)
+    assert p["status"] == "not-covered" and "change" not in p
+
+
+def test_a_pile_that_is_gone_is_still_removed(tmp_path, project):
+    p = pile_a(tmp_path, project, [{"A": 8.0, "B": 7.0}, {"B": 7.0}])
+    assert p["status"] == "removed"
+    assert p["coverage"] == {"common": 1.0, "missing": {"e1": 0.0, "e2": 0.0}}
+    assert p["change"]["cut"] == pytest.approx(cone(12, 8), rel=0.05)
+
+
+def test_a_partly_covered_pile_says_so(tmp_path, project):
+    """Between 2 % and 20 % missing: the change is over the common cells, the pile is marked."""
+    p = pile_a(tmp_path, project, [{"A": 8.0, "B": 7.0}, {"A": 5.0, "B": 7.0}], 1, 0.25)
+    assert 0.02 < 1 - p["coverage"]["common"] <= 0.20
+    assert p["status"] == "matched" and p["change"]["cut"] > 0
+
+
+def test_a_partly_covered_date_without_the_pile_is_not_removed(tmp_path, project):
+    p = pile_a(tmp_path, project, [{"A": 8.0, "B": 7.0}, {"B": 7.0}], 1, 0.25)
+    assert 0.02 < 1 - p["coverage"]["common"] <= 0.20
+    assert p["status"] == "partly-covered"
+
+
+@pytest.mark.parametrize(
+    ("miss", "present", "want"),
+    [
+        (0.02, (True, False), "removed"),
+        (0.0201, (True, False), "partly-covered"),
+        (0.0201, (False, True), "partly-covered"),
+        (0.02, (False, True), "new"),
+        (0.20, (True, True), "matched"),
+        (0.2001, (True, True), "not-covered"),
+        (0.2001, (True, False), "not-covered"),
+    ],
+)
+def test_the_coverage_limits_are_the_engines(miss, present, want):
+    assert pile_status(miss, *present) == want
+
+
+# --------------------------------------------------------------- unknown accuracy (Phase 2, task 5)
+
+
+def test_no_checkpoint_error_is_no_survey_error(tmp_path, project):
+    cfg = config(tmp_path, [{"A": 8.0}, {"A": 5.0}])
+    del cfg["epochs"][0]["cp_rmse_z_m"]
+    cfg["epochs"][1]["cp_rmse_z_m"] = 0
+    run_job(VolumetricProcess(), project, {"config": cfg, "out": "volumes/piles.json"})
+    p = json.loads((project / "volumes" / "piles.json").read_text())["piles"][0]
+    assert "survey_err_m3" not in p["epochs"]["e1"]
+    assert p["epochs"]["e2"]["survey_err_m3"] == 0  # a given zero stays zero

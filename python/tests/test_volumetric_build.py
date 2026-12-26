@@ -531,3 +531,33 @@ def test_piledata_round_trips_without_pickle(tmp_path):
     assert d["m"].dtype == bool and np.array_equal(d["m"], pd[("P01", "e1")]["m"])
     for k in ("low", "avg", "plane", "tin"):
         assert np.array_equal(d["bases"][k], pd[("P01", "e1")]["bases"][k])
+
+
+def test_a_survey_gap_and_an_unknown_accuracy_reach_the_project_files(tmp_path, project):
+    """V05 and the unknown checkpoint error: no change figure and no zero error, in volumes.json
+    and in the kit's register."""
+    import csv
+
+    from test_volumetric import hide
+
+    manifest(project)
+    cfg = {"epochs": surveys(tmp_path, [{"A": 8.0, "B": 7.0}, {"A": 8.0, "B": 7.0}], ortho=False)}
+    hide(cfg, 1, 1.0)
+    del cfg["epochs"][0]["cp_rmse_z_m"]
+    _, rec = run_job(VolumetricBuild(), project, {"config": cfg})
+    doc = json.loads((project / "volumes.json").read_text("utf-8"))
+    a, b = sorted(doc["piles"], key=lambda p: -p["centreEN"][1])
+    assert a["status"] == "not-covered" and a["change"] is None
+    assert a["coverage"]["missing"]["e2"] > 0.99 and list(a["epochs"]) == ["e1"]
+    assert b["status"] == "matched" and b["change"]["net"] == pytest.approx(0, abs=0.2)
+    assert doc["pileChange"] == b["change"] and doc["changeNotCovered"] == [a["id"]]
+    assert "surveyErrM3" not in a["epochs"]["e1"] and b["epochs"]["e2"]["surveyErrM3"] > 0
+    path = next((project / "volumetric").rglob("*.csv"))
+    rows = {r["pile"]: r for r in csv.DictReader(path.open(encoding="utf-8"))}
+    assert rows[a["id"]]["status"] == "not-covered"
+    assert rows[a["id"]]["change_net_m3"] == "" and rows[a["id"]]["e1_survey_err_m3"] == ""
+    assert rows[a["id"]]["e1_missing_share"] == "0.0" and float(rows[a["id"]]["e2_missing_share"]) > 0.99
+    assert float(rows[b["id"]]["change_net_m3"]) == pytest.approx(0, abs=0.2)
+    assert any(
+        a["id"] in m.get("line", m.get("message", "")) and "not covered" in str(m) for m in rec.of("log")
+    )

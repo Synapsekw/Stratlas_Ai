@@ -246,6 +246,20 @@ describe('convertKitPiles', () => {
     expect(at(m.series, 0).netM3).toBe(v4(100).plane.net);
   });
 
+  it('a date that covers only part of a pile carries a partial figure, never a plain one', () => {
+    const v = volumes();
+    const p = at(v.piles, 0);
+    p.coverage = { common: 0.7, missing: { e1: 0.02, e2: 0.3 } };
+    const m = at(convertKitPiles(v, null, empty(), opts(true)).added, 0);
+    const [first, last] = m.series ?? [];
+    expect(first).toMatchObject({ status: 'ok', uncoveredM2: 0 });
+    expect(first).not.toHaveProperty('reason');
+    expect(last).toMatchObject({ status: 'partial', reason: '30% outside the survey' });
+    // the zone is 6 m2
+    expect(last?.uncoveredM2).toBeCloseTo(1.8, 9);
+    expect(m.results[0]?.status).toBe('partial');
+  });
+
   it('a membrane-only base (tin) is carried, never offered as a live base', () => {
     const v = { ...volumes(), defaultBase: 'tin' as const };
     const out = convertKitPiles(v, null, empty(), opts(true));

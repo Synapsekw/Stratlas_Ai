@@ -17,6 +17,7 @@ import type {
   VolumeBaseId,
   VolumesFile,
 } from '@aio/schema';
+import { PARTIAL_SHARE } from '../engine/compare';
 import { addKitOutlines, kitOutlines } from './outlines';
 
 /** The Datasets folder converted kit piles land in. */
@@ -362,9 +363,15 @@ export function convertKitPiles(
     const series: ComparisonResult[] = carry
       ? dates.map(({ capture, ep }) => {
           const v = ep.volumes[base];
+          // the kit measured only what the survey covers: said as the engine says it
+          const missing = pile.coverage?.missing[capture.epoch] ?? 0;
+          const partial = missing > PARTIAL_SHARE;
           return {
             item: itemId,
-            status: 'ok',
+            status: partial ? 'partial' : 'ok',
+            ...(partial
+              ? { reason: `${String(Math.floor(missing * 100 + 0.5))}% outside the survey` }
+              : {}),
             cutM3: v.cut,
             fillM3: v.fill,
             netM3: v.net,
@@ -373,7 +380,7 @@ export function convertKitPiles(
             areaCutM2: 0,
             areaFillM2: 0,
             areaUnchangedM2: 0,
-            uncoveredM2: 0,
+            uncoveredM2: partial ? missing * ringArea(pile.zoneRing) : 0,
             fromLabel: KIT_BASE_LABEL[base],
             toLabel: capture.label,
             toCapture: ep.captureId,

@@ -20,6 +20,8 @@ from scipy.sparse.linalg import spsolve
 from skimage import filters, measure, morphology, segmentation
 from skimage.draw import polygon as draw_polygon
 
+from ..survey.compare import PARTIAL_SHARE, REFUSE_SHARE
+
 F = 5  # segmentation at F x dsm_res (0.5 m for a 0.1 m DSM)
 EPOCH_META = (
     "id",
@@ -177,6 +179,19 @@ def ring_of(mask, R, X0, Y1, oy=0, ox=0):
     return [[round(X0 + (ox + p[1] - 1 + 0.5) * R, 2), round(Y1 - (oy + p[0] - 1 + 0.5) * R, 2)] for p in c]
 
 
+def pile_status(miss: float, first: bool, last: bool) -> str:
+    """What two dates say of a pile zone: ``miss`` is the share of the zone without heights on one
+    date or the other, ``first`` and ``last`` whether the pile was found on each. The limits are
+    the volume engine's. A date with a gap cannot show that a pile came or went."""
+    if miss > REFUSE_SHARE:
+        return "not-covered"
+    if first and last:
+        return "matched"
+    if miss > PARTIAL_SHARE:
+        return "partly-covered"
+    return "removed" if first else "new"
+
+
 def process(
     job: dict,
     Z10: dict[str, np.ndarray],
@@ -306,7 +321,8 @@ def process(
             area = float(m.sum() * R10 * R10)
             zt = d["z"][m]
             ring = ring_of(LAB[e][y0:y1, x0:x1] == k, R, X0, Y1, y0, x0)
-            sig = float(meta[e].get("cp_rmse_z_m") or 0.0) * area
+            # no checkpoints: the error is not known, which is not an error of zero
+            rmse = meta[e].get("cp_rmse_z_m")
             P["epochs"][e] = {
                 "k": int(k),
                 "area_m2": round(area, 1),
@@ -321,21 +337,40 @@ def process(
                 "ring": ring,
                 "ground_toe_frac": round(d["ground_toe_frac"], 2),
                 "vol": {b: {kk: round(vv, 1) for kk, vv in v.items()} for b, v in vol.items()},
-                "survey_err_m3": round(sig, 1),
+                **({} if rmse is None else {"survey_err_m3": round(float(rmse) * area, 1)}),
             }
+        u = zl == zid
+        u10 = ndi.zoom(u.astype(np.float32), F, order=0)[: Z10[ea].shape[0], : Z10[ea].shape[1]] > 0.5
+        gaps = {e: np.isnan(Z10[e][u10]) for e in EPS}
+        miss = float(np.logical_or.reduce(list(gaps.values())).mean())
+        P["coverage"] = {
+            "common": round(1 - miss, 4),
+            "missing": {e: round(float(g.mean()), 4) for e, g in gaps.items()},
+        }
         if two:  # survey-to-survey change over the zone (independent of any base)
-            u = zl == zid
-            u10 = ndi.zoom(u.astype(np.float32), F, order=0)[: Z10[ea].shape[0], : Z10[ea].shape[1]] > 0.5
-            dz = (Z10[eb] - Z10[ea])[u10]
-            dz = dz[~np.isnan(dz)]
-            P["change"] = {
-                "fill": round(float(dz[dz > deadband].sum() * R10 * R10), 1),
-                "cut": round(float(-dz[dz < -deadband].sum() * R10 * R10), 1),
-            }
-            P["change"]["net"] = round(P["change"]["fill"] - P["change"]["cut"], 1)
-            P["status"] = "matched" if all(ids[e] for e in EPS) else ("new" if ids[ea] is None else "removed")
+            P["status"] = pile_status(miss, bool(ids[ea]), bool(ids[eb]))
+            if P["status"] != "not-covered":
+                dz = (Z10[eb] - Z10[ea])[u10]
+                dz = dz[~np.isnan(dz)]
+                P["change"] = {
+                    "fill": round(float(dz[dz > deadband].sum() * R10 * R10), 1),
+                    "cut": round(float(-dz[dz < -deadband].sum() * R10 * R10), 1),
+                }
+                P["change"]["net"] = round(P["change"]["fill"] - P["change"]["cut"], 1)
         else:
             P["status"] = "measured"
+        if miss > PARTIAL_SHARE:
+            where = ", ".join(
+                f"{meta[e].get('label') or e} has no heights on {100 * g.mean():.0f} % of it"
+                for e, g in gaps.items()
+                if g.mean() > 0
+            )
+            tail = (
+                "not covered well enough, so no change is given"
+                if P["status"] == "not-covered"
+                else "partly covered, so its figures are for the surveyed part"
+            )
+            log(f"{pid} is {tail}: {where}.", "warn")
         res["piles"].append(P)
         log(
             f"{pid} {P['status']} "
