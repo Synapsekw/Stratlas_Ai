@@ -5,7 +5,7 @@
   fill: color-mix(in oklch, var(--c) 8%, transparent);
   stroke: var(--c);
   stroke-width: 2.5;
-  filter: drop-shadow(0 0 1px #10212e) drop-shadow(0 0 1px #10212e);
+  filter: drop-shadow(0 0 1px var(--scrim)) drop-shadow(0 0 1px var(--scrim));
   vector-effect: non-scaling-stroke;
 }
 .mk.pt circle {
