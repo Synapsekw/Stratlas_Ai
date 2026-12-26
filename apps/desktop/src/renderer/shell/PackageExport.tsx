@@ -7,7 +7,7 @@ import {
 } from '@aio/schema';
 import { Dialog, formatBytes, Icon, Switch, t } from '@aio/ui';
 import { useWorkspace } from '@aio/workspace';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { EXPORT_CHOICES, groupLayers, toggleGroup, validatePassphrase } from '../packageModel';
 import { prepareIssueExport } from '../exports/savedIssues';
 import {
@@ -100,6 +100,12 @@ function ExportForm({ projectId, name }: { projectId: string; name: string }) {
       setPhase((cur) => (cur.kind === 'running' ? { ...cur, progress: p } : cur));
     });
   }, [running]);
+
+  // how it ended stands below the whole form, out of sight in a small window: show it
+  const outcome = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    outcome.current?.scrollIntoView({ block: 'nearest' });
+  }, [phase.kind]);
 
   const groups = useMemo(() => groupLayers(plan?.layers ?? [], excluded), [plan, excluded]);
   const passError = encrypt ? validatePassphrase(pass, again) : null;
@@ -545,7 +551,7 @@ function ExportForm({ projectId, name }: { projectId: string; name: string }) {
         </section>
       )}
       {phase.kind === 'done' && (
-        <p className="notice" role="status" data-testid="pkg-done">
+        <p ref={outcome} className="notice" role="status" data-testid="pkg-done">
           <Icon name="check" size={14} />
           <span>
             <b>Package written.</b> {phase.path}
@@ -554,7 +560,7 @@ function ExportForm({ projectId, name }: { projectId: string; name: string }) {
         </p>
       )}
       {phase.kind === 'error' && (
-        <p className="notice danger" role="alert">
+        <p ref={outcome} className="notice danger" role="alert">
           <Icon name="warn" size={14} />
           {phase.message}
         </p>

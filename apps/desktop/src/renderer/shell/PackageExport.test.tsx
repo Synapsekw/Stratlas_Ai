@@ -118,7 +118,12 @@ const TERRAIN = {
 let host: HTMLDivElement;
 let root: Root | undefined;
 const flush = () => act(() => Promise.resolve());
+const scrolled: (string | null)[] = [];
 beforeEach(() => {
+  scrolled.length = 0;
+  Element.prototype.scrollIntoView = function (this: Element) {
+    scrolled.push(this.textContent);
+  };
   textFlush.mockReset().mockResolvedValue(undefined);
   prepare.mockClear();
   textCheck.mockReset().mockReturnValue(null);
@@ -215,6 +220,8 @@ it('refuses a package whose report text cannot be read', async () => {
   await exportNow();
   expect(app.sent.some((s) => s.channel === 'package:export')).toBe(false);
   expect(document.body.textContent).toContain('report/volumetric.json is invalid');
+  // the reason stands at the end of a long form: it is brought into view
+  expect(scrolled.at(-1)).toContain('report/volumetric.json is invalid');
 });
 
 it('does not dispatch a package after a failed measurement or change save', async () => {
