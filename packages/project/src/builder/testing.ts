@@ -219,6 +219,8 @@ export interface FixtureTiff {
   pixelScale?: [number, number];
   tiepoint?: [number, number];
   nodata?: string;
+  /** GDAL's own metadata (tag 42112): a band's scale, offset and unit. */
+  gdalMetadata?: string;
   /**
    * Write the directory after the image data, as libtiff does (most scanner software and image
    * tools): a reader that only looks at the start of the file does not find it.
@@ -279,6 +281,7 @@ export function makeTiff(o: FixtureTiff, compress: (b: Uint8Array) => Uint8Array
   if (o.epsg)
     tags.push({ tag: 34735, type: 3, values: [1, 1, 0, 2, 1024, 0, 1, 1, 3072, 0, 1, o.epsg] });
   if (o.nodata) tags.push({ tag: 42113, type: 2, values: o.nodata });
+  if (o.gdalMetadata) tags.push({ tag: 42112, type: 2, values: o.gdalMetadata });
   tags.sort((a, b) => a.tag - b.tag);
   const size = (t: T) =>
     typeof t.values === 'string'

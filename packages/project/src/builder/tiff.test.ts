@@ -173,6 +173,36 @@ describe('rasterToRgba', () => {
     expect(img.data[6 * 4 + 3]).toBe(0);
     expect(img.data[3]).toBe(255);
   });
+
+  it('reports the height range in metres for heights stored as scaled numbers or in feet', () => {
+    const range = (values: number[], items: string) =>
+      rasterToRgba(
+        decodeTiff(
+          makeTiff(
+            {
+              width: 3,
+              height: 1,
+              samples: 1,
+              bits: 16,
+              values,
+              nodata: '0',
+              gdalMetadata: `<GDALMetadata>\n${items}\n</GDALMetadata>`,
+              pixelScale: [1, 1],
+            },
+            deflate,
+          ),
+        ),
+        'dsm',
+      ).range?.map((v) => Math.round(v * 1e4) / 1e4);
+    const item = (role: string, v: string) =>
+      `  <Item name="${role.toUpperCase()}" sample="0" role="${role}">${v}</Item>`;
+    expect(range([0, 1000, 1200], `${item('offset', '100')}\n${item('scale', '0.01')}`)).toEqual([
+      110, 112,
+    ]);
+    expect(range([0, 100, 200], item('unittype', 'ft'))).toEqual([30.48, 60.96]);
+    // a unit that is not known gives no figure in metres
+    expect(range([0, 100, 200], item('unittype', 'fathom'))).toBeUndefined();
+  });
 });
 
 describe('the header of a TIFF file, wherever its directory lies', () => {

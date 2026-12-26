@@ -15,7 +15,16 @@ export interface TiffImage {
   /** Interleaved samples, row by row. */
   data: Uint8Array | Uint16Array | Int16Array | Float32Array;
   nodata?: number;
+  /** How the first band stores heights, when not as plain metres. */
+  heights?: TiffHeights;
   geo: TiffGeo;
+}
+
+/** `metres = (stored * scale + offset) * unitM`; `unitM` is null for a unit that is not known. */
+export interface TiffHeights {
+  scale: number;
+  offset: number;
+  unitM: number | null;
 }
 
 export interface TiffGeo {
@@ -259,6 +268,40 @@ function geoOf(tags: Tags): TiffGeo {
   return geo;
 }
 
+const HEIGHT_UNITS: Record<string, number> = {
+  '': 1,
+  m: 1,
+  metre: 1,
+  metres: 1,
+  meter: 1,
+  meters: 1,
+  cm: 0.01,
+  mm: 0.001,
+  ft: 0.3048,
+  foot: 0.3048,
+  feet: 0.3048,
+  'us survey foot': 1200 / 3937,
+  'us survey feet': 1200 / 3937,
+  'us-ft': 1200 / 3937,
+};
+
+/** The scale, offset and unit GDAL writes for the first band (tag 42112); undefined for metres. */
+function heightsOf(tags: Tags): TiffHeights | undefined {
+  const xml = tags.get(42112);
+  if (typeof xml !== 'string') return undefined;
+  const item = (role: string): string | undefined => {
+    for (const [, attrs = '', text = ''] of xml.matchAll(/<Item\b([^>]*)>([^<]*)<\/Item>/g))
+      if (attrs.includes(`role="${role}"`) && (/sample="(\d+)"/.exec(attrs)?.[1] ?? '0') === '0')
+        return text.trim();
+    return undefined;
+  };
+  const scale = Number(item('scale') ?? 1);
+  const offset = Number(item('offset') ?? 0);
+  const unitM = HEIGHT_UNITS[(item('unittype') ?? '').toLowerCase()] ?? null;
+  if (scale === 1 && offset === 0 && unitM === 1) return undefined;
+  return { scale, offset, unitM };
+}
+
 /** Size and GeoTIFF placement from the first directory (a COG keeps it at the start), no pixels. */
 export function readTiffGeo(b: Uint8Array): { width: number; height: number; geo: TiffGeo } {
   const { tags } = readTags(b);
@@ -342,6 +385,8 @@ export function decodeTiff(b: Uint8Array): TiffImage {
   const img: TiffImage = { width, height, samples, bits, format, data, geo };
   if (typeof nd === 'string' && nd.trim() !== '' && Number.isFinite(Number(nd)))
     img.nodata = Number(nd);
+  const heights = heightsOf(tags);
+  if (heights) img.heights = heights;
   return img;
 }
 
@@ -456,6 +501,7 @@ export function rasterToRgba(
   }
   // DSM: average heights per output pixel, then hillshade x elevation ramp.
   const z = new Float32Array(w * h).fill(Number.NaN);
+  const enc = t.heights;
   let lo = Infinity;
   let hi = -Infinity;
   for (let y = 0; y < h; y++)
@@ -465,12 +511,12 @@ export function rasterToRgba(
       for (let dy = 0; dy < step; dy++)
         for (let dx = 0; dx < step; dx++) {
           const v = at(x * step + dx, y * step + dy, 0);
-          if (isNo(v) || v < -1e4) continue;
+          if (isNo(v) || (!enc && v < -1e4)) continue;
           sum += v;
           n++;
         }
       if (!n) continue;
-      const v = sum / n;
+      const v = enc ? ((sum / n) * enc.scale + enc.offset) * (enc.unitM ?? 1) : sum / n;
       z[y * w + x] = v;
       lo = Math.min(lo, v);
       hi = Math.max(hi, v);
@@ -510,6 +556,7 @@ export function rasterToRgba(
     width: w,
     height: h,
     data: out,
-    ...(hi >= lo ? { range: [lo, hi] as [number, number] } : {}),
+    // the caller prints it in metres, so an unknown unit gives none
+    ...(hi >= lo && enc?.unitM !== null ? { range: [lo, hi] as [number, number] } : {}),
   };
 }
