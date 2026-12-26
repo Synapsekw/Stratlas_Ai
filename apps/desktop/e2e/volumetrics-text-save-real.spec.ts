@@ -4,6 +4,7 @@
  * open the customer package in a separate, empty profile. Only the disposable writer gets a fault.
  */
 import { MeasurementsFile, ProjectManifest, ReportTextFile } from '@aio/schema';
+import type { IpcResponse } from '@aio/schema';
 import type { ElectronApplication, Page } from '@playwright/test';
 import { mkdir, readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -131,7 +132,8 @@ async function refuseWrites(app: ElectronApplication, projectId: string) {
         if (req.projectId !== projectId || req.report !== 'volumetric')
           return original(event, ...args);
         state.attempts++;
-        return { ok: true, value: { ok: false, error } };
+        const refusal: IpcResponse<'report:writeText'> = { ok: false, error };
+        return refusal;
       });
     },
     { projectId, error: fault },
@@ -210,7 +212,10 @@ test('@realdata failed report text blocks delivery until the preserved draft rea
       ] as const) {
         await chooseFile(app, path);
         await win.getByRole('button', { name: 'Export', exact: true }).click();
-        await win.getByRole('menuitem', { name: label, exact: true }).click();
+        await win
+          .getByRole('menu', { name: 'Export', exact: true })
+          .getByRole('menuitem', { name: label })
+          .click();
         await refused(win);
       }
       await chooseFile(app, archive);
