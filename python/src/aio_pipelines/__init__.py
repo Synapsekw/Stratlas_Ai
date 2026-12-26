@@ -51,6 +51,7 @@ PROTOCOL = "aio.pipelines/1"
 # survey.export writes measurements of a local frame as CSV or DXF in local metres) and pack 0.38.0
 # (the plan of a space's flight videos records the export folder and its inspections, a field an
 # older app ignores; flyability.videos notes the folder it was given there).
+# Pack 0.39.0 adds optional photo labels and confirmation provenance to imported records.
 # Each keeps the floor.
 # The app refuses a pack outside the range; the syntax is read by `appRangeAllows` in packages/schema/src/versions.ts
 # (space-separated >=, >, <=, <, =).
