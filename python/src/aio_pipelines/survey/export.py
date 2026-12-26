@@ -1086,7 +1086,9 @@ def _drawn(project: Path, ms: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return out
 
 
-def _measurements(project: Path, ids: list[str] | None, expected_revision: str | None = None) -> list[dict[str, Any]]:
+def _measurements(
+    project: Path, ids: list[str] | None, expected_revision: str | None = None
+) -> list[dict[str, Any]]:
     p = project / "survey" / "measurements.json"
     if not p.is_file():
         raise JobError("The site has no saved measurements.")
@@ -1367,7 +1369,9 @@ class SurveyExport:
     def validate(self, params: dict[str, Any]) -> dict[str, Any]:
         known_keys(params, set(self.keys), self.name)
         revision = params.get("measurementRevision")
-        if revision is not None and (not isinstance(revision, str) or not re.fullmatch(r"[a-f0-9]{64}", revision)):
+        if revision is not None and (
+            not isinstance(revision, str) or not re.fullmatch(r"[a-f0-9]{64}", revision)
+        ):
             raise JobError("measurementRevision must be a saved measurement revision.")
         cleanup = params.get("cleanup")
         if cleanup is not None:
