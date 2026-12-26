@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const s = vi.hoisted(() => ({
-  settings: null,
+  settings: undefined as Record<string, unknown> | undefined,
   readOnly: false,
   stale: new Set<string>(),
   replaced: vi.fn<(next: unknown[], opts?: unknown) => number>(() => 7),
