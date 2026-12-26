@@ -53,6 +53,9 @@ const input: VolumetricInput = {
   frame: null,
 };
 const model = volumetricModel(input);
+const { workspace } = await import('@aio/workspace');
+const { emptyMeasurements } = await import('@aio/schema');
+const { measureStore } = await import('../../survey/measureStore');
 
 let saved: ReportTextFile | null = null;
 let readOnly = false;
@@ -60,6 +63,19 @@ const writes: ReportTextFile[] = [];
 const modelCalls: { compareWith?: string }[] = [];
 
 beforeEach(() => {
+  workspace.setState({
+    project: { id: 'p1', root: 'C:/p1', manifest: { captures: [], layers: [] } },
+  } as never);
+  measureStore.setState({
+    projectId: 'p1',
+    status: 'ready',
+    file: emptyMeasurements(),
+    savedText: JSON.stringify(emptyMeasurements()),
+    saving: false,
+    readOnly: false,
+    autosave: false,
+    resultsUnwritten: false,
+  });
   vi.useFakeTimers();
   saved = null;
   readOnly = false;
@@ -69,6 +85,16 @@ beforeEach(() => {
   call.mockImplementation((channel: string, req: Record<string, unknown>) => {
     if (channel === 'report:readText')
       return Promise.resolve({ ok: true, value: { ok: true, file: saved, readOnly } });
+    if (channel === 'survey:readMeasurements')
+      return Promise.resolve({
+        ok: true,
+        value: {
+          ok: true,
+          file: emptyMeasurements(),
+          readOnly,
+          revision: 'a'.repeat(64),
+        },
+      });
     if (channel === 'report:writeText') {
       writes.push(req.file as ReportTextFile);
       return Promise.resolve({ ok: true, value: { ok: true } });
@@ -118,6 +144,14 @@ const rerender = async (o: VolumetricOptions) =>
 const settle = () => act(() => vi.advanceTimersByTimeAsync(0));
 
 describe('useVolumetric', () => {
+  it('refuses a stale saved-data preview when the measurements have unsaved edits', async () => {
+    measureStore.setState({ resultsUnwritten: true });
+    await mount();
+    expect(ed.model).toBeNull();
+    expect(ed.error).toMatch(/save.*measurements/i);
+    expect(modelCalls).toHaveLength(0);
+    expect(measureStore.getState().autosave).toBe(false);
+  });
   it('loads the saved edits and the model, and resolves the defaults', async () => {
     saved = editText(null, 'title', 'Monthly yard report', {}, new Date('2026-10-01T00:00:00Z'));
     await mount();
@@ -235,7 +269,17 @@ describe('useVolumetric', () => {
     call.mockImplementation((channel: string) =>
       channel === 'report:volumetricModel'
         ? Promise.resolve({ ok: true, value: { ok: false, error: 'no figures' } })
-        : Promise.resolve({ ok: true, value: { ok: true, file: null, readOnly: false } }),
+        : channel === 'survey:readMeasurements'
+          ? Promise.resolve({
+              ok: true,
+              value: {
+                ok: true,
+                file: emptyMeasurements(),
+                readOnly: false,
+                revision: 'a'.repeat(64),
+              },
+            })
+          : Promise.resolve({ ok: true, value: { ok: true, file: null, readOnly: false } }),
     );
     await mount();
     expect(ed.ready).toBe(false);

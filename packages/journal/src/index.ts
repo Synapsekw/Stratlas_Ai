@@ -1,4 +1,5 @@
 export { canonicalJson } from './canonical';
+export { regionReviewBindings } from './changeReview';
 export {
   createChainWriter,
   tailOf,

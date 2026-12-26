@@ -83,6 +83,7 @@ import { houseVolumes, printsVolumeOverTime } from './survey';
 import {
   buildSurveyData,
   readSurveyFiles,
+  readReportSurveyFiles,
   readIssuedSurveyFiles,
   surveyOrNone,
   surveySectionIds,
@@ -177,8 +178,9 @@ async function volumetric(
   if (!isVolumetricKind(only)) throw new Error(`Unknown report kind ${only}.`);
   let files: SurveyFiles | null = null;
   try {
-    files = await readSurveyFiles(read, manifest, surfaceIds);
+    files = await readSurveyFiles(read, manifest, surfaceIds, params.get('measurementRevision'));
   } catch (e) {
+    if (params.get('measurementRevision')) throw e;
     console.warn('Report: the survey files are unreadable', e);
   }
   const branding = resolveReportBranding(
@@ -322,15 +324,9 @@ async function run(): Promise<void> {
   const surveyOnly = onlyParam === 'survey';
   const csvKind =
     onlyParam === 'measurements-csv' || onlyParam === 'stockpile-csv' ? onlyParam : null;
-  let surveyFiles: SurveyFiles | null = null;
-  try {
-    surveyFiles = linked
-      ? await readIssuedSurveyFiles(read, manifest, linked)
-      : await readSurveyFiles(read, manifest, surfaceIds);
-  } catch (e) {
-    if (delivery) throw e;
-    console.warn('Report: the survey files are unreadable and left out', e);
-  }
+  const surveyFiles = linked
+    ? await readIssuedSurveyFiles(read, manifest, linked)
+    : await readReportSurveyFiles(read, manifest, surfaceIds, params.get('measurementRevision'));
   if ((surveyOnly || csvKind) && !surveyFiles)
     throw new Error('This project has no saved survey measurements.');
   const progress = (phase: string) => (done: number, total: number) => {

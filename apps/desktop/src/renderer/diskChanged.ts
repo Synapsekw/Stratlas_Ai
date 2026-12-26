@@ -87,7 +87,7 @@ export async function reloadFromDisk(): Promise<void> {
   workspace.setState({ issues: r.value.issues });
   const others: Promise<unknown>[] = [];
   if (changeStore.getState().projectId === project.id) {
-    others.push(changeStore.getState().load(project.id));
+    others.push(changeStore.getState().load(project.id, { discardUnsaved: true }));
   }
   if (detections.getState().projectId === project.id) {
     others.push(loadDetections(project.id, true));
@@ -97,6 +97,14 @@ export async function reloadFromDisk(): Promise<void> {
   others.push(m.refresh());
   if (m.model) others.push(m.openModel(m.model.id));
   await Promise.allSettled(others);
+  const changes = changeStore.getState();
+  if (changes.projectId === project.id && (!changes.ready || changes.unsaved)) {
+    diskChanged.setState({
+      reloading: false,
+      error: changes.error ?? 'Change reviews could not be reloaded. Unsaved edits were kept.',
+    });
+    return;
+  }
   diskChanged.setState((s) => ({ reloading: false, message: null, reloads: s.reloads + 1 }));
 }
 

@@ -1,4 +1,4 @@
-import { canonicalJson } from '@aio/journal';
+import { canonicalJson, regionReviewBindings } from '@aio/journal';
 import {
   BoundaryEditsFile,
   CHANGE_DIR,
@@ -110,7 +110,19 @@ export function applyChangeSet(
   p: Pick<Projection, 'subRecords'>,
 ): Applied<ChangeSet> {
   const set = ChangeSet.parse(input);
-  const byId = new Map(overlaysFor(p, 'change-item', set.id).map((r) => [r.ref.id, r]));
+  const current = new Map(set.items.map((item) => [item.id, item]));
+  const evidence = regionReviewBindings(set);
+  const byId = new Map(
+    overlaysFor(p, 'change-item', set.id)
+      .filter((entry) => {
+        const item = current.get(entry.ref.id);
+        if (!item) return true;
+        if (item.kind !== 'region') return entry.ref.evidence === undefined;
+        // Old unbound journals remain history-only. A geometric id alone is not evidence.
+        return entry.ref.evidence === evidence.get(item.id);
+      })
+      .map((entry) => [entry.ref.id, entry]),
+  );
   if (byId.size === 0) return { value: set, problems: [] };
   const missing = new Set(byId.keys());
   const items = set.items.map((item) => {
@@ -118,7 +130,10 @@ export function applyChangeSet(
     if (!o) return item;
     missing.delete(item.id);
     const review = overlay(obj(item.review), o.set, o.unset);
-    if (typeof review.status !== 'string') return item;
+    if (typeof review.status !== 'string')
+      return item.kind === 'region' && o.unset.includes('status')
+        ? { ...item, review: undefined }
+        : item;
     return { ...item, review };
   });
   const r = ChangeSet.safeParse({ ...set, items });

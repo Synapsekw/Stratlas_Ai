@@ -10,6 +10,7 @@
 // the stored results are reported as they were saved (and say so).
 import {
   compaction,
+  verifiedMeasurementFile,
   earthworksProgress,
   localFrameName,
   parseWeighbridge,
@@ -260,9 +261,14 @@ export async function readSurveyFiles(
   read: SurveyReader,
   manifest: ProjectManifest,
   surfaceIds: readonly string[],
+  measurementRevision?: string | null,
 ): Promise<SurveyFiles | null> {
+  const measurementFile = async () => {
+    if (!measurementRevision) return read.json(MEASUREMENTS_FILE);
+    return verifiedMeasurementFile(await read.bytes(MEASUREMENTS_FILE), measurementRevision);
+  };
   const [fileRaw, kitRaw, editsRaw, settingsRaw] = await Promise.all([
-    read.json(MEASUREMENTS_FILE),
+    measurementFile(),
     read.json(KIT_VOLUMES_FILE),
     read.json(KIT_EDITS_FILE),
     read.json(SURVEY_SETTINGS_FILE),
@@ -309,6 +315,22 @@ export async function readSurveyFiles(
  * say) leaves the survey parts out of the report, logged, rather than failing a report that
  * prints other things too. A survey report has nothing else to print, so it fails with the reason.
  */
+export async function readReportSurveyFiles(
+  read: SurveyReader,
+  manifest: ProjectManifest,
+  surfaceIds: readonly string[],
+  measurementRevision?: string | null,
+): Promise<SurveyFiles | null> {
+  try {
+    return await readSurveyFiles(read, manifest, surfaceIds, measurementRevision);
+  } catch (error) {
+    // A revision-bound request must never become a successful report with its measurements omitted.
+    if (measurementRevision) throw error;
+    console.warn('Report: the survey files are unreadable and left out', error);
+    return null;
+  }
+}
+
 export async function surveyOrNone(
   build: () => Promise<ReportSurveyData>,
   surveyOnly: boolean,

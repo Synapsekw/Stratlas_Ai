@@ -1113,6 +1113,11 @@ export const SurveyExportParams = z
     layer: Id.optional(),
     overlay: SurveyId.optional(),
     measurements: z.array(SurveyId).max(20_000).optional(),
+    /** Exact saved measurement bytes requested by the editor. */
+    measurementRevision: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/)
+      .optional(),
     /** `what: 'cloud'`: the layer's cleanup recipe, applied before writing (python checks the layer). */
     cleanup: PointcloudCleanup.optional(),
     /** Absolute output file or folder, chosen by main. */

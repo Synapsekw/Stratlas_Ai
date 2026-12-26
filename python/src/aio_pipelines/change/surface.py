@@ -63,6 +63,7 @@ from .imagery import (
     write_pyramid,
 )
 from .register import estimate_shift, misaligned
+from .review_evidence import provenance, region_id
 from .sources import GridSource, cloud_source, grid_source, height_offset_m
 
 PRODUCER = "change.surface"
@@ -596,10 +597,10 @@ class ChangeSurface:
                 found.append((verdict, mask, poly, vol))
             found.sort(key=lambda f: (round(f[2].centroid.y / grid.cell), f[2].centroid.x))
             items, feats = [], []
-            for i, (verdict, mask, poly, vol) in enumerate(found, start=1):
-                iid = f"region:{i:04d}"
+            for verdict, mask, poly, vol in found:
                 y = float(np.nanmean(hb[mask])) if np.isfinite(hb[mask]).any() else 0.0
                 ring, local = outline(m, poly, y)
+                iid = region_id({"kind": "region", "outlineLocal": local})
                 x0, z0, x1, z1 = poly.bounds
                 area = round(float(mask.sum() * grid.cell**2), 2)
                 amount = vol["fillM3"] if verdict == "fill" else vol["cutM3"]
@@ -697,6 +698,7 @@ class ChangeSurface:
                 line_up=(capture_similarity(m, a), capture_similarity(m, b)),
                 scope=scope,
             )
+            cs["reviewEvidence"] = provenance(r["inputs"])
             atomic_write_json(ctx.stage("work/change-set.json"), cs)
             return {"items": len(items), "setId": sid, "out": out_dir}
 

@@ -27,6 +27,7 @@ function answer(channel: string, payload: unknown): unknown {
       },
     };
   if (channel === 'package:export') return { ok: true, value: { ok: true, path: null } };
+  if (channel === 'dialog:savePath') return { ok: true, value: { path: 'C:/out/project.aio' } };
   return { ok: false, error: 'none' };
 }
 
@@ -39,6 +40,23 @@ const prepare = vi.hoisted(() =>
 vi.mock('../exports/savedIssues', () => ({ prepareIssueExport: prepare }));
 const { textFlush } = vi.hoisted(() => ({ textFlush: vi.fn<() => Promise<void>>() }));
 vi.mock('../report/volumetric/textOutputs', () => ({ flushVolumetricText: textFlush }));
+const flushData = vi.hoisted(() =>
+  vi.fn(
+    (): Promise<
+      | { ok: true; value: { measurementRevision: string; changeRevisions: [] } }
+      | { ok: false; error: string }
+    > =>
+      Promise.resolve({
+        ok: true,
+        value: { measurementRevision: 'a'.repeat(64), changeRevisions: [] },
+      }),
+  ),
+);
+vi.mock('../exports/savedProjectData', () => ({
+  captureProjectData: () => ({ ok: true, value: {} }),
+  flushProjectData: flushData,
+  verifyProjectData: () => null,
+}));
 vi.mock('@aio/workspace', () => {
   const state = () => ({ project: { id: 'p1', manifest: { name: 'Quarry' } } });
   return {
@@ -144,6 +162,17 @@ it('refuses delivery when a retained report draft cannot reach disk', async () =
   expect(prepare).not.toHaveBeenCalled();
   expect(app.sent.some((s) => s.channel === 'package:export')).toBe(false);
   expect(document.body.textContent).toContain('The report text could not be saved.');
+});
+
+it('does not dispatch a package after a failed measurement or change save', async () => {
+  flushData.mockResolvedValueOnce({ ok: false, error: 'Measurements changed. Export again.' });
+  await open();
+  await act(async () => {
+    document.querySelector<HTMLButtonElement>('[data-testid="pkg-export"]')?.click();
+    await Promise.resolve();
+  });
+  expect(app.sent.some((s) => s.channel === 'package:export')).toBe(false);
+  expect(document.body.textContent).toContain('Measurements changed');
 });
 
 describe('PackageExport imagery and terrain', () => {

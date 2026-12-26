@@ -1,4 +1,6 @@
 import { prepareIssueExport } from './savedIssues';
+import { defaultExportName, EXPORT_FILTERS } from '@aio/project/export';
+import { captureProjectData, flushProjectData, verifyProjectData } from './savedProjectData';
 import { getActiveStage, type EngineStage } from '@aio/engine';
 import type { ExportFormat } from '@aio/schema';
 import { workspace } from '@aio/workspace';
@@ -49,21 +51,64 @@ export async function exportIssues(
 ): Promise<ExportOutcome> {
   const project = workspace.getState().project;
   if (!project) return 'error';
+  const measured = [
+    'house-pdf',
+    'survey-report-pdf',
+    'measurements-csv',
+    'stockpile-csv',
+    'volumetric-pdf',
+    'volumetric-html',
+  ].includes(format)
+    ? captureProjectData(project.id)
+    : null;
   listenExportProgress();
   const id = jobId();
   const t = toasts.getState();
   t.start(id, actionLabel(format));
+  if (measured && !measured.ok) {
+    t.finish(id, 'error', measured.error);
+    return 'error';
+  }
   const saved = await prepareIssueExport(project.id, scope.issueIds);
   if (!saved.ok) {
     t.finish(id, 'error', saved.error);
     return 'error';
   }
   t.progress(id, 'Choose where to save', 0, 0);
+  let outPath: string | undefined;
+  let measurementRevision: string | undefined;
+  if (measured?.ok) {
+    const chosen = await bridge.call('dialog:savePath', {
+      defaultName: defaultExportName(project.manifest.name, format),
+      filters: [EXPORT_FILTERS[format]],
+    });
+    if (!chosen.ok || chosen.value.error) {
+      t.finish(
+        id,
+        'error',
+        !chosen.ok ? chosen.error : (chosen.value.error ?? 'Could not choose a file.'),
+      );
+      return 'error';
+    }
+    if (!chosen.value.path) {
+      t.dismiss(id);
+      return 'cancelled';
+    }
+    outPath = chosen.value.path;
+    const data = await flushProjectData(measured.value);
+    const changed = verifyProjectData(measured.value);
+    if (!data.ok || changed) {
+      t.finish(id, 'error', !data.ok ? data.error : (changed ?? 'The project changed.'));
+      return 'error';
+    }
+    measurementRevision = data.value.measurementRevision;
+  }
   const r = await bridge.call('export:run', {
     jobId: id,
     projectId: project.id,
     format,
     issueRevision: saved.value,
+    ...(outPath ? { outPath, measurementRevision } : {}),
     ...(scope.issueIds ? { issueIds: [...scope.issueIds] } : {}),
   });
   if (!r.ok) {

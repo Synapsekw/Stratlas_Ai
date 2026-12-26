@@ -6,18 +6,60 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { spacesManifest } from '../../../../../packages/project/src/export/spaceFixtures';
 
+const io = vi.hoisted(
+  (): {
+    calls: { channel: string; payload: Record<string, unknown> }[];
+    saved: unknown;
+    exported: unknown;
+    fail: boolean;
+    dialog: Promise<void> | null;
+  } => ({
+    calls: [],
+    saved: null,
+    exported: null,
+    fail: false,
+    dialog: null,
+  }),
+);
 vi.mock('../shell', async () => {
   const { createStore } = await import('zustand/vanilla');
   return {
     jobs: createStore(() => ({ jobs: [] })),
     shell: createStore(() => ({ pkg: null, settings: {} })),
     useShell: () => null,
-    bridge: { call: () => Promise.resolve({ ok: false, error: 'not in this test' }) },
+    bridge: {
+      call: async (channel: string, payload: Record<string, unknown>) => {
+        io.calls.push({ channel, payload });
+        if (channel === 'dialog:savePath') {
+          await io.dialog;
+          return { ok: true, value: { path: 'C:/out/measurements.csv' } };
+        }
+        if (channel === 'survey:writeMeasurements') {
+          if (io.fail) return { ok: true, value: { ok: false, error: 'Disk full' } };
+          io.saved = structuredClone(payload.file);
+          return { ok: true, value: { ok: true } };
+        }
+        if (channel === 'survey:readMeasurements')
+          return {
+            ok: true,
+            value: { ok: true, file: io.saved, readOnly: false, revision: 'a'.repeat(64) },
+          };
+        if (channel === 'jobs:start') {
+          io.exported = structuredClone(io.saved);
+          return {
+            ok: true,
+            value: { ok: false, error: 'Export stopped after reading test input' },
+          };
+        }
+        return { ok: false, error: 'not in this test' };
+      },
+    },
   };
 });
 
 const { ExportDialog } = await import('./ExportDialog');
-const { measureStore, setMeasureSpace } = await import('./measureStore');
+const { measureStore, setMeasureSpace, renameMeasurement, isDirty } =
+  await import('./measureStore');
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -26,6 +68,8 @@ const line = (id: string, label: string, space?: string) => ({
   label,
   family: 'line' as const,
   tool: 'distance' as const,
+  scope: { kind: 'site' as const },
+  items: [],
   points: [
     [0, 0, 0],
     [1, 0, 0],
@@ -64,9 +108,87 @@ const option = (id: string, value: string) =>
   select(id)?.querySelector<HTMLOptionElement>(`option[value="${value}"]`);
 
 beforeEach(() => {
+  io.calls = [];
+  io.saved = null;
+  io.exported = null;
+  io.fail = false;
+  io.dialog = null;
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
+});
+
+describe('measurement export uses the requested saved revision', () => {
+  function ready() {
+    mount('tank-a');
+    const file = measureStore.getState().file;
+    io.saved = structuredClone(file);
+    act(() => {
+      measureStore.setState({
+        projectId: 'tanks',
+        status: 'ready',
+        readOnly: false,
+        savedText: JSON.stringify(file),
+        resultsUnwritten: false,
+        saving: false,
+        autosave: false,
+      });
+      renameMeasurement('a', 'Corrected wall');
+    });
+  }
+
+  it('persists the edited label before the job reads the measurement file, preserving Autosave off', async () => {
+    ready();
+    await act(async () => {
+      button('survey-export-run')?.click();
+      await Promise.resolve();
+    });
+    expect(io.exported).toMatchObject({
+      measurements: [{ id: 'a', label: 'Corrected wall' }, { id: 'b' }, { id: 'm' }],
+    });
+    expect(measureStore.getState().autosave).toBe(false);
+    expect(io.calls.find((c) => c.channel === 'jobs:start')?.payload).toMatchObject({
+      params: { measurementRevision: 'a'.repeat(64) },
+    });
+  });
+
+  it('does not start the job when the save fails and keeps the edit for retry', async () => {
+    ready();
+    io.fail = true;
+    await act(async () => {
+      button('survey-export-run')?.click();
+      await Promise.resolve();
+    });
+    expect(io.exported).toBeNull();
+    expect(isDirty(measureStore.getState())).toBe(true);
+    expect(byId('survey-export-note')?.textContent).toContain('Disk full');
+  });
+
+  it.each(['edit', 'project switch'] as const)(
+    'refuses %s while the native dialog is open',
+    async (change) => {
+      ready();
+      let release: () => void = () => undefined;
+      io.dialog = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await act(async () => {
+        button('survey-export-run')?.click();
+        await Promise.resolve();
+      });
+      await act(async () => {
+        if (change === 'edit') renameMeasurement('a', 'Later edit');
+        else
+          workspace.setState({
+            project: { id: 'other', root: 'C:/other', manifest: spacesManifest() },
+          } as never);
+        release();
+        await Promise.resolve();
+      });
+      expect(io.exported).toBeNull();
+      expect(byId('survey-export-note')?.textContent).toMatch(/changed|again/i);
+    },
+  );
 });
 
 afterEach(() => {

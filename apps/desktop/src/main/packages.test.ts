@@ -1,6 +1,7 @@
 import { exportPackage, openZip } from '@aio/project/package';
 import { Conversation, PackageHeader, ProjectManifest } from '@aio/schema';
-import { existsSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile as writeFileFs } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -23,6 +24,7 @@ import { listRasterPacks } from './packs/raster';
 import { openProject, ProjectRegistry, writeProjectIssues } from './project';
 import { createAioHandler } from './protocol/handler';
 import { sampleIssue, sampleManifest, writeProject } from './testing';
+import { readChangeSet } from './change';
 
 let base: string;
 let root: string;
@@ -284,6 +286,73 @@ describe('packagePathFromArgv', () => {
 });
 
 describe('package export jobs', () => {
+  it('pins an unchanged legacy area record by its loaded raw revision, not its derived display scope', async () => {
+    const set = {
+      schema: 'aio.change/1',
+      id: 'd1-d2-raster-area-pad-a',
+      from: 'd1',
+      to: 'd2',
+      producer: 'change.raster',
+      createdAt: '2026-10-19T08:00:00Z',
+      items: [],
+    };
+    const name = `change/${set.id}.json`;
+    const path = join(root, 'change', `${set.id}.json`);
+    await mkdir(join(root, 'change'));
+    await mkdir(join(root, 'survey'));
+    const original = JSON.stringify(set, null, 2) + '\n';
+    await writeFileFs(path, original);
+    await writeFileFs(
+      join(root, 'survey', 'measurements.json'),
+      JSON.stringify({
+        schema: 'aio.measurements/1',
+        measurements: [{ id: 'pad-a', label: 'Pad A' }],
+      }),
+    );
+    const loaded = await readChangeSet({ root }, set.id);
+    if (!loaded.ok || !loaded.revision) throw new Error('Legacy record did not load');
+    expect(loaded.set.scope).toEqual({ id: 'pad-a', name: 'Pad A' });
+    const target = join(base, 'legacy-area.aio');
+    let changed = false;
+    const { jobs, id } = await setup(target, () => {
+      if (!changed) {
+        changed = true;
+        writeFileSync(path, JSON.stringify({ ...set, scope: { id: 'pad-a', name: 'Later' } }));
+      }
+    });
+    expect(
+      await jobs.export({
+        jobId: 'legacy-area',
+        options: options(id),
+        changeRevisions: [{ path: name, revision: loaded.revision }],
+      }),
+    ).toMatchObject({ ok: true });
+    expect(changed).toBe(true);
+    const zip = await openZip(target);
+    expect((await zip.read(name)).toString('utf8')).toBe(original);
+  });
+
+  it('refuses a changed measurement revision instead of archiving a later saved edit', async () => {
+    const path = join(root, 'survey', 'measurements.json');
+    await mkdir(join(root, 'survey'), { recursive: true });
+    const before = JSON.stringify({ schema: 'aio.measurements/1', measurements: [] });
+    await writeFileFs(path, before);
+    const revision = createHash('sha256').update(before).digest('hex');
+    const target = join(base, 'changed-measurements.aio');
+    const { jobs, id } = await setup(target);
+    await writeFileFs(path, `${before}\n`);
+    const result = await jobs.export({
+      jobId: 'changed-measurements',
+      options: options(id),
+      measurementRevision: revision,
+    });
+    expect(result).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/measurement.*changed/i) as unknown,
+    });
+    expect(existsSync(target)).toBe(false);
+  });
+
   const options = (projectId: string) => ({
     projectId,
     exclude: [],
@@ -292,7 +361,7 @@ describe('package export jobs', () => {
     exports: ['issues-csv' as const],
   });
 
-  async function setup(target: string | null) {
+  async function setup(target: string | null, onProgress?: () => void) {
     const registry = new ProjectRegistry();
     const opened = await openProject(root, registry);
     if (!opened.ok) throw new Error(opened.error);
@@ -304,6 +373,7 @@ describe('package export jobs', () => {
       createdBy: 'test',
       chooseTarget: () => Promise.resolve(target),
       progress: (e) => {
+        onProgress?.();
         events.push(e.bytesDone);
         // Cancel as soon as the first progress arrives when asked to.
         if (target?.endsWith('cancel')) jobs?.cancel({ jobId: e.jobId });
@@ -311,6 +381,53 @@ describe('package export jobs', () => {
     });
     return { jobs, id: opened.id };
   }
+
+  it('pins the verified measurement bytes when the saved file changes during archive streaming', async () => {
+    const path = join(root, 'survey', 'measurements.json');
+    await mkdir(join(root, 'survey'), { recursive: true });
+    const before = JSON.stringify({ schema: 'aio.measurements/1', measurements: [] });
+    await writeFileFs(path, before);
+    const revision = createHash('sha256').update(before).digest('hex');
+    const target = join(base, 'pinned-measurements.aio');
+    let changed = false;
+    const { jobs, id } = await setup(target, () => {
+      if (!changed) {
+        changed = true;
+        writeFileSync(path, `${before}\n`);
+      }
+    });
+    expect(
+      await jobs.export({
+        jobId: 'pinned-measurements',
+        options: options(id),
+        measurementRevision: revision,
+      }),
+    ).toMatchObject({ ok: true });
+    expect(changed).toBe(true);
+    const zip = await openZip(target);
+    expect((await zip.read('survey/measurements.json')).toString('utf8')).toBe(before);
+  });
+
+  it('pins empty measurements when an absent file appears during archive streaming', async () => {
+    await mkdir(join(root, 'survey'), { recursive: true });
+    const path = join(root, 'survey', 'measurements.json');
+    const target = join(base, 'initially-absent.aio');
+    const { jobs, id } = await setup(target, () => {
+      writeFileSync(path, '{"unexpected":"later"}');
+    });
+    expect(
+      await jobs.export({
+        jobId: 'absent',
+        options: options(id),
+        measurementRevision: createHash('sha256').update('').digest('hex'),
+      }),
+    ).toMatchObject({ ok: true });
+    const zip = await openZip(target);
+    expect(JSON.parse((await zip.read('survey/measurements.json')).toString('utf8'))).toEqual({
+      schema: 'aio.measurements/1',
+      measurements: [],
+    });
+  });
 
   it.each([true, false])(
     'keeps private files out of a reopened customer package (cloud selected: %s)',

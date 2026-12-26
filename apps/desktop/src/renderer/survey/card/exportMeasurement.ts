@@ -16,6 +16,11 @@ import { t } from '@aio/ui';
 import { assetUrl, workspace } from '@aio/workspace';
 import { chartPng, savePng } from '../../charts/exportChart';
 import { bridge } from '../../shell';
+import {
+  captureMeasurementSave,
+  flushMeasurementSave,
+  verifyMeasurementSave,
+} from '../../exports/savedMeasurements';
 import { compareStore } from '../compareStore';
 import { defaultUnits, exportParams, fileBase } from '../exportHelpers';
 import { measureStore } from '../measureStore';
@@ -105,10 +110,27 @@ async function csvOf(m: SurveyMeasurement): Promise<string> {
 }
 
 async function saveCsv(m: SurveyMeasurement): Promise<string | null> {
+  const project = projectOpen();
+  const token = captureMeasurementSave(project.id);
+  const defaultName = `${fileBase(m.label)}.csv`;
+  const asked = await bridge.call('dialog:savePath', {
+    defaultName,
+    filters: [{ name: 'CSV', extensions: ['csv'] }],
+  });
+  if (!asked.ok) throw new Error(asked.error);
+  if (asked.value.error) throw new Error(asked.value.error);
+  const outPath = asked.value.path;
+  if (!outPath) return null;
+  const saved = await flushMeasurementSave(token);
+  if (!saved.ok) throw new Error(saved.error);
   const csv = await csvOf(m);
+  const changed = verifyMeasurementSave(token);
+  if (changed) throw new Error(changed);
   const r = await bridge.call('dialog:saveFile', {
-    defaultName: `${fileBase(m.label)}.csv`,
+    defaultName,
     data: csv,
+    outPath,
+    measurementSource: { projectId: project.id, revision: saved.value },
   });
   if (!r.ok) throw new Error(r.error);
   if (r.value.error) throw new Error(r.value.error);
@@ -117,6 +139,7 @@ async function saveCsv(m: SurveyMeasurement): Promise<string | null> {
 
 async function saveDxf(m: SurveyMeasurement): Promise<string | null> {
   const project = projectOpen();
+  const token = captureMeasurementSave(project.id);
   const settings = measureStore.getState().settings;
   const asked = await bridge.call('dialog:savePath', {
     defaultName: `${fileBase(m.label)}.dxf`,
@@ -126,6 +149,10 @@ async function saveDxf(m: SurveyMeasurement): Promise<string | null> {
   if (asked.value.error) throw new Error(asked.value.error);
   const out = asked.value.path;
   if (!out) return null;
+  const saved = await flushMeasurementSave(token);
+  if (!saved.ok) throw new Error(saved.error);
+  const changed = verifyMeasurementSave(token);
+  if (changed) throw new Error(changed);
   const params = exportParams(
     {
       what: 'measurements',
@@ -142,7 +169,7 @@ async function saveDxf(m: SurveyMeasurement): Promise<string | null> {
   const r = await bridge.call('jobs:start', {
     pipeline: 'survey.export',
     project: project.root,
-    params,
+    params: { ...params, measurementRevision: saved.value },
   });
   if (!r.ok) throw new Error(r.error);
   if (!r.value.ok) throw new Error(r.value.error);

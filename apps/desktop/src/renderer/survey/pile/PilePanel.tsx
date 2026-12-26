@@ -220,7 +220,7 @@ export function PilePanel({
   useEffect(() => {
     if (pts) pileView.getState().fitAxisTo(id, JSON.stringify(pts), pts);
   }, [id, pts]);
-  if (!data) return null;
+  if (!data || !pts) return null;
 
   const onKey = (e: KeyboardEvent<HTMLElement>) => {
     if (e.key !== 'Escape' || e.defaultPrevented) return;
@@ -248,6 +248,7 @@ export function PilePanel({
     >
       <PileHeader
         data={data}
+        points={pts}
         order={ids}
         dates={dates}
         onOpen={(next) => {

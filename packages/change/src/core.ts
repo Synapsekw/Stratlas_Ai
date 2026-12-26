@@ -5,6 +5,7 @@
  */
 export { ChangeCancelled, computeInApp, inAppKinds, type ComputeSources } from './compute';
 export { detectionChanges, SITE_ZONE, type DetectionPass } from './detections';
+export { regionIdentity, regionEvidenceKey } from './regionEvidence';
 export {
   isTracked,
   issueChanges,

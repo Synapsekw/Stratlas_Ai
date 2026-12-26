@@ -11,6 +11,11 @@ import { useEffect, useMemo, useState } from 'react';
 import { EXPORT_CHOICES, groupLayers, toggleGroup, validatePassphrase } from '../packageModel';
 import { prepareIssueExport } from '../exports/savedIssues';
 import { flushVolumetricText } from '../report/volumetric/textOutputs';
+import {
+  captureProjectData,
+  flushProjectData,
+  verifyProjectData,
+} from '../exports/savedProjectData';
 import { bridge, shell, useShell } from '../shell';
 
 type Phase =
@@ -103,6 +108,11 @@ function ExportForm({ projectId, name }: { projectId: string; name: string }) {
 
   const start = async () => {
     if (passError) return;
+    const dataToken = captureProjectData(projectId);
+    if (!dataToken.ok) {
+      setPhase({ kind: 'error', message: dataToken.error });
+      return;
+    }
     const jobId = newJobId();
     setPhase({ kind: 'running', jobId, progress: null });
     try {
@@ -116,10 +126,36 @@ function ExportForm({ projectId, name }: { projectId: string; name: string }) {
       setPhase({ kind: 'error', message: saved.error });
       return;
     }
+    const chosen = await bridge.call('dialog:savePath', {
+      defaultName: `${projectId}.aio`,
+      filters: [{ name: 'Quadrion package', extensions: ['aio'] }],
+    });
+    if (!chosen.ok || chosen.value.error) {
+      setPhase({
+        kind: 'error',
+        message: !chosen.ok ? chosen.error : (chosen.value.error ?? 'Could not choose a file.'),
+      });
+      return;
+    }
+    if (!chosen.value.path) {
+      setPhase({ kind: 'setup' });
+      return;
+    }
+    const data = await flushProjectData(dataToken.value);
+    const changed = verifyProjectData(dataToken.value);
+    if (!data.ok || changed) {
+      setPhase({
+        kind: 'error',
+        message: !data.ok ? data.error : (changed ?? 'The project changed.'),
+      });
+      return;
+    }
     const welcome = message.trim();
     const r = await bridge.call('package:export', {
       jobId,
       issueRevision: saved.value,
+      outPath: chosen.value.path,
+      ...data.value,
       options: {
         projectId,
         exclude: [...excluded],

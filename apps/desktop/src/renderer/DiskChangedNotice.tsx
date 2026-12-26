@@ -1,4 +1,5 @@
 import { Icon, t } from '@aio/ui';
+import { useChange } from '@aio/change';
 import { useEffect } from 'react';
 import { diskChanged, reloadFromDisk, useDiskChanged, watchDiskChanged } from './diskChanged';
 import { useToastNotice } from './exports/useToastNotice';
@@ -6,9 +7,11 @@ import { useToastNotice } from './exports/useToastNotice';
 function DiskChangedBody() {
   const reloading = useDiskChanged((s) => s.reloading);
   const error = useDiskChanged((s) => s.error);
+  const unsavedReviews = useChange((s) => s.unsaved);
   return (
     <>
       {error && <div>{t('diskChanged.failed', { error })}</div>}
+      {unsavedReviews && <div>{t('change.reloadDiscardsReviews')}</div>}
       <div className="q-toast-acts">
         <button
           type="button"

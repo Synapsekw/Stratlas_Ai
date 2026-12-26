@@ -61,6 +61,9 @@ export interface Misaligned {
 
 export interface ChangeState {
   projectId: string | null;
+  ready: boolean;
+  saving: boolean;
+  unsaved: boolean;
   readOnly: boolean;
   summaries: ChangeSetSummary[];
   problems: { name: string; error: string }[];
@@ -84,8 +87,8 @@ export interface ChangeState {
 }
 
 export interface ChangeActions {
-  /** Read the project's change sets (none: clear). */
-  load(projectId: string | null): Promise<void>;
+  /** Read change sets; only an explicit conflict Reload may discard unsaved reviews. */
+  load(projectId: string | null, options?: { discardUnsaved: true }): Promise<void>;
   setPair(pair: { from: string; to: string } | null): void;
   /** Show one area's entry (null: the whole map). */
   setArea(id: string | null): void;
@@ -113,6 +116,25 @@ export interface ChangeActions {
   review(sel: SelectedItem, review: ChangeReview | null): Promise<boolean>;
   /** Replace one set and save it. */
   save(set: ChangeSet): Promise<boolean>;
+  captureSaveRevision(
+    projectId: string,
+  ): { ok: true; value: ChangeSaveRevision } | { ok: false; error: string };
+  flushSaves(revision: ChangeSaveRevision): Promise<ChangeSaveFlush>;
+  verifySaved(revision: ChangeSaveRevision): ChangeSaveCheck;
+}
+
+export type ChangeSaveCheck = { ok: true } | { ok: false; error: string };
+export type ChangeSaveFlush =
+  | { ok: true; revisions: readonly { path: string; revision: string }[] }
+  | { ok: false; error: string };
+export interface ChangeSaveRevision {
+  readonly projectId: string;
+  readonly epoch: number;
+  readonly revision: number;
+  readonly loaded: boolean;
+  /** Detached current records, for pinning the same saved review revision during an export. */
+  readonly records: readonly { path: string; file: ChangeSet }[];
+  readonly signature: string;
 }
 
 export type ChangeStore = ChangeState & ChangeActions;
@@ -134,6 +156,9 @@ async function call<C extends IpcChannel>(
 
 const initial: ChangeState = {
   projectId: null,
+  ready: false,
+  saving: false,
+  unsaved: false,
   readOnly: false,
   summaries: [],
   problems: [],
@@ -156,33 +181,168 @@ const cancelled = new Set<string>();
 
 export function createChangeStore() {
   return createStore<ChangeStore>()((set, get) => {
+    interface Saves {
+      projectId: string;
+      revision: number;
+      pending: number;
+      tail: Promise<void>;
+      dirty: Map<string, { file: ChangeSet; revision: number }>;
+      /** Bytes actually loaded, or written by this store; unrelated main reads never update it. */
+      bases: Map<string, string>;
+      error: string | null;
+    }
+    let epoch = 0;
+    let loadSeq = 0;
+    const projects = new Map<string, Saves>();
+    const savesFor = (projectId: string): Saves => {
+      let saves = projects.get(projectId);
+      if (!saves) {
+        saves = {
+          projectId,
+          revision: 0,
+          pending: 0,
+          tail: Promise.resolve(),
+          dirty: new Map(),
+          bases: new Map(),
+          error: null,
+        };
+        projects.set(projectId, saves);
+      }
+      return saves;
+    };
     const bump = (patch: Partial<ChangeState>) => {
       set({ ...patch, version: get().version + 1 });
     };
+    const publishSaves = (saves: Saves) => {
+      if (get().projectId !== saves.projectId) return;
+      bump({ saving: saves.pending > 0, unsaved: saves.dirty.size > 0, error: saves.error });
+    };
+    const enqueue = (saves: Saves, file: ChangeSet, revision: number): Promise<boolean> => {
+      saves.pending += 1;
+      publishSaves(saves);
+      const result = saves.tail.then(async () => {
+        const expectedRevision = saves.bases.get(file.id);
+        const r = await call('change:write', {
+          projectId: saves.projectId,
+          set: file,
+          ...(expectedRevision ? { expectedRevision } : {}),
+        });
+        const latest = saves.dirty.get(file.id)?.revision === revision;
+        if (r.ok) {
+          if (r.revision) saves.bases.set(file.id, r.revision);
+          if (latest) saves.dirty.delete(file.id);
+          if (saves.dirty.size === 0) saves.error = null;
+        } else if (latest) saves.error = r.error;
+        saves.pending -= 1;
+        publishSaves(saves);
+        return r.ok;
+      });
+      saves.tail = result.then(() => undefined);
+      return result;
+    };
+    const recordsNow = () =>
+      Object.entries(get().sets)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([id, file]) => ({ path: `change/${id}.json`, file }));
+    const changed = (): { ok: false; error: string } => ({
+      ok: false,
+      error: 'The project or change reviews changed. Start the export again.',
+    });
+    const valid = (token: ChangeSaveRevision): ChangeSaveCheck => {
+      if (epoch !== token.epoch) return changed();
+      if (!token.loaded) return get().projectId === null ? { ok: true } : changed();
+      if (
+        get().projectId !== token.projectId ||
+        !get().ready ||
+        savesFor(token.projectId).revision !== token.revision ||
+        JSON.stringify(recordsNow()) !== token.signature
+      )
+        return changed();
+      return { ok: true };
+    };
     return {
       ...initial,
-      async load(projectId) {
-        if (projectId !== get().projectId)
+      async load(projectId, options) {
+        if (projectId !== get().projectId) {
+          epoch += 1;
           bump({ ...initial, show: get().show, projectId, pair: null });
+        }
         if (!projectId) return;
+        const mine = ++loadSeq;
+        const opening = epoch;
+        const saves = savesFor(projectId);
+        const readingRevision = saves.revision;
+        bump({ ready: false });
+        if (options?.discardUnsaved) {
+          // Existing queued writes finish against their original bases before an explicit reload.
+          await saves.tail;
+          if (get().projectId !== projectId || opening !== epoch || mine !== loadSeq) return;
+          if (saves.revision !== readingRevision) {
+            bump({ ready: true, error: 'Change reviews changed during reload. Try Reload again.' });
+            return;
+          }
+        }
         const list = await call('change:list', { projectId });
-        if (get().projectId !== projectId) return;
+        if (get().projectId !== projectId || opening !== epoch || mine !== loadSeq) return;
         if (!list.ok) {
           bump({ error: list.error });
           return;
         }
         const sets: Record<string, ChangeSet> = {};
+        const bases = new Map<string, string | undefined>();
+        let readError: string | null = null;
         for (const s of list.sets) {
+          // A background refresh must not replace a failed edit or its original write basis.
+          const dirty = saves.dirty.get(s.id);
+          if (dirty && !options?.discardUnsaved) {
+            sets[s.id] = dirty.file;
+            continue;
+          }
           const r = await call('change:read', { projectId, id: s.id });
-          if (r.ok) sets[s.id] = r.set;
+          if (r.ok) {
+            sets[s.id] = r.set;
+            bases.set(s.id, r.revision);
+          } else readError ??= r.error;
         }
-        if (get().projectId !== projectId) return;
+        if (get().projectId !== projectId || opening !== epoch || mine !== loadSeq) return;
+        if (saves.revision !== readingRevision) {
+          // A read started before a later save must not replace that saved edit with old data.
+          bump({
+            ready: true,
+            saving: saves.pending > 0,
+            unsaved: saves.dirty.size > 0,
+            error: options?.discardUnsaved
+              ? 'Change reviews changed during reload. Try Reload again.'
+              : saves.error,
+          });
+          return;
+        }
+        if (options?.discardUnsaved) {
+          if (readError || list.problems.length) {
+            bump({
+              ready: false,
+              error: readError ?? 'Some change sets could not be read. Unsaved reviews were kept.',
+            });
+            return;
+          }
+          saves.dirty.clear();
+          saves.error = null;
+          saves.revision += 1;
+        }
+        for (const [id, revision] of bases) {
+          if (revision) saves.bases.set(id, revision);
+          else saves.bases.delete(id);
+        }
+        for (const [id, dirty] of saves.dirty) sets[id] = dirty.file;
         bump({
+          ready: true,
           summaries: list.sets,
           problems: list.problems,
           readOnly: list.readOnly,
           sets,
-          error: null,
+          saving: saves.pending > 0,
+          unsaved: saves.dirty.size > 0,
+          error: saves.error,
         });
       },
       setPair(pair) {
@@ -270,18 +430,73 @@ export function createChangeStore() {
           bump({ error: 'This project is a read-only package. Change reviews are not saved.' });
           return false;
         }
-        const before = get().sets[next.id];
+        const saves = savesFor(projectId);
+        saves.revision += 1;
+        // Detach queued data from later callers; the user's latest edit stays visible on failure.
+        const file = JSON.parse(JSON.stringify(next)) as ChangeSet;
+        saves.dirty.set(next.id, { file, revision: saves.revision });
         bump({ sets: { ...get().sets, [next.id]: next } });
-        const r = await call('change:write', { projectId, set: next });
-        if (!r.ok) {
-          bump({
-            error: r.error,
-            sets: before ? { ...get().sets, [next.id]: before } : get().sets,
-          });
-          return false;
+        return enqueue(saves, file, saves.revision);
+      },
+      captureSaveRevision(projectId) {
+        const current = get();
+        const saves = savesFor(projectId);
+        if (current.projectId !== null && current.projectId !== projectId) return changed();
+        if (current.projectId === projectId && !current.ready)
+          return { ok: false, error: 'Change reviews are still loading. Try the export again.' };
+        if (current.projectId === null && (saves.pending || saves.dirty.size))
+          return {
+            ok: false,
+            error: 'Open this project and save its pending change reviews first.',
+          };
+        const loaded = current.projectId === projectId;
+        const records = loaded
+          ? (JSON.parse(JSON.stringify(recordsNow())) as ChangeSaveRevision['records'])
+          : [];
+        return {
+          ok: true,
+          value: {
+            projectId,
+            epoch,
+            revision: saves.revision,
+            loaded,
+            records,
+            signature: JSON.stringify(records),
+          },
+        };
+      },
+      async flushSaves(token) {
+        const check = valid(token);
+        if (!check.ok) return check;
+        const saves = savesFor(token.projectId);
+        // A new export attempt can retry an earlier failed save; a save failing during this
+        // attempt is reported immediately and never hidden by an automatic second attempt.
+        if (saves.pending === 0 && saves.dirty.size > 0) {
+          for (const dirty of saves.dirty.values()) void enqueue(saves, dirty.file, dirty.revision);
         }
-        bump({ error: null });
-        return true;
+        await saves.tail;
+        const verified = get().verifySaved(token);
+        if (!verified.ok) return verified;
+        const revisions: { path: string; revision: string }[] = [];
+        for (const record of token.records) {
+          const revision = saves.bases.get(record.file.id);
+          if (!revision)
+            return {
+              ok: false,
+              error:
+                'Reload change reviews before exporting so their saved version can be verified.',
+            };
+          revisions.push({ path: record.path, revision });
+        }
+        return { ok: true, revisions };
+      },
+      verifySaved(token) {
+        const check = valid(token);
+        if (!check.ok) return check;
+        const saves = savesFor(token.projectId);
+        if (saves.pending || saves.dirty.size)
+          return { ok: false, error: saves.error ?? 'Change reviews have not finished saving.' };
+        return { ok: true };
       },
     };
   });

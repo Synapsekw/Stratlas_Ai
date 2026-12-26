@@ -16,6 +16,8 @@ import {
   useDiskChanged,
 } from '../../diskChanged';
 import { bridge } from '../../shell';
+import { isDirty, useMeasure } from '../../survey/measureStore';
+import { savedVolumetricModel } from './savedModel';
 import {
   editPileNote,
   editText,
@@ -141,6 +143,9 @@ function textSession(
 
 export function useVolumetric(opts: VolumetricOptions): VolumetricEditor {
   const { projectId, dataKey, customer, companyName } = opts;
+  const measurementPending = useMeasure(
+    (s) => s.projectId === projectId && (isDirty(s) || s.resultsUnwritten),
+  );
   const reloads = useDiskChanged((s) => s.reloads);
   const loadKey = projectId === null ? null : `${projectId}#${String(reloads)}`;
 
@@ -229,7 +234,10 @@ export function useVolumetric(opts: VolumetricOptions): VolumetricEditor {
 
   const compareWith = file?.compareWith ?? null;
   const ready = loadKey !== null && loaded === loadKey;
-  const modelKey = projectId === null ? null : `${projectId}|${dataKey}|${compareWith ?? ''}`;
+  const modelKey =
+    projectId === null
+      ? null
+      : `${projectId}|${dataKey}|${compareWith ?? ''}|${String(measurementPending)}`;
 
   // the model, once per compared date and data fingerprint
   useEffect(() => {
@@ -240,20 +248,15 @@ export function useVolumetric(opts: VolumetricOptions): VolumetricEditor {
       return;
     }
     let current = true;
-    void bridge
-      .call('report:volumetricModel', {
-        projectId,
-        ...(compareWith !== null ? { compareWith } : {}),
-      })
-      .then((r) => {
-        if (!current) return;
-        const res = r.ok ? r.value : { ok: false as const, error: r.error };
-        if (res.ok) {
-          const model = res.model as VolumetricModel;
-          models.current.set(modelKey, model);
-          setModelState({ key: modelKey, model });
-        } else setModelState({ key: modelKey, error: res.error });
-      });
+    void savedVolumetricModel(projectId, compareWith).then((r) => {
+      if (!current) return;
+      const res = r.ok ? r.value : { ok: false as const, error: r.error };
+      if (res.ok) {
+        const model = res.model as VolumetricModel;
+        models.current.set(modelKey, model);
+        setModelState({ key: modelKey, model });
+      } else setModelState({ key: modelKey, error: res.error });
+    });
     return () => {
       current = false;
     };

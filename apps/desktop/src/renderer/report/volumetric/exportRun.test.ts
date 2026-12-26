@@ -1,5 +1,17 @@
 import { volumetricModel, type VolumetricInput, type VolumetricModel } from '@aio/project/export';
 import type { ReportViewsFrame, SurveyMeasurement } from '@aio/schema';
+import { workspace } from '@aio/workspace';
+import {
+  forgetMeasureWrites,
+  measureStore,
+  renameMeasurement,
+  saveMeasurements,
+} from '../../survey/measureStore';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { readMeasurements, writeMeasurements } from '../../../main/survey';
+import type { MeasurementsFile } from '@aio/schema';
 import { t } from '@aio/ui';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { picturesFingerprint, volumetricView } from './editorView';
@@ -14,10 +26,6 @@ vi.mock('./textOutputs', () => ({ flushVolumetricText: textFlush }));
 vi.mock('../../shell', () => ({
   bridge: { call },
   shell: { getState: () => ({ pkg: opened.pkg }) },
-}));
-vi.mock('@aio/workspace', async (orig) => ({
-  ...(await orig<Record<string, unknown>>()),
-  workspace: { getState: () => ({ project: { id: 'p1' } }) },
 }));
 vi.mock('../../reportPage/volumetric/chrome', () => ({ dateText: (d: string) => `on ${d}` }));
 const { takeReportPictures } = vi.hoisted(() => ({ takeReportPictures: vi.fn() }));
@@ -82,6 +90,8 @@ const pile = (id: string, dx: number) =>
     tool: 'volume',
     family: 'polygon',
     label: id,
+    scope: { kind: 'site' },
+    createdAt: '2026-01-01T00:00:00Z',
     points: ring(dx).map(([e, n]) => [e, n, 0]),
     items: [],
     results: [],
@@ -102,6 +112,7 @@ const frameOf = (fingerprint: string): ReportViewsFrame => ({
 });
 const modelWith = (frame: ReportViewsFrame | null): VolumetricModel =>
   volumetricModel(input(frame));
+let savedModel = modelWith(null);
 
 /** The `[state, message]` pairs the toasts were finished with. */
 const finished = () => toast.finish.mock.calls.map((c) => [c[1], c[2]] as [unknown, unknown]);
@@ -114,6 +125,33 @@ beforeEach(() => {
   log = [];
   opened.pkg = null;
   call.mockReset();
+  savedModel = modelWith(null);
+  const file = { schema: 'aio.measurements/1' as const, measurements };
+  workspace.setState({
+    project: { id: 'p1', root: 'C:/p1', manifest: { captures: [], layers: [] } },
+  } as never);
+  measureStore.setState({
+    projectId: 'p1',
+    status: 'ready',
+    file,
+    savedText: JSON.stringify(file),
+    saving: false,
+    readOnly: false,
+    autosave: false,
+    resultsUnwritten: false,
+  });
+  call.mockImplementation((channel: string) => {
+    if (channel === 'survey:readMeasurements')
+      return Promise.resolve({
+        ok: true,
+        value: { ok: true, file, readOnly: false, revision: 'a'.repeat(64) },
+      });
+    if (channel === 'report:volumetricModel')
+      return Promise.resolve({ ok: true, value: { ok: true, model: savedModel } });
+    if (channel === 'report:readText')
+      return Promise.resolve({ ok: true, value: { ok: true, file: null, readOnly: false } });
+    return Promise.resolve({ ok: false, error: `unexpected ${channel}` });
+  });
   takeReportPictures.mockReset();
   takeReportPictures.mockImplementation(() => {
     log.push(`pictures:${exportRun.getState().phase}`);
@@ -156,7 +194,58 @@ describe('captureRequest', () => {
 });
 
 describe('exportVolumetric', () => {
-  const given = (frame: ReportViewsFrame | null) => ({ model: modelWith(frame), measurements });
+  it('a replacement between source reads refuses export without authorizing a stale subsequent save', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'aio-picture-source-'));
+    const path = join(root, 'survey', 'measurements.json');
+    const projects = { root: () => root, package: () => undefined };
+    try {
+      await mkdir(join(root, 'survey'));
+      await writeFile(path, JSON.stringify(measureStore.getState().file));
+      const loaded = await readMeasurements(projects, 'p1');
+      if (!loaded.ok) throw new Error(loaded.error);
+      measureStore.setState({ file: loaded.file, savedText: JSON.stringify(loaded.file) });
+      const external = JSON.stringify({
+        ...loaded.file,
+        measurements: loaded.file.measurements.map((m) => ({
+          ...m,
+          label: 'External replacement',
+        })),
+      });
+      let reads = 0;
+      call.mockImplementation(async (channel: string, req: Record<string, unknown>) => {
+        if (channel === 'survey:readMeasurements') {
+          if (++reads === 2) await writeFile(path, external);
+          return {
+            ok: true,
+            value: await readMeasurements(projects, 'p1', req.verificationOnly === true),
+          };
+        }
+        if (channel === 'survey:writeMeasurements')
+          return {
+            ok: true,
+            value: await writeMeasurements(projects, 'p1', req.file as MeasurementsFile),
+          };
+        if (channel === 'report:readText')
+          return { ok: true, value: { ok: true, file: null, readOnly: false } };
+        return { ok: false, error: `Unexpected ${channel}` };
+      });
+      expect(await exportVolumetric('volumetric-pdf')).toBe('failed');
+      expect(reads).toBe(2);
+      expect(exportIssues).not.toHaveBeenCalled();
+      renameMeasurement('small', 'Unsaved old editor');
+      expect(await saveMeasurements()).toBe(false);
+      expect(await readFile(path, 'utf8')).toBe(external);
+      expect(measureStore.getState().file.measurements[0]?.label).toBe('Unsaved old editor');
+    } finally {
+      forgetMeasureWrites();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  const given = (frame: ReportViewsFrame | null) => {
+    savedModel = modelWith(frame);
+    return { model: savedModel, measurements };
+  };
 
   it.each(['volumetric-pdf', 'volumetric-html'] as const)(
     'refuses %s outside the editor when retained report text cannot be saved',
@@ -338,8 +427,9 @@ describe('exportVolumetric', () => {
         }),
     );
     const first = exportVolumetric('volumetric-pdf', given(frameOf(current)));
-    await Promise.resolve();
-    await Promise.resolve();
+    await vi.waitFor(() => {
+      expect(exportRun.getState().phase).toBe('writing');
+    });
     expect(await exportVolumetric('volumetric-html', given(frameOf(current)))).toBe('idle');
     release('done');
     await first;
@@ -355,9 +445,21 @@ describe('exportVolumetric', () => {
           value: { ok: true, file: { compareWith: 'c1' }, readOnly: false },
         });
       if (channel === 'survey:readMeasurements')
-        return Promise.resolve({ ok: true, value: { ok: true, file: { measurements } } });
+        return Promise.resolve({
+          ok: true,
+          value: {
+            ok: true,
+            file: { schema: 'aio.measurements/1', measurements },
+            readOnly: false,
+            revision: 'a'.repeat(64),
+          },
+        });
       if (channel === 'report:volumetricModel') {
-        expect(req).toEqual({ projectId: 'p1', compareWith: 'c1' });
+        expect(req).toEqual({
+          projectId: 'p1',
+          compareWith: 'c1',
+          measurementRevision: 'a'.repeat(64),
+        });
         return Promise.resolve({ ok: true, value: { ok: true, model: modelWith(null) } });
       }
       return Promise.resolve({ ok: false, error: `unexpected ${channel}` });

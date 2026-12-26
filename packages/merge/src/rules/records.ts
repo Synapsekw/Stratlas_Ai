@@ -33,6 +33,7 @@ const QUIET: Record<string, readonly string[]> = {
 };
 /** Fields whose conflicts are status conflicts (confirm against dismiss, accept against reject). */
 const STATUS_FIELDS = new Set(['status']);
+const REVIEW_FIELDS = ['status', 'by', 'at', 'note', 'issueId'] as const;
 
 export interface SubRecord {
   ref: RecordRef;
@@ -57,7 +58,8 @@ export interface RecordsProjection {
   history(ref: RecordRef, field?: string): FieldWrite[];
 }
 
-export const refKey = (r: RecordRef): string => `${r.rec}:${r.in ?? ''}:${r.id}`;
+export const refKey = (r: RecordRef): string =>
+  `${r.rec}:${r.in ?? ''}:${r.id}${r.rec === 'change-item' && r.evidence ? `\u0000${r.evidence}` : ''}`;
 
 const obj = (v: unknown): Record<string, unknown> =>
   v !== null && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
@@ -102,21 +104,43 @@ export function projectRecords(applied: readonly OpNode[], index: OpIndex): Reco
       continue;
     }
     const patch = kind === 'record.external' ? obj(p.patch) : p;
-    const set = { ...obj(patch.set) };
+    let set = { ...obj(patch.set) };
+    let unset = Array.isArray(patch.unset)
+      ? patch.unset.filter((f): f is string => typeof f === 'string' && f !== 'id')
+      : [];
     // a change review may come whole (`review: {...}`) or by field
-    if (target.rec === 'change-item' && 'review' in set) {
+    if (target.rec === 'change-item' && target.evidence) {
+      if ('review' in set) {
+        set = obj(set.review);
+        unset = REVIEW_FIELDS.filter((field) => !Object.hasOwn(set, field));
+      } else if (unset.includes('review')) {
+        set = {};
+        unset = [...REVIEW_FIELDS];
+      }
+      // Producer patches are journaled too; their geometry, scores and spatial `at` are not
+      // review fields. Conflict-resolution patches already contain these review fields flat.
+      set = Object.fromEntries(
+        Object.entries(set).filter(
+          ([field, value]) =>
+            (REVIEW_FIELDS as readonly string[]).includes(field) && typeof value === 'string',
+        ),
+      );
+      unset = unset.filter((field) => (REVIEW_FIELDS as readonly string[]).includes(field));
+    } else if (target.rec === 'change-item' && 'review' in set) {
       Object.assign(set, obj(set.review));
       delete set.review;
     }
     delete set.id;
-    const unset = Array.isArray(patch.unset)
-      ? patch.unset.filter((f): f is string => typeof f === 'string' && f !== 'id')
-      : [];
     const key = refKey(target);
     let entry = logs.get(key);
     if (!entry) {
       entry = {
-        ref: { rec: target.rec, id: target.id, ...(target.in ? { in: target.in } : {}) },
+        ref: {
+          rec: target.rec,
+          id: target.id,
+          ...(target.in ? { in: target.in } : {}),
+          ...(target.rec === 'change-item' && target.evidence ? { evidence: target.evidence } : {}),
+        },
         log: new FieldLog(
           Object.hasOwn(GROUPS, target.rec) ? (GROUPS[target.rec] ?? []) : [],
           Object.hasOwn(QUIET, target.rec) ? (QUIET[target.rec] ?? []) : [],
@@ -181,7 +205,16 @@ export function projectRecords(applied: readonly OpNode[], index: OpIndex): Reco
           by: w.node.op.act,
         }));
       }
-      return logs.get(refKey(ref))?.log.history(field) ?? [];
+      if (ref.rec !== 'change-item' || ref.evidence)
+        return logs.get(refKey(ref))?.log.history(field) ?? [];
+      // The ordinary item history includes earlier evidence without replaying its decisions.
+      return [...logs.values()]
+        .filter(
+          (entry) =>
+            entry.ref.rec === ref.rec && entry.ref.id === ref.id && entry.ref.in === ref.in,
+        )
+        .flatMap((entry) => entry.log.history(field))
+        .sort((a, b) => (a.hlc === b.hlc ? (a.op < b.op ? -1 : 1) : a.hlc < b.hlc ? -1 : 1));
     },
   };
 }

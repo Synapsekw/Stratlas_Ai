@@ -61,6 +61,7 @@ from .imagery import (
     write_pyramid,
 )
 from .register import estimate_shift, misaligned, registration
+from .review_evidence import provenance, region_id
 
 PRODUCER = "change.raster"
 METHODS = ("gradient", "ssim", "rgb")
@@ -510,7 +511,7 @@ class ChangeRaster:
             lighting = params["method"] != "rgb"
             mask = change_mask(a, b, score, threshold, min_cells, lighting) & valid
             polys = [p for p in polygons(mask, grid, simplify=grid.cell * 0.5) if p.area >= min_area]
-            # stable ids: north to south, then west to east
+            # Display order only; geometry, not position in this list, identifies a region.
             polys.sort(key=lambda p: (round(p.centroid.y / grid.cell), p.centroid.x))
             from rasterio import features
 
@@ -521,8 +522,7 @@ class ChangeRaster:
                 area_layer_id(params["from"], params["to"], scope["id"]) if scope else f"{set_id_}-regions"
             )
             y = float(r["y"])
-            for i, poly in enumerate(polys, start=1):
-                iid = f"region:{i:04d}"
+            for poly in polys:
                 cells = features.rasterize(
                     [(poly, 1)],
                     out_shape=(grid.rows, grid.cols),
@@ -532,6 +532,7 @@ class ChangeRaster:
                 ).astype(bool)
                 sc = float(np.nanmean(np.where(cells, score, np.nan))) if cells.any() else threshold
                 ring, local = outline(m, poly, y)
+                iid = region_id({"kind": "region", "outlineLocal": local})
                 x0, z0, x1, z1 = poly.bounds
                 area = round(float(poly.area), 2)
                 item: dict[str, Any] = {
@@ -600,6 +601,7 @@ class ChangeRaster:
                 line_up=(capture_similarity(m, params["from"]), capture_similarity(m, params["to"])),
                 scope=scope,
             )
+            cs["reviewEvidence"] = provenance(r["inputs"])
             atomic_write_json(ctx.stage("work/change-set.json"), cs)
             return {"items": len(items)}
 

@@ -7,7 +7,7 @@
  * picker, and the status line of a figure that is not up to date.
  */
 import { formatNumber, formatQuantity, fromSI, unitLabel, type NumberLocale } from '@aio/geo';
-import type { BaseSpec, ComparisonItem, SurfaceRef, SurveyUnits } from '@aio/schema';
+import type { BaseSpec, ComparisonItem, SitePoint, SurfaceRef, SurveyUnits } from '@aio/schema';
 import { densityOn, sideOptions, withDensityFrom } from '@aio/survey';
 import { Button, Tip, useT } from '@aio/ui';
 import { useId, useMemo, useState, type ReactElement } from 'react';
@@ -78,12 +78,15 @@ function setBase(id: string, ref: BaseSpec | SurfaceRef): void {
 
 export function PileHeader({
   data,
+  points,
   order,
   dates,
   onOpen,
   onBack,
 }: {
   data: PileData;
+  /** The measurement's points in its displayed date frame; stored geometry stays in data.m. */
+  points: readonly SitePoint[];
   order: readonly string[];
   dates: readonly DatedSurface[];
   onOpen: (id: string) => void;
@@ -136,7 +139,7 @@ export function PileHeader({
     return { caption: t('vol.change'), value: null, note: t('pile.first'), sign: undefined };
   })();
 
-  const area = footprintM2(m.points);
+  const area = footprintM2(points);
   const computed = useCompare((s) => s.computed[m.id]);
   const maxHeight = useMemo(() => {
     const first = m.items[0];

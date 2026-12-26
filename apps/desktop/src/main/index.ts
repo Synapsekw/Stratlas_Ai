@@ -1022,7 +1022,7 @@ const exportJobs = createExportJobs({
 
 /** Does the project have a stockpile volume measurement (the volumetric report is offered)? */
 async function hasStockpileVolumes(projectId: string): Promise<boolean> {
-  const r = await readMeasurements(registry, projectId);
+  const r = await readMeasurements(registry, projectId, true);
   return r.ok && hasStockpileVolume(r.file.measurements);
 }
 
@@ -1039,7 +1039,11 @@ async function volumetricModel(
   const current = await settings.get();
   try {
     const model = await reportModel(
-      { projectId: req.projectId, compareWith: req.compareWith },
+      {
+        projectId: req.projectId,
+        compareWith: req.compareWith,
+        measurementRevision: req.measurementRevision,
+      },
       new AbortController().signal,
       {
         devUrl,
@@ -2460,10 +2464,19 @@ function registerIpc(): void {
 
   handle('dialog:saveFile', (req) => {
     // Export limits of an open package (APP-5).
-    const refused = policy.checkExport(req.defaultName);
+    const refused =
+      policy.checkExport(req.defaultName) ?? (req.outPath ? policy.checkExport(req.outPath) : null);
     if (refused) return { path: null, error: refused };
     return saveFile(req, {
       downloadsDir: app.getPath('downloads'),
+      verifyMeasurements: async (projectId, revision) => {
+        const read = await readMeasurements(registry, projectId, true);
+        if (!read.ok) throw new Error(read.error);
+        if (read.revision !== revision)
+          throw new Error(
+            'The saved measurements changed. Check the measurements and export again.',
+          );
+      },
       choose: async (defaultPath) => {
         const win = targetWindow();
         const options = { defaultPath, ...(req.title ? { title: req.title } : {}) };

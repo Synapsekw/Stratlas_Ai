@@ -184,6 +184,8 @@ export const RecordRef = z.looseObject({
   rec: z.string().min(1).max(40),
   id: z.string().min(1).max(300),
   in: z.string().min(1).max(300).optional(),
+  /** Region review's originating evidence. Absent in older journals; never inferred from id. */
+  evidence: Sha256Hex.optional(),
 });
 
 /** How a change came about, besides "by hand in Stratlas" (no `via`). One key per op. */

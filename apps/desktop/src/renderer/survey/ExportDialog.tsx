@@ -22,6 +22,11 @@ import { useStore } from 'zustand';
 import { createStore } from 'zustand/vanilla';
 import { bridge, useShell } from '../shell';
 import { Tool } from '../workspace/StageTools';
+import {
+  captureMeasurementSave,
+  flushMeasurementSave,
+  verifyMeasurementSave,
+} from '../exports/savedMeasurements';
 import { loadDesigns, useDesigns } from './designsStore';
 import {
   DETAIL,
@@ -253,6 +258,8 @@ export function ExportDialog() {
 
   const run = async () => {
     if (!project || problem) return;
+    const measurement =
+      what === 'measurements' || what === 'section' ? captureMeasurementSave(project.id) : null;
     setNote(null);
     let out: string | null;
     if (perItem) {
@@ -281,11 +288,25 @@ export function ExportDialog() {
     }
     if (!out) return;
     setBusy(true);
+    let measurementRevision: string | undefined;
+    if (measurement) {
+      const saved = await flushMeasurementSave(measurement);
+      const changed = verifyMeasurementSave(measurement);
+      if (!saved.ok || changed) {
+        setBusy(false);
+        setNote({ text: !saved.ok ? saved.error : (changed ?? ''), error: true });
+        return;
+      }
+      measurementRevision = saved.value;
+    }
     setNote({ text: 'Exporting…', error: false });
     const r = await bridge.call('jobs:start', {
       pipeline: 'survey.export',
       project: project.root,
-      params: exportParams(choice, out),
+      params: {
+        ...exportParams(choice, out),
+        ...(measurementRevision ? { measurementRevision } : {}),
+      },
     });
     const fail = (text: string) => {
       setBusy(false);

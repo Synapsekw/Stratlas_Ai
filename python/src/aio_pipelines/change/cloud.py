@@ -39,7 +39,15 @@ import numpy as np
 from ..captures import Shift, capture_shift, date_shift, date_similarity
 from ..params import known_keys, number, text
 from ..pointcloud import PDAL_MISSING, find_pdal, pdal_env
-from ..runtime import JobError, Step, StepContext, atomic_write_bytes, commit_files, replace_over
+from ..runtime import (
+    JobError,
+    Step,
+    StepContext,
+    atomic_write_bytes,
+    commit_files,
+    input_fingerprint,
+    replace_over,
+)
 from ..spaces import one_frame, require_project_frame
 from .changeset import change_set, change_set_id, dump_change_set, write_change_set
 from .derived import (
@@ -56,6 +64,7 @@ from .derived import (
     upsert_layer,
 )
 from .las import Las, read_las, write_las
+from .review_evidence import provenance
 from .sources import cloud_source, height_offset_m
 
 #: Founder defaults (``DEFAULT_CHANGE_THRESHOLDS``, 6 Oct 2026).
@@ -959,6 +968,7 @@ class ChangeCloud:
             )
             prep = {
                 "files": [str(f) for f in files],
+                "reviewInputs": input_fingerprint(ctx.project, [str(f) for f in files]),
                 "pdrf": pdrfs,
                 "copc": [c["a"].get("format") == "copc", c["b"].get("format") == "copc"],
                 "offsets": c["offsets"],
@@ -1099,6 +1109,9 @@ class ChangeCloud:
                 registration=reg,
                 line_up=_line_up_read(prep, manifest, params),
             )
+            # A resumed older job has no recorded input identity and stays conservatively unknown.
+            if prep.get("reviewInputs"):
+                cs["reviewEvidence"] = provenance(prep["reviewInputs"])
             atomic_write_bytes(ctx.stage("changeset.json"), dump_change_set(cs))
             ctx.log(
                 f"{res.points:,} points compared, {res.changed:,} moved more than {lo_d:.2f} m; "

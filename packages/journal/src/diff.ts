@@ -1,6 +1,7 @@
 import { setOwn } from './strict';
-import type { EditCommand, OpKind, RecordRef, Via } from '@aio/schema';
+import { ChangeSet, type EditCommand, type OpKind, type RecordRef, type Via } from '@aio/schema';
 import { canonicalJson } from './canonical';
+import { regionReviewBindings } from './changeReview';
 import { contentHash } from './hash';
 
 /**
@@ -281,12 +282,21 @@ const FILES: { match: RegExp; kind: FileKind }[] = [
       kind: 'change.review',
       units: (rel, json) => {
         const set = typeof json.id === 'string' ? json.id : base(rel).replace(/\.json$/, '');
+        const parsed = ChangeSet.safeParse(json);
+        const evidence = parsed.success
+          ? regionReviewBindings(parsed.data)
+          : new Map<string, string>();
         return (
           listUnits(
             json,
             'items',
             (i) => (typeof i.id === 'string' ? i.id : undefined),
-            (id) => ({ rec: 'change-item', id, in: set }),
+            (id) => ({
+              rec: 'change-item',
+              id,
+              in: set,
+              ...(evidence.has(id) ? { evidence: evidence.get(id) } : {}),
+            }),
             { rec: 'change-set', id: set },
           ) ?? [{ target: { rec: 'change-set', id: set }, value: json }]
         );
@@ -478,7 +488,13 @@ export function diffRecordFile(
     seen.add(k);
     const prev = old.get(k);
     if (prev && same(prev.value, u.value)) continue;
-    ops.push(unitOp(spec, u.target, prev?.value ?? null, u.value, tagFor(u.target.id, commands)));
+    // A rerun removing an old decision clears that decision's evidence, not a review already
+    // made on the new result by another copy. Producer geometry remains informational only.
+    const target =
+      prev?.target.evidence && prev.value.review && u.value.review === undefined
+        ? prev.target
+        : u.target;
+    ops.push(unitOp(spec, target, prev?.value ?? null, u.value, tagFor(u.target.id, commands)));
   }
   for (const u of bu) {
     if (seen.has(key(u.target))) continue;

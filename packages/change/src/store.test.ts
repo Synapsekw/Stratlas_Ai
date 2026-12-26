@@ -39,7 +39,7 @@ function fakeBridge(readOnly = false) {
           readOnly,
         });
       case 'change:read':
-        return Promise.resolve({ ok: true, set, readOnly });
+        return Promise.resolve({ ok: true, set, readOnly, revision: 'a'.repeat(64) });
       case 'change:write':
         written.push(req.set);
         return Promise.resolve({ ok: true });
@@ -55,6 +55,141 @@ function fakeBridge(readOnly = false) {
 
 afterEach(() => {
   delete (globalThis as { aio?: unknown }).aio;
+});
+
+function delayed<T>() {
+  let resolve: (v: T) => void = () => undefined;
+  const promise = new Promise<T>((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+}
+
+describe('change saves before an export', () => {
+  const review = {
+    status: 'dismissed' as const,
+    by: 'me',
+    at: '2026-10-06T09:00:00Z',
+    note: 'Keep my edit',
+  };
+  it('retains a failed review and reports the error instead of reverting it', async () => {
+    const { invoke } = fakeBridge();
+    const s = createChangeStore();
+    await s.getState().load('p');
+    invoke.mockImplementation(() => Promise.resolve({ ok: false, error: 'Disk full' }));
+    expect(await s.getState().review({ setId: set.id, itemId: 'issue:F02' }, review)).toBe(false);
+    expect(s.getState().sets[set.id]?.items[1]?.review).toEqual(review);
+    expect(s.getState().error).toContain('Disk full');
+  });
+
+  it('serializes writes and waits for the captured revision to reach disk', async () => {
+    const { invoke } = fakeBridge();
+    const s = createChangeStore();
+    await s.getState().load('p');
+    const first = delayed<{ ok: true }>();
+    const second = delayed<{ ok: true }>();
+    const writes: unknown[] = [];
+    invoke.mockImplementation((channel, req) => {
+      if (channel === 'change:write') {
+        writes.push(req.set);
+        return writes.length === 1 ? first.promise : second.promise;
+      }
+      return Promise.resolve({ ok: true });
+    });
+    const a = s.getState().review({ setId: set.id, itemId: 'issue:F01' }, review);
+    const b = s.getState().review({ setId: set.id, itemId: 'issue:F02' }, review);
+    await Promise.resolve();
+    expect(writes).toHaveLength(1);
+    const token = s.getState().captureSaveRevision('p');
+    if (!token.ok) throw new Error(token.error);
+    let done = false;
+    const flushed = s
+      .getState()
+      .flushSaves(token.value)
+      .then((r) => {
+        done = true;
+        return r;
+      });
+    first.resolve({ ok: true });
+    await a;
+    expect(done).toBe(false);
+    second.resolve({ ok: true });
+    expect(await b).toBe(true);
+    expect(await flushed).toEqual({
+      ok: true,
+      revisions: [{ path: `change/${set.id}.json`, revision: 'a'.repeat(64) }],
+    });
+    expect(s.getState().verifySaved(token.value)).toEqual({ ok: true });
+    expect(token.value.records[0]?.file.items.filter((i) => i.review)).toHaveLength(2);
+  });
+
+  it('refuses a changed revision and a project switch without mutating the new project', async () => {
+    const { invoke } = fakeBridge();
+    const s = createChangeStore();
+    await s.getState().load('p');
+    const token = s.getState().captureSaveRevision('p');
+    if (!token.ok) throw new Error(token.error);
+    const writing = delayed<{ ok: false; error: string }>();
+    invoke.mockImplementation((channel) =>
+      channel === 'change:write'
+        ? writing.promise
+        : Promise.resolve({ ok: true, sets: [], problems: [], readOnly: false }),
+    );
+    const saved = s.getState().review({ setId: set.id, itemId: 'issue:F02' }, review);
+    expect(s.getState().verifySaved(token.value).ok).toBe(false);
+    await s.getState().load('q');
+    s.getState().setError('New project error');
+    writing.resolve({ ok: false, error: 'Old write failed' });
+    await saved;
+    expect(s.getState().projectId).toBe('q');
+    expect(s.getState().sets).toEqual({});
+    expect(s.getState().error).toBe('New project error');
+    expect((await s.getState().flushSaves(token.value)).ok).toBe(false);
+  });
+
+  it('does not replace a review saved while a reload was reading an older file', async () => {
+    const { invoke } = fakeBridge();
+    const s = createChangeStore();
+    await s.getState().load('p');
+    const read = delayed<{ ok: true; set: ChangeSet; readOnly: false }>();
+    const started = delayed<undefined>();
+    invoke.mockImplementation((channel) => {
+      if (channel === 'change:list')
+        return Promise.resolve({ ok: true, sets: [{ id: set.id }], problems: [], readOnly: false });
+      if (channel === 'change:read') {
+        started.resolve(undefined);
+        return read.promise;
+      }
+      return Promise.resolve({ ok: true });
+    });
+    const loading = s.getState().load('p');
+    await started.promise;
+    await s.getState().review({ setId: set.id, itemId: 'issue:F02' }, review);
+    read.resolve({ ok: true, set, readOnly: false });
+    await loading;
+    expect(s.getState().sets[set.id]?.items[1]?.review).toEqual(review);
+  });
+
+  it('blocks export after a pending save fails, then permits an explicit retry without losing edits', async () => {
+    const { invoke } = fakeBridge();
+    const s = createChangeStore();
+    await s.getState().load('p');
+    const write = delayed<{ ok: false; error: string }>();
+    invoke.mockImplementation(() => write.promise);
+    const saving = s.getState().review({ setId: set.id, itemId: 'issue:F02' }, review);
+    const token = s.getState().captureSaveRevision('p');
+    if (!token.ok) throw new Error(token.error);
+    const flushing = s.getState().flushSaves(token.value);
+    write.resolve({ ok: false, error: 'Disk full' });
+    expect(await saving).toBe(false);
+    expect(await flushing).toEqual({ ok: false, error: 'Disk full' });
+    expect(s.getState().sets[set.id]?.items[1]?.review).toEqual(review);
+    invoke.mockImplementation(() => Promise.resolve({ ok: true }));
+    expect(await s.getState().flushSaves(token.value)).toEqual({
+      ok: true,
+      revisions: [{ path: `change/${set.id}.json`, revision: 'a'.repeat(64) }],
+    });
+  });
 });
 
 describe('the Changes store', () => {

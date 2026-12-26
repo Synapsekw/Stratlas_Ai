@@ -10,6 +10,7 @@
  * (`listSurfaces`) and the designs G6's (`surveyDesigns.ts`).
  */
 import { renameWhenFree } from '@aio/project/fs';
+import { savedFileRevision } from '@aio/project/export';
 import {
   HeightTiles,
   MEASUREMENTS_FILE,
@@ -26,7 +27,7 @@ import {
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { z } from 'zod';
-import { isChangedOnDisk, readJsonSeen, writeJsonSeen } from './fsutil';
+import { isChangedOnDisk, readBytesSeen, readJsonSeen, writeJsonSeen } from './fsutil';
 import { probeDesign } from './designProbe';
 import { newerOnDisk, newerThanThisBuild } from './newer';
 import { surveySettingsHandlers, type JournalAppend } from './geodesy';
@@ -129,24 +130,38 @@ export async function readArchiveJson(archive: SurveyArchive, rel: string): Prom
 export async function readMeasurements(
   projects: SurveyProjects,
   projectId: string,
+  verificationOnly = false,
 ): Promise<IpcResponse<'survey:readMeasurements'>> {
   const root = projects.root(projectId);
   const pkg = root === undefined ? projects.package(projectId) : undefined;
   if (root === undefined && !pkg)
     return { ok: false, error: `Project "${projectId}" is not open.` };
   let raw: unknown;
+  let bytes: Buffer | null;
   try {
-    raw =
-      root !== undefined
-        ? await readJsonSeen(join(root, ...MEASUREMENTS_FILE.split('/')))
-        : pkg && (await readArchiveJson(pkg.archive, MEASUREMENTS_FILE));
+    if (root !== undefined) {
+      const path = join(root, ...MEASUREMENTS_FILE.split('/'));
+      // An export/preview check must not acknowledge a replacement the editor has not loaded.
+      bytes = verificationOnly
+        ? await readFile(path).catch((error: unknown) => {
+            if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+            throw error;
+          })
+        : await readBytesSeen(path);
+    } else {
+      bytes = pkg?.archive.entries.has(MEASUREMENTS_FILE)
+        ? await pkg.archive.read(MEASUREMENTS_FILE)
+        : null;
+    }
+    raw = bytes === null ? undefined : JSON.parse(bytes.toString('utf8').replace(/^\uFEFF/, ''));
   } catch (e) {
     return { ok: false, error: `Could not read the measurements: ${why(e)}` };
   }
   const readOnly = root === undefined;
-  if (raw === undefined) return { ok: true, file: emptyMeasurements(), readOnly };
+  const revision = await savedFileRevision(bytes);
+  if (raw === undefined) return { ok: true, file: emptyMeasurements(), readOnly, revision };
   const r = parseAs(raw, MeasurementsFile, 'aio.measurements', MEASUREMENTS_FILE);
-  return r.ok ? { ok: true, file: r.value, readOnly } : r;
+  return r.ok ? { ok: true, file: r.value, readOnly, revision } : r;
 }
 
 export async function writeMeasurements(
@@ -371,8 +386,8 @@ export function registerSurveyIpc({ handle, userData, journal, ...deps }: Survey
   const settings = surveySettingsHandlers(journal ? { ...deps, journal } : deps);
   handle('survey:readSettings', settings.read);
   handle('survey:writeSettings', settings.write);
-  handle('survey:readMeasurements', ({ projectId }) =>
-    projects ? readMeasurements(projects, projectId) : unavailable(),
+  handle('survey:readMeasurements', ({ projectId, verificationOnly }) =>
+    projects ? readMeasurements(projects, projectId, verificationOnly) : unavailable(),
   );
   handle('survey:writeMeasurements', ({ projectId, file }) =>
     projects ? writeMeasurements(projects, projectId, file) : unavailable(),

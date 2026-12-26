@@ -1636,6 +1636,14 @@ export const ipc = {
         defaultName: z.string().min(1).max(255),
         data: z.union([z.string(), z.instanceof(Uint8Array)]),
         title: z.string().optional(),
+        outPath: z.string().min(1).max(8_000).optional(),
+        measurementSource: z
+          .object({
+            projectId: ProjectId,
+            revision: z.string().regex(/^[a-f0-9]{64}$/),
+          })
+          .strict()
+          .optional(),
       })
       .strict(),
     response: z.object({ path: z.string().nullable(), error: z.string().optional() }),
@@ -1698,6 +1706,23 @@ export const ipc = {
       .object({
         jobId: z.string().min(1),
         options: PackageExportOptions,
+        /** Already chosen by the renderer, after which it verifies the requested editor revision. */
+        outPath: z.string().min(1).max(1024).optional(),
+        measurementRevision: z
+          .string()
+          .regex(/^[a-f0-9]{64}$/)
+          .optional(),
+        changeRevisions: z
+          .array(
+            z
+              .object({
+                path: z.string().regex(/^change\/[A-Za-z0-9._-]+\.json$/),
+                revision: z.string().regex(/^[a-f0-9]{64}$/),
+              })
+              .strict(),
+          )
+          .max(10000)
+          .optional(),
         issueRevision: z
           .string()
           .regex(/^[a-f0-9]{64}$/)
@@ -1737,6 +1762,11 @@ export const ipc = {
         jobId: z.string().min(1).max(64),
         projectId: z.string().min(1),
         format: ExportFormat,
+        outPath: z.string().min(1).max(1024).optional(),
+        measurementRevision: z
+          .string()
+          .regex(/^[a-f0-9]{64}$/)
+          .optional(),
         /** The open editor's saved issue list, checked again when reading the file. */
         issueRevision: z
           .string()
@@ -1944,7 +1974,14 @@ export const ipc = {
    */
   'report:volumetricModel': {
     request: z
-      .object({ projectId: z.string().min(1), compareWith: z.string().min(1).max(128).optional() })
+      .object({
+        projectId: z.string().min(1),
+        compareWith: z.string().min(1).max(128).optional(),
+        measurementRevision: z
+          .string()
+          .regex(/^[a-f0-9]{64}$/)
+          .optional(),
+      })
       .strict(),
     response: z.discriminatedUnion('ok', [
       z.object({ ok: z.literal(true), model: z.unknown() }),
@@ -2708,14 +2745,41 @@ export const ipc = {
   'change:read': {
     request: z.object({ projectId: ProjectId, id: ChangeSetId }).strict(),
     response: z.discriminatedUnion('ok', [
-      z.object({ ok: z.literal(true), set: ChangeSet, readOnly: z.boolean() }),
+      z.object({
+        ok: z.literal(true),
+        set: ChangeSet,
+        readOnly: z.boolean(),
+        /** Exact bytes loaded, so unrelated reads cannot authorize a stale review write. */
+        revision: z
+          .string()
+          .regex(/^[a-f0-9]{64}$/)
+          .optional(),
+      }),
       Failure,
     ]),
   },
   /** Replace `change/<id>.json` atomically with a `.bak`; refused for packages. */
   'change:write': {
-    request: z.object({ projectId: ProjectId, set: ChangeSet }).strict(),
-    response: OkOrFailure,
+    request: z
+      .object({
+        projectId: ProjectId,
+        set: ChangeSet,
+        expectedRevision: z
+          .string()
+          .regex(/^[a-f0-9]{64}$/)
+          .optional(),
+      })
+      .strict(),
+    response: z.discriminatedUnion('ok', [
+      z.object({
+        ok: z.literal(true),
+        revision: z
+          .string()
+          .regex(/^[a-f0-9]{64}$/)
+          .optional(),
+      }),
+      Failure,
+    ]),
   },
   /**
    * Run the in-app producers (issues, detections, map vectors) for a date pair and write their
@@ -4156,9 +4220,17 @@ export const ipc = {
   },
   /** `survey/measurements.json`; an empty list when there is none (G3). */
   'survey:readMeasurements': {
-    request: z.object({ projectId: ProjectId }).strict(),
+    request: z.object({ projectId: ProjectId, verificationOnly: z.boolean().optional() }).strict(),
     response: z.discriminatedUnion('ok', [
-      z.object({ ok: z.literal(true), file: MeasurementsFile, readOnly: z.boolean() }),
+      z.object({
+        ok: z.literal(true),
+        file: MeasurementsFile,
+        readOnly: z.boolean(),
+        revision: z
+          .string()
+          .regex(/^[a-f0-9]{64}$/)
+          .optional(),
+      }),
       Failure,
     ]),
   },

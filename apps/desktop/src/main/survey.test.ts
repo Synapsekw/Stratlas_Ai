@@ -124,6 +124,7 @@ describe('survey measurements', () => {
       ok: true,
       file: { schema: 'aio.measurements/1', measurements: [] },
       readOnly: false,
+      revision: expect.stringMatching(/^[a-f0-9]{64}$/) as unknown,
     });
     const one = file(measurement('m1', 'Kerb'));
     expect(await ipc.call('survey:writeMeasurements', { projectId: 'p', file: one })).toEqual({
@@ -138,7 +139,12 @@ describe('survey measurements', () => {
     });
     expect(JSON.parse(readFileSync(`${path}.bak`, 'utf8'))).toEqual(one);
     const back = await ipc.call('survey:readMeasurements', { projectId: 'p' });
-    expect(back).toEqual({ ok: true, file: two, readOnly: false });
+    expect(back).toEqual({
+      ok: true,
+      file: two,
+      readOnly: false,
+      revision: expect.stringMatching(/^[a-f0-9]{64}$/) as unknown,
+    });
     // float64 coordinates survive the round trip exactly
     if (back.ok)
       expect(back.file.measurements[0]?.points[0]).toEqual([500_000.125, 2_700_000.5, 12.25]);
@@ -151,6 +157,7 @@ describe('survey measurements', () => {
       ok: true,
       file: stored,
       readOnly: true,
+      revision: expect.stringMatching(/^[a-f0-9]{64}$/) as unknown,
     });
     expect(await ipc.call('survey:writeMeasurements', { projectId: 'pkg', file: stored })).toEqual(
       expect.objectContaining({ ok: false, code: 'read-only' }),

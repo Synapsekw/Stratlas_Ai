@@ -11,6 +11,7 @@ import {
   houseReportModel,
   measurementsCsv,
   resolveReportBranding,
+  savedFileRevision,
   stockpileCsv,
 } from '@aio/project/export';
 import {
@@ -39,6 +40,7 @@ import { houseVolumes, measurementPlan, pilePlan } from './survey';
 import {
   buildSurveyData,
   readSurveyFiles,
+  readReportSurveyFiles,
   surveyPlan,
   surveyOrNone,
   surveySectionIds,
@@ -318,6 +320,36 @@ const reader = {
   text: (p: string) => Promise.resolve(p === 'survey/weighbridge.csv' ? WEIGH : null),
   bytes: (p: string) => Promise.resolve(BYTES.get(p) ?? null),
 };
+
+it('refuses changed measurement bytes at the report read rather than printing a later revision', async () => {
+  const changed = JSON.stringify({ schema: 'aio.measurements/1', measurements: [] });
+  await expect(
+    readSurveyFiles(
+      { ...reader, bytes: () => Promise.resolve(new TextEncoder().encode(changed)) },
+      manifest,
+      [],
+      'a'.repeat(64),
+    ),
+  ).rejects.toThrow(/measurement.*changed/i);
+});
+
+it('a revision-bound house report refuses unreadable survey data instead of omitting its sections', async () => {
+  const broken = { ...reader, bytes: () => Promise.reject(new Error('Measurements unreadable')) };
+  await expect(readReportSurveyFiles(broken, manifest, [], 'a'.repeat(64))).rejects.toThrow(
+    'Measurements unreadable',
+  );
+});
+
+it('keeps absent measurements optional for a revision-bound ordinary report', async () => {
+  const absent = {
+    json: () => Promise.resolve(null),
+    text: () => Promise.resolve(null),
+    bytes: () => Promise.resolve(null),
+  };
+  expect(
+    await readReportSurveyFiles(absent, manifest, [], await savedFileRevision(null)),
+  ).toBeNull();
+});
 
 /** The panel's resolver: every survey, the latest on screen, no line-up. */
 const panel = () =>

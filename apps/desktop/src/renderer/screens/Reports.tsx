@@ -302,7 +302,11 @@ function useSurveyData(projectId: string | null): {
   measurements: SurveyMeasurement[];
 } {
   const req = { projectId: projectId ?? '' };
-  const measurements = useCall('survey:readMeasurements', req, projectId);
+  const measurements = useCall(
+    'survey:readMeasurements',
+    { ...req, verificationOnly: true },
+    projectId,
+  );
   const settings = useCall('survey:readSettings', req, projectId);
   const templates = useCall('survey:readTemplates', req, projectId);
   const haul = useCall('survey:readHaulRuns', req, projectId);

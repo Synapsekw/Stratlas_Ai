@@ -175,7 +175,7 @@ export const ChangeAiLabel = z
   .strict();
 export type ChangeAiLabel = z.infer<typeof ChangeAiLabel>;
 
-const RegionChange = z
+const RegionEvidence = z
   .object({
     kind: z.literal('region'),
     ...itemBase,
@@ -202,6 +202,22 @@ const RegionChange = z
     aiLabel: ChangeAiLabel.optional(),
   })
   .strict();
+
+/** The latest decision replaced by changed or unverifiable region evidence, never active. */
+const PreviousRegionEvidence = z
+  .object({
+    reason: z.enum(['changed', 'unknown']),
+    at: IsoTime,
+    item: RegionEvidence,
+    inputs: z.string().min(1).optional(),
+  })
+  .strict();
+
+const RegionChange = RegionEvidence.extend({
+  previousEvidence: PreviousRegionEvidence.optional(),
+  /** A uniquely matched old item in this same set; discussion is view-only, never active state. */
+  previousDiscussionId: itemBase.id.optional(),
+});
 
 const ComponentChange = z
   .object({
@@ -326,6 +342,15 @@ export const ChangeSet = z
       .optional(),
     createdAt: IsoTime,
     items: z.array(ChangeItem),
+    /** Source identity at computation, separate from a region's spatial identity. */
+    reviewEvidence: z
+      .object({
+        version: z.literal(1),
+        inputs: z.string().min(1),
+        algorithm: z.string().min(1),
+      })
+      .strict()
+      .optional(),
     /** Derived layers written with this set. */
     layers: z.array(Id).default([]),
     /** Totals for the panel and the report (`items`, `new`, `fillM3`...). */

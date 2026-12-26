@@ -23,6 +23,7 @@ from typing import Any
 
 from ..runtime import JobError, atomic_write_bytes, now_iso
 from ..similarity import Similarity
+from .review_evidence import merge_region_evidence
 
 CHANGE_SCHEMA = "aio.change/1"
 CHANGE_DIR = "change"
@@ -216,22 +217,23 @@ def read_change_set(path: Path) -> dict[str, Any] | None:
 
 
 def merge_reviews(new: Mapping[str, Any], previous: Mapping[str, Any] | None) -> dict[str, Any]:
-    """Copy each review of ``previous`` onto the item of ``new`` with the same id, and each
-    region's ``aiLabel`` (Label with AI) onto the region with the same id: a re-run region is the
-    same place. What the new run carries itself is kept."""
+    """Carry region decisions only for unique geometry and unchanged known evidence.
+
+    Other kinds keep their existing item-id behavior. New explicit decisions take precedence.
+    """
     out = validate_change_set(new)
     if not previous:
         return out
     items = [
         it for it in previous.get("items", []) if isinstance(it, Mapping) and isinstance(it.get("id"), str)
     ]
-    reviews = {it["id"]: it["review"] for it in items if it.get("review")}
-    labels = {it["id"]: it["aiLabel"] for it in items if it.get("kind") == "region" and it.get("aiLabel")}
+    reviews = {it["id"]: it["review"] for it in items if it.get("kind") != "region" and it.get("review")}
+    merge_region_evidence(out, previous)
     for it in out["items"]:
+        if it.get("kind") == "region":
+            continue
         if "review" not in it and it["id"] in reviews:
             it["review"] = reviews[it["id"]]
-        if it.get("kind") == "region" and "aiLabel" not in it and it["id"] in labels:
-            it["aiLabel"] = labels[it["id"]]
     return out
 
 

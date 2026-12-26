@@ -1,0 +1,177 @@
+{
+  "format": "quadrion-test-section/1",
+  "id": "construction",
+  "prefix": "con",
+  "title": "Construction Phase 1",
+  "order": 5,
+  "state": "building",
+  "plan": "docs/plans/2026-12-26-construction-phase1.md",
+  "covers": [
+    "apps/desktop/src/renderer/exports/savedMeasurements.ts",
+    "apps/desktop/src/renderer/survey/ExportDialog.tsx",
+    "apps/desktop/src/renderer/survey/pile/PileHeader.tsx",
+    "packages/change/src/regionEvidence.ts",
+    "packages/change/src/store.ts",
+    "python/src/aio_pipelines/change/review_evidence.py"
+  ],
+  "data": {
+    "C": "A protected copy of a dated construction survey with a scaled saved polygon and saved change regions. Use the supplied review copy, never the original project."
+  },
+  "groups": [
+    {
+      "id": "setup",
+      "phase": "setup",
+      "title": "Open the isolated review",
+      "steps": [
+        {
+          "id": "con-setup-build",
+          "title": "The review copy and page use the same build",
+          "kind": "eye",
+          "where": "Supplied review launcher, then **Settings** > **About**",
+          "do": "Open the supplied isolated preview. Compare its commit with this page and confirm it is the protected review copy.",
+          "expect": "The commits agree and the app is {{app}}. Your original project and existing preview remain separate.",
+          "names": ["Settings", "About"],
+          "needs": [],
+          "after": [],
+          "proof": [
+            { "type": "eye", "why": "The tester confirms which preview is in front of them." }
+          ]
+        },
+        {
+          "id": "con-setup-tools",
+          "title": "Use the processing tools supplied for this review",
+          "kind": "eye",
+          "where": "Supplied review launcher and its validation record",
+          "do": "Use the supplied launcher and confirm the recorded processing-tools version for this review.",
+          "expect": "The matching processing code is {{pack}}. Do not substitute another open preview.",
+          "needs": [{ "pack": "current" }],
+          "after": ["con-setup-build"],
+          "proof": [
+            { "type": "eye", "why": "The tester confirms the supplied review environment." }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "view",
+      "phase": "view",
+      "title": "Check the measured shape",
+      "steps": [
+        {
+          "id": "con-aligned-footprint",
+          "title": "The same polygon has the same area",
+          "kind": "recheck",
+          "where": "The selected pile and its measurement details",
+          "do": "Open the scaled survey polygon in C. Compare its footprint with the measurement area at the same date and units.",
+          "expect": "Both areas agree to the displayed rounding. Changing the view does not change stored vertices or invent missing volume results.",
+          "needs": [{ "data": "C" }],
+          "after": ["con-setup-tools"],
+          "proof": [
+            {
+              "type": "unit",
+              "file": "apps/desktop/src/renderer/survey/pile/PilePanel.test.tsx",
+              "test": "reads the aligned footprint without changing the stored polygon or its dated outlines"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "work",
+      "phase": "work",
+      "title": "Review the same evidence",
+      "steps": [
+        {
+          "id": "con-review-evidence",
+          "title": "Changed evidence reopens with the prior decision visible",
+          "kind": "recheck",
+          "where": "The change review panel",
+          "do": "Open the prepared reopened-region example in the protected review copy. Expand its prior evidence and inspect the earlier decision and note.",
+          "expect": "The new evidence is open for review. The old decision is shown separately and is not silently applied to replacement geometry.",
+          "needs": [{ "data": "C" }],
+          "after": ["con-aligned-footprint"],
+          "proof": [
+            {
+              "type": "unit",
+              "file": "packages/change/src/ChangePanel.test.tsx",
+              "test": "explains reopened evidence and exposes the previous decision, note and issue separately"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "report",
+      "phase": "report",
+      "title": "Export the requested revision",
+      "steps": [
+        {
+          "id": "con-export-current",
+          "title": "Export includes an edit made with Autosave off",
+          "kind": "recheck",
+          "where": "Measurement details, then the survey export dialog",
+          "do": "With Autosave off, change the copied polygon's label and one coordinate. Export its CSV without manually saving. Reopen the project and compare the file with the saved measurement.",
+          "expect": "The edit is saved and the CSV agrees with it, or the export clearly refuses while retaining the edit. Autosave stays off.",
+          "needs": [{ "data": "C" }],
+          "after": ["con-review-evidence"],
+          "proof": [
+            {
+              "type": "unit",
+              "file": "apps/desktop/src/renderer/survey/ExportDialog.test.tsx",
+              "test": "persists the edited label before the job reads the measurement file, preserving Autosave off"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "edge",
+      "phase": "edge",
+      "title": "A failed save stays recoverable",
+      "steps": [
+        {
+          "id": "con-failed-save",
+          "title": "A failed measurement save cannot produce an old export",
+          "kind": "recheck",
+          "where": "The controlled save-failure regression",
+          "do": "Review the supplied failure-case result. A measurement write fails before export and is then retried.",
+          "expect": "No export job starts on failure, the edit remains available, and a successful retry can save the requested revision.",
+          "needs": [],
+          "after": ["con-export-current"],
+          "proof": [
+            {
+              "type": "unit",
+              "file": "apps/desktop/src/renderer/survey/ExportDialog.test.tsx",
+              "test": "does not start the job when the save fails and keeps the edit for retry"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "own-data",
+      "phase": "own-data",
+      "title": "Verify the protected real delivery",
+      "steps": [
+        {
+          "id": "con-real-delivery",
+          "title": "Saved measurements and reviews survive delivery and reopening",
+          "kind": "data",
+          "where": "The supplied protected project, outputs and clean recipient preview",
+          "do": "Compare the saved polygon and review note with the exported files and the package opened in the clean recipient. Use the sign-off checklist supplied with this build.",
+          "expect": "The requested saved revision is retained. Missing volume results stay excluded. Independent surveyed accuracy and real aligned-model placement remain separate acceptance checks.",
+          "needs": [{ "data": "C" }],
+          "after": ["con-failed-save"],
+          "proof": [
+            {
+              "type": "planned",
+              "task": "C1 real-data integration",
+              "what": "Actual UI, output and clean-recipient verification after the integrated build."
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "retired": []
+}

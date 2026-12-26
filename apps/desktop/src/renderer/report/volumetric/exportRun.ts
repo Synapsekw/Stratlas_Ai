@@ -14,6 +14,11 @@ import { actionAllowed, actionLabel } from '../../exports/exportModel';
 import { exportIssues, toasts } from '../../exports/exports';
 import { dateText } from '../../reportPage/volumetric/chrome';
 import { bridge, shell } from '../../shell';
+import {
+  captureMeasurementSave,
+  flushMeasurementSave,
+  verifyMeasurementSave,
+} from '../../exports/savedMeasurements';
 import { picturesStopped, type CaptureRequest } from './captureViews';
 import {
   exportRun,
@@ -91,20 +96,28 @@ type Read<T> = { ok: true; value: T } | { ok: false; error: string };
 async function readSource(
   projectId: string,
 ): Promise<Read<{ model: VolumetricModel; measurements: readonly SurveyMeasurement[] }>> {
+  const token = captureMeasurementSave(projectId);
+  const saved = await flushMeasurementSave(token);
+  if (!saved.ok) return saved;
   const [text, read] = await Promise.all([
     bridge.call('report:readText', { projectId, report: 'volumetric' }),
-    bridge.call('survey:readMeasurements', { projectId }),
+    bridge.call('survey:readMeasurements', { projectId, verificationOnly: true }),
   ]);
   if (!read.ok) return { ok: false, error: read.error };
   if (!read.value.ok) return { ok: false, error: read.value.error };
+  if (read.value.revision !== saved.value)
+    return { ok: false, error: 'The saved measurements changed. Export again.' };
   // the compared date the editor saved; an unreadable text file falls back to the default pair
   const compareWith = text.ok && text.value.ok ? (text.value.file?.compareWith ?? null) : null;
   const m = await bridge.call('report:volumetricModel', {
     projectId,
+    measurementRevision: saved.value,
     ...(compareWith !== null ? { compareWith } : {}),
   });
   if (!m.ok) return { ok: false, error: m.error };
   if (!m.value.ok) return { ok: false, error: m.value.error };
+  const changed = verifyMeasurementSave(token);
+  if (changed) return { ok: false, error: changed };
   return {
     ok: true,
     value: { model: m.value.model as VolumetricModel, measurements: read.value.file.measurements },
@@ -113,11 +126,9 @@ async function readSource(
 
 async function sourceOf(
   projectId: string,
-  src: ExportSource,
   title: string,
 ): Promise<Read<{ model: VolumetricModel; measurements: readonly SurveyMeasurement[] }>> {
-  if (src.model && src.measurements)
-    return { ok: true, value: { model: src.model, measurements: src.measurements } };
+  // Re-read the verified saved model: an editor model may predate an unsaved geometry edit.
   // working out the figures takes a while on a large site: say so until the pictures start
   const id = runId();
   const toast = toasts.getState();
@@ -148,6 +159,7 @@ function say(title: string, text: string): void {
 async function run(format: VolumetricFormat | null, src: ExportSource): Promise<ExportRunPhase> {
   const project = workspace.getState().project;
   if (!project || running()) return 'idle';
+  const measurements = captureMeasurementSave(project.id);
   const pkg = shell.getState().pkg;
   if (format !== null && !actionAllowed(format, pkg)) return 'idle';
   const title = format === null ? t('vreport.pictures.progressTitle') : actionLabel(format);
@@ -157,7 +169,7 @@ async function run(format: VolumetricFormat | null, src: ExportSource): Promise<
   try {
     await src.flush?.();
     await flushVolumetricText(project.id);
-    const source = await sourceOf(project.id, src, title);
+    const source = await sourceOf(project.id, title);
     if (!source.ok) {
       say(title, source.error);
       return end('failed', source.error);
@@ -182,6 +194,11 @@ async function run(format: VolumetricFormat | null, src: ExportSource): Promise<
       picturesTaken(project.id);
     }
     if (format === null) return end('done');
+    const changed = verifyMeasurementSave(measurements);
+    if (changed) {
+      say(title, changed);
+      return end('failed', changed);
+    }
     exportRun.setState({ phase: 'writing' });
     const outcome = await exportIssues(format);
     if (outcome === 'done' && carried) {

@@ -5,7 +5,7 @@ import {
   type IpcResponse,
   type SurveyMeasurement,
 } from '@aio/schema';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import type { ReportKind } from './reportWindow';
 import {
   defaultExportName,
@@ -86,6 +86,7 @@ export interface ExportDeps {
       outPath: string;
       issueIds?: string[] | undefined;
       issueRevision?: string | undefined;
+      measurementRevision?: string | undefined;
       kind: ReportKind;
     },
     progress: (p: ExportProgress) => void,
@@ -117,6 +118,8 @@ export function createExportJobs(deps: ExportDeps): ExportJobs {
   const running = new Map<string, AbortController>();
   return {
     async run(req) {
+      if (req.outPath && !isAbsolute(req.outPath))
+        return { ok: false, error: 'Choose an absolute output path.' };
       const refused = deps.refuse?.(req.projectId, req.format) ?? null;
       if (refused !== null) return { ok: false, error: refused };
       // M9 T1: the audit formats come from the journal (checked by format, never by file name).
@@ -181,10 +184,9 @@ export function createExportJobs(deps: ExportDeps): ExportJobs {
       req.format,
       deps.now?.() ?? new Date(),
     );
-    const outPath = await deps.chooseSavePath(
-      join(deps.downloadsDir, name),
-      EXPORT_FILTERS[req.format],
-    );
+    const outPath =
+      req.outPath ??
+      (await deps.chooseSavePath(join(deps.downloadsDir, name), EXPORT_FILTERS[req.format]));
     if (outPath === null) return { ok: true, path: null };
     const ac = new AbortController();
     running.set(req.jobId, ac);
@@ -204,6 +206,7 @@ export function createExportJobs(deps: ExportDeps): ExportJobs {
                 outPath,
                 issueIds: req.issueIds,
                 issueRevision: req.issueRevision,
+                measurementRevision: req.measurementRevision,
                 kind:
                   survey ??
                   (req.format === 'house-pdf'
