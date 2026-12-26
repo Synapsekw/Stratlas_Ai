@@ -3,6 +3,7 @@
  * palette and package routes from outside the editor, then inspect the real delivery files and
  * open the customer package in a separate, empty profile. Only the disposable writer gets a fault.
  */
+import { openZip } from '@aio/project/package';
 import { MeasurementsFile, ProjectManifest, ReportTextFile } from '@aio/schema';
 import type { IpcResponse } from '@aio/schema';
 import type { ElectronApplication, Page } from '@playwright/test';
@@ -71,7 +72,19 @@ async function session(
     const win = await app.firstWindow();
     await win.waitForLoadState('domcontentloaded');
     await reportWindow(win);
-    await run(app, win);
+    try {
+      await run(app, win);
+    } catch (error) {
+      await test.info().attach('failure-screen.png', {
+        body: await win.screenshot(),
+        contentType: 'image/png',
+      });
+      await test.info().attach('failure-page.txt', {
+        body: await win.locator('body').innerText(),
+        contentType: 'text/plain',
+      });
+      throw error;
+    }
     expect(await network.outbound()).toEqual([]);
   } finally {
     await app.close();
@@ -221,7 +234,7 @@ test('@realdata failed report text blocks delivery until the preserved draft rea
       await chooseFile(app, archive);
       const dialog = await packageDialog(win);
       await dialog.getByTestId('pkg-export').click();
-      await expect(dialog.getByRole('alert').filter({ hasText: fault })).toBeVisible({
+      await expect(dialog.getByRole('alert').filter({ hasText: fault })).toBeInViewport({
         timeout: 60_000,
       });
       await screenshot(win, 'package-refused.png');
@@ -292,7 +305,17 @@ test('@realdata failed report text blocks delivery until the preserved draft rea
       const dialog = await packageDialog(win);
       await dialog.getByTestId('pkg-export').click();
       await expect(dialog.getByTestId('pkg-done')).toBeVisible({ timeout: 480_000 });
-      await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+      // the footer's button; the icon in the corner carries the same name
+      await dialog.getByText('Close', { exact: true }).click();
+    });
+    // the package carries exactly the text on disk, and none of its side files
+    const zip = await openZip(archive);
+    expect((await zip.read('report/volumetric.json')).equals(await readFile(record))).toBe(true);
+    const names = [...zip.entries.keys()].sort();
+    expect(names.filter((n) => /\.(bak|tmp|part)$|^(journal|jobs)\//.test(n))).toEqual([]);
+    await test.info().attach('package-files.json', {
+      body: JSON.stringify(names, null, 2),
+      contentType: 'application/json',
     });
 
     const recipient = {

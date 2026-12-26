@@ -252,7 +252,10 @@ test(`@realdata volumetric preview and palette PDF use the edited base with auto
       await expect(card.or(refusal).first()).toBeVisible({ timeout: 120_000 });
       if (await card.isVisible()) {
         await expect(card.locator('[data-stat="base"] dd')).toHaveText('Lowest point');
-        expect((await savedPile(data, survey)).items[0]?.from.kind).toBe('lowest');
+        expect((await savedPile(data, survey)).items[0]?.from).toEqual({
+          kind: 'reference',
+          mode: 'perimeter-min',
+        });
       } else {
         await expect(refusal).toBeVisible();
       }
@@ -270,7 +273,7 @@ test(`@realdata volumetric preview and palette PDF use the edited base with auto
       await expect(toast).toContainText(/saved to/i);
 
       const pile = await savedPile(data, survey);
-      expect(pile.items[0]?.from.kind).toBe('lowest');
+      expect(pile.items[0]?.from).toEqual({ kind: 'reference', mode: 'perimeter-min' });
       const current = pile.series?.[0];
       if (!current) throw new Error('No saved stock figure after export');
       expect(current.status).toBe('ok');
@@ -294,7 +297,7 @@ test(`@realdata volumetric preview and palette PDF use the edited base with auto
         body: JSON.stringify({
           originalBase: 'smart',
           originalVolume: survey.result.netM3,
-          savedBase: pile.items[0]?.from.kind,
+          savedBase: pile.items[0]?.from,
           savedVolume: current.netM3,
           printedVolume: quantity,
           linked: data.stats.linked,
@@ -310,7 +313,7 @@ test(`@realdata volumetric preview and palette PDF use the edited base with auto
       await expect(panel.locator('.pp-method')).toContainText('Lowest point');
       await expect(panel.getByTestId('pile-status')).toHaveCount(0, { timeout: 120_000 });
       const reopened = await savedPile(data, survey);
-      expect(reopened.items[0]?.from.kind).toBe('lowest');
+      expect(reopened.items[0]?.from).toEqual({ kind: 'reference', mode: 'perimeter-min' });
       expect(reopened.series?.[0]?.netM3).toBe(saved.series?.[0]?.netM3);
       await test.info().attach('edited-base-after-restart.png', {
         body: await panel.screenshot(),
