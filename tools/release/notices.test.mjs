@@ -131,7 +131,7 @@ describe('licence inventory', () => {
     const md = render([], [], native);
     expect(md).toContain('### Thermal tools');
     expect(md).toContain('#### DJI Thermal SDK licence');
-    expect(md).toContain('| ExifTool | 13.59 (Windows 64-bit package) |');
+    expect(md).toContain('| ExifTool | 13.71 (Windows 64-bit package) |');
     expect(md).toContain(
       '| DJI Thermal SDK | 1.9 (20260526, Windows x64) | LicenseRef-DJI-Thermal-SDK |',
     );

@@ -951,7 +951,7 @@
     },
     {
       "name": "ExifTool",
-      "version": "13.59 (Windows 64-bit package)",
+      "version": "13.71 (Windows 64-bit package)",
       "spdx": "Artistic-1.0-Perl OR GPL-1.0-or-later",
       "source": "https://exiftool.org/",
       "files": ["tools/exiftool/**"],

@@ -4,15 +4,15 @@
   "tools": [
     {
       "name": "exiftool",
-      "version": "13.59",
+      "version": "13.71",
       "licence": "Artistic-1.0-Perl OR GPL-1.0-or-later",
-      "url": "https://sourceforge.net/projects/exiftool/files/exiftool-13.59_64.zip/download",
-      "sha256": "44b512b25af500724ba579d0a53c8fc5851628b692dd5e5d94ae4a15c2cba9ec",
-      "size": 11183675,
+      "url": "https://sourceforge.net/projects/exiftool/files/exiftool-13.71_64.zip/download",
+      "sha256": "5f3fbd6803f8e5850aa7c998e3d482b7c3cd6bd2729d642cfa3d7fd85953bd09",
+      "size": 11305215,
       "dest": "tools/exiftool",
       "unpack": [
-        { "from": "exiftool-13.59_64/exiftool(-k).exe", "to": "exiftool.exe" },
-        { "from": "exiftool-13.59_64/exiftool_files/", "to": "exiftool_files/" }
+        { "from": "exiftool-13.71_64/exiftool(-k).exe", "to": "exiftool.exe" },
+        { "from": "exiftool-13.71_64/exiftool_files/", "to": "exiftool_files/" }
       ],
       "files": [
         "exiftool.exe",
