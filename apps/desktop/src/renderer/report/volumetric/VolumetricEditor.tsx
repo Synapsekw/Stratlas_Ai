@@ -29,7 +29,8 @@ import { dateText } from '../../reportPage/volumetric/chrome';
 import { PAGE_IDS, PILE_NOTE_MAX } from './editorModel';
 import { exportRun, figuresKey, picturesFingerprint, volumetricView } from './editorView';
 import { exportVolumetric, takePicturesNow, type VolumetricFormat } from './exportRun';
-import { registerVolumetricCommit, useVolumetric } from './useVolumetric';
+import { registerVolumetricCommit } from './textOutputs';
+import { useVolumetric } from './useVolumetric';
 import './volumetricEditor.css';
 
 type Key = Parameters<typeof t>[0];

@@ -32,6 +32,7 @@ import {
   type ResolvedTexts,
   type Texts,
 } from './editorModel';
+import { registerVolumetricSave } from './textOutputs';
 import { createReportTextSave, type ReportTextSave } from './textSave';
 
 export interface VolumetricOptions {
@@ -91,31 +92,6 @@ interface TextSession {
 // Failed writes survive closing the editor during this application session. Clean sessions leave
 // the cache, so reopening ordinarily reads disk. A draft is never recovered into another project.
 const pendingTexts = new Map<string, TextSession>();
-const committers = new Map<string, Set<() => void>>();
-
-/** Include the editor's short-lived field drafts when an output starts outside its toolbar. */
-export function registerVolumetricCommit(projectId: string, commit: () => void): () => void {
-  const entries = committers.get(projectId) ?? new Set<() => void>();
-  entries.add(commit);
-  committers.set(projectId, entries);
-  return () => {
-    entries.delete(commit);
-    if (!entries.size) committers.delete(projectId);
-  };
-}
-
-/** Shared by editor, menu and package output routes, including after the editor closes. */
-export async function flushVolumetricText(projectId: string): Promise<void> {
-  for (const commit of committers.get(projectId) ?? []) commit();
-  const session = pendingTexts.get(projectId);
-  if (!session) return;
-  const error = await session.save.flush();
-  if (error !== null) {
-    reportIfChangedOnDisk(error);
-    throw new Error(error);
-  }
-}
-
 function textSession(
   projectId: string,
   initial: ReportTextFile | null,
@@ -146,7 +122,10 @@ function textSession(
       },
     }),
   };
+  registerVolumetricSave(projectId, session.save);
   session.save.subscribe((value) => {
+    // Closing the editor detaches its React listener while the last write may still fail.
+    if (value.error) reportIfChangedOnDisk(value.error);
     if (value.pending) pendingTexts.set(projectId, session);
     else if (pendingTexts.get(projectId) === session) pendingTexts.delete(projectId);
   });
@@ -219,7 +198,6 @@ export function useVolumetric(opts: VolumetricOptions): VolumetricEditor {
           setFile(snapshot.file);
           setSaveState(snapshot.state);
           setSaveError(snapshot.error);
-          if (snapshot.error) reportIfChangedOnDisk(snapshot.error);
         });
         setReadOnly(res.readOnly);
         setLoadError(null);

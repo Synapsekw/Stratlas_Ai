@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { editText } from './editorModel';
 import { exportRun, picturesFingerprint, volumetricView } from './editorView';
 import { VolumetricEditor } from './VolumetricEditor';
-import { flushVolumetricText } from './useVolumetric';
+import { flushVolumetricText } from './textOutputs';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 

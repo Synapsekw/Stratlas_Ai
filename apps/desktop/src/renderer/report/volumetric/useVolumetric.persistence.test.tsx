@@ -4,19 +4,19 @@ import type { ReportTextFile } from '@aio/schema';
 import { act, useEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  flushVolumetricText,
-  useVolumetric,
-  type VolumetricEditor,
-  type VolumetricOptions,
-} from './useVolumetric';
+import { flushVolumetricText } from './textOutputs';
+import { useVolumetric, type VolumetricEditor, type VolumetricOptions } from './useVolumetric';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-const { call, disk } = vi.hoisted(() => ({ call: vi.fn(), disk: { reloads: 0 } }));
+const { call, disk, reportIfChangedOnDisk } = vi.hoisted(() => ({
+  call: vi.fn(),
+  disk: { reloads: 0 },
+  reportIfChangedOnDisk: vi.fn(),
+}));
 vi.mock('../../shell', () => ({ bridge: { call } }));
 vi.mock('../../author', () => ({ authorName: () => 'Surveyor' }));
 vi.mock('../../diskChanged', () => ({
-  reportIfChangedOnDisk: vi.fn(),
+  reportIfChangedOnDisk,
   diskChanged: { getState: () => disk },
   CHANGED_ON_DISK_PHRASE: 'was changed by someone else since you opened it.',
   useDiskChanged: (pick: (s: { reloads: number }) => unknown) => pick(disk),
@@ -304,6 +304,25 @@ describe('volumetric report persistence', () => {
     expect(editor.texts.title.text).toBe('Accepted while closed');
   });
 
+  it('reports a disk conflict when a write finishes after the editor unmounts', async () => {
+    await render();
+    const hold = holdWrite();
+    write = () => hold.promise;
+    act(() => {
+      editor.setText('title', 'Pending title');
+    });
+    await act(async () => {
+      root?.unmount();
+      await Promise.resolve();
+    });
+    root = undefined;
+    expect(writes).toHaveLength(1);
+    const error = 'Report text was changed by someone else since you opened it.';
+    reportIfChangedOnDisk.mockClear();
+    hold.resolve({ ok: false, error });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reportIfChangedOnDisk).toHaveBeenCalledWith(error);
+  });
   it('non-editor output flush rejects a retained failure and retries before export', async () => {
     await render();
     act(() => {

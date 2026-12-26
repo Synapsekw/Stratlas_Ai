@@ -1,0 +1,33 @@
+import type { ReportTextSave } from './textSave';
+
+// A writer can outlive its editor. Keep only pending writers here, independently of the hook's
+// recovery metadata, so delivery routes can flush the edited project without loading the editor.
+const writers = new Map<string, ReportTextSave>();
+
+export function registerVolumetricSave(projectId: string, save: ReportTextSave): void {
+  save.subscribe(({ pending }) => {
+    if (pending) writers.set(projectId, save);
+    else if (writers.get(projectId) === save) writers.delete(projectId);
+  });
+}
+const committers = new Map<string, Set<() => void>>();
+
+/** Include the editor's short-lived field drafts when an output starts outside its toolbar. */
+export function registerVolumetricCommit(projectId: string, commit: () => void): () => void {
+  const entries = committers.get(projectId) ?? new Set<() => void>();
+  entries.add(commit);
+  committers.set(projectId, entries);
+  return () => {
+    entries.delete(commit);
+    if (!entries.size) committers.delete(projectId);
+  };
+}
+
+/** Shared by editor, menu and package output routes, including after the editor closes. */
+export async function flushVolumetricText(projectId: string): Promise<void> {
+  for (const commit of committers.get(projectId) ?? []) commit();
+  const save = writers.get(projectId);
+  if (!save) return;
+  const error = await save.flush();
+  if (error !== null) throw new Error(error);
+}
