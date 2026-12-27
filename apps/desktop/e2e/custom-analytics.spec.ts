@@ -531,3 +531,112 @@ test('a saved request runs again with one click', async ({ demoProject }) => {
     ],
   );
 });
+
+test('a typed find is tried on three photos first, then runs on the others, and is compared with another model', async ({
+  demoProject,
+}) => {
+  const { app, win } = demoProject;
+  await reportWindow(win);
+  await watchAsks(app);
+  await cloudOn(win);
+  await openInspect(win);
+  await openPhoto(win, D1, 'p01');
+
+  const panel = await openAskPanel(win);
+  await panel.getByTestId('ask-prompt').fill(PROMPT);
+  await panel.getByTestId('ask-model-pick').selectOption(HAIKU);
+  // one photo: nothing to try first
+  await expect(panel.getByTestId('ask-try')).toHaveCount(0);
+  await panel.getByTestId('ask-scope-all').click();
+  const total = Number(/\((\d+)\)/.exec(await panel.getByTestId('ask-scope-all').innerText())?.[1]);
+  expect(total).toBeGreaterThan(3);
+
+  // the try-out sends three photos, and its suggestions show on them
+  const marked = win.getByTestId('inspect-photos').locator('[data-ai="2"]');
+  await panel.getByTestId('ask-try').click();
+  await win.getByTestId('cloud-confirm-send').click();
+  const trial = panel.getByTestId('ask-trial');
+  await expect(trial).toContainText('Tried on 3 photos and found 6.', { timeout: 60_000 });
+  await expect(marked).toHaveCount(3);
+  expect(await asksSeen(app)).toHaveLength(3);
+
+  // other words: its suggestions are taken back and it is tried again
+  await trial.getByTestId('ask-trial-discard').click();
+  await expect(marked).toHaveCount(0);
+  await panel.getByTestId('ask-prompt').fill('find all rust patches');
+  await panel.getByTestId('ask-try').click();
+  await win.getByTestId('cloud-confirm-send').click();
+  await expect(trial).toContainText('found 6', { timeout: 60_000 });
+
+  // the same photos on another model: it asks first, and says who found what
+  const compare = panel.getByTestId('ask-compare');
+  await compare.scrollIntoViewIfNeeded();
+  await compare.getByTestId('ask-compare-model').selectOption(SONNET);
+  await compare.getByTestId('ask-compare-run').click();
+  await win.getByTestId('cloud-confirm-send').click();
+  await expect(compare.getByTestId('ask-compare-both')).toHaveText('6', { timeout: 60_000 });
+  await expect(compare.getByTestId('ask-compare-missed')).toHaveText('0');
+  expect((await asksSeen(app)).slice(6).map((a) => a.backend.model)).toEqual([
+    'claude-sonnet-5-5',
+    'claude-sonnet-5-5',
+    'claude-sonnet-5-5',
+  ]);
+  await expect(marked).toHaveCount(3);
+
+  // the others, without the three already looked at
+  await trial.getByTestId('ask-trial-rest').click();
+  await win.getByTestId('cloud-confirm-send').click();
+  await expect(win.getByTestId('ask-ai-run')).toContainText(
+    `AI checked ${String(total - 3)} photo`,
+    {
+      timeout: 60_000,
+    },
+  );
+  expect(await asksSeen(app)).toHaveLength(9 + total - 3);
+});
+
+test('a find on this PC is double-checked, and what a cloud model found on top is added when asked', async () => {
+  test.skip(!hasChangeDemo(), `no change demo in ${DEMO_FOLDER}: run pnpm demo:change --quick`);
+  const fake = await startFakeLlm({ kind: 'openai-compatible', models: [] });
+  const data = await createDataRoot();
+  const app = await launchApp(data, {
+    QUADRION_AI_TEST_PROVIDER: '1',
+    AIO_NETWORK_GUARD_ALLOW: fake.origin,
+    QUADRION_VLM_SERVER_URL: fake.origin,
+    QUADRION_DEMO: DEMO_FOLDER,
+  });
+  try {
+    const win = await app.firstWindow();
+    await win.waitForLoadState('domcontentloaded');
+    await reportWindow(win);
+    await openChangeDemo(win);
+    await cloudOn(win);
+    await openInspect(win);
+    await openPhoto(win, D1, 'p01');
+
+    const panel = await openAskPanel(win);
+    await panel.getByTestId('ask-prompt').fill(PROMPT);
+    await panel.getByTestId('ask-model-pick').selectOption('local');
+    await panel.getByTestId('ask-double-check').check();
+    await panel.getByTestId('ask-run').click();
+    await expect(tile(win, D1, 'p01')).toHaveAttribute('data-ai', '1', { timeout: 60_000 });
+    // the find, then the question about its crop; an answer that is neither yes nor no keeps it
+    const chats = fake.requests.filter((r) => r.path === '/v1/chat/completions');
+    expect(chats).toHaveLength(2);
+
+    const compare = panel.getByTestId('ask-compare');
+    await compare.scrollIntoViewIfNeeded();
+    await compare.getByTestId('ask-compare-run').click();
+    await win.getByTestId('cloud-confirm-send').click();
+    const missed = compare.getByTestId('ask-compare-missed');
+    await expect(missed).toHaveText(/^[12]$/, { timeout: 60_000 });
+    const n = Number(await missed.innerText());
+    await compare.getByTestId('ask-compare-add').click();
+    await expect(tile(win, D1, 'p01')).toHaveAttribute('data-ai', String(1 + n));
+    await expect(compare.getByTestId('ask-compare-add')).toBeDisabled();
+  } finally {
+    await app.close();
+    await fake.close();
+    await rm(data.base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+});

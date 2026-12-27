@@ -135,6 +135,7 @@ export {
   askMaxTokens,
   askPrompt,
   askProviderOptions,
+  askSendMaxPx,
   coerceField,
   estimateAsk,
   guardItems,
@@ -144,6 +145,14 @@ export {
   type AskFamily,
   type AskRoute,
 } from './ask';
+export {
+  CHECK_SEND_MAX_PX,
+  checkQuestion,
+  checkView,
+  compareFinds,
+  readCheck,
+  type AskView,
+} from './askCheck';
 export {
   CHANGE_LABEL_FIELDS,
   CHANGE_LABEL_PROMPT,

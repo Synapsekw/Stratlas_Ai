@@ -12,11 +12,13 @@
  *
  * A custom request (`custom`) runs as its own kind of run: one `ai:ask` per item (or one for a
  * pair of dates, drafts on the newer photo) on the route it was given, this PC or a named cloud
- * model, each answer's items added to the review as drafts as it arrives.
+ * model, each answer's items added to the review as drafts as it arrives. A photo whose answer
+ * cannot be read is left for Try again and the run goes on. A find keeps what it answered per
+ * photo (`answers`), which the comparison with another model reads.
  */
-import { ASK_PROMPT_VERSION, ASK_SEND_MAX_PX, sendSize, type AskRoute } from '@aio/ai';
+import { ASK_PROMPT_VERSION, askSendMaxPx, sendSize, type AskRoute } from '@aio/ai';
 import { aiPassName, type DetectionRun } from '@aio/annotate/detections';
-import type { IpcEvent, ProjectManifest } from '@aio/schema';
+import type { AskItem, IpcEvent, IpcRequest, ProjectManifest } from '@aio/schema';
 import { t } from '@aio/ui';
 import { workspace } from '@aio/workspace';
 import { useStore } from 'zustand';
@@ -42,6 +44,7 @@ import { isActive, waitForJob } from '../../jobs';
 import { bridge, jobs } from '../../shell';
 import { cloudHint, providerLabelOf, type ResolvedBackend } from './backend';
 import type { AskCheck } from './checks';
+import { secondLook } from './secondLook';
 import { classMapFor, writeClassMap } from './classMap';
 import { askItemsToDrafts, requestName, sendFields, type AskDraftRequest } from './custom';
 import { cloudConfirmSkipped, rememberCheck, type AskAiPrefs } from './prefs';
@@ -65,6 +68,17 @@ export interface AskRun {
   error?: string;
   /** Items not looked at (after a stop or a failure); Try again sends them. */
   remaining: DetectItem[];
+  /** A custom find: what the model answered for each photo it read, and the request it was asked. */
+  find?: { request: AskDraftRequest; route: AskRoute; answers: FindAnswer[] };
+  /** A try-out on a few photos: the photos it left for the full run. */
+  trialRest?: readonly DetectItem[];
+}
+
+/** What a find answered for one photo, boxes 0 to 1 of the photo. */
+export interface FindAnswer {
+  item: DetectItem;
+  size: { width: number; height: number };
+  items: AskItem[];
 }
 
 export interface AskRunInput {
@@ -90,8 +104,15 @@ export interface AskRunInput {
       after: DetectItem & { kind: 'photo' };
       labels: [string, string];
     };
+    /** Ask a second yes or no question about each find of a photo and drop the ones it denies. */
+    doubleCheck?: boolean;
+    /** This run is a try-out: the photos left for the full run. */
+    trialRest?: readonly DetectItem[];
   };
 }
+
+/** After this many unreadable answers with nothing read, the run ends: the model is not coping. */
+const GIVE_UP_AFTER = 3;
 
 /** Where a run sends: a custom request's route, else the backend Ask AI resolved. */
 const sendsToCloud = (i: AskRunInput) =>
@@ -396,7 +417,7 @@ async function runCustom(
     : i.items.map((item) => ({ target: item, images: [{ item }] }));
   const runId = runStamp();
   const pass = aiPassName(runId);
-  const maxPx = ASK_SEND_MAX_PX[route.kind];
+  const maxPx = askSendMaxPx(request.kind, route.kind);
   const fields = sendFields(request);
   const classes = classesOf(manifest);
   askAiRun.setState({
@@ -412,6 +433,8 @@ async function runCustom(
       found: 0,
       phase: 'running',
       remaining: [],
+      ...(request.kind === 'find' ? { find: { request, route, answers: [] } } : {}),
+      ...(custom.trialRest ? { trialRest: custom.trialRest } : {}),
     },
   });
   noteAssessed(
@@ -439,6 +462,25 @@ async function runCustom(
   let cost: number | null = 0;
   let found = 0;
   let done = 0;
+  /** Photos whose answer could not be read; the run went on without them. */
+  const skipped: DetectItem[] = [];
+  let skipError = '';
+  /** One ask of this run; Stop cancels it while it is in flight. */
+  const ask = async (
+    id: string,
+    req: Omit<IpcRequest<'ai:ask'>, 'runId' | 'projectId' | 'backend'>,
+  ) => {
+    current = id;
+    const res = await bridge.call('ai:ask', { runId: id, projectId, backend: route, ...req });
+    current = null;
+    const answer = res.ok ? res.value : { ok: false as const, error: res.error };
+    if (answer.ok) {
+      inputTokens += answer.inputTokens;
+      outputTokens += answer.outputTokens;
+      cost = cost === null || answer.costUsd === undefined ? null : cost + answer.costUsd;
+    }
+    return answer;
+  };
   /** The run ends with the items not answered; its run block is written once any answered. */
   const end = (phase: AskRun['phase'], from: number, error?: string) => {
     if (!isLive(token)) return;
@@ -462,7 +504,7 @@ async function runCustom(
       phase,
       done,
       found,
-      remaining: units.slice(from).map((u) => u.target),
+      remaining: [...skipped, ...units.slice(from).map((u) => u.target)],
       ...(error !== undefined ? { error } : {}),
     }));
   };
@@ -498,11 +540,8 @@ async function runCustom(
       end('stopped', n);
       return;
     }
-    current = `${runId}-${String(n)}`;
-    const res = await bridge.call('ai:ask', {
-      runId: current,
-      projectId,
-      backend: route,
+    const askId = `${runId}-${String(n)}`;
+    const answer = await ask(askId, {
       kind: request.kind,
       prompt: request.prompt,
       fields,
@@ -510,22 +549,43 @@ async function runCustom(
       ...(request.wholeImage === true ? { wholeImage: true } : {}),
       ...(request.id !== undefined ? { requestId: request.id } : {}),
     });
-    current = null;
     // a run of a project no longer open adds nothing
     if (!isLive(token)) return;
-    const answer = res.ok ? res.value : { ok: false as const, error: res.error };
     if (!answer.ok) {
+      if ('code' in answer && answer.code === 'format' && !isStopped()) {
+        skipped.push(unit.target);
+        skipError = answer.error;
+        if (done > 0 || skipped.length < GIVE_UP_AFTER) continue;
+        end('failed', n + 1, answer.error);
+        return;
+      }
       if (isStopped() || ('stopped' in answer && answer.stopped === true)) end('stopped', n);
       else end('failed', n, answer.error);
       return;
     }
     provider = answer.provider;
     model = answer.model;
-    inputTokens += answer.inputTokens;
-    outputTokens += answer.outputTokens;
-    cost = cost === null || answer.costUsd === undefined ? null : cost + answer.costUsd;
+    let items = answer.items;
+    if (custom.doubleCheck === true && request.kind === 'find' && unit.target.kind === 'photo') {
+      const checked = await secondLook({
+        projectId,
+        layers: manifest.layers,
+        item: unit.target,
+        items,
+        prompt: request.prompt,
+        ask: (k, req) => ask(`${askId}-c${String(k)}`, req),
+        isStopped: () => isStopped() || !isLive(token),
+      });
+      if (!isLive(token)) return;
+      if (!checked.ok) {
+        if (isStopped() || checked.stopped === true) end('stopped', n);
+        else end('failed', n, checked.error);
+        return;
+      }
+      items = checked.items;
+    }
     const drafts = askItemsToDrafts({
-      items: answer.items,
+      items,
       item: unit.target,
       size: original,
       request,
@@ -541,9 +601,16 @@ async function runCustom(
       dispatch({ type: 'add', detections: drafts, label: t('det.ai.undoLabel') });
     done += 1;
     found += drafts.length;
-    patch(token, () => ({ done, found }));
+    const read: FindAnswer = { item: unit.target, size: original, items };
+    patch(token, (r) => ({
+      done,
+      found,
+      ...(r.find ? { find: { ...r.find, answers: [...r.find.answers, read] } } : {}),
+    }));
   }
-  end(isStopped() ? 'stopped' : 'done', units.length);
+  if (skipped.length > 0 && !isStopped())
+    end('failed', units.length, t('askAi.run.unread', { count: skipped.length, error: skipError }));
+  else end(isStopped() ? 'stopped' : 'done', units.length);
 }
 
 /** The pass a detector run writes (`detect.vlm`'s `vlm-<run>.json`). */

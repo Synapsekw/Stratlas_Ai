@@ -220,6 +220,52 @@
   width: 100%;
 }
 
+.askp-check {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-3);
+  color: var(--fg-1);
+  font-size: var(--t-12);
+}
+.askp-check .askp-sub {
+  display: block;
+}
+.askp-trial,
+.askp-compare,
+.askp-compare-result {
+  display: grid;
+  gap: var(--sp-3);
+}
+.askp-compare {
+  padding-top: var(--sp-3);
+  border-top: 1px solid var(--line-soft);
+}
+.askp-counts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--sp-1) var(--sp-3);
+  margin: 0;
+  color: var(--fg-1);
+  font-size: var(--t-12);
+}
+.askp-counts dd {
+  margin: 0;
+  color: var(--fg-0);
+  font-weight: 600;
+  text-align: right;
+}
+.askp-missed {
+  display: grid;
+  gap: var(--sp-1);
+  max-height: 96px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  color: var(--fg-1);
+  font-size: var(--t-12);
+  list-style: none;
+}
+
 /* the thread: questions to the right in a quiet tint, answers plain with their Draft chip */
 .askp-thread {
   display: grid;

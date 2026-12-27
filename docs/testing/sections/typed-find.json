@@ -1,0 +1,238 @@
+{
+  "format": "quadrion-test-section/1",
+  "id": "typed-find",
+  "prefix": "tf",
+  "title": "Find anything you describe",
+  "order": 123,
+  "state": "building",
+  "plan": "docs/plans/2026-12-27-typed-find.md",
+  "covers": [
+    "apps/desktop/src/renderer/inspect/askAi/**",
+    "packages/ai/src/ask.ts",
+    "packages/ai/src/askCheck.ts"
+  ],
+  "data": {
+    "P": "A construction project of yours with drone photos of cars, trucks or cranes. Use a copy."
+  },
+  "groups": [
+    {
+      "id": "setup",
+      "phase": "setup",
+      "title": "Before anything else",
+      "steps": [
+        {
+          "id": "tf-setup-build",
+          "title": "The page and the app are the same build",
+          "kind": "eye",
+          "where": "**Settings** > **About**",
+          "do": "Compare the commit in the top bar of this page with the one the app shows.",
+          "expect": "Both read the same commit, and the app version is {{app}}.",
+          "names": ["Settings", "About"],
+          "needs": [],
+          "after": [],
+          "proof": [
+            {
+              "type": "unit",
+              "file": "packages/ai/src/askCheck.test.ts",
+              "test": "counts the shared finds and lists what each side has alone"
+            },
+            {
+              "type": "eye",
+              "why": "Only the tester sees the app in front of him."
+            }
+          ]
+        },
+        {
+          "id": "tf-setup-pack",
+          "title": "The processing tools are the current ones",
+          "kind": "eye",
+          "where": "**Settings**",
+          "do": "Read the version of the processing tools.",
+          "expect": "The version reads {{pack}}.",
+          "names": ["Settings"],
+          "needs": [
+            {
+              "pack": "current"
+            }
+          ],
+          "after": ["tf-setup-build"],
+          "proof": [
+            {
+              "type": "unit",
+              "file": "tools/test-hub/schema.test.mjs",
+              "test": "accepts the valid section fixture"
+            },
+            {
+              "type": "eye",
+              "why": "Only the tester sees his own computer."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "work",
+      "phase": "work",
+      "title": "Describe it and try it",
+      "steps": [
+        {
+          "id": "tf-try",
+          "title": "Try a description on three photos",
+          "kind": "recheck",
+          "where": "**Inspect** > **Ask AI** > {{askAi.customMenu}}",
+          "do": [
+            "Type **Find all the cars and trucks.**",
+            "Choose All photos.",
+            "Click **Try on 3 photos first**."
+          ],
+          "expect": [
+            "Three photos spread over the set get suggestions.",
+            "The panel says how many it found."
+          ],
+          "names": ["Inspect", "Ask AI", "Find all the cars and trucks.", "Try on 3 photos first"],
+          "needs": [
+            {
+              "data": "P"
+            }
+          ],
+          "after": ["tf-setup-build"],
+          "proof": [
+            {
+              "type": "e2e",
+              "spec": "custom-analytics.spec.ts",
+              "test": "a typed find is tried on three photos first, then runs on the others, and is compared with another model"
+            }
+          ]
+        },
+        {
+          "id": "tf-discard",
+          "title": "Take the try-out back",
+          "kind": "recheck",
+          "where": "**Inspect** > **Ask AI** > {{askAi.customMenu}}",
+          "do": ["Click {{askPanel.trial.discard}}.", "Change the words and try again."],
+          "expect": "The first suggestions are gone and the new ones show.",
+          "names": ["Inspect", "Ask AI"],
+          "needs": [
+            {
+              "data": "P"
+            }
+          ],
+          "after": ["tf-try"],
+          "proof": [
+            {
+              "type": "e2e",
+              "spec": "custom-analytics.spec.ts",
+              "test": "a typed find is tried on three photos first, then runs on the others, and is compared with another model"
+            }
+          ]
+        },
+        {
+          "id": "tf-rest",
+          "title": "Run on the other photos",
+          "kind": "recheck",
+          "where": "**Inspect** > **Ask AI** > {{askAi.customMenu}}",
+          "do": "After a try-out you like, click **Run on the other** photos.",
+          "expect": "Only the photos not tried yet are looked at.",
+          "names": ["Inspect", "Ask AI", "Run on the other"],
+          "needs": [
+            {
+              "data": "P"
+            }
+          ],
+          "after": ["tf-try"],
+          "proof": [
+            {
+              "type": "e2e",
+              "spec": "custom-analytics.spec.ts",
+              "test": "a typed find is tried on three photos first, then runs on the others, and is compared with another model"
+            }
+          ]
+        },
+        {
+          "id": "tf-double",
+          "title": "Double-check each find",
+          "kind": "recheck",
+          "where": "**Inspect** > **Ask AI** > {{askAi.customMenu}}",
+          "do": [
+            "Choose This PC as the model.",
+            "Tick {{askPanel.doubleCheck}} and run one photo."
+          ],
+          "expect": "It asks about each find again, so it can drop some.",
+          "names": ["Inspect", "Ask AI"],
+          "needs": [
+            {
+              "data": "P"
+            }
+          ],
+          "after": ["tf-setup-build"],
+          "proof": [
+            {
+              "type": "e2e",
+              "spec": "custom-analytics.spec.ts",
+              "test": "a find on this PC is double-checked, and what a cloud model found on top is added when asked"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tools",
+      "phase": "tools",
+      "title": "Compare the models",
+      "steps": [
+        {
+          "id": "tf-compare",
+          "title": "Compare this PC with a cloud model",
+          "kind": "recheck",
+          "where": "**Inspect** > **Ask AI** > {{askAi.customMenu}}",
+          "do": [
+            "Run a find on this PC.",
+            "Under {{askPanel.compare}}, pick a model and click **Compare**.",
+            "Confirm what is sent."
+          ],
+          "expect": [
+            "It shows what both found, what only the cloud model found and what only this PC found.",
+            "Nothing is added to the photos yet."
+          ],
+          "names": ["Inspect", "Ask AI", "Compare"],
+          "needs": [
+            {
+              "data": "P"
+            }
+          ],
+          "after": ["tf-double"],
+          "proof": [
+            {
+              "type": "e2e",
+              "spec": "custom-analytics.spec.ts",
+              "test": "a find on this PC is double-checked, and what a cloud model found on top is added when asked"
+            }
+          ]
+        },
+        {
+          "id": "tf-add",
+          "title": "Add the missed ones",
+          "kind": "recheck",
+          "where": "**Inspect** > **Ask AI** > {{askAi.customMenu}}",
+          "do": "Click the **Add the missed** button.",
+          "expect": "They show on the photos as suggestions to review.",
+          "names": ["Inspect", "Ask AI", "Add the missed"],
+          "needs": [
+            {
+              "data": "P"
+            }
+          ],
+          "after": ["tf-compare"],
+          "proof": [
+            {
+              "type": "e2e",
+              "spec": "custom-analytics.spec.ts",
+              "test": "a find on this PC is double-checked, and what a cloud model found on top is added when asked"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "retired": []
+}

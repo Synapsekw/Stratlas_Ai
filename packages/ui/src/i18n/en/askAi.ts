@@ -142,6 +142,8 @@ export const enAskAi = {
   'askAi.run.stopping': 'Stopping after {done} of {count}. What arrived is kept.',
   'askAi.run.stopped': 'Stopped after {done} of {count}.',
   'askAi.run.failed': 'The AI run stopped: {error}',
+  'askAi.run.unread_one': '{count} photo gave no readable answer. {error}',
+  'askAi.run.unread_other': '{count} photos gave no readable answer. {error}',
   'askAi.run.stop': 'Stop',
   'askAi.run.retry_one': 'Try the {count} left again',
   'askAi.run.retry_other': 'Try the {count} left again',

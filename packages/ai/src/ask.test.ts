@@ -13,6 +13,7 @@ import {
   askProviderOptions,
   coerceField,
   estimateAsk,
+  askSendMaxPx,
   guardItems,
   parseAskReply,
   readJsonList,
@@ -276,6 +277,42 @@ describe('coerceField', () => {
   });
 });
 
+describe('askSendMaxPx', () => {
+  it('sends a find on this PC larger, everything else at the old sizes', () => {
+    expect(askSendMaxPx('find', 'local')).toBe(2560);
+    expect(askSendMaxPx('change', 'local')).toBe(1344);
+    expect(askSendMaxPx('ask', 'local')).toBe(1344);
+    expect(askSendMaxPx('find', 'cloud')).toBe(1568);
+  });
+});
+
+describe('guardItems, invented rows', () => {
+  const at = (x: number, y: number, w = 0.018, h = 0.013) => ({
+    box: [x, y, x + w, y + h] as [number, number, number, number],
+    label: 'car',
+    note: '',
+    fields: [],
+  });
+  const sent = { width: 2560, height: 1707 };
+
+  it('drops a row of boxes that only step along, and keeps the real ones around it', () => {
+    const row = Array.from({ length: 8 }, (_, k) => at(0.346 + k * 0.018, 0.35));
+    const a = at(0.1, 0.1, 0.05, 0.04);
+    const b = at(0.7, 0.8, 0.06, 0.05);
+    const r = guardItems([a, ...row, b], { sent });
+    expect(r.items).toEqual([a, b]);
+    expect(r.warnings).toEqual(['8 boxes repeated in an even row and were dropped.']);
+  });
+
+  it('keeps parked cars, which are never spaced and sized that evenly, and short rows', () => {
+    const steps = [0, 0.03, 0.055, 0.09, 0.115, 0.15];
+    const cars = steps.map((d, k) => at(0.2 + d, 0.4 + (k % 2) * 0.004, 0.022 + (k % 3) * 0.003));
+    expect(guardItems(cars, { sent }).items).toEqual(cars);
+    const four = Array.from({ length: 4 }, (_, k) => at(0.3 + k * 0.03, 0.5));
+    expect(guardItems(four, { sent }).items).toEqual(four);
+  });
+});
+
 describe('guardItems', () => {
   const sent = { width: 1000, height: 1000 };
   const item = (box: [number, number, number, number]): AskItem => ({
@@ -297,7 +334,8 @@ describe('guardItems', () => {
       item([
         (n % 8) * 0.1,
         Math.floor(n / 8) * 0.1,
-        (n % 8) * 0.1 + 0.05,
+        // sizes differ as real ones do: an even row is dropped as invented
+        (n % 8) * 0.1 + 0.05 + (n % 3) * 0.01,
         Math.floor(n / 8) * 0.1 + 0.05,
       ]),
     );
@@ -324,7 +362,8 @@ describe('guardItems', () => {
       item([
         (n % 8) * 0.1,
         Math.floor(n / 8) * 0.1,
-        (n % 8) * 0.1 + 0.05,
+        // sizes differ as real ones do: an even row is dropped as invented
+        (n % 8) * 0.1 + 0.05 + (n % 3) * 0.01,
         Math.floor(n / 8) * 0.1 + 0.05,
       ]),
     );
