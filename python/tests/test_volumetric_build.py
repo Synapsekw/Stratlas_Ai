@@ -379,6 +379,25 @@ def test_terrain_meets_without_cracks():
     assert ground.indices.size % 3 == 0 and regions[0].indices.max() < len(regions[0].positions)
 
 
+def test_terrain_beside_a_gap_has_a_height_at_every_vertex():
+    """A pile outline at the edge of the survey: a corner without a height next to a fine edge must
+    not reach the model, whose JSON then holds NaN and opens in no viewer."""
+    n = 21
+    z = np.fromfunction(lambda j, i: 50 + i * 0.1 + j * 0.05, (n, n)).astype(np.float32)
+    ring = [[4.0, 6.0], [6.0, 6.0], [6.0, 4.0], [4.0, 4.0]]
+    bad = []
+    for j in range(6, 15):
+        for i in range(6, 15):
+            gap = z.copy()
+            gap[j, i] = np.nan
+            g = HeightGrid(gap, 0.5, 0.0, 10.5)
+            ground, regions = build_terrain(g, (0.0, 0.0, 0.0), [("P01_e1", ring)], 0.0, (0, 0, 10.5, 10.5))
+            for p in (ground, *regions):
+                if not (np.isfinite(p.positions).all() and np.isfinite(p.normals).all()):
+                    bad.append((j, i, p.name))
+    assert bad == []
+
+
 # ---------------------------------------------------------------- a tiny LAS writer (format 2, RGB)
 
 

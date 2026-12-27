@@ -185,6 +185,12 @@ export function buildTerrain(
 
   // lattice heights with edge midpoints snapped where a fine cell meets a coarse cell
   const zAt = (i: number, j: number) => g.z[j * g.w + i] ?? NaN;
+  // a coarse cell with a corner in a gap is not drawn: there is no edge to meet, and the mean would
+  // be NaN, which no viewer opens
+  const snapped = (own: number, a: number, b: number) => {
+    const mean = (a + b) / 2;
+    return Number.isNaN(mean) ? own : mean;
+  };
   const height = (i: number, j: number): number => {
     const oddI = i % 2 === 1;
     const oddJ = j % 2 === 1;
@@ -192,11 +198,11 @@ export function buildTerrain(
       // on a horizontal coarse edge between coarse rows j/2 - 1 and j/2
       const ci = (i - 1) / 2;
       if (ownerAt(ci, j / 2 - 1) < 0 || ownerAt(ci, j / 2) < 0)
-        return (zAt(i - 1, j) + zAt(i + 1, j)) / 2;
+        return snapped(zAt(i, j), zAt(i - 1, j), zAt(i + 1, j));
     } else if (!oddI && oddJ) {
       const cj = (j - 1) / 2;
       if (ownerAt(i / 2 - 1, cj) < 0 || ownerAt(i / 2, cj) < 0)
-        return (zAt(i, j - 1) + zAt(i, j + 1)) / 2;
+        return snapped(zAt(i, j), zAt(i, j - 1), zAt(i, j + 1));
     }
     return zAt(i, j);
   };

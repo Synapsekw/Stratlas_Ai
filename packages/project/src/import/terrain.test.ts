@@ -144,4 +144,22 @@ describe('terrain mesh', () => {
     // the centre vertex keeps its own height
     expect(at(-0.25, -0.25)).toBeCloseTo(f(1001.75, 1998.25) - 50, 4);
   });
+
+  it('has a height at every vertex beside a gap in the survey', () => {
+    for (let gap = 0; gap < g.w * g.h; gap++) {
+      const z = g.z.slice();
+      z[gap] = NaN;
+      const mesh = buildTerrain(
+        { ...g, z },
+        {
+          origin: [1002, 1998, 50],
+          regions: [{ name: 'P01', ring }],
+          regionBuffer: 0,
+          uvWindow: { x0: 1000, y0: 1995.5, x1: 1004.5, y1: 2000 },
+        },
+      );
+      for (const p of [mesh.ground, ...mesh.regions])
+        expect(p.positions.every((v) => Number.isFinite(v))).toBe(true);
+    }
+  });
 });

@@ -38,6 +38,7 @@ const {
   loadCompare,
   hasCarried,
   isStale,
+  neighboursOf,
   checkFingerprints,
   keepsCarried,
   acceptCarriedQuietly,
@@ -723,6 +724,25 @@ describe('results over time and the spread across bases', () => {
     expect(series.mock.calls[0]?.[0].neighbours).toEqual(nb);
     const rows = must(stored()?.series);
     expect(rows.some((r) => seriesStale(must(stored()), r))).toBe(false);
+
+    // a later survey date without heights yet, on which the traced neighbour has no outline: the
+    // pile's current figure is still the one of the latest survey, with its neighbour
+    const traced = { ...west, outlines: [{ capture: 'c2', points: west.points }] };
+    const before = compareStore.getState();
+    measureStore.setState({
+      file: {
+        ...measureStore.getState().file,
+        measurements: measureStore
+          .getState()
+          .file.measurements.map((m) => (m.id === 'm2' ? traced : m)),
+      },
+    });
+    compareStore.setState({
+      surfaces: [{ ...cone, capture: 'c2' }],
+      captures: [...before.captures, { id: 'c3', label: 'Three', date: '2026-03-01' }],
+    });
+    expect(neighboursOf(must(stored()), must(stored()).points)).toEqual(nb);
+    compareStore.setState({ surfaces: before.surfaces, captures: before.captures });
 
     // the neighbour moves away: m1's dates are worked out on other inputs
     measureStore.setState({

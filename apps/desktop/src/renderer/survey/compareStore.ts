@@ -231,14 +231,18 @@ export const captureOf = (m: SurveyMeasurement): string | undefined =>
 /**
  * The other piles' outlines next to `ring` on `capture` (the engine's `neighbours`: an edge shared
  * with one is left out of the perimeter base), from the measurements as they are now. `capture`
- * absent: the date the measurement is viewed on (its own survey, else the latest).
+ * absent: the date the measurement is viewed on (its own survey, else the latest with a surface, as
+ * `current` resolves: a date just added, still without data, has no outlines and says nothing).
  */
 export function neighboursOf(
   m: SurveyMeasurement,
   ring: readonly SitePoint[],
   capture?: string,
 ): [number, number][][] {
-  const date = capture ?? captureOf(m) ?? get().captures.at(-1)?.id;
+  const { surfaces, captures } = get();
+  const ids = captures.map((c) => c.id);
+  const latest = () => resolveCurrentPrevious(surfaces, ids).current?.capture ?? ids.at(-1);
+  const date = capture ?? captureOf(m) ?? latest();
   const all = measureStore.getState().file.measurements;
   return pileNeighbours({ id: m.id, scope: m.scope, points: ring }, all, date);
 }

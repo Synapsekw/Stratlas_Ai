@@ -171,6 +171,12 @@ def build_terrain(
     Z = g.z.astype(np.float64)
     valid = ~np.isnan(Z)
 
+    def snapped(own: np.ndarray, a: np.ndarray, b: np.ndarray) -> np.ndarray:
+        # a coarse cell with a corner in a gap is not drawn: there is no edge to meet, and the
+        # mean would be NaN, which no viewer opens
+        mean = (a + b) / 2
+        return np.where(np.isnan(mean), own, mean)
+
     def height(i: np.ndarray, j: np.ndarray) -> np.ndarray:
         h = Z[j, i].copy()
         odd_i, odd_j = i % 2 == 1, j % 2 == 1
@@ -180,7 +186,7 @@ def build_terrain(
             ci = (ia - 1) // 2
             snap = (owner_at(ci, ja // 2 - 1) < 0) | (owner_at(ci, ja // 2) < 0)
             hv = h[a]
-            hv[snap] = (Z[ja[snap], ia[snap] - 1] + Z[ja[snap], ia[snap] + 1]) / 2
+            hv[snap] = snapped(hv[snap], Z[ja[snap], ia[snap] - 1], Z[ja[snap], ia[snap] + 1])
             h[a] = hv
         b = ~odd_i & odd_j
         if b.any():
@@ -188,7 +194,7 @@ def build_terrain(
             cj = (jb - 1) // 2
             snap = (owner_at(ib // 2 - 1, cj) < 0) | (owner_at(ib // 2, cj) < 0)
             hv = h[b]
-            hv[snap] = (Z[jb[snap] - 1, ib[snap]] + Z[jb[snap] + 1, ib[snap]]) / 2
+            hv[snap] = snapped(hv[snap], Z[jb[snap] - 1, ib[snap]], Z[jb[snap] + 1, ib[snap]])
             h[b] = hv
         return h
 
