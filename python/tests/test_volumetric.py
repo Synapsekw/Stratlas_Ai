@@ -308,3 +308,43 @@ def test_flat_ground_beside_a_pile_stays_outside():
     )
     area = sum(p["epochs"]["e1"]["area_m2"] for p in doc["piles"])
     assert area <= 1.15 * float((z - ground > 1e-6).sum() * 0.01)
+
+
+def one_pile(change, dates=1):
+    """The figures of a lone cone (radius 11 m, height 7 m) after ``change(z, x, y, d)`` per date."""
+    n, res = 800, 0.1
+    c = (np.arange(n) + 0.5) * res
+    x, y = np.meshgrid(c, 80 - c)
+    d = np.hypot(x - 40, y - 40)
+    z = 10 + 7 * np.clip(1 - d / 11, 0, None)
+    job = {
+        "grid": {"x0": 0.0, "y0": 0.0, "x1": 80.0, "y1": 80.0, "dsm_res": res},
+        "epochs": [{"id": f"e{k}", "label": f"e{k}", "date": f"2026-01-0{k}"} for k in range(1, dates + 1)],
+    }
+    surfaces = {f"e{k}": z.copy() if k < dates else change(z.copy(), x, y, d) for k in range(1, dates + 1)}
+    piles = process(job, surfaces)["piles"]
+    return next(p for p in piles if p["zone_ring"] and abs(np.mean(p["zone_ring"], axis=0)[0] - 40) < 4)
+
+
+BESIDE = {
+    "a pit edge 1.5 m away": lambda z, x, y, d: np.where(x > 52.5, z - 6, z),
+    "a shallow edge": lambda z, x, y, d: np.where(x > 52.5, z - 1, z),
+    "a truck": lambda z, x, y, d: np.where((x > 51.5) & (x < 54) & (abs(y - 40) < 4), z + 3, z),
+    "walls on three sides": lambda z, x, y, d: np.where(
+        (d > 12.5) & ((abs(x - 40) > 12.5) | (y > 52.5)) & (abs(x - 40) < 13.5) & (y < 53.5), z + 3, z
+    ),
+    "the survey cut at the foot": lambda z, x, y, d: np.where(d > 11.5, np.nan, z),
+    "the survey cut 1 m out": lambda z, x, y, d: np.where(d > 12, np.nan, z),
+}
+
+
+@pytest.mark.parametrize("beside", BESIDE)
+def test_what_stands_beside_a_pile_does_not_move_its_base(beside):
+    figures = one_pile(BESIDE[beside])["epochs"]["e1"]
+    assert figures["vol"]["tin"]["net"] == pytest.approx(cone(11, 7), rel=0.1)
+
+
+def test_a_date_cut_close_to_a_pile_still_has_the_pile():
+    p = one_pile(BESIDE["the survey cut 1 m out"], dates=2)
+    assert p["status"] == "matched"
+    assert p["epochs"]["e2"]["vol"]["tin"]["net"] == pytest.approx(cone(11, 7), rel=0.1)

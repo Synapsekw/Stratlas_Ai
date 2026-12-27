@@ -2142,9 +2142,11 @@ export function drawEvent(e: DrawEvent, env: DrawEnv, pick?: VertexPick): void {
       ...(dating.source ? { source: dating.source } : {}),
       pickedOn: dating.pickedOn,
     };
-    // a volume has its comparison from the start, so its figure is worked out without a Recompute
+    // a volume has its comparison from the start, so its figure is worked out without a Recompute;
+    // one drawn for a comparison of its own (against a design) must lead with that instead
+    const ownItem = s.tool.then !== undefined && !s.tool.inspectionLabel;
     const m: SurveyMeasurement =
-      tool === 'volume' && drawn.items.length === 0
+      tool === 'volume' && !ownItem && drawn.items.length === 0
         ? { ...drawn, items: [volumeItem(drawn.items)] }
         : drawn;
     drawPicks = [];

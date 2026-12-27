@@ -71,49 +71,75 @@ def segment(nd):
 
 TOE_ND = 0.12  # the foot: where the pile stands this far above the ground rebuilt beneath it (m)
 TOE_REACH = 12  # cells an outline may move out, 6 m: a pile on a bank must not run down the bank
+YARD_STEP = 0.5  # ground around a pile this far off the rest is a pit, a wall or a truck (m)
 TOE_CLEAR = 3  # cells around a pile not trusted as ground
 
 
-def ground_beneath(z5, nod, hide):
-    """The ground under ``hide``, straight across from the yard around it."""
+def yard_plane(at, z):
+    """Heights around a pile with the cells that are no yard put back on it. A pit edge, a wall or a
+    truck beside the pile would otherwise pull the ground beneath it down or up."""
+    a = np.c_[at - at.mean(axis=0), np.ones(len(at))]
+    on = np.ones(len(at), bool)
+    level = np.full(len(at), np.median(z))
+    for _ in range(12):
+        off = np.abs(z - level)
+        keep = off <= max(YARD_STEP, 3 * float(np.median(off)))
+        c, *_ = np.linalg.lstsq(a[keep], z[keep], rcond=None)
+        level = a @ c
+        if (keep == on).all():
+            break
+        on = keep
+    on = np.abs(z - level) <= YARD_STEP
+    return np.where(on, z, level) if on.mean() >= 0.5 else z
+
+
+def ground_beneath(z5, nod, hide, first):
+    """The ground under ``hide``, straight across from the yard around it. A pile the survey is cut
+    close to has no yard: its ground is read along the cut, else it is the ``first`` floor."""
     out = np.where(nod, 0.0, z5)
     known = ~nod & ~hide
     w = ndi.uniform_filter(known.astype(float), 5)
     yard = ndi.uniform_filter(np.where(known, out, 0.0), 5) / np.maximum(w, 1e-9)
     around = np.ones((3, 3), bool)
+    cut = ndi.binary_dilation(nod, around, border_value=1) & ~nod
     lab, _ = ndi.label(hide, around)
     for i, sl in enumerate(ndi.find_objects(lab), 1):
         box = tuple(slice(max(0, a.start - 2), a.stop + 2) for a in sl)
         under = lab[box] == i
         rim = ndi.binary_dilation(under, around, iterations=2) & known[box]
+        heights = yard[box]
         if rim.sum() < 8:
-            continue  # no yard to read: these cells keep their own height, so nothing grows here
-        at, z = np.argwhere(rim), yard[box][rim]
-        cells = np.argwhere(under)
+            rim, heights = under & cut[box], out[box]
+        if rim.sum() < 8:
+            out[box][under] = first[box][under]
+            continue
+        at, cells = np.argwhere(rim), np.argwhere(under)
+        z = yard_plane(at, heights[rim])
         g = NearestNDInterpolator(at, z)(cells)
-        if np.ptp(at[:, 0]) and np.ptp(at[:, 1]):
+        if np.linalg.matrix_rank(at - at[0]) == 2:
             flat = LinearNDInterpolator(at, z)(cells)
             g = np.where(np.isnan(flat), g, flat)
         out[box][under] = g
     return out
 
 
-def above_ground(z5, nod, zl, other):
+def above_ground(z5, nod, zl, other, first):
     """Height above the ground rebuilt beneath the piles; 0 away from them."""
     hide = ndi.binary_dilation(zl > 0, iterations=TOE_CLEAR)
-    g = ground_beneath(z5, nod, hide | other)
+    g = ground_beneath(z5, nod, hide | other, first)
     return np.where(hide & ~nod & ~other, np.where(nod, 0.0, z5) - g, 0.0)
 
 
-def reach_toe(zl, z5s, other):
+def reach_toe(zl, floors, other, check=lambda: None):
     """Carry each pile zone out to its foot on any of the dates. ``other`` marks heaps that are not
     reported; they are no ground and no zone grows into them. Zones that meet keep their divide."""
     dist = ndi.distance_transform_edt(zl == 0)
     if not zl.any():
         return zl
-    for z5, nod in z5s:
+    for z5, nod, first in floors:
         for _ in range(6):
-            nd = above_ground(z5, nod, zl, other)
+            check()
+            nd = above_ground(z5, nod, zl, other, first)
             grown = segmentation.watershed(
                 dist, zl, mask=(zl > 0) | ((nd > TOE_ND) & (dist <= TOE_REACH) & ~other)
             )
@@ -306,9 +332,16 @@ def process(
     z5s = {}
     for e in EPS:
         z5 = agg(Z10[e], np.nanmean)
-        z5s[e] = (z5, np.isnan(z5))
-    zl = onto_ground(reach_toe(zl, list(z5s.values()), other), ~other)
-    ND = {e: above_ground(*z5s[e], zl, other) for e in EPS}
+        z5s[e] = (z5, np.isnan(z5), GR[e])
+    zl = reach_toe(zl, list(z5s.values()), other, check)
+    ND = {}
+    # the ground beside a pile, never the floor of a pit it stands next to
+    beside = {}
+    for e in EPS:
+        z5, nod, first = z5s[e]
+        ND[e] = above_ground(z5, nod, zl, other, first)
+        beside[e] = ~nod & ~other & (np.abs(ND[e]) <= YARD_STEP / 2)
+    zl = onto_ground(zl, np.logical_or.reduce(list(beside.values())))
     # reviewer edits: clip lines (keep the side holding 'keep') and excluded zones
     yy, xx = np.mgrid[0 : zl.shape[0], 0 : zl.shape[1]]
     for cl in DET.get("clip_lines", []):
@@ -357,7 +390,7 @@ def process(
                 sub = r.image
                 vals = lab[r.slice][sub]
                 out[r.slice][sub] = vals
-        LAB[e] = onto_ground(out, (zl > 0) & ~z5s[e][1])
+        LAB[e] = onto_ground(out, (zl > 0) & beside[e])
         LAB[e][LAB[e] != zl] = 0
     nz = int(zl.max())
     log(f"{nz} pile zones")
