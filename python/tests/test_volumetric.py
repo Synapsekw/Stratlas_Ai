@@ -1,14 +1,16 @@
 import json
 import math
 import threading
+from itertools import pairwise
 
 import numpy as np
 import pytest
+from scipy import ndimage as ndi
 
 from aio_pipelines.runtime import Cancelled, Job, JobError
 from aio_pipelines.volumetric.grid import resample_dsm
 from aio_pipelines.volumetric.pipeline import VolumetricProcess
-from aio_pipelines.volumetric.process import pile_status
+from aio_pipelines.volumetric.process import pile_status, process
 from conftest import run_job, write_dsm
 
 X0, Y0, SIZE, RES = 500000.0, 3200000.0, 120.0, 0.1
@@ -50,6 +52,10 @@ def cone(r, h):
     return math.pi * r * r * h / 3
 
 
+def ring_area(ring):
+    return abs(sum(x0 * y1 - x1 * y0 for (x0, y0), (x1, y1) in pairwise(ring))) / 2
+
+
 def pile_at(piles, epoch, cx, cy):
     for p in piles:
         e = p["epochs"].get(epoch)
@@ -80,15 +86,14 @@ def test_two_dates_give_piles_volumes_and_change(tmp_path, project):
     a = pile_at(doc["piles"], "e1", 40, 80)
     b = pile_at(doc["piles"], "e1", 85, 35)
     assert a["status"] == "matched" and b["status"] == "matched"
-    # The kit's outline stops where the pile stands clear of the floor model, a little above the
-    # true toe. Above that line a cone keeps its shape, so the plane base must give the analytic
-    # volume of the cone above the measured toe; the default (harmonic) base sits close to it.
+    # The outline reaches the foot of the pile, so every base gives the volume of the whole cone.
     for p, e, r, h in ((a, "e1", 12, 8.0), (a, "e2", 12, 5.0), (b, "e1", 10, 7.0)):
         m = p["epochs"][e]
-        hm = m["height_m"]
-        assert hm == pytest.approx(h, abs=1.0)
-        assert m["vol"]["plane"]["net"] == pytest.approx(cone(r * hm / h, hm), rel=0.03)
-        assert m["vol"]["tin"]["net"] == pytest.approx(m["vol"]["plane"]["net"], rel=0.15)
+        assert m["height_m"] == pytest.approx(h, abs=0.4)
+        assert m["area_m2"] == pytest.approx(math.pi * r * r, rel=0.15)
+        assert m["vol"]["plane"]["net"] == pytest.approx(cone(r, h), rel=0.06)
+        assert m["vol"]["tin"]["net"] == pytest.approx(cone(r, h), rel=0.06)
+        assert ring_area(m["ring"]) == pytest.approx(math.pi * r * r, rel=0.15)
         assert m["vol"]["low"]["net"] >= m["vol"]["avg"]["net"]
     # surface-to-surface change does not depend on a base
     assert a["change"]["cut"] == pytest.approx(cone(12, 8) - cone(12, 5), rel=0.05)
@@ -254,3 +259,52 @@ def test_no_checkpoint_error_is_no_survey_error(tmp_path, project):
     p = json.loads((project / "volumes" / "piles.json").read_text())["piles"][0]
     assert "survey_err_m3" not in p["epochs"]["e1"]
     assert p["epochs"]["e2"]["survey_err_m3"] == 0  # a given zero stays zero
+
+
+def yard(piles, slope=(0.01, 0.005), rough=0.0):
+    """Heights and true ground of an 80 m yard; piles are (x, y, radius, height)."""
+    n, res = 800, 0.1
+    c = (np.arange(n) + 0.5) * res
+    x, y = np.meshgrid(c, 80 - c)
+    noise = ndi.gaussian_filter(np.random.default_rng(1).normal(size=(n, n)), 12)
+    ground = 10 + slope[0] * x + slope[1] * y + rough * noise / noise.std()
+    z = ground.copy()
+    for cx, cy, r, h in piles:
+        z = np.maximum(z, ground + h * (1 - np.hypot(x - cx, y - cy) / r))
+    return z, ground
+
+
+@pytest.mark.parametrize(
+    ("piles", "slope", "rough"),
+    [
+        ([(25, 55, 10, 4), (55, 25, 9, 6)], (0.01, 0.005), 0.0),
+        ([(25, 55, 10, 7), (55, 25, 9, 6)], (0.05, 0.02), 0.06),
+        ([(25, 55, 14, 4), (55, 25, 12, 3)], (0.01, 0.005), 0.06),
+        ([(28, 40, 11, 7), (46, 40, 10, 6)], (0.01, 0.005), 0.06),
+    ],
+    ids=["steep", "sloping yard", "low and flat", "touching"],
+)
+def test_the_outline_reaches_the_foot_of_the_pile(piles, slope, rough):
+    z, ground = yard(piles, slope, rough)
+    job = {
+        "grid": {"x0": 0.0, "y0": 0.0, "x1": 80.0, "y1": 80.0, "dsm_res": 0.1},
+        "epochs": [{"id": "e1", "label": "e1", "date": "2026-01-01"}],
+    }
+    doc = process(job, {"e1": z})
+    assert len(doc["piles"]) == len(piles)
+    got = sum(p["epochs"]["e1"]["vol"]["tin"]["net"] for p in doc["piles"])
+    assert got == pytest.approx(float((z - ground).sum() * 0.01), rel=0.07)
+
+
+def test_flat_ground_beside_a_pile_stays_outside():
+    piles = [(25, 55, 10, 7), (55, 25, 9, 6)]
+    z, ground = yard(piles, rough=0.06)
+    doc = process(
+        {
+            "grid": {"x0": 0.0, "y0": 0.0, "x1": 80.0, "y1": 80.0, "dsm_res": 0.1},
+            "epochs": [{"id": "e1", "label": "e1", "date": "2026-01-01"}],
+        },
+        {"e1": z},
+    )
+    area = sum(p["epochs"]["e1"]["area_m2"] for p in doc["piles"])
+    assert area <= 1.15 * float((z - ground > 1e-6).sum() * 0.01)

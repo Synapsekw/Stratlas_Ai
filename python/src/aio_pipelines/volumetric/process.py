@@ -1,7 +1,8 @@
 """Volumetric survey processing: ground, pile detection, bases, volumes, matching, change.
 
-Ported from Volumetric Survey Kit ``process.py`` with the maths unchanged (the review checks
-recomputed volumes against the kit's to 0.5 %). The script became a function, takes one or two
+Ported from Volumetric Survey Kit ``process.py``. The volume maths is unchanged; the outlines are
+not: the kit's floor model climbs the flank of a pile, so its outlines stopped partway up the slope
+and the volumes came out too low. ``reach_toe`` carries each outline out to the foot. The script became a function, takes one or two
 survey dates (two give cut and fill between dates), and reports progress and honours cancel.
 
 Input: DSMs on the common grid (``grid.dsm_res`` cells, NaN = no data), keyed by epoch id.
@@ -15,6 +16,7 @@ from collections.abc import Callable
 
 import numpy as np
 from scipy import ndimage as ndi
+from scipy.interpolate import LinearNDInterpolator, NearestNDInterpolator
 from scipy.sparse import csr_matrix, lil_matrix
 from scipy.sparse.linalg import spsolve
 from skimage import filters, measure, morphology, segmentation
@@ -65,6 +67,67 @@ def segment(nd):
     sm = ndi.gaussian_filter(nd, 2)
     mk = measure.label(morphology.h_maxima(np.where(g, sm, 0), 1.5) & g)  # split heaps at saddles > 1.5 m
     return segmentation.watershed(-sm, mk, mask=g)
+
+
+TOE_ND = 0.12  # the foot: where the pile stands this far above the ground rebuilt beneath it (m)
+TOE_REACH = 12  # cells an outline may move out, 6 m: a pile on a bank must not run down the bank
+TOE_CLEAR = 3  # cells around a pile not trusted as ground
+
+
+def ground_beneath(z5, nod, hide):
+    """The ground under ``hide``, straight across from the yard around it."""
+    out = np.where(nod, 0.0, z5)
+    known = ~nod & ~hide
+    w = ndi.uniform_filter(known.astype(float), 5)
+    yard = ndi.uniform_filter(np.where(known, out, 0.0), 5) / np.maximum(w, 1e-9)
+    around = np.ones((3, 3), bool)
+    lab, _ = ndi.label(hide, around)
+    for i, sl in enumerate(ndi.find_objects(lab), 1):
+        box = tuple(slice(max(0, a.start - 2), a.stop + 2) for a in sl)
+        under = lab[box] == i
+        rim = ndi.binary_dilation(under, around, iterations=2) & known[box]
+        if rim.sum() < 8:
+            continue  # no yard to read: these cells keep their own height, so nothing grows here
+        at, z = np.argwhere(rim), yard[box][rim]
+        cells = np.argwhere(under)
+        g = NearestNDInterpolator(at, z)(cells)
+        if np.ptp(at[:, 0]) and np.ptp(at[:, 1]):
+            flat = LinearNDInterpolator(at, z)(cells)
+            g = np.where(np.isnan(flat), g, flat)
+        out[box][under] = g
+    return out
+
+
+def above_ground(z5, nod, zl, other):
+    """Height above the ground rebuilt beneath the piles; 0 away from them."""
+    hide = ndi.binary_dilation(zl > 0, iterations=TOE_CLEAR)
+    g = ground_beneath(z5, nod, hide | other)
+    return np.where(hide & ~nod & ~other, np.where(nod, 0.0, z5) - g, 0.0)
+
+
+def reach_toe(zl, z5s, other):
+    """Carry each pile zone out to its foot on any of the dates. ``other`` marks heaps that are not
+    reported; they are no ground and no zone grows into them. Zones that meet keep their divide."""
+    dist = ndi.distance_transform_edt(zl == 0)
+    if not zl.any():
+        return zl
+    for z5, nod in z5s:
+        for _ in range(6):
+            nd = above_ground(z5, nod, zl, other)
+            grown = segmentation.watershed(
+                dist, zl, mask=(zl > 0) | ((nd > TOE_ND) & (dist <= TOE_REACH) & ~other)
+            )
+            more = int((grown > 0).sum() - (zl > 0).sum())
+            zl = grown
+            if more < 4:
+                break
+    return zl
+
+
+def onto_ground(lab, free):
+    """One cell further out, onto the ground. The base is read along the outline, so an outline that
+    ends on the last cell of the slope lifts the whole base."""
+    return np.where(free | (lab > 0), segmentation.expand_labels(lab, 1), 0)
 
 
 def aoi_mask(shape, aoi):
@@ -236,7 +299,16 @@ def process(
         cy, cx = map(int, r.centroid)
         if r.area * R * R >= MIN_AREA and r.intensity_max >= MIN_H and aoi[cy, cx]:
             keep[r.label] = True
+    other = (zl > 0) & ~keep[zl]
     zl = np.where(keep[zl], zl, 0)
+    check()
+    # the second look: with the piles known, the ground beneath them is read from the yard around
+    z5s = {}
+    for e in EPS:
+        z5 = agg(Z10[e], np.nanmean)
+        z5s[e] = (z5, np.isnan(z5))
+    zl = onto_ground(reach_toe(zl, list(z5s.values()), other), ~other)
+    ND = {e: above_ground(*z5s[e], zl, other) for e in EPS}
     # reviewer edits: clip lines (keep the side holding 'keep') and excluded zones
     yy, xx = np.mgrid[0 : zl.shape[0], 0 : zl.shape[1]]
     for cl in DET.get("clip_lines", []):
@@ -276,7 +348,7 @@ def process(
     LAB = {}
     for e in EPS:
         check()
-        pres = filters.apply_hysteresis_threshold(ND[e], 0.25, 1.0)
+        pres = filters.apply_hysteresis_threshold(ND[e], TOE_ND, 1.0)
         pres = morphology.opening(pres, morphology.disk(1))
         lab = np.where(pres, zl, 0)
         out = np.zeros_like(lab)  # drop crumbs: keep components >= 25 m2
@@ -285,7 +357,8 @@ def process(
                 sub = r.image
                 vals = lab[r.slice][sub]
                 out[r.slice][sub] = vals
-        LAB[e] = out
+        LAB[e] = onto_ground(out, (zl > 0) & ~z5s[e][1])
+        LAB[e][LAB[e] != zl] = 0
     nz = int(zl.max())
     log(f"{nz} pile zones")
     cents = ndi.center_of_mass(zl > 0, zl, range(1, nz + 1))
