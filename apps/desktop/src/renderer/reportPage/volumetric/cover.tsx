@@ -50,6 +50,8 @@ const TEXT_LINE = 4.5;
 const TEXT_LINE_CHARS = 112;
 const TABLE_HEAD = 11;
 const TABLE_ROW = 6.6;
+/** The one line under the table that explains the marked bases, with its margin, mm. */
+const PENDING_H = 6.5;
 
 const lines = (chars: number, perLine: number) => Math.max(1, Math.ceil(chars / perLine));
 
@@ -63,6 +65,7 @@ export function leadHeightMm(c: {
   introChars: number;
   noticeChars: number;
   rows: number;
+  pending?: boolean;
   lastMm?: number;
 }): number {
   const used =
@@ -72,6 +75,7 @@ export function leadHeightMm(c: {
     (c.introChars > 0 ? 3.5 + lines(c.introChars, TEXT_LINE_CHARS) * TEXT_LINE : 0) +
     TABLE_HEAD +
     c.rows * TABLE_ROW +
+    (c.pending ? PENDING_H : 0) +
     (c.noticeChars > 0 ? 6 + lines(c.noticeChars, TEXT_LINE_CHARS) * TEXT_LINE : 0) +
     (c.lastMm ?? 0);
   const left = BODY_H - used;
@@ -199,7 +203,8 @@ function RankedTable({
           const c = p.changeM3;
           const width = c !== null && most > 0 ? (Math.abs(c) / most) * 50 : 0;
           const way = c === null || c === 0 ? 'is-flat' : c < 0 ? 'is-down' : 'is-up';
-          const base = p.base.trim();
+          // the review remark is said once under the table, so a row keeps its one line
+          const base = (p.pendingBase ?? p.base).trim();
           // a pile at or under zero prints no tonnes (the site's tonnes still add them)
           const tonnes = pileTonnesShown(p.latestM3, p.tonnes);
           const lead = (
@@ -212,6 +217,7 @@ function RankedTable({
               </td>
               <td className={`vr-col-base${base === '' ? ' is-quiet' : ''}`}>
                 {base === '' ? t('vreport.pile.baseNotSet') : base}
+                {p.pendingBase !== undefined ? <span className="vr-mark">*</span> : null}
               </td>
             </>
           );
@@ -254,6 +260,16 @@ function RankedTable({
         })}
       </tbody>
     </table>
+  );
+}
+
+/** Says once under a table what its marked bases mean; nothing when no row is marked. */
+function PendingNote({ rows }: { rows: readonly VolumetricPile[] }): ReactElement | null {
+  if (!rows.some((p) => p.pendingBase !== undefined)) return null;
+  return (
+    <p className="vr-pending" data-notice="pending">
+      {`* ${t('vol.method.pending')}`}
+    </p>
   );
 }
 
@@ -334,6 +350,7 @@ export function CoverPage({
       <Page kind="cover" number={page.number} by={texts.preparedBy}>
         <h2 className="vr-continued">{t('vreport.page.coverContinued')}</h2>
         <RankedTable model={model} rows={rows} />
+        <PendingNote rows={rows} />
         <OverlapNotice overlaps={notice} />
         <LastBlocks texts={texts} last={last} />
       </Page>
@@ -344,6 +361,7 @@ export function CoverPage({
     introChars: texts.intro?.length ?? 0,
     noticeChars: noticeChars(notice),
     rows: rows.length,
+    pending: rows.some((p) => p.pendingBase !== undefined),
     lastMm: lastBlocksMm(texts, last),
   });
   return (
@@ -369,6 +387,7 @@ export function CoverPage({
       </div>
       {texts.intro ? <p className="vr-intro">{texts.intro}</p> : null}
       <RankedTable model={model} rows={rows} />
+      <PendingNote rows={rows} />
       <OverlapNotice overlaps={notice} />
       <LastBlocks texts={texts} last={last} />
     </Page>

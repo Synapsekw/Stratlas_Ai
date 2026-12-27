@@ -529,6 +529,23 @@ describe('page A, long texts', () => {
     expect(d.querySelector<HTMLElement>('.vr-photo')?.style.height).toBe(`${String(tight)}mm`);
   });
 
+  it('marks a base that waits for review and says so once under the table, with room for it', () => {
+    const waiting = piles(false).map((p) => ({
+      ...p,
+      base: 'Toe surface (new calculation, waiting for review)',
+      pendingBase: 'Toe surface',
+    }));
+    const d = render(volumetricModel(input({ piles: waiting })));
+    const cells = [...d.querySelectorAll('td.vr-col-base')].map((c) => c.textContent);
+    expect(new Set(cells)).toEqual(new Set(['Toe surface*']));
+    const notes = d.querySelectorAll('[data-notice="pending"]');
+    expect(notes).toHaveLength(1);
+    expect(notes[0]?.textContent).toBe('* New calculation, waiting for review');
+    expect(render(model).querySelector('[data-notice="pending"]')).toBeNull();
+    const c = { introChars: 0, noticeChars: 0, rows: 12, summaryChars: 600 };
+    expect(leadHeightMm({ ...c, pending: true })).toBeCloseTo(leadHeightMm(c) - 6.5);
+  });
+
   it('has no clip or clamp on a text box in the stylesheet', () => {
     const css = readFileSync(resolve(__dirname, 'volumetric.css'), 'utf8');
     const rule = (selector: string) => {

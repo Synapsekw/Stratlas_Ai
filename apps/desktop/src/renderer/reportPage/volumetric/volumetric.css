@@ -506,6 +506,12 @@ td.vr-col-n,
 }
 
 /* ------------------------------------------------------------------ the overlap notice */
+.vr-page .vr-pending {
+  margin-top: 2mm;
+  color: var(--vr-ink-2);
+  font-size: 8pt;
+  line-height: 4.5mm;
+}
 .vr-page .vr-notice {
   margin-top: 4mm;
   padding: 2.2mm 3.5mm;

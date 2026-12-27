@@ -154,7 +154,7 @@
           "kind": "data",
           "where": "{{wb.panel.project}}",
           "do": [
-            "Right-click the elevation model, choose {{tree.dates.move.title}} and pick the other survey date.",
+            "Right-click the elevation model, choose {{tree.dates.move.fileUnder}} and pick the other survey date.",
             "Wait for the short job in the job list to end."
           ],
           "expect": [

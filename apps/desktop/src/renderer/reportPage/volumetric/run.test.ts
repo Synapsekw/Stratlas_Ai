@@ -281,9 +281,13 @@ describe("the model's input from the app's figures", () => {
     a.methodReview = moved;
     const base = () =>
       volumetricInputOf(f, survey(), { compareWith: null, frame: null }).piles[0]?.base;
+    const pending = () =>
+      volumetricInputOf(f, survey(), { compareWith: null, frame: null }).piles[0]?.pendingBase;
     expect(base()).toBe('Toe surface (new calculation, waiting for review)');
+    expect(pending()).toBe('Toe surface');
     a.methodReview = { ...moved, acceptedAt: '2026-12-06T00:00:00.000Z' };
     expect(base()).toBe('Toe surface');
+    expect(pending()).toBeUndefined();
   });
 
   it('leaves out a stale date', () => {

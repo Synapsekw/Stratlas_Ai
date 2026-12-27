@@ -73,6 +73,11 @@ export interface VolumetricPileInput {
   /** The base in words: the base picker's name ("Toe surface", "Previous survey"). */
   base: string;
   /**
+   * Only on a pile moved to the current calculation that waits for review: its base without the
+   * remark `base` carries. The table prints this with a mark, and says the remark once under it.
+   */
+  pendingBase?: string;
+  /**
    * One entry per survey date the pile is known on. A pile that was never computed still has its
    * outline and footprint here, with `volumeM3` null.
    */
@@ -141,6 +146,8 @@ export interface VolumetricPile {
   label: string;
   material: string | null;
   base: string;
+  /** The base without its "waiting for review" remark; only on a pile that waits. */
+  pendingBase?: string;
   latestM3: number | null;
   previousM3: number | null;
   /** Latest less previous, m³; null unless the pile has both. */
@@ -379,6 +386,7 @@ export function volumetricModel(input: VolumetricInput): VolumetricModel {
       label: p.label,
       material: p.material?.name ?? null,
       base: p.base,
+      ...(p.pendingBase !== undefined ? { pendingBase: p.pendingBase } : {}),
       latestM3,
       previousM3,
       changeM3,

@@ -33,6 +33,7 @@ import {
   type ReportViewsFrame as ReportViewsFrameT,
 } from '@aio/schema';
 import {
+  awaitsMethodReview,
   densityOn,
   overlapShare,
   pileSeries,
@@ -193,6 +194,9 @@ export function volumetricInputOf(
       label: p.label,
       material: p.material ? { id: p.material.id, name: p.material.name } : null,
       base: m ? baseOf(m, series) : p.base,
+      ...(m && awaitsMethodReview(m) && m.items[0] && !series.some((r) => r.carried)
+        ? { pendingBase: standardBaseName(m.items[0].from) }
+        : {}),
       profile: opts.profiles?.[p.id] ?? null,
       dates: rows.map((r) => {
         const outline = p.outlines[r.capture] ?? p.outline;
