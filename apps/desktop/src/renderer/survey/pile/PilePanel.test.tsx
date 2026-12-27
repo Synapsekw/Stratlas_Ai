@@ -340,6 +340,17 @@ describe('PilePanel', () => {
     expect(q(note)).toBeNull();
   });
 
+  it('opens at its top when the list before it was scrolled', () => {
+    host.className = 'wb-panel-scroll';
+    host.scrollTop = 140;
+    render();
+    expect(host.scrollTop).toBe(0);
+    // a step to another pile keeps the place
+    host.scrollTop = 60;
+    render('01');
+    expect(host.scrollTop).toBe(60);
+  });
+
   it('the panel shows name, material, density, Volume, Tonnes and vs previous', () => {
     render();
     expect(q('[data-testid="pile-panel"]')?.getAttribute('data-id')).toBe('02');

@@ -21,7 +21,7 @@ import { mkdir, readdir, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, hasPipelinePython, PIPELINE_ENV, test, VENV_PYTHON } from './fixtures';
 import { openOffline } from './htmlOffline';
-import { saveMeasures, stockpileTree, volumesView } from './island';
+import { saveMeasures, measureTree, volumesView } from './island';
 import { pdfText } from './pdf';
 import { openDemo } from './surveyJobs';
 import type { SurveyDemoProject } from './surveyFixtures';
@@ -601,7 +601,7 @@ test('the volumetric report shows the Volumes tab figures, prints them to PDF an
   // ---- an unsaved edit: the report asks for a save, and Save and continue goes on by itself
   const renamed = 'Stockpile renamed';
   await win.locator('.sb-nav .nav-item', { hasText: 'Scene' }).first().click();
-  const tree = await stockpileTree(win);
+  const tree = await measureTree(win);
   const row = (label: string) => tree.getByTestId('measure-row').filter({ hasText: label });
   await row(PILES[0]).locator('.tn').click({ button: 'right' });
   await win.getByTestId('ctx-item-measure.rename').click();

@@ -17,6 +17,7 @@ The founder asked for an evaluation of the whole Volumetrics workflow, then for 
 - Generated yard with known cones, in the real app: 413.9 m³ against 418.9 and 500.2 against 508.9; third survey 572.3 against 576.0 and 253.8 against 254.5. The figures were there within about a second.
 - One independent review found four faults that gave wrong results. All four are fixed and have tests.
 - On a copy of a real project the new outlines follow the foot of every freestanding pile.
+- Unit, type, lint and format checks pass, the Python suite passes, and 17 end to end files on volumes, piles, dates and reports pass the way CI runs them. The end to end runs also showed that a pile could open partway down its panel; it now opens at the top.
 
 ## Known, left for now
 

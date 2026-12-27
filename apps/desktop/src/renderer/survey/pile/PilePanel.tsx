@@ -28,7 +28,15 @@ import {
 } from '@aio/survey';
 import { Tabs, useT } from '@aio/ui';
 import { useWorkspace } from '@aio/workspace';
-import { useEffect, useId, useMemo, useRef, type KeyboardEvent, type ReactElement } from 'react';
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  type KeyboardEvent,
+  type ReactElement,
+} from 'react';
 import { useStore } from 'zustand';
 import { volumeStatusLine, type StatusLine } from '../card/VolumeDetail';
 import { useSurveyDates } from '../card/slots';
@@ -228,6 +236,13 @@ export function PilePanel({
     if (lead && typeof lead.scrollIntoView === 'function')
       lead.scrollIntoView({ block: 'nearest' });
   }, [tab]);
+  // the panel takes over the scroll box of the list it was opened from: it opens at its own top, not
+  // as far down as the list was scrolled. A step with the arrows keeps the panel and its place.
+  const panel = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const box = panel.current?.closest('.wb-panel-scroll');
+    if (box) box.scrollTop = 0;
+  }, []);
   // the pile's figures on the other dates follow its edits with the panel alone on screen too
   useSeriesRun(useMemo(() => (m ? [m] : []), [m]));
   const data = usePileData(m);
@@ -258,6 +273,7 @@ export function PilePanel({
   ];
   return (
     <section
+      ref={panel}
       className="pp"
       data-testid="pile-panel"
       data-id={data.m.id}
