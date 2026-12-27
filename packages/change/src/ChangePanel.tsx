@@ -11,6 +11,7 @@ import {
   type ChangePairContext,
   type ChangeProducer,
 } from './producers';
+import { heightsDoubt } from './heights';
 import { registerRows, verdictCounts, type RegisterRow, type ReviewStatus } from './register';
 import { changeSetStale } from './stale';
 import { TrackHistory } from './TrackHistory';
@@ -253,6 +254,11 @@ export function ChangePanel({
     () => (manifest ? pairSets.filter((x) => changeSetStale(x, manifest)) : []),
     [pairSets, manifest],
   );
+  // volumes whose dates were never found to agree in height; an out of date set says so already
+  const doubtful = pairSets.flatMap((x) => {
+    const why = stale.includes(x) ? null : heightsDoubt(x);
+    return why ? [{ set: x, why }] : [];
+  });
   const counts = useMemo(() => verdictCounts(all), [all]);
   const open = all.filter((r) => r.status === 'open').length;
   const selectedRow = rows.find(
@@ -613,6 +619,23 @@ export function ChangePanel({
               type="button"
               className="chg-btn"
               data-testid="chg-rerun"
+              onClick={() => {
+                void act(async () => (await onRerun(x.producer, x)) ?? null);
+              }}
+            >
+              {t('change.rerun')}
+            </button>
+          )}
+        </div>
+      ))}
+      {doubtful.map(({ set: x, why }) => (
+        <div className="chg-bar" key={x.id} role="note" data-testid="chg-heights" data-why={why}>
+          <span className="chg-note">{t(`change.heights.${why}`)}</span>
+          {why === 'old' && onRerun && !s.readOnly && !s.run && (
+            <button
+              type="button"
+              className="chg-btn"
+              data-testid="chg-heights-rerun"
               onClick={() => {
                 void act(async () => (await onRerun(x.producer, x)) ?? null);
               }}

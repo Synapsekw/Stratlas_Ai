@@ -258,6 +258,10 @@ export const enChange = {
   'change.misaligned': 'These dates are {distance} apart.',
   'change.stale': 'Out of date: a date was lined up after this was computed.',
   'change.rerun': 'Run again',
+  'change.heights.old':
+    'These volumes are from before the height check was corrected and may be wrong. Run surface change again.',
+  'change.heights.unchecked':
+    'Too little ground is the same on both dates to check their heights. If one survey sits higher, these volumes are wrong.',
   'compare.with.noPanoramas': 'No panoramas',
   'compare.with.noRaster': 'No ortho',
   'compare.with.noMedia': 'No video or photos',

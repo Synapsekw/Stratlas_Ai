@@ -10,8 +10,9 @@ Parameters as ``ChangeSurfaceParams`` in ``@aio/schema`` (``jobs.ts``). Steps:
             ``volumetric/cloud.py`` grids a cloud). The cell is the coarser input's (``cellM`` to
             choose);
 2. register the dates must line up: a horizontal shift found on the shapes both dates share
-            (2 cells at most) and the median height difference over unchanged ground (5 cm at
-            most, founder default) are measured, and the run refused beyond them;
+            (2 cells at most) and the heights over unchanged ground (``level.py``: 5 cm at most,
+            founder default, whether one survey sits higher or leans) are measured, and the run
+            refused beyond them;
 3. compare  the DEM of difference (later minus earlier): cells deeper or higher than
             ``minDepthM`` (default 0.10 m) joined into regions of at least ``minAreaM2`` (default
             1 m2), each with its cut, fill and net volume; volumes of the given ``areas``; the
@@ -63,6 +64,7 @@ from .imagery import (
     save_arrays,
     write_pyramid,
 )
+from .level import MAX_VERTICAL_M, check_level, refusal
 from .register import estimate_shift, misaligned
 from .review_evidence import provenance, region_id
 from .sources import GridSource, cloud_source, grid_source, height_offset_m
@@ -72,9 +74,6 @@ PRODUCER = "change.surface"
 DEFAULT_MIN_DEPTH_M = 0.10
 DEFAULT_MIN_AREA_M2 = 1.0
 MAX_SHIFT_PX = 2.0
-MAX_VERTICAL_M = 0.05
-#: Heights within this of each other count as unchanged ground for the vertical check.
-STABLE_M = 0.5
 GAP_PASSES = 3
 #: Diverging heat map, metres: blue is cut (lower), red is fill (higher).
 SURFACE_STOPS: list[tuple[float, str, float]] = [
@@ -280,7 +279,8 @@ class Surface:
         from rasterio.warp import reproject
 
         dst_crs = project_crs(self.manifest)
-        nodata = -3.0e38
+        # as float32 holds it: GDAL compares exactly, and a value it does not know is blended as a height
+        nodata = float(np.float32(-3.0e38))
         out = np.full((grid.rows, grid.cols), nodata, np.float32)
         if self.grid is not None:
             # aio.grid/1 heights are in the project CRS (grid_source checks the EPSG): the same
@@ -533,8 +533,6 @@ class ChangeSurface:
             ha, hb = arr["a"].astype(np.float64), arr["b"].astype(np.float64)
             both = np.isfinite(ha) & np.isfinite(hb)
             dod = hb - ha
-            stable = both & (np.abs(dod) < STABLE_M)
-            vertical = float(np.median(dod[stable])) if stable.sum() > 16 else 0.0
             fill = float(np.nanmedian(ha[both])) if both.any() else 0.0
             a0, b0 = np.where(both, ha, fill), np.where(both, hb, fill)
             shift = estimate_shift(a0, b0, both, log=False, min_texture=0.02)
@@ -548,19 +546,22 @@ class ChangeSurface:
             if shift["px"] > MAX_SHIFT_PX:
                 a, b, _ = ids(m)
                 raise misaligned(shift, grid.cell, MAX_SHIFT_PX, a, b)
-            if abs(vertical) > MAX_VERTICAL_M:
-                word = "higher" if vertical > 0 else "lower"
-                raise JobError(
-                    f"The later surface is {abs(vertical):.2f} m {word} than the earlier one over unchanged "
-                    f"ground; the largest offset allowed is {MAX_VERTICAL_M:.2f} m. Check both surfaces use "
-                    "the same height datum."
+            level = check_level(dod, grid.cell)
+            why = refusal(level)
+            if why:
+                raise JobError(why)
+            line_up = f"The dates line up within {shift['px']:.1f} cells ({shift['px'] * grid.cell:.2f} m)"
+            if level.offset_m is None:
+                reg["message"] = (
+                    f"{line_up}. Their heights could not be checked against each other: too little ground "
+                    "is the same on both dates. A height difference between the surveys would count as cut "
+                    "or fill."
                 )
-            reg["message"] = (
-                f"The dates line up within {shift['px']:.1f} cells ({shift['px'] * grid.cell:.2f} m) "
-                f"and {abs(vertical) * 100:.1f} cm in height."
-            )
+                ctx.log(reg["message"], "warn")
+                return {"registration": reg}
+            reg["message"] = f"{line_up} and {abs(level.offset_m) * 100:.1f} cm in height."
             ctx.log(reg["message"])
-            return {"registration": reg, "verticalOffsetM": round(vertical, 4)}
+            return {"registration": reg, "verticalOffsetM": round(level.offset_m, 4)}
 
         def compare(ctx: StepContext) -> dict[str, Any]:
             m, pair = surfaces(ctx)
@@ -677,7 +678,10 @@ class ChangeSurface:
                 "siteFillM3": site["fillM3"],
                 "siteCutM3": site["cutM3"],
                 "siteNetM3": site["netM3"],
-                "verticalOffsetM": reg["verticalOffsetM"],
+                # 1 when the heights were found to agree over unchanged ground, 0 when they could not be
+                # checked; a set without it is older than this check (``packages/change/src/heights.ts``)
+                "heightsChecked": int("verticalOffsetM" in reg),
+                **({"verticalOffsetM": reg["verticalOffsetM"]} if "verticalOffsetM" in reg else {}),
                 "cellM": grid.cell,
                 "minDepthM": min_depth,
             }

@@ -362,7 +362,8 @@ def write_grid(
     src = project / "sources"
     src.mkdir(parents=True, exist_ok=True)
     n = Y.shape[0]
-    values = np.clip(np.round((Y + ORIGIN[2] - offset) / scale), 1, 65535).astype(np.uint16)
+    values = np.clip(np.round((Y + ORIGIN[2] - offset) / scale), 1, 65535)
+    values = np.nan_to_num(values, nan=0).astype(np.uint16)  # 0 is the empty value
     Image.fromarray(values).save(src / f"{lid}.png")
     grid = {
         "schema": "aio.grid/1",

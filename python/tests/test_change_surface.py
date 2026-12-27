@@ -635,6 +635,30 @@ def test_surface_follows_a_turned_line_up(tmp_path, kind):
     assert len(prints) == 3
 
 
+@pytest.mark.parametrize("turn", [None, TURN])
+def test_empty_cells_of_a_height_grid_are_never_read_as_heights(tmp_path, turn):
+    """The empty value was not the one float32 holds, so its edges came out near -1e38 m."""
+    from aio_pipelines.change.imagery import Grid
+    from aio_pipelines.change.surface import Surface
+    from imagery_synth import surface_grid, terrain, write_grid
+
+    surface_project(tmp_path, kinds=("grid", "grid"), pile=0, pit=0)
+    X, Z = surface_grid(0.1)
+    y = terrain(X, Z)
+    y[(np.hypot(X, Z) < 6) | (X > 20)] = np.nan
+    write_grid(tmp_path, "surf-a", y, 0.1)
+    m = json.loads((tmp_path / "manifest.json").read_text("utf-8"))
+    if turn:
+        m = turn_up(tmp_path, "c1", 0.03, 0.04, turn)
+    s = Surface(tmp_path, m, surface_params(("grid", "grid"))["from"])
+    ctx = points_ctx(tmp_path)
+    s.footprint(ctx)
+    h = s.heights(Grid(-34.03, -34.07, 0.13, 520, 520), ctx)
+    known = h[np.isfinite(h)]
+    assert known.size and np.isnan(h).any()
+    assert known.min() > -5 and known.max() < 20
+
+
 # ------------------------------------------------------------------------------------- spaces
 
 

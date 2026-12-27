@@ -272,6 +272,38 @@ describe('the Changes panel and a line-up', () => {
     expect(q('chg-rerun')).toBeNull();
   });
 
+  const surfaceSet = (stats: Record<string, number>) =>
+    ChangeSet.parse({ ...set(), id: 'd1-d2-surface', producer: 'change.surface', stats });
+  const openSurface = (stats: Record<string, number>) => {
+    open(false);
+    changeStore.setState({ projectId: 'p', sets: { 'd1-d2-surface': surfaceSet(stats) } });
+  };
+
+  it('warns about volumes from before the height check, and offers Run again', async () => {
+    openSurface({ siteCutM3: 47_916, verticalOffsetM: 0.039 });
+    const onRerun = vi.fn();
+    await render({ onRerun });
+    expect(q('chg-heights')?.textContent).toContain('may be wrong');
+    await act(async () => {
+      (q('chg-heights-rerun') as HTMLButtonElement).click();
+      await Promise.resolve();
+    });
+    expect(onRerun).toHaveBeenCalledWith(
+      'change.surface',
+      expect.objectContaining({ id: 'd1-d2-surface' }),
+    );
+  });
+
+  it('says when the heights of two dates could not be checked, and nothing when they agree', async () => {
+    openSurface({ heightsChecked: 0 });
+    await render({ onRerun: vi.fn() });
+    expect(q('chg-heights')?.textContent).toContain('Too little ground');
+    expect(q('chg-heights-rerun')).toBeNull();
+    openSurface({ heightsChecked: 1 });
+    await render({ onRerun: vi.fn() });
+    expect(q('chg-heights')).toBeNull();
+  });
+
   const areaSet = (volumesMissing?: object) =>
     ChangeSet.parse({
       ...set(),
