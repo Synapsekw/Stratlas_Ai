@@ -189,9 +189,9 @@ describe('inspector picker', () => {
 
   it('lists a mission folder as chambers with counts, the summary and what was skipped', () => {
     openMission(mission);
-    // 6 flight clouds + merged in A, one in B: 8
+    // Only A is selected on opening. B is already imported.
     expect(byId('inspector-summary')?.textContent).toBe(
-      '2 spaces, 8 point clouds, 6 flight lines, 96 observations, 200 pictures',
+      '1 space, 7 point clouds, 6 flight lines, 95 observations, 198 pictures',
     );
     expect(byId('inspector-skipped')?.textContent).toContain(
       'Skipped 2 other folders, Skipped 3 loose files',
@@ -213,6 +213,9 @@ describe('inspector picker', () => {
     act(() => {
       byId('inspector-chamber-tick-1')?.click();
     });
+    expect(byId('inspector-summary')?.textContent).toBe(
+      '2 spaces, 8 point clouds, 6 flight lines, 96 observations, 200 pictures',
+    );
     act(() => {
       byId('inspector-import')?.click();
     });
