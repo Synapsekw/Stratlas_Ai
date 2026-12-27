@@ -42,6 +42,7 @@ import {
 } from './drawings';
 import { readPhotoMeta, type PhotoMeta } from './exif';
 import { placeImportedGlb, readGlbJsonFromFile, type ImportedPlacement } from './glbGeoref';
+import { removeHeightGrid, renameHeightGrid, writeHeightGrid } from './heightGrid';
 import { mergeImport } from './importMerge';
 import { modelTextures } from './modelTextures';
 import { mtlDiffuseMaps } from './mtl';
@@ -56,6 +57,8 @@ import {
   rasterToRgba,
   tiffCorners,
   tiffGeoreferenced,
+  type TiffCorners,
+  type TiffImage,
 } from './tiff';
 import { CONFINED_SPACE_TEMPLATE } from './templates';
 import {
@@ -1162,7 +1165,9 @@ async function importRaw(
             items.push(await drawingIn(file));
             continue;
           }
-          let src = t.geo.epsg ?? (prj ? epsgFromPrj(await readFile(prj, 'utf8')) : undefined);
+          const declared =
+            t.geo.epsg ?? (prj ? epsgFromPrj(await readFile(prj, 'utf8')) : undefined);
+          let src = declared;
           const warn: string[] = [];
           if (src === undefined || !isKnownCrs(src)) {
             warn.push(
@@ -1191,6 +1196,15 @@ async function importRaw(
             join(root, rel),
             encodePng({ width: img.width, height: img.height, channels: 4, data: img.data }),
           );
+          let kept = '';
+          if (role === 'dsm') {
+            try {
+              kept = await keepHeights(root, id, t, c, declared, epsg);
+            } catch (e) {
+              await rm(join(root, rel), { force: true });
+              throw e;
+            }
+          }
           created.add(id);
           m.layers.push({
             kind: 'raster',
@@ -1212,6 +1226,7 @@ async function importRaw(
             layerId: id,
             message: [
               `${role === 'dsm' ? 'DSM' : 'Ortho'} ${String(t.width)} x ${String(t.height)} px drawn as ${String(img.width)} x ${String(img.height)}.${range}`,
+              ...(kept ? [kept] : []),
               ...warn,
             ].join(' '),
           });
@@ -1416,10 +1431,17 @@ async function importRaw(
   // Only this takes the project's turn: read the manifest as it is now, put what this import
   // added onto it, save. The date it added is its own only when the project it saves onto had
   // none under that id (another save may have added the day's date meanwhile).
-  const saved = await updateManifestFile(root, (fresh) => ({
-    ...mergeImport(atStart, m, fresh),
-    freshHad: fresh.captures.some((c) => c.id === madeDate),
-  }));
+  const saved = await updateManifestFile(root, (fresh) => {
+    const merged = mergeImport(atStart, m, fresh);
+    return {
+      ...merged,
+      freshHad: fresh.captures.some((c) => c.id === madeDate),
+      // the heights of a DSM are found by its layer id, so they follow it
+      afterSave: async () => {
+        for (const [from, to] of merged.renamed) await renameHeightGrid(root, from, to);
+      },
+    };
+  });
   const createdCaptures =
     madeDate !== undefined &&
     !saved.freshHad &&
@@ -1456,6 +1478,38 @@ async function importRaw(
     ...(summary ? { heights: summary } : {}),
     createdCaptures,
   };
+}
+
+/**
+ * Keep the heights of a DSM for the measuring jobs, and say in the import's report that they are
+ * kept, or why not and what to do. The picture is placed either way.
+ */
+async function keepHeights(
+  root: string,
+  id: string,
+  t: TiffImage,
+  corners: TiffCorners,
+  /** The CRS the file names; none: the project's is assumed, as for the picture. */
+  declared: number | undefined,
+  epsg: number,
+): Promise<string> {
+  const not = (why: string) =>
+    `Its heights were not kept, so it cannot be used for volumes or surface change: ${why}, then import it again.`;
+  if (declared !== undefined && declared !== epsg && !isKnownCrs(declared)) {
+    await removeHeightGrid(root, id);
+    return not(
+      `EPSG:${String(declared)} cannot be converted here. Export it in the project CRS, EPSG:${String(epsg)}`,
+    );
+  }
+  const r = await writeHeightGrid(root, id, t, corners, declared ?? epsg, epsg);
+  if (!r.ok) return not(r.reason);
+  const { resampled, res, scale } = r.grid;
+  return [
+    'Its heights are kept for volumes and surface change',
+    resampled ? `, on square north-up cells of ${String(Number(res.toFixed(4)))} m` : '',
+    scale > 0.02 ? `, in steps of ${String(scale)} m because they span a large range` : '',
+    '.',
+  ].join('');
 }
 
 /**

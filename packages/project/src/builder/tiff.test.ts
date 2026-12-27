@@ -114,6 +114,24 @@ describe('georeference', () => {
     expect(c).toEqual({ tl: [1000, 2000], tr: [1050, 2000], bl: [1000, 1975] });
   });
 
+  it('puts the first pixel around the tiepoint of a point raster, not beside it', () => {
+    const c = tiffCorners({
+      width: 100,
+      height: 50,
+      geo: { pixelScale: [0.5, 0.5], tiepoint: [0, 0, 1000, 2000], pixelIsPoint: true },
+    });
+    expect(c).toEqual({ tl: [999.75, 2000.25], tr: [1049.75, 2000.25], bl: [999.75, 1975.25] });
+    const turned = tiffCorners({
+      width: 100,
+      height: 50,
+      geo: {
+        transform: [0.5, 0, 0, 1000, 0, -0.5, 0, 2000, 0, 0, 0, 0, 0, 0, 0, 1],
+        pixelIsPoint: true,
+      },
+    });
+    expect(turned).toEqual(c);
+  });
+
   it('reads a world file (centre of the first pixel) the same way', () => {
     const wf = parseWorldFile('0.5\n0\n0\n-0.5\n1000.25\n1999.75\n');
     const c = tiffCorners({ width: 100, height: 50, geo: { pixelIsPoint: false } }, wf);
@@ -200,8 +218,42 @@ describe('rasterToRgba', () => {
       110, 112,
     ]);
     expect(range([0, 100, 200], item('unittype', 'ft'))).toEqual([30.48, 60.96]);
+    expect(range([0, 100, 200], item('unittype', 'U.S.  survey foot'))).toEqual([30.4801, 60.9601]);
     // a unit that is not known gives no figure in metres
     expect(range([0, 100, 200], item('unittype', 'fathom'))).toBeUndefined();
+  });
+});
+
+describe('the unit of the heights in the GeoTIFF keys', () => {
+  const heights = (verticalUnit: number, gdalMetadata?: string) =>
+    decodeTiff(
+      makeTiff(
+        {
+          width: 1,
+          height: 1,
+          samples: 1,
+          bits: 32,
+          format: 'float',
+          values: [100],
+          epsg: 32631,
+          verticalUnit,
+          ...(gdalMetadata ? { gdalMetadata } : {}),
+        },
+        deflate,
+      ),
+    ).heights;
+
+  it('is used when the band names none', () => {
+    expect(heights(9001)).toBeUndefined();
+    expect(heights(9002)).toEqual({ scale: 1, offset: 0, unitM: 0.3048 });
+    expect(heights(9003)).toEqual({ scale: 1, offset: 0, unitM: 1200 / 3937 });
+    expect(heights(9014)).toEqual({ scale: 1, offset: 0, unitM: null });
+  });
+
+  it('gives way to the unit of the band', () => {
+    const m =
+      '<GDALMetadata><Item name="UNITTYPE" sample="0" role="unittype">m</Item></GDALMetadata>';
+    expect(heights(9002, m)).toBeUndefined();
   });
 });
 

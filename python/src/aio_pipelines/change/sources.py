@@ -171,7 +171,7 @@ def grid_source(project: Path, layer: dict[str, Any], manifest: dict[str, Any] |
     name = _name(layer)
     where = _source_dir(project, layer)
     rel = f"{SOURCES}/{layer.get('id')}.json"
-    missing = f'The DSM "{name}" has no height grid ({rel}); import a GeoTIFF DSM.'
+    missing = f'The DSM "{name}" has no height grid ({rel}); import a GeoTIFF DSM. If it was added as a GeoTIFF, import the file again.'
     if where is None:
         raise JobError(missing)
     folder, lid = where

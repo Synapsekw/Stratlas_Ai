@@ -1,0 +1,14 @@
+{
+ "schema": "aio.grid/1",
+ "kind": "dsm",
+ "file": "raster-lonlat.png",
+ "x0": 300999.9108199503,
+ "y1": 2574999.999999999,
+ "res": 0.511624,
+ "width": 17,
+ "height": 14,
+ "scale": 0.001,
+ "offset": 99,
+ "nodata": 0,
+ "epsg": 32631
+}

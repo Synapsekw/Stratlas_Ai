@@ -47,10 +47,11 @@ export const RASTER_PRESETS: Record<
 
 const ORTHO_FORMATS: readonly string[] = ['kit-pyramid', 'image', 'cog'];
 /**
- * A `kit-pyramid` DSM is a shaded relief for viewing: `change.surface` reads its heights from the
- * `aio.grid/1` grid in `sources/` (and says so when there is none).
+ * A `kit-pyramid` DSM, and an `image` one added as a file, are shaded reliefs for viewing:
+ * `change.surface` reads their heights from the `aio.grid/1` grid in `sources/` (and says so when
+ * there is none).
  */
-const DSM_FORMATS: readonly string[] = ['cog', 'kit-pyramid'];
+const DSM_FORMATS: readonly string[] = ['cog', 'kit-pyramid', 'image'];
 /** `png-packed` clouds are read from their `sources/<id>.las`. */
 const CLOUD_FORMATS: readonly string[] = ['kit-packed', 'copc', 'png-packed'];
 
@@ -76,13 +77,16 @@ export function orthoPair(ctx: ChangePairContext): { from: RasterLayer; to: Rast
 }
 
 function surfaceOf(layers: Layer[]): SurfaceInput | null {
-  const dsm = layers.find(isDsm);
+  const dsms = layers.filter(isDsm);
+  // an `image` DSM comes last: one added before its heights were kept has none to compare
+  const dsm = dsms.find((l) => l.format !== 'image');
   if (dsm) return { layer: dsm.id, kind: 'dsm' };
   const cloud = layers.find(isCloud);
-  return cloud ? { layer: cloud.id, kind: 'cloud' } : null;
+  if (cloud) return { layer: cloud.id, kind: 'cloud' };
+  return dsms[0] ? { layer: dsms[0].id, kind: 'dsm' } : null;
 }
 
-/** The surfaces to compare: a DSM of each date, else a point cloud. */
+/** The surfaces to compare: a DSM of each date, else a point cloud, else a DSM added as a file. */
 export function surfacePair(
   ctx: ChangePairContext,
 ): { from: SurfaceInput; to: SurfaceInput } | string {

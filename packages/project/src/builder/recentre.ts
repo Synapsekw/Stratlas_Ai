@@ -20,6 +20,8 @@ const SHIFTABLE_TOP = new Set([
   'clouds',
   'photos',
   'rasters',
+  // measured heights and points, in the project CRS
+  'sources',
   'journal',
   '.trash',
   'report',

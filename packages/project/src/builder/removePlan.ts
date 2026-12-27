@@ -271,7 +271,9 @@ export function ownedPaths(layer: Layer): string[] {
     else out.add(p);
     if (layer.kind === 'photos' || layer.kind === 'panoramas') out.add(thumbOf(p));
   }
-  if (layer.kind === 'raster') out.add(`sources/${layer.id}.json`);
+  // the heights of a DSM (`aio.grid/1`): the grid and its image
+  if (layer.kind === 'raster')
+    for (const ext of ['json', 'png']) out.add(`sources/${layer.id}.${ext}`);
   return [...out];
 }
 

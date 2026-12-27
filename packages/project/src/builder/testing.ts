@@ -218,6 +218,12 @@ export interface FixtureTiff {
   epsg?: number;
   pixelScale?: [number, number];
   tiepoint?: [number, number];
+  /** Row-major 4x4 ModelTransformation, for a turned raster (in place of scale and tiepoint). */
+  transform?: number[];
+  /** RasterPixelIsPoint: the tiepoint names the centre of the first pixel. */
+  pixelIsPoint?: boolean;
+  /** VerticalUnitsGeoKey (4099), e.g. 9002 for the foot. */
+  verticalUnit?: number;
   nodata?: string;
   /** GDAL's own metadata (tag 42112): a band's scale, offset and unit. */
   gdalMetadata?: string;
@@ -278,8 +284,18 @@ export function makeTiff(o: FixtureTiff, compress: (b: Uint8Array) => Uint8Array
   tags.push({ tag: 339, type: 3, values: Array<number>(o.samples).fill(fmt) });
   if (o.pixelScale) tags.push({ tag: 33550, type: 12, values: [...o.pixelScale, 0] });
   if (o.tiepoint) tags.push({ tag: 33922, type: 12, values: [0, 0, 0, ...o.tiepoint, 0] });
-  if (o.epsg)
-    tags.push({ tag: 34735, type: 3, values: [1, 1, 0, 2, 1024, 0, 1, 1, 3072, 0, 1, o.epsg] });
+  if (o.transform) tags.push({ tag: 34264, type: 12, values: o.transform });
+  if (o.epsg) {
+    const lonLat = o.epsg === 4326;
+    const keys = [
+      [1024, lonLat ? 2 : 1],
+      ...(o.pixelIsPoint ? [[1025, 2]] : []),
+      [lonLat ? 2048 : 3072, o.epsg],
+      ...(o.verticalUnit ? [[4099, o.verticalUnit]] : []),
+    ];
+    const values = [1, 1, 0, keys.length, ...keys.flatMap(([k = 0, v = 0]) => [k, 0, 1, v])];
+    tags.push({ tag: 34735, type: 3, values });
+  }
   if (o.nodata) tags.push({ tag: 42113, type: 2, values: o.nodata });
   if (o.gdalMetadata) tags.push({ tag: 42112, type: 2, values: o.gdalMetadata });
   tags.sort((a, b) => a.tag - b.tag);
