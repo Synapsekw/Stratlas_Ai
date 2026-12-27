@@ -7,7 +7,7 @@ import json
 import numpy as np
 import pytest
 
-from aio_pipelines.change.level import check_level
+from aio_pipelines.change.level import Level, check_level, refusal
 from aio_pipelines.pipelines import all_pipelines
 from aio_pipelines.runtime import JobError
 from conftest import run_job
@@ -64,6 +64,34 @@ def test_a_raised_pad_over_most_of_the_site_is_a_change_not_an_offset(share):
     assert abs(r.offset_m) < 0.01
 
 
+@pytest.mark.parametrize("height", [0.3, 0.4])
+@pytest.mark.parametrize("share", [0.25, 0.35, 0.5])
+def test_a_thin_layer_beside_unchanged_ground_is_a_change_not_a_lean(height, share):
+    side, band = noisy(), noisy()
+    side[:, : int(N * share)] += height
+    band[:, int(N * (0.5 - share / 2)) : int(N * (0.5 + share / 2))] += height
+    assert check_level(side, 1.0).state == "level"
+    assert check_level(band, 1.0).state == "level"
+
+
+@pytest.mark.parametrize("size", [0.5, 1.0, 2.0])
+def test_a_bowl_or_twist_is_seen_though_its_zero_line_crosses_the_site(size):
+    u, v = (COLS - N / 2) / (N / 2), (ROWS - N / 2) / (N / 2)
+    assert check_level(noisy() + size * ((u * u + v * v) / 2 - 0.33), 1.0).state == "bent"
+    assert check_level(noisy() + size * u * v, 1.0).state == "bent"
+
+
+@pytest.mark.parametrize("off", [0.12, -0.3])
+def test_a_small_offset_is_not_taken_for_the_edge_of_level_ground(off):
+    assert check_level(noisy(0.02) + off, 1.0).state == "offset"
+
+
+def test_every_refusal_fits_the_changes_panel():
+    for state in ("offset", "lean", "bent"):
+        text = refusal(Level(state, -123.45, -123.45, 123.45, 123.4, 0.5))
+        assert text and len(text) < 300
+
+
 def test_a_graded_ramp_over_most_of_the_site_is_a_change_not_a_lean():
     dod = noisy()
     dod[:, 60:] += 0.03 * (COLS[:, 60:] - 60)
@@ -111,7 +139,7 @@ def _run(project, job_id="j1"):
 def test_a_leaning_later_surface_is_refused_and_leaves_no_volumes(tmp_path):
     surface_project(tmp_path)
     _change(tmp_path, lambda x, y: 0.05 * x - 1.0)
-    with pytest.raises(JobError, match=r"leans.*5\.0 m per 100 m.*No cut or fill"):
+    with pytest.raises(JobError, match=r"leans.*5\.0 m per 100 m.*no cut or fill"):
         _run(tmp_path)
     assert not (tmp_path / "change" / "c1-c2-surface.json").exists()
 

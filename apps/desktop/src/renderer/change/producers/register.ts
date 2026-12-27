@@ -83,6 +83,8 @@ export async function runChangeProducers(req: {
 }
 
 let appDeps: ProducerDeps | null = null;
+/** The failed run the Changes panel says, to take back at the next run. */
+let failedText: string | null = null;
 
 /** What imagery and surface change need from the app (the same for the panel and an area run). */
 export function appProducerDeps(): ProducerDeps {
@@ -98,6 +100,14 @@ export function appProducerDeps(): ProducerDeps {
     finished: (jobId) => waitForJob(jobs, jobId),
     setMisaligned: (m) => {
       changeStore.getState().setMisaligned(m);
+    },
+    setFailed: (why) => {
+      // only this message is taken back: an unsaved review keeps its error and Try again
+      if (why === null) {
+        if (failedText !== null && changeStore.getState().error === failedText)
+          changeStore.setState({ error: null });
+      } else if (!changeStore.getState().unsaved) changeStore.setState({ error: why });
+      failedText = why;
     },
   };
   return appDeps;

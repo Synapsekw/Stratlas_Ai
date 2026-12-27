@@ -409,6 +409,9 @@ def _spec(v: Any, key: str) -> dict[str, Any]:
 class ChangeSurface:
     name = PRODUCER
     title = "Surface change"
+    #: 2: heights checked over the whole overlap, empty cells never read as heights. A job stopped
+    #: before that starts again instead of going on with its old surfaces.
+    checkpoint_version = "2"
     description = "Two DSMs or point clouds: DEM of difference, cut and fill regions, site total."
     keys = frozenset(
         {"from", "to", "captures", "cellM", "minDepthM", "minAreaM2", "areas", "mask", "scope", "out"}

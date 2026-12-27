@@ -91,6 +91,11 @@ function VolumeChangeRow() {
       ) : (
         <span>{t('cloudChange.volume.none')}</span>
       )}
+      {volume?.doubt && (
+        <span role="note" data-testid="cloud-volume-doubt">
+          {t(`change.heights.${volume.doubt}`)}
+        </span>
+      )}
       {!volume &&
         (pkg ? (
           <span>{t('cloudChange.volume.package')}</span>

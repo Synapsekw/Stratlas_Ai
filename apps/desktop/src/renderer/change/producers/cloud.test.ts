@@ -272,6 +272,7 @@ describe('the volume change of the same dates (read only, from change.surface)',
       netM3: 89,
       regions: 2,
       createdAt: '2026-10-06T10:00:00Z',
+      doubt: 'old',
     });
     expect(surfaceVolumes(set({}))).toMatchObject({ fillM3: 120.5, cutM3: 40, netM3: 80.5 });
     expect(surfaceVolumes({ ...set({}), producer: 'change.raster' })).toBeNull();

@@ -18,6 +18,7 @@ vi.mock('../shell', () => ({
 }));
 
 const { areaRingNow, rerunProducer, rerunScoped } = await import('./rerun');
+const { startChangeRun } = await import('./producers/raster');
 const { measureStore } = await import('../survey/measureStore');
 
 const ctx: ChangePairContext = {
@@ -141,6 +142,20 @@ describe('rerunScoped', () => {
       'This comparison cannot be run again here.',
     );
     expect(start).not.toHaveBeenCalled();
+  });
+  it('says why a whole-map run failed, and takes it back at the next run', async () => {
+    const start = vi.fn().mockResolvedValue({ jobId: 'j' });
+    const setFailed = vi.fn();
+    const job = { id: 'j', status: 'failed', error: 'The later surface leans.' };
+    const d = deps(start, {
+      finished: () => Promise.resolve(job as unknown as JobRecord),
+      setMisaligned: vi.fn(),
+      setFailed,
+    });
+    await startChangeRun(d, { run: 0 }, 'surface', 'change.surface', {});
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(setFailed.mock.calls).toEqual([[null], ['The later surface leans.']]);
   });
   it('keeps a refusal for the gap with its params, for the Line up offer', async () => {
     const start = vi.fn().mockResolvedValue({ jobId: 'j' });

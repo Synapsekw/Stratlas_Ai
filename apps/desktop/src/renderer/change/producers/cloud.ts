@@ -6,6 +6,7 @@
  * which the manifest reload of `MANIFEST_WRITERS` (`jobs.ts`) brings in.
  */
 import {
+  heightsDoubt,
   registerChangeProducer,
   type ChangePairContext,
   type ChangeProducer,
@@ -216,6 +217,8 @@ export interface VolumeChange {
   netM3: number;
   regions: number;
   createdAt: string;
+  /** Why the volumes cannot be trusted in height (`heightsDoubt`), or null. */
+  doubt: ReturnType<typeof heightsDoubt>;
 }
 
 /** The site totals of a surface change set: its stats, else the sum of its regions. */
@@ -243,5 +246,6 @@ export function surfaceVolumes(set: ChangeSet): VolumeChange | null {
     netM3: stat('netM3') ?? fillM3 - cutM3,
     regions,
     createdAt: set.createdAt,
+    doubt: heightsDoubt(set),
   };
 }

@@ -199,6 +199,8 @@ export interface ProducerDeps {
   projectId?: () => string | null;
   /** Keep (or clear, with null) a refused run for the Changes panel. */
   setMisaligned?: (m: Misaligned | null) => void;
+  /** Say why a whole-map run ended without a result (or clear that, with null). */
+  setFailed?: (why: string | null) => void;
 }
 
 /**
@@ -215,18 +217,21 @@ export async function startChangeRun(
   const root = deps.root();
   if (!root) return { ok: false, error: 'Open a project first.' };
   deps.setMisaligned?.(null);
+  deps.setFailed?.(null);
   const run = ++latest.run;
   const project = deps.projectId?.() ?? null;
   const r = await deps.start(pipeline, root, params);
   if ('error' in r) return { ok: false, error: r.error };
   // a refusal for the dates' gap is the panel's offer to line them up; other ends stay as they are
-  const { finished, setMisaligned } = deps;
+  const { finished, setMisaligned, setFailed } = deps;
   if (finished && setMisaligned)
     void finished(r.jobId).then((job) => {
       // a late answer belongs to a run that is no longer the panel's
       if (run !== latest.run || (deps.projectId?.() ?? null) !== project) return;
       const m = job ? misalignedOf(job, producer) : null;
       if (m) setMisaligned(params.scope ? { ...m, params } : m);
+      // an area's run says so on its own set (`recordVolumesOutcome`)
+      else if (job?.status === 'failed' && job.error && !params.scope) setFailed?.(job.error);
     });
   return { ok: true, jobId: r.jobId };
 }
