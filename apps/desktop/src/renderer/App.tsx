@@ -52,6 +52,7 @@ import { roadStore, startRoadSync } from './road/store';
 import { Toasts } from './exports/Toasts';
 import { LineUpDialog } from './lineup/LineUpDialog';
 import { isTypingTarget, spaceIsPlayPause } from './keys';
+import { onSaveKey } from './survey/saveKey';
 import {
   finishedChangeJob,
   finishedIssuesJob,
@@ -149,6 +150,8 @@ function onKeyDown(e: KeyboardEvent) {
     if (s.screen !== 'scene' || isTypingTarget(e.target)) return;
     e.preventDefault();
     void s.toggleSidebar();
+  } else if (id === 'global.save') {
+    onSaveKey(e);
   } else if (id === 'global.agent') {
     // D25: open the agent where the screen has one and put the cursor in it
     e.preventDefault();

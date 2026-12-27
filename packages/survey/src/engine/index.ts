@@ -33,6 +33,14 @@ export {
   TIN_STEP_M,
   type Samples,
 } from './bases';
+export {
+  betweenSurveys,
+  compareHeights,
+  HeightChecks,
+  heightsMissing,
+  type Overview,
+} from './heights';
+export { checkLevel, MAX_VERTICAL_M, type SurfaceLevel } from './level';
 export { canonical, sha256Hex, type Json } from './fingerprint';
 export { delaunay } from './delaunay';
 export {

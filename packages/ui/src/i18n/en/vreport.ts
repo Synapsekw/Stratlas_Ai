@@ -49,6 +49,11 @@ export const enVreport = {
   'vreport.preview': 'Preview',
   'vreport.preview.loading': 'Working out the figures...',
   'vreport.preview.failed': 'The preview could not be made: {error}',
+  // The report prints saved measurements: a person's unsaved edits are saved first, on their word
+  'vreport.saveFirst.edits':
+    'The measurements have unsaved changes. Save them to see them in the report.',
+  'vreport.saveFirst.save': 'Save and continue',
+  'vreport.saveFirst.preview': 'The preview shows here once the measurements are saved.',
   'vreport.preview.focusField': 'Edit this text',
   'vreport.readOnly':
     'This package is read only. Its report can be read and exported, not changed.',
@@ -183,6 +188,15 @@ export const enVreport = {
   'vreport.change.heat': 'Cut and fill, {from} to {to}',
   'vreport.change.heatExplain':
     'Each spot of the site compared between the two surveys: where the ground is now higher, material was added; where it is lower, material was taken away. The picture shows where things moved; the figures below are each pile measured on both dates.',
+  // by the cut and fill picture, one printed line each: the two surveys do not agree in height
+  'vreport.change.heights.lean':
+    'The two surveys lean against each other, so this picture may show changes that did not happen.',
+  'vreport.change.heights.bent':
+    'The two surveys bend against each other, so this picture may show changes that did not happen.',
+  'vreport.change.heights.offset':
+    'The two surveys sit at different heights, so this picture may show changes that did not happen.',
+  'vreport.change.heights.unknown':
+    'The heights of these two surveys could not be checked against each other.',
   'vreport.change.heatNote':
     "Where the ground moved between the two surveys. The change figures are each pile's volume difference, not this picture.",
   'vreport.change.chart': 'Change in each pile',

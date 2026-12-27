@@ -6,7 +6,7 @@
 // person's edits (`report/volumetric.json`) and pictures (`report/views/volumetric/frame.json`)
 // are read here, never passed in: the exports pass no compared date, the editor passes its own.
 // Every volume measurement is in the input, one never computed too (its outline and footprint on
-// each date, no figure). The input also names the piles whose outlines substantially overlap on the
+// each date, no figure). The input also names the piles whose outlines overlap on the
 // latest date, and carries each pile's elevation profile (`pileProfiles.ts`), which the survey
 // data samples against the date the model compares with.
 //
@@ -35,9 +35,8 @@ import {
 import {
   awaitsMethodReview,
   densityOn,
-  overlapShare,
+  overlappingPiles,
   pileSeries,
-  SAME_PILE_SHARE,
   surfaceOfCapture,
 } from '@aio/survey';
 import { t } from '@aio/ui';
@@ -137,9 +136,9 @@ function baseOf(
 export type PileProfiles = Readonly<Record<string, VolumetricPileProfile | null>>;
 
 /**
- * The pairs of piles whose outlines substantially overlap on `capture`: the engine's test for
- * "the same pile drawn again" (`overlapShare` at `SAME_PILE_SHARE`, half or more of the smaller
- * outline; plan D3, no threshold of the report's own). Each pair once, in the piles' order.
+ * The pairs of piles whose outlines share ground on `capture`, by the Volumes header's own rule
+ * (`overlappingPiles`), so the report warns wherever the app does. The outlines are as drawn. Each
+ * pair once, in the piles' order; the model keeps the pairs that both have a volume that date.
  */
 function overlapsOn(
   piles: readonly {
@@ -148,16 +147,12 @@ function overlapsOn(
   }[],
   capture: string,
 ): { a: string; b: string }[] {
-  const rings = piles.flatMap((p) => {
-    const ring = p.dates.find((d) => d.capture === capture)?.outline ?? [];
-    return ring.length >= 3 ? [{ id: p.id, ring }] : [];
-  });
-  const out: { a: string; b: string }[] = [];
-  rings.forEach((x, i) => {
-    for (const y of rings.slice(i + 1))
-      if (overlapShare(x.ring, y.ring) >= SAME_PILE_SHARE) out.push({ a: x.id, b: y.id });
-  });
-  return out;
+  return overlappingPiles(
+    piles.map((p) => ({
+      id: p.id,
+      ring: p.dates.find((d) => d.capture === capture)?.outline ?? [],
+    })),
+  );
 }
 
 /**
@@ -321,6 +316,10 @@ export async function runVolumetric(r: VolumetricRun): Promise<void> {
       // a report without profiles prints their placeholders; it never fails for them
       console.warn('Report: the pile profiles could not be sampled and are left out', e);
     }
+  }
+  if (survey.surveyHeights && model.latest && model.compared) {
+    const heights = await survey.surveyHeights(model.latest.id, model.compared.id);
+    if (heights) model = { ...model, heights };
   }
   if (r.kind === 'volumetric-model') {
     r.set({ state: 'ready', phase: 'Ready', done: 1, total: 1, count: model.piles.length, model });

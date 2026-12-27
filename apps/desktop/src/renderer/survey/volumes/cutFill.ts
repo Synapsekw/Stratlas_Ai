@@ -11,6 +11,7 @@ import type {
   ComparisonItem,
   ComparisonResult,
   HeightTiles,
+  SurfaceHeights,
   SurfaceRef,
   SurveyMeasurement,
 } from '@aio/schema';
@@ -41,6 +42,8 @@ export interface CutFillRow {
   status: CutFillStatus;
   /** Why it is partial or refused, when the engine said. */
   reason?: string;
+  /** How the two surveys agree in height (over their whole common ground: every pile's the same). */
+  heights?: SurfaceHeights;
 }
 
 export interface CutFillPair {
@@ -228,6 +231,7 @@ export async function cutFillByPile(
           netM3: r.netM3,
           status: r.status,
           ...why(r),
+          ...heightsOf(r),
         });
       }
     } catch (e) {
@@ -247,6 +251,7 @@ export async function cutFillByPile(
 }
 
 const why = (r: ComparisonResult) => (r.reason ? { reason: r.reason } : {});
+const heightsOf = (r: ComparisonResult) => (r.heights ? { heights: r.heights } : {});
 
 /** The totals of the piles that were computed. */
 export function cutFillTotals(rows: readonly CutFillRow[]): CutFillTotals {
@@ -332,13 +337,14 @@ export async function wholeSiteCutFill(
   cellM: number,
   site: SiteRun,
   opts: { pair?: string; signal?: AbortSignal } = {},
-): Promise<Omit<CutFillTotals, 'counted'> & { status: ComparisonResult['status'] }> {
+): Promise<Omit<CutFillTotals, 'counted'> & Pick<ComparisonResult, 'status' | 'heights'>> {
   const r = await siteReply(pair, thresholdM, cellM, site, opts);
   return {
     cutM3: r.result.cutM3,
     fillM3: r.result.fillM3,
     netM3: r.result.fillM3 - r.result.cutM3,
     status: r.result.status,
+    ...heightsOf(r.result),
   };
 }
 
@@ -463,17 +469,27 @@ export function useCutFillPrefs<T>(selector: (s: CutFillPrefsState) => T): T {
 const csvCell = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
 const csvNum = (n: number) => n.toFixed(2);
 
-/** The by-pile figures as CSV (cubic metres, two decimals), then the totals row. */
+/**
+ * The by-pile figures as CSV (cubic metres, two decimals), then the totals row. The last column is
+ * what `noteOf` says of a figure (the two surveys differ in height); the total is of the same two
+ * surveys, so it carries each note once.
+ */
 export function cutFillCsv(
   rows: readonly CutFillRow[],
-  head: { pile: string; cut: string; fill: string; net: string; total: string },
+  head: { pile: string; cut: string; fill: string; net: string; note: string; total: string },
+  noteOf: (r: CutFillRow) => string = () => '',
 ): string {
-  const lines = [[head.pile, head.cut, head.fill, head.net].map(csvCell).join(',')];
+  const lines = [[head.pile, head.cut, head.fill, head.net, head.note].map(csvCell).join(',')];
+  const notes = new Set<string>();
   for (const r of rows) {
     if (r.status === 'refused') continue;
-    lines.push([csvCell(r.label), csvNum(r.cutM3), csvNum(r.fillM3), csvNum(r.netM3)].join(','));
+    const note = noteOf(r);
+    if (note) notes.add(note);
+    const nums = [r.cutM3, r.fillM3, r.netM3].map(csvNum);
+    lines.push([csvCell(r.label), ...nums, csvCell(note)].join(','));
   }
   const t = cutFillTotals(rows);
-  lines.push([csvCell(head.total), csvNum(t.cutM3), csvNum(t.fillM3), csvNum(t.netM3)].join(','));
+  const sums = [t.cutM3, t.fillM3, t.netM3].map(csvNum);
+  lines.push([csvCell(head.total), ...sums, csvCell([...notes].join(' '))].join(','));
   return lines.join('\n');
 }

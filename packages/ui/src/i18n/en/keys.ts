@@ -24,6 +24,7 @@ export const enKeys = {
   'keys.global.palette': 'Open or close the command search',
   'keys.global.sidebar': 'Show or hide Layers',
   'keys.global.rightPanel': 'Collapse or expand the right sidebar',
+  'keys.global.save': 'Save the measurements',
   'keys.global.agent': 'Ask AI',
   'keys.global.help': 'Open or close the user guide',
   'keys.global.playPause': 'Play or pause the video and the timeline',

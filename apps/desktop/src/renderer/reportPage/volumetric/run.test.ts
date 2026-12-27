@@ -347,7 +347,7 @@ describe('every pile, overlaps and profiles in the input', () => {
     expect(input.piles[1]?.dates.map((d) => d.densityTPerM3)).toEqual([1.5, 1.6]);
   });
 
-  it('names two piles whose outlines share half or more of the smaller one on the latest date', () => {
+  it('names two piles whose outlines share ground on the latest date, as the Volumes header does', () => {
     const at = (offsets: number[]) => {
       const s = survey();
       s.volumes.piles.forEach((p, i) => {
@@ -358,8 +358,11 @@ describe('every pile, overlaps and profiles in the input', () => {
     };
     // 60 % of the first two in common, the third far away
     expect(at([0, 4, 500])).toEqual([{ a: 'm0', b: 'm1' }]);
-    // 30 % is a neighbour, not the same material twice
-    expect(at([0, 7, 500])).toEqual([]);
+    // 30 % too: that ground is in the site total twice
+    expect(at([0, 7, 500])).toEqual([{ a: 'm0', b: 'm1' }]);
+    // piles that touch, or cross by a sliver, are neighbours
+    expect(at([0, 10, 500])).toEqual([]);
+    expect(at([0, 9.8, 500])).toEqual([]);
     // every pair once
     expect(at([0, 1, 2])).toHaveLength(3);
   });
@@ -367,7 +370,7 @@ describe('every pile, overlaps and profiles in the input', () => {
   it('reads the overlap on the newest date that has a figure', () => {
     const s = survey();
     s.volumes.piles.forEach((p, i) => {
-      p.outlines = { c1: square(4 * i, 10), c2: square(100 * i, 10) };
+      p.outlines = { c1: square(6 * i, 10), c2: square(100 * i, 10) };
       // nothing computed on the newest date
       const last = p.rows[1];
       if (last) last.valueM3 = null;
@@ -459,6 +462,24 @@ describe('the volumetric run', () => {
     });
     await runVolumetric(g.run);
     expect(other).toHaveBeenCalledWith('c2', 'c1');
+  });
+
+  it('prints whether the two surveys agree in height, asked of the dates the model compares', async () => {
+    const surveyHeights = vi.fn(() => Promise.resolve({ state: 'lean' as const }));
+    const h = harness('volumetric-model', {
+      compare: 'c1',
+      build: () => Promise.resolve({ ...survey(), surveyHeights }),
+    });
+    await runVolumetric(h.run);
+    expect(surveyHeights).toHaveBeenCalledExactlyOnceWith('c2', 'c1');
+    expect((h.state().model as VolumetricModel).heights).toEqual({ state: 'lean' });
+    // the printed page says it
+    const pdf = harness('volumetric-pdf', {
+      read: reader({ text: null }),
+      build: () => Promise.resolve({ ...survey(), surveyHeights }),
+    });
+    await runVolumetric(pdf.run);
+    expect(pdf.root.querySelector('.vr-c-heat-note')?.textContent).toContain('lean');
   });
 
   it('prints the report without profiles when sampling them fails', async () => {

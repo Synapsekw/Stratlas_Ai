@@ -252,6 +252,8 @@ define('get_volume', async (input, ctx) => {
           ...(density !== null ? { tonnes: round1(r.netM3 * density) } : {}),
           ...(isStale ? { stale: true } : {}),
           ...(r.status === 'partial' ? { partial: r.reason ?? true } : {}),
+          // between two surveys whose heights differ or were not comparable: may be wrong
+          ...(r.heights && r.heights.state !== 'level' ? { surveyHeights: r.heights.state } : {}),
         };
       })
       .sort((a, b) => (a.date ?? '').localeCompare(b.date ?? ''));

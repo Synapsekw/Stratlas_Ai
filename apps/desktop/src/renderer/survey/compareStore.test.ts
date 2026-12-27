@@ -442,6 +442,135 @@ describe('a live run while editing a lined-up date', () => {
   });
 });
 
+describe('survey dates that arrive while the project is open', () => {
+  const manifest = (dates: Record<string, string>): ProjectManifest => ({
+    schema: 'aio.project/1',
+    id: 'p1',
+    name: 'P',
+    crs: { epsg: 32640 },
+    origin: [0, 0, 0],
+    captures: Object.entries(dates).map(([id, date]) => ({ id, label: id, date })),
+    layers: [],
+    severityModels: [],
+    classCatalogues: [],
+  });
+  const open = (m: ProjectManifest) => {
+    workspace.getState().openProject({ id: 'p1', root: 'E:/t', manifest: m });
+  };
+  const ids = () => compareStore.getState().captures.map((c) => c.id);
+  let off: () => void = () => undefined;
+
+  beforeEach(() => {
+    compareStore.setState({ captures: [], surfaces: [{ ...cone, capture: 'c2' }], designs: [] });
+  });
+  afterEach(() => {
+    off();
+    call.mockReset();
+    call.mockImplementation((channel: string) =>
+      Promise.resolve(
+        channel === 'survey:writeMeasurements'
+          ? { ok: true, value: { ok: true } }
+          : { ok: false, error: 'not in this test' },
+      ),
+    );
+    workspace.getState().closeProject();
+    compareStore.setState({ captures: [], surfaces: [] });
+  });
+
+  it('are taken in date order, told to the engine, and the focused volume is computed', async () => {
+    open(manifest({}));
+    off = followMeasurements();
+    const context = vi.spyOn(engineClient(), 'setContext');
+    measureStore.setState({ focus: 'm1' });
+    workspace.getState().replaceManifest(manifest({ c2: '2026-02-01', c1: '2026-01-01' }));
+    expect(ids()).toEqual(['c1', 'c2']);
+    expect(context).toHaveBeenCalledTimes(1);
+    expect(context.mock.calls[0]?.[0].captures).toEqual(['c1', 'c2']);
+    await vi.waitFor(
+      () => {
+        expect(stored()?.results[0]?.status).toBe('ok');
+      },
+      { timeout: 5000 },
+    );
+    // a date changed is taken too; any other edit of the manifest leaves the dates as they are
+    workspace.getState().replaceManifest(manifest({ c2: '2025-12-01', c1: '2026-01-01' }));
+    expect(ids()).toEqual(['c2', 'c1']);
+    const same = compareStore.getState().captures;
+    workspace
+      .getState()
+      .replaceManifest({ ...manifest({ c2: '2025-12-01', c1: '2026-01-01' }), name: 'Q' });
+    expect(compareStore.getState().captures).toBe(same);
+    expect(context).toHaveBeenCalledTimes(2);
+  });
+
+  it('are not lost while the project is still loading', async () => {
+    const answers: (() => void)[] = [];
+    call.mockImplementation(
+      (channel: string) =>
+        new Promise((resolve) => {
+          answers.push(() => {
+            resolve(
+              (channel === 'survey:surfaces'
+                ? { ok: true, value: { ok: true, surfaces: [{ ...cone, capture: 'c2' }] } }
+                : { ok: false, error: 'not in this test' }) as never,
+            );
+          });
+        }),
+    );
+    compareStore.setState({ projectId: null, status: 'idle' });
+    const first = manifest({});
+    open(first);
+    off = followMeasurements();
+    const context = vi.spyOn(engineClient(), 'setContext');
+    const load = loadCompare({ id: 'p1', root: 'E:/t', manifest: first });
+    expect(compareStore.getState().status).toBe('loading');
+    workspace.getState().replaceManifest(manifest({ c1: '2026-01-01', c2: '2026-02-01' }));
+    for (const a of answers) a();
+    await load;
+    expect(compareStore.getState().status).toBe('ready');
+    expect(ids()).toEqual(['c1', 'c2']);
+    expect(context.mock.calls.at(-1)?.[0].captures).toEqual(['c1', 'c2']);
+  });
+
+  it('that came before the load began, or while nothing followed, are taken as well', async () => {
+    // the load is handed the manifest of the render before
+    compareStore.setState({ projectId: null, status: 'idle' });
+    open(manifest({ c1: '2026-01-01' }));
+    await loadCompare({ id: 'p1', root: 'E:/t', manifest: manifest({}) });
+    expect(ids()).toEqual(['c1']);
+    // the measurements layer was off screen when the manifest changed
+    compareStore.setState({ status: 'ready' });
+    workspace.getState().replaceManifest(manifest({ c1: '2026-01-01', c2: '2026-02-01' }));
+    expect(ids()).toEqual(['c1']);
+    off = followMeasurements();
+    expect(ids()).toEqual(['c1', 'c2']);
+  });
+
+  it('an older read of the surfaces that answers late does not undo a newer one', async () => {
+    const answers: ((capture: string) => void)[] = [];
+    call.mockImplementation((channel: string) =>
+      channel === 'survey:surfaces'
+        ? new Promise((resolve) => {
+            answers.push((capture) => {
+              resolve({
+                ok: true,
+                value: { ok: true, surfaces: [{ ...cone, capture }] },
+              } as never);
+            });
+          })
+        : Promise.resolve({ ok: false, error: 'not in this test' }),
+    );
+    const older = refreshSurfaces();
+    const asked = answers.length;
+    const newer = refreshSurfaces();
+    for (const a of answers.slice(asked)) a('new');
+    await newer;
+    for (const a of answers.slice(0, asked)) a('old');
+    await older;
+    expect(compareStore.getState().surfaces.map((x) => x.capture)).toEqual(['new']);
+  });
+});
+
 describe('a weighed tonnage typed into the weight calculator', () => {
   const project = (id: string): { id: string; root: string; manifest: ProjectManifest } => ({
     id,

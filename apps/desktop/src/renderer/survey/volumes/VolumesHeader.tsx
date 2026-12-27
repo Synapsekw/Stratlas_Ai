@@ -3,22 +3,34 @@
  * the date in focus under it, Export on the right (every pile's volume over time as CSV), then
  * three tiles: Volume with the pile count, Tonnes by material, and the change since the previous
  * survey in m³ and %. The piles left out of the figures are named under them with why, so a figure
- * never shows without its status.
+ * never shows without its status. So are figures of another date than the one in focus, and the
+ * counted piles that lie over each other (their ground is in the total twice; the total stays).
  */
 import { localeOf } from '@aio/geo';
 import { volumeSeriesCsv } from '@aio/project/export';
 import type { ComparisonResult, SurveyMeasurement } from '@aio/schema';
-import { densityOn, effectiveUnits, pileMaterial, pileSeries } from '@aio/survey';
+import {
+  densityOn,
+  effectiveUnits,
+  outlineOn,
+  overlappingPiles,
+  pileMaterial,
+  pileSeries,
+} from '@aio/survey';
 import { Button, formatDate, useT } from '@aio/ui';
-import { useState, type ReactElement } from 'react';
+import { useWorkspace } from '@aio/workspace';
+import { useMemo, useState, type ReactElement } from 'react';
 import { saveMeasuredCsv } from '../../exports/measuredCsv';
 import { notCountedList } from '../BulkTotals';
 import { isStale, seriesStale, useCompare } from '../compareStore';
 import { fileBase } from '../exportHelpers';
+import { heightsText } from '../heightsNote';
+import { drawnPoints } from '../measureDates';
 import { useMeasure } from '../measureStore';
 import { useInventory } from '../useInventory';
-import { captureDateOf } from './surveyDates';
+import { captureDateOf, figuresElsewhere } from './surveyDates';
 import { useTimelapseSurveys } from '../../workspace/dates/timelapse';
+import { useTimeline } from '../../workspace/timeline';
 import { reviewCell } from '../card/baseNames';
 import { massParts, pctText, volumeParts } from '../pile/PileHeader';
 import { minusSigned } from '../pile/pileView';
@@ -68,6 +80,7 @@ export function VolumesHeader({ model, piles }: VolumesHeaderProps): ReactElemen
       densityOf: density,
       isStale: staleRow,
       review: reviewCell,
+      noteOf: (r) => heightsText(r, units),
     });
     try {
       // named after what it holds ("Stockpile inventory (CSV)" is another file, on Exports)
@@ -110,6 +123,36 @@ export function VolumesHeader({ model, piles }: VolumesHeaderProps): ReactElemen
   const names = new Map(piles.map((m) => [m.id, m.label]));
   const left = model?.notCounted ?? [];
   const partial = model?.partial ?? [];
+
+  // the figures of another date than the one in focus say so (playing through the dates, the
+  // line under the title already names the survey they are of)
+  const manifest = useWorkspace((s) => s.project?.manifest ?? null);
+  const focus = useTimeline((s) => s.focus);
+  const elsewhere =
+    model && model.piles > 0 && !playing
+      ? figuresElsewhere(model.on.capture, focus, manifest?.captures ?? captures)
+      : null;
+
+  // the counted piles over each other on the date shown
+  const overlaps = useMemo(() => {
+    if (!model) return [];
+    const counted = new Set(model.groups.flatMap((g) => g.piles.map((p) => p.id)));
+    const { capture: shown } = model.on;
+    return overlappingPiles(
+      piles
+        .filter((m) => counted.has(m.id))
+        .map((m) => ({
+          id: m.id,
+          // where each is drawn: one filed under a survey date moves with that date's line-up
+          ring: drawnPoints({ scope: m.scope, points: [...outlineOn(m, shown)] }, manifest).map(
+            (q): [number, number] => [q[0], q[1]],
+          ),
+        })),
+    );
+  }, [model, piles, manifest]);
+  const pairs = overlaps.map((o) =>
+    t('vol.view.overlapPair', { a: names.get(o.a) ?? o.a, b: names.get(o.b) ?? o.b }),
+  );
 
   return (
     <header className="vh-head" data-testid="volumes-header">
@@ -216,8 +259,20 @@ export function VolumesHeader({ model, piles }: VolumesHeaderProps): ReactElemen
         </dl>
       )}
 
-      {(left.length > 0 || partial.length > 0) && (
+      {(elsewhere !== null || pairs.length > 0 || left.length > 0 || partial.length > 0) && (
         <div className="vh-status" role="status" data-testid="volumes-status">
+          {elsewhere && (
+            <p data-testid="volumes-other-date">
+              {t('vol.elsewhere.none', { figures: elsewhere.figures, focus: elsewhere.focus })}
+            </p>
+          )}
+          {pairs.length > 0 && (
+            <p data-testid="volumes-overlap">
+              {pairs.length === 1
+                ? t('vol.view.overlap', { pair: pairs[0] ?? '' })
+                : t('vol.view.overlapMany', { pairs: pairs.join(', ') })}
+            </p>
+          )}
           {left.length > 0 && (
             <p>
               <b>{t('vol.view.notCountedOn', { count: left.length })}</b>:{' '}

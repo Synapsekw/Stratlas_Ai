@@ -7,6 +7,24 @@ import { materialsSaveGeneration, materialsSaveProblem } from '../survey/volumes
 
 const changed = 'The project or measurements changed. Check the measurements and export again.';
 
+/** The measurements without what the app works out itself (`setComputedResults`, the dates). */
+const inputsOnly = (file: MeasurementsFile): string =>
+  JSON.stringify({
+    ...file,
+    measurements: file.measurements.map((m) => ({ ...m, results: null, series: null })),
+  });
+
+/**
+ * Whether a person's edits wait for Save. Figures that arrive while a save is in flight differ
+ * from the file that save wrote, so `isDirty` alone would take them for an edit.
+ */
+export function hasPersonEdits(state: Parameters<typeof isDirty>[0]): boolean {
+  return (
+    isDirty(state) &&
+    inputsOnly(state.file) !== inputsOnly(JSON.parse(state.savedText) as MeasurementsFile)
+  );
+}
+
 function measurementEvidence(file: MeasurementsFile): string {
   const parsed = MeasurementsFile.parse(file);
   // Loading an old file may add an unwritten empty conversion marker; it changes no measurement.
@@ -49,10 +67,14 @@ export function verifyMeasurementSave(token: MeasurementSaveRevision): string | 
   return null;
 }
 
-/** Save the requested editor revision, then verify the file actually read from disk. */
+/**
+ * Save the requested editor revision, then verify the file actually read from disk. With
+ * `persistEdits` off a person's unsaved edits refuse; figures the app worked out are still saved,
+ * and a read-only project is read as it is on disk.
+ */
 export async function flushMeasurementSave(
   token: MeasurementSaveRevision,
-  persist = true,
+  persistEdits = true,
 ): Promise<Res<string>> {
   const fail = (error: string): Res<string> => ({ ok: false, error });
   try {
@@ -62,8 +84,10 @@ export async function flushMeasurementSave(
     problem = verifyMeasurementSave(token);
     if (problem) return fail(problem);
     const state = measureStore.getState();
-    if (token.loaded && (isDirty(state) || state.resultsUnwritten)) {
-      if (!persist) return fail('Save the measurements before previewing the report.');
+    const unwritten = token.loaded && (isDirty(state) || state.resultsUnwritten);
+    if (unwritten && (persistEdits || !state.readOnly)) {
+      if (!persistEdits && hasPersonEdits(state))
+        return fail('Save the measurements before previewing the report.');
       if (state.readOnly || !(await saveMeasurements()))
         return fail(
           `Could not save measurements. ${measureStore.getState().message ?? 'Save them and try again.'}`,

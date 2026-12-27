@@ -361,6 +361,30 @@ describe('the measurements CSV', () => {
     }
   });
 
+  it('a comparison with a result and a note prints both', () => {
+    const csv = measurementsCsv(
+      data({
+        measurements: [
+          measurement({
+            comparisons: [
+              {
+                item: 'pile',
+                label: 'Stockpile',
+                from: { kind: 'previous' },
+                to: { kind: 'current' },
+                result: result(10),
+                reason: 'The surveys lean',
+              },
+            ],
+          }),
+        ],
+      }),
+    );
+    const net = lines(csv).find((r) => r.includes(',pile.net,'));
+    expect(net).toContain('The surveys lean');
+    expect(net).toContain(',10');
+  });
+
   it('a base on the To side is named the same way; a survey side keeps its own name', () => {
     const csv = measurementsCsv(
       data({
@@ -636,6 +660,17 @@ describe('the volume over time CSV', () => {
     );
     expect(out.slice(1, 3).map((r) => r[7])).toEqual(['ok', 'stale']);
     // its figure is printed, marked
+    expect(out[2]?.[4]).toBe('130');
+  });
+
+  it('a row says what else is said of its figure, after its status', () => {
+    const a = sm('a', [at(100, 'c1'), at(130, 'c2', { heights: { state: 'lean' } })]);
+    const out = rowsOf(
+      volumeSeriesCsv([a], caps, units, precision, {
+        noteOf: (r) => (r.heights?.state === 'lean' ? 'The surveys lean' : ''),
+      }),
+    );
+    expect(out.slice(1, 3).map((r) => r[7])).toEqual(['ok', 'ok: The surveys lean']);
     expect(out[2]?.[4]).toBe('130');
   });
 

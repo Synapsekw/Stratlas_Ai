@@ -130,6 +130,7 @@ function dataOf(over: Partial<SurveyMeasurement> = {}): PileData {
     material,
     rows,
     figures: pileFigures(rows),
+    elsewhere: null,
     stored: m.results[0],
     line: { tone: 'ok', text: 'Up to date' },
     dateOf: () => null,

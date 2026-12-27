@@ -461,13 +461,38 @@ export function VolumetricEditor(props: VolumetricEditorProps) {
         <div className="vre-side">
           <div className="vre-fields">
             {ed.readOnly && <p className="notice">{t('vreport.readOnly')}</p>}
-            {ed.error && (
-              <p className="notice danger" role="alert">
-                {t('vreport.preview.failed', { error: ed.error })}
-              </p>
+            {ed.saveFirst ? (
+              <div
+                className="notice danger vre-save-first"
+                role="alert"
+                data-testid="volumetric-save-first"
+              >
+                <span>
+                  {ed.saveFirst.reason === 'edits'
+                    ? t('vreport.saveFirst.edits')
+                    : t('vreport.preview.failed', { error: ed.error ?? '' })}
+                  {ed.saveFirst.reason === 'edits' && ed.saveFirst.error && (
+                    <> {ed.saveFirst.error}</>
+                  )}
+                </span>
+                <button
+                  type="button"
+                  className="btn sm primary"
+                  disabled={ed.saveFirst.saving}
+                  onClick={ed.saveFirst.run}
+                >
+                  {t('vreport.saveFirst.save')}
+                </button>
+              </div>
+            ) : (
+              ed.error && (
+                <p className="notice danger" role="alert">
+                  {t('vreport.preview.failed', { error: ed.error })}
+                </p>
+              )
             )}
             {oneDate && <p className="notice">{t('vreport.oneDate')}</p>}
-            {!ed.ready && !ed.error && (
+            {!ed.ready && !ed.error && !ed.saveFirst && (
               <p className="muted small" aria-busy="true">
                 {t('vreport.preview.loading')}
               </p>
@@ -624,9 +649,11 @@ export function VolumetricEditor(props: VolumetricEditorProps) {
         ) : (
           <div className="vre-preview vre-preview-empty">
             <p className="muted small">
-              {ed.error
-                ? t('vreport.preview.failed', { error: ed.error })
-                : t('vreport.preview.loading')}
+              {ed.saveFirst
+                ? t('vreport.saveFirst.preview')
+                : ed.error
+                  ? t('vreport.preview.failed', { error: ed.error })
+                  : t('vreport.preview.loading')}
             </p>
           </div>
         )}

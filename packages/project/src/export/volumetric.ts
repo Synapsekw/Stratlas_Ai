@@ -7,7 +7,7 @@
 // model only ranks, adds and compares. "Change" is each pile's latest volume less its volume on the
 // compared date (founder), never a surface-to-surface figure. JSON safe (the
 // `report:volumetricModel` payload). Pure and renderer safe.
-import type { ReportPageId, ReportViewsFrame, VolumetricTextId } from '@aio/schema';
+import type { ReportPageId, ReportViewsFrame, SurfaceHeights, VolumetricTextId } from '@aio/schema';
 import {
   pileTonnesShown,
   stockpileCsv,
@@ -110,8 +110,8 @@ export interface VolumetricInput {
   /** Pages switched on or off; a missing page is on. */
   pages?: Partial<Record<ReportPageId, boolean>>;
   /**
-   * Pairs of piles (measurement ids) whose outlines substantially overlap on the latest date: the
-   * caller's test (`overlapShare` at `SAME_PILE_SHARE`, `@aio/survey`).
+   * Pairs of piles (measurement ids) whose outlines overlap on the latest date: the
+   * caller's test (`overlappingPiles`, `@aio/survey`).
    */
   overlaps?: readonly { a: string; b: string }[];
 }
@@ -188,7 +188,7 @@ export interface VolumetricPileRef {
   label: string;
 }
 
-/** Two piles whose outlines substantially overlap; `a` is the one listed first. */
+/** Two piles whose outlines overlap; `a` is the one listed first. */
 export interface VolumetricOverlap {
   a: VolumetricPileRef;
   b: VolumetricPileRef;
@@ -229,6 +229,11 @@ export interface VolumetricModel {
   /** The newest date with figures, and the date it is compared with (null with one date). */
   latest: CaptureRef | null;
   compared: CaptureRef | null;
+  /**
+   * How those two surveys agree in height, for the picture of what moved between them; missing when
+   * they were not checked. Put on the model by the report's run.
+   */
+  heights?: SurfaceHeights;
   /** Every date with figures, oldest first (the editor's Compare with list). */
   dates: CaptureRef[];
   /** The dates the interactive file shows: the 6 newest with figures, oldest first. */

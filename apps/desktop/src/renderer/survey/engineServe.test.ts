@@ -269,6 +269,28 @@ describe('the survey engine worker', () => {
     }
   });
 
+  it('says whether two surveys agree in height on a run, a series and the whole site', async () => {
+    const { client, close } = engine();
+    const flat = { kind: 'survey' as const, surface: 'flat' };
+    const pair = { id: 'a', from: flat, to: { kind: 'current' as const }, useDeadband: false };
+    const own = { ...pair, id: 'b', from: { kind: 'smart' as const } };
+    try {
+      const { results } = await client.run({ ring, items: [pair, own], capture: 'c2' });
+      // both test surfaces read the same tiles
+      expect(results.map((r) => r.heights?.state)).toEqual(['level', undefined]);
+      const rows = await client.series({ ring, item: pair, captures: ['c2'] });
+      expect(rows[0]?.heights?.state).toBe('level');
+      const site = await client.site({
+        from: flat,
+        to: { kind: 'survey', surface: 'cone' },
+        cellM: 1,
+      });
+      expect(site.result.heights?.state).toBe('level');
+    } finally {
+      close();
+    }
+  });
+
   it('the whole site also gives a heat grid with the To heights when asked (Show, Cut & fill)', async () => {
     const { client, close } = engine();
     try {

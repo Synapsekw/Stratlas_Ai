@@ -12,6 +12,7 @@ import {
 import {
   captureMeasurementSave,
   flushMeasurementSave,
+  hasPersonEdits,
   verifyMeasurementSave,
 } from './savedMeasurements';
 
@@ -101,6 +102,21 @@ it('awaits an in-flight save of the requested revision and does not write it twi
   expect(await flushing).toEqual({ ok: true, value: 'a'.repeat(64) });
   expect(io.writes).toBe(1);
   expect(io.saved).toMatchObject({ measurements: [{ label: 'Requested' }] });
+});
+
+it('without leave to save edits, writes only figures the app worked out', async () => {
+  measureStore.setState({ resultsUnwritten: true });
+  expect(await flushMeasurementSave(captureMeasurementSave('p'), false)).toMatchObject({
+    ok: true,
+  });
+  expect(io.writes).toBe(1);
+  renameMeasurement('line', 'Edited');
+  measureStore.setState({ resultsUnwritten: true });
+  expect(await flushMeasurementSave(captureMeasurementSave('p'), false)).toMatchObject({
+    ok: false,
+  });
+  expect(io.writes).toBe(1);
+  expect(hasPersonEdits(measureStore.getState())).toBe(true);
 });
 
 it('refuses a new edit arriving during a save and retains it unsaved', async () => {

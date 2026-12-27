@@ -1074,6 +1074,30 @@ describe('a new measurement takes its source layer and date', () => {
     expect(MeasurementsFile.safeParse(measureStore.getState().file).success).toBe(true);
   });
 
+  it('a drawn volume has its comparison at once: the default base under the current survey', () => {
+    const draw = (tool: 'volume' | 'area') => {
+      startTool(tool);
+      clickOn([0, 0, 0]);
+      clickOn([10, 0, 0]);
+      clickOn([10, 10, 0]);
+      drawEvent({ type: 'finish' }, env);
+      return measureStore.getState().file.measurements.at(-1);
+    };
+    const one = draw('volume');
+    expect(one?.tool).toBe('volume');
+    expect(one?.items).toEqual([
+      {
+        id: expect.any(String) as string,
+        from: { kind: 'smart' },
+        to: { kind: 'current' },
+        useDeadband: false,
+      },
+    ]);
+    expect(MeasurementsFile.safeParse(measureStore.getState().file).success).toBe(true);
+    // no other tool is given one
+    expect(draw('area')?.items).toEqual([]);
+  });
+
   it('a typed point takes the last layer on the ground, and no pick falls back to the base layer', () => {
     timeline.setState({ focus: 'jan' });
     const m = triangle([]);

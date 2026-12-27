@@ -35,6 +35,7 @@ import { useMeasure, select } from '../../survey/measureStore';
 import { useCounted } from '../../survey/useInventory';
 import { useFocusCapture } from '../../survey/qaHelpers';
 import { useSurfaceStates, type SurfaceState } from '../../survey/surfaceStates';
+import { heightsDiffer } from '../../survey/heightsNote';
 import { cutFillPrefs } from '../../survey/volumes/cutFill';
 import { materialsDraft } from '../../survey/volumes/materialsDraft';
 import { timeline } from '../timeline';
@@ -688,6 +689,11 @@ export function DatesStripView(p: DatesStripViewProps): ReactElement {
                 </li>
               ))}
             </ul>
+          )}
+          {mode === 'cutFill' && bars.some((b) => heightsDiffer(b.heights)) && (
+            <span className="ds-preview" data-testid="strip-heights">
+              {t('vol.heights.strip')}
+            </span>
           )}
           {p.preview && mode === 'tonnes' && (
             <span className="ds-preview" data-testid="strip-preview">

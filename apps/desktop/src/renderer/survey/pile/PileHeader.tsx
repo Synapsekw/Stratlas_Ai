@@ -4,7 +4,8 @@
  * the arrows, the name, the material chip and the density, the three figures (volume on its date,
  * tonnes at the density, the change since the date before, or "first survey", or the earlier
  * date's surface still preparing), the footprint, the highest point above the base and the base
- * picker, and the status line of a figure that is not up to date.
+ * picker, a line when the figures are another date's than the one in focus, and the status line of
+ * a figure that is not up to date.
  */
 import { formatNumber, formatQuantity, fromSI, unitLabel, type NumberLocale } from '@aio/geo';
 import type { BaseSpec, ComparisonItem, SitePoint, SurfaceRef, SurveyUnits } from '@aio/schema';
@@ -249,6 +250,19 @@ export function PileHeader({
           <em className={vs.value !== null ? 'pp-change' : undefined}>{vs.note}</em>
         </div>
       </div>
+
+      {data.elsewhere && (
+        <p className="pp-note" role="status" data-testid="pile-other-date">
+          {t(
+            data.elsewhere.has === 'figure'
+              ? 'vol.elsewhere.latest'
+              : data.elsewhere.has === 'stale'
+                ? 'vol.elsewhere.stale'
+                : 'vol.elsewhere.none',
+            { figures: data.elsewhere.figures, focus: data.elsewhere.focus },
+          )}
+        </p>
+      )}
 
       {line.tone !== 'ok' && (
         <p

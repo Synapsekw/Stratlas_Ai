@@ -173,6 +173,14 @@ export const enSurvey = {
   'vol.view.notCounted': 'Not counted',
   'vol.view.notCountedEntry': '{name} ({reason})',
   'vol.view.partial': 'Partly outside the survey: {names}',
+  'vol.view.overlap': '{pair} overlap, so the total counts that ground twice.',
+  'vol.view.overlapMany': 'These piles overlap, so the total counts that ground twice: {pairs}.',
+  'vol.view.overlapPair': '{a} and {b}',
+  // the figures shown are another survey date's than the one in focus
+  'vol.elsewhere.none': 'Figures are from {figures}. The {focus} survey has none yet.',
+  'vol.elsewhere.stale': 'Figures are from {figures}. The {focus} figure is stale.',
+  'vol.elsewhere.latest':
+    'Figures are from {figures}, the latest survey with one. The date in focus is {focus}.',
   'vol.view.ofPiles_one': '{n} of {count} pile',
   'vol.view.ofPiles_other': '{n} of {count} piles',
   'vol.view.totalOn': 'Total on {date}',
@@ -186,6 +194,22 @@ export const enSurvey = {
   'vol.notCounted.failed': 'could not compute',
   'vol.notCounted.failedWhy': 'could not compute: {reason}',
   'vol.notCounted.noComparison': 'no comparison',
+  // beside a figure between two surveys whose heights do not agree over unchanged ground
+  'vol.heights.lean':
+    'The later survey leans against the earlier one ({low} to {high} across the site, {slope} {unit} per 100 {unit}), so these volumes may be wrong. Process both surveys again with ground control points in the same height datum.',
+  'vol.heights.bent':
+    'The later survey bends against the earlier one ({low} to {high} across the site), so these volumes may be wrong. Process both surveys again with ground control points in the same height datum.',
+  'vol.heights.higher':
+    'The later survey is {by} higher than the earlier one over unchanged ground, so these volumes may be wrong. Check that both surveys use the same height datum.',
+  'vol.heights.lower':
+    'The later survey is {by} lower than the earlier one over unchanged ground, so these volumes may be wrong. Check that both surveys use the same height datum.',
+  'vol.heights.unknown':
+    'The heights of these two surveys could not be checked against each other.',
+  'vol.heights.dates':
+    'These volumes may be wrong: the two surveys compared differ in height on {dates}.',
+  'vol.heights.datesUnknown':
+    'The heights of the two surveys compared could not be checked against each other on {dates}.',
+  'vol.heights.strip': 'Some surveys differ in height: these volumes may be wrong',
   'vol.status.ok': 'Up to date',
   'vol.status.partial': 'Partly outside the survey',
   'vol.status.refused': 'Not computed: the survey does not cover it',
@@ -339,6 +363,7 @@ export const enSurvey = {
   'cutfill.fill': 'Fill',
   'cutfill.added': '{value} added',
   'cutfill.net': 'Net',
+  'cutfill.csv.notes': 'Notes',
   'cutfill.netPiles': '{value} · {count} piles',
   'cutfill.wholeSiteLine': 'Whole site: cut {cut} · fill {fill} · net {net}',
   'cutfill.byPile': 'By pile',

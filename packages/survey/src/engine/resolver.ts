@@ -10,7 +10,8 @@
 import type { DesignEntry, HeightTiles, SurfaceRef } from '@aio/schema';
 import type { Resolve, ResolvedSurface, Shift, Turn } from './compare';
 import { surfaceOfCapture } from '../calc/pickers';
-import { sha256Hex } from './fingerprint';
+import { canonical, sha256Hex } from './fingerprint';
+import type { Overview } from './heights';
 import { TileCache, TileSurface } from './tiles';
 import { readTin } from './tin';
 
@@ -76,6 +77,52 @@ function dateNames(dates: ProjectSurfacesInput['dates'], a: string, b: string): 
   return na === nb ? [`${na} (${a})`, `${nb} (${b})`] : [na, nb];
 }
 
+/**
+ * A prepared surface as a whole: the levels of its display pyramid (`<level>/<col>_<row>.bin`,
+ * each the mean of 2 by 2 cells of the one before, same corner), read through the same cache.
+ */
+function overviewOf(s: HeightTiles, inp: ProjectSurfacesInput, cache: TileCache): Overview {
+  const levels = new Map<number, TileSurface>();
+  return {
+    key: canonical([
+      s.id,
+      s.fingerprint,
+      s.dateShiftM ? { ...s.dateShiftM } : null,
+      s.dateTurn ? { ...s.dateTurn } : null,
+    ]),
+    bounds: [s.bounds[0], s.bounds[1], s.bounds[3], s.bounds[4]],
+    at(cellM) {
+      let lv = 0;
+      while (lv + 1 < s.levels && s.cellM * 2 ** (lv + 1) <= cellM * (1 + 1e-9)) lv++;
+      let g = levels.get(lv);
+      if (!g) {
+        const k = 2 ** lv;
+        const up = (name: string) =>
+          name
+            .split('_')
+            .map((v) => String(Math.floor(Number(v) / k)))
+            .join('_');
+        g = new TileSurface(
+          lv === 0 ? s.id : `${s.id}@${String(lv)}`,
+          {
+            originE: s.originE,
+            originN: s.originN,
+            cellM: s.cellM * k,
+            cols: Math.ceil(s.cols / k),
+            rows: Math.ceil(s.rows / k),
+            tiles: [...new Set(s.tiles.map(up))],
+          },
+          (c, r) =>
+            inp.fetchBytes(`survey/surfaces/${s.id}/${String(lv)}/${String(c)}_${String(r)}.bin`),
+          cache,
+        );
+        levels.set(lv, g);
+      }
+      return g;
+    },
+  };
+}
+
 export function projectResolver(inp: ProjectSurfacesInput): Resolve {
   const cache = inp.cache ?? new TileCache();
   const grids = new Map<string, TileSurface>();
@@ -104,6 +151,7 @@ export function projectResolver(inp: ProjectSurfacesInput): Resolve {
       ...(cap !== undefined && inp.shifts?.[cap] ? { current: inp.shifts[cap] } : {}),
       ...(cap !== undefined && inp.turns?.[cap] ? { currentTurn: inp.turns[cap] } : {}),
       grid: g,
+      overview: overviewOf(s, inp, cache),
     };
   };
 

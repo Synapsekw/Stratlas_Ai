@@ -185,6 +185,30 @@ describe('the Cut & fill pane', () => {
     });
   });
 
+  it('warns once when the two surveys lean against each other, and not when they are level', async () => {
+    const heights = { state: 'lean' as const, lowM: -2, highM: 2, slopeMPer100M: 1.7 };
+    engine.run.mockResolvedValue({ results: [res(10, 5, { heights })] });
+    await render();
+    expect(all('[data-testid="survey-heights"]')).toHaveLength(1);
+    expect(q('[data-testid="survey-heights"]').dataset.tone).toBe('warn');
+    expect(text('[data-testid="survey-heights"]')).toContain('leans against the earlier one');
+    // the figures stay
+    expect(text('[data-kpi="cut"]')).toContain('30.0');
+    act(() => root?.unmount());
+    host?.remove();
+    clearCutFillCache();
+    engine.run.mockResolvedValue({ results: [res(10, 5, { heights: { state: 'level' } })] });
+    await render();
+    expect(all('[data-testid="survey-heights"]')).toHaveLength(0);
+  });
+
+  it('whole site warns from its own answer', async () => {
+    cutFillPrefs.setState({ project: null, thresholdM: 0.1, area: 'site' });
+    engine.site.mockResolvedValue({ result: res(9, 2, { heights: { state: 'unknown' } }) });
+    await render();
+    expect(q('[data-testid="survey-heights"]').dataset.tone).toBe('muted');
+  });
+
   it('whole site shows the site figures and passes the threshold to the engine', async () => {
     await render();
     const site = all('.cf-area button').find((b) => b.textContent === 'Whole site');
@@ -297,6 +321,22 @@ describe('the Cut & fill pane', () => {
       { defaultName: string; data: string } | undefined;
     // named after what it holds: the pane and the pair of dates
     expect(arg?.defaultName).toMatch(/^Cut-fill-.+\.csv$/);
-    expect(arg?.data.split('\n')[1]).toBe('P01,5115.90,0.00,-5115.90');
+    expect(arg?.data.split('\n')[1]).toBe('P01,5115.90,0.00,-5115.90,');
+  });
+
+  it('Export carries the warning on the heights of the two surveys', async () => {
+    const heights = { state: 'offset' as const, offsetM: 0.4 };
+    engine.run.mockResolvedValue({ results: [res(10, 5, { heights })] });
+    await render();
+    act(() => {
+      all('button')
+        .find((b) => b.textContent === 'Export')
+        ?.click();
+    });
+    await flush();
+    const call = engine.save.mock.calls.at(-1) as unknown as [string, { data: string }];
+    const lines = call[1].data.split('\n');
+    expect(lines).toHaveLength(5);
+    for (const line of lines.slice(1)) expect(line).toContain('0.40 m higher than the earlier one');
   });
 });

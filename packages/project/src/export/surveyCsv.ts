@@ -132,6 +132,7 @@ export interface ComparisonReport {
   to?: SurfaceRef;
   /** The engine's result; null when the item could not be computed (`reason` says why). */
   result: ComparisonResult | null;
+  /** Why there is no result; beside one, what else to say of it (the surveys differ in height). */
   reason: string;
 }
 
@@ -606,6 +607,7 @@ export function measurementsCsv(data: SurveyReportData): string {
       const note = r
         ? [
             r.reason ?? '',
+            c.reason,
             r.usedDeadband ? `deadband ${String(r.deadbandM)} m used` : '',
             `${sideWords(c.from, r, r.fromLabel, level)} to ${sideWords(c.to, r, r.toLabel, level)}`,
           ]
@@ -790,6 +792,8 @@ export function volumeSeriesCsv(
     isStale?(m: SurveyMeasurement, r: ComparisonResult): boolean;
     /** What is said of a pile the app moved to its own calculation ("waiting for review"). */
     review?(m: SurveyMeasurement): string;
+    /** What else a row's Status says of its figure (two surveys that differ in height), or ''. */
+    noteOf?(r: ComparisonResult): string;
   } = {},
 ): string {
   const vu = unitLabel(units.volume);
@@ -814,7 +818,7 @@ export function volumeSeriesCsv(
   ];
   const statusOf = (m: SurveyMeasurement, r: ComparisonResult): string => {
     const status = r.status !== 'refused' && opts.isStale?.(m, r) === true ? 'stale' : r.status;
-    return r.reason ? `${status}: ${r.reason}` : status;
+    return [status, r.reason, opts.noteOf?.(r)].filter(Boolean).join(': ');
   };
   for (const m of ms) {
     let prev: number | null = null;

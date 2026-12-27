@@ -32,6 +32,12 @@ describe('volumeRows', () => {
     expect(rows.map((r) => r.latest)).toEqual([false, false, true]);
   });
 
+  it('keeps how the two surveys of a figure agree in height', () => {
+    const rows = volumeRows([res('c1', 100, { heights: { state: 'lean' } })], caps, { isStale });
+    expect(rows.find((r) => r.capture === 'c1')?.heights?.state).toBe('lean');
+    expect(rows.find((r) => r.capture === 'c2')?.heights).toBeUndefined();
+  });
+
   it('a refused date has no value and keeps its reason', () => {
     const rows = volumeRows(
       [res('c1', 100), res('c2', 0, { status: 'refused', reason: '23% outside the survey' })],

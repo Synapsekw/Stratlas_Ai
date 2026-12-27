@@ -25,6 +25,7 @@ import type {
   ComparisonItem,
   ComparisonResult,
   DateShift,
+  SurfaceHeights,
   SurfaceRef,
 } from '@aio/schema';
 import { hasTurn, isZeroShift, shiftEN } from '@aio/schema';
@@ -44,6 +45,7 @@ import {
   type Window,
   type XY,
 } from './geometry';
+import type { Overview } from './heights';
 import { bilinear, checkSignal, sampleCells, type GridSurface } from './tiles';
 import {
   earClip,
@@ -82,6 +84,8 @@ export type ResolvedSurface =
       fingerprint: string;
       capture?: string;
       grid: GridSurface;
+      /** A prepared surface as a whole, for the height check (`heights.ts`). */
+      overview?: Overview;
     } & Lined)
   | ({
       kind: 'tin';
@@ -173,6 +177,14 @@ export interface CompareOptions {
    * when none does, so a pile on its own keeps the fingerprint it had).
    */
   neighbours?: readonly (readonly (readonly number[])[])[];
+  /**
+   * How two survey surfaces agree in height (`HeightChecks`), written on a result between them
+   * (`heights`). It changes no figure and no fingerprint; absent, results do not say.
+   */
+  heights?: (
+    from: Extract<ResolvedSurface, { kind: 'grid' }>,
+    to: Extract<ResolvedSurface, { kind: 'grid' }>,
+  ) => Promise<SurfaceHeights>;
 }
 
 /**
@@ -624,12 +636,16 @@ export async function compareItem(
     res.peakM = Math.max(surf === rt ? tot.dzMax : -tot.dzMin, 0);
   const pct = Math.floor(share * 100 + 0.5);
   if (opts.overlapOnly) {
-    return tot.uncovered >= area ? refuse('The two surfaces do not overlap.', tot.uncovered) : res;
-  }
-  if (share > REFUSE_SHARE) return refuse(`${pct}% outside the survey`, tot.uncovered);
-  if (share > PARTIAL_SHARE) {
+    if (tot.uncovered >= area) return refuse('The two surfaces do not overlap.', tot.uncovered);
+  } else if (share > REFUSE_SHARE) {
+    return refuse(`${pct}% outside the survey`, tot.uncovered);
+  } else if (share > PARTIAL_SHARE) {
     res.status = 'partial';
     res.reason = `${pct}% outside the survey`;
+  }
+  if (opts.heights && rf?.kind === 'grid' && rt?.kind === 'grid') {
+    res.heights = await opts.heights(rf, rt);
+    checkSignal(signal);
   }
   return res;
 }

@@ -46,7 +46,7 @@ A draft is a suggestion from a picture: check it against the terrain before you 
 
 ## Saving and the list
 
-New and changed measurements are kept until you save: the top of the **Measure** workbench shows "Unsaved measurement changes." with **Save measurements**. **Autosave** in the measurements list is off by default.
+New and changed measurements are kept until you save: the top of the **Measure** workbench shows "Unsaved measurement changes." with **Save measurements**. **Ctrl+S** saves them from any screen. **Autosave** in the measurements list is off by default.
 
 The measurements list, under **Saved in this project**, has a search box, sorting, **Filters** (template, scope, a field value, **Created by me**, **Last 7 days**) and folders. Select several to move them to a folder, delete them, **Fly to** them or see their totals.
 

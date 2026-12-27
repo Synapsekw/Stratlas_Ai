@@ -362,6 +362,52 @@ describe('the volumetric report editor', () => {
     expect(preview()?.textContent).not.toContain('Written by hand.');
   });
 
+  it('asks for unsaved edits to be saved, and Save and continue brings the preview and exports', async () => {
+    const [first] = measurementFile.measurements;
+    if (!first) throw new Error('no measurement');
+    const edited = { ...measurementFile, measurements: [{ ...first, label: 'Renamed pile' }] };
+    let onDisk: unknown = measurementFile;
+    let refuse = true;
+    const original = call.getMockImplementation();
+    call.mockImplementation((channel: string, req: Record<string, unknown>): unknown => {
+      if (channel === 'survey:writeMeasurements') {
+        if (refuse) return Promise.resolve({ ok: true, value: { ok: false, error: 'Disk full' } });
+        onDisk = req.file;
+        return Promise.resolve({ ok: true, value: { ok: true } });
+      }
+      if (channel === 'survey:readMeasurements')
+        return Promise.resolve({
+          ok: true,
+          value: { ok: true, file: onDisk, readOnly: false, revision: 'b'.repeat(64) },
+        });
+      return original?.(channel, req);
+    });
+    measureStore.setState({ file: edited });
+    await mount();
+    const ask = () => host.querySelector('[data-testid="volumetric-save-first"]');
+    expect(ask()?.textContent).toContain('unsaved changes');
+    expect(host.textContent).not.toContain('The preview could not be made');
+    expect(host.querySelector('.vre-preview-empty')?.textContent).toBe(
+      'The preview shows here once the measurements are saved.',
+    );
+    expect(button('Export PDF')?.disabled).toBe(true);
+    const save = async () => {
+      await act(async () => {
+        button('Save and continue')?.click();
+        await new Promise((r) => setTimeout(r, 20));
+      });
+    };
+    await save();
+    expect(ask()?.textContent).toContain('Disk full');
+    expect(preview()).toBeNull();
+    refuse = false;
+    await save();
+    expect(ask()).toBeNull();
+    expect(preview()).not.toBeNull();
+    expect(button('Export PDF')?.disabled).toBe(false);
+    expect(button('Export HTML')?.disabled).toBe(false);
+  });
+
   const note = () => host.querySelector('[data-testid="volumetric-pictures"]');
 
   it('has no Take pictures step: it says the export takes them, with a quiet link', async () => {

@@ -288,6 +288,29 @@ describe('VolumeDetail', () => {
     expect(host.querySelectorAll('.notice')).toHaveLength(0);
   });
 
+  it('a figure between two surveys that lean says so, the figure kept', () => {
+    const heights = { state: 'lean' as const, lowM: -2.1, highM: 1.9, slopeMPer100M: 1.7 };
+    const items = [
+      {
+        id: 'a',
+        from: { kind: 'survey' as const, surface: 's1' },
+        to: { kind: 'current' as const },
+        useDeadband: false,
+      },
+    ];
+    show(pile({ items, results: [result({ heights })], series: [result({ heights })] }));
+    const notes = [...byTestId('survey-heights')].map((e) => e.textContent);
+    expect(notes[0]).toBe(
+      'The later survey leans against the earlier one (-2.10 m to +1.90 m across the site, 1.7 m per 100 m), so these volumes may be wrong. Process both surveys again with ground control points in the same height datum.',
+    );
+    expect(host.textContent).toContain('3 482');
+  });
+
+  it('a figure on its own base has no word about survey heights', () => {
+    show(pile());
+    expect(byTestId('survey-heights')).toHaveLength(0);
+  });
+
   it('no jargon', () => {
     show(
       pile({

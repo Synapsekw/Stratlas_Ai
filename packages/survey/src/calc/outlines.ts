@@ -64,6 +64,30 @@ export function pileNeighbours(
   return out;
 }
 
+/**
+ * The share of the smaller outline two piles must have in common for their ground to count as
+ * shared: above what a toe line drawn along a neighbour's crosses it by, and above the grid
+ * `overlapShare` counts on.
+ */
+export const OVERLAP_SHARE = 0.05;
+
+/**
+ * The pairs of `piles` whose outlines share ground (`OVERLAP_SHARE`), each once, in the piles'
+ * order: a total that adds both counts that ground twice. The one rule of the Volumes header and
+ * the volumetric report. Every `ring` is the outline as drawn on the date shown (its survey date's
+ * line-up shift added), so a site-wide pile and one filed under a survey date compare.
+ */
+export function overlappingPiles(
+  piles: readonly { id: string; ring: Ring2 }[],
+): { a: string; b: string }[] {
+  const out: { a: string; b: string }[] = [];
+  piles.forEach((x, i) => {
+    for (const y of piles.slice(i + 1))
+      if (overlapShare(x.ring, y.ring) > OVERLAP_SHARE) out.push({ a: x.id, b: y.id });
+  });
+  return out;
+}
+
 /** One series run: an outline and the captures worked out on it, in capture order. */
 export interface SeriesRequest {
   ring: readonly SitePoint[];

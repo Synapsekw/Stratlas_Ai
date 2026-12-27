@@ -1,5 +1,5 @@
 // Volume over time (pure): one row per capture date for a pile, and the stacked totals across piles.
-import type { ComparisonResult } from '@aio/schema';
+import type { ComparisonResult, SurfaceHeights } from '@aio/schema';
 
 /** The date a per-date row is for (R16): its `to` capture, else its `from` one ('' without either). */
 export const seriesDate = (r: Pick<ComparisonResult, 'toCapture' | 'fromCapture'>): string =>
@@ -29,6 +29,8 @@ export interface TimeRow {
   tonnes: number | null;
   status: ComparisonResult['status'] | 'missing';
   reason?: string;
+  /** How its two surveys agree in height, for a figure between two (`ComparisonResult.heights`). */
+  heights?: SurfaceHeights;
   stale: boolean;
   latest: boolean;
 }
@@ -70,6 +72,7 @@ export function volumeRows(
         valueM3 !== null && opts.densityTPerM3 !== undefined ? valueM3 * opts.densityTPerM3 : null,
       status: r ? r.status : 'missing',
       ...(r?.reason !== undefined ? { reason: r.reason } : {}),
+      ...(r?.heights !== undefined ? { heights: r.heights } : {}),
       stale: r ? r.status === 'stale' || opts.isStale(r) : false,
       latest: false,
     };

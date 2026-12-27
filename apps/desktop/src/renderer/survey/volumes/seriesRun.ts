@@ -34,7 +34,7 @@ export function useSeriesRun(piles: readonly SurveyMeasurement[]): void {
   const surfaces = useCompare((s) => s.surfaces);
   const ran = useRef(new Map<string, string>());
   const ranFor = useRef('');
-  const runFor = `${status}|${String(lookOnly)}|${captures.map((c) => c.id).join(',')}|${surfacesStamp(surfaces)}`;
+  const runFor = `${status}|${String(lookOnly)}|${captures.map((c) => `${c.id}@${c.date}`).join(',')}|${surfacesStamp(surfaces)}`;
   useEffect(() => {
     if (ranFor.current !== runFor) {
       ran.current.clear();
@@ -56,7 +56,8 @@ export function useSeriesRun(piles: readonly SurveyMeasurement[]): void {
           console.warn(`The volume over time of ${m.id} could not be worked out`, e);
           setSeriesFailed(m.id, e instanceof Error ? e.message : String(e));
         }
-        ran.current.set(m.id, stamp);
+        // the dates or surfaces changed while it ran: it does not count for the new ones
+        if (ranFor.current === runFor) ran.current.set(m.id, stamp);
       }
     })();
     return () => {

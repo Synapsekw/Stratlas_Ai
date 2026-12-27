@@ -12,6 +12,7 @@ import { Calculators } from '../Calculators';
 import { baseName } from '../card/baseNames';
 import { HeatControls } from '../Comparison';
 import { useCompare } from '../compareStore';
+import { HeightsWarning } from '../heightsNote';
 import type { PileData } from './PilePanel';
 
 export function PileOverview({ data }: { data: PileData }): ReactElement {
@@ -50,6 +51,10 @@ export function PileOverview({ data }: { data: PileData }): ReactElement {
         ].join(' · ')
       : null;
   const split = stored && stored.status !== 'refused' ? stored : null;
+  // a saved figure without the check (a project that cannot be written) takes the run's
+  const run = computed?.results.find((r) => r.item === stored?.item);
+  const heights =
+    split?.heights ?? (run?.fingerprint === split?.fingerprint ? run?.heights : undefined);
   return (
     <div className="pp-overview" data-testid="pile-overview">
       <p
@@ -61,6 +66,7 @@ export function PileOverview({ data }: { data: PileData }): ReactElement {
         <span className="vd-dot" aria-hidden="true" />
         {line.text}
       </p>
+      {split && <HeightsWarning heights={heights} units={units} locale={locale} />}
       {method && <p className="pp-method">{method}</p>}
       {split && (
         <dl className="pp-split" data-testid="pile-split">

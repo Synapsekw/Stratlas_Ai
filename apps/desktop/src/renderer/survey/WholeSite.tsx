@@ -35,6 +35,7 @@ import {
 } from './compareStore';
 import { magicStatus, projectOutline, unavailableText } from './MagicPolygon';
 import { storedFromPrepared } from './dateSurfaces';
+import { HeightsWarning } from './heightsNote';
 import { creationDating } from './measureSource';
 import { addMeasurement, measureStore, newMeasurementId, useMeasure } from './measureStore';
 import { snapRegion } from './snapRegions';
@@ -104,7 +105,10 @@ export function WholeSite() {
             },
           )
         : [];
-      patchSite({ drafts });
+      // the job's own result does not say how the two surveys agree in height
+      const job = compareStore.getState().site?.result;
+      const heights = r.result.heights;
+      patchSite({ drafts, ...(job && heights ? { result: { ...job, heights } } : {}) });
       setPicked(new Set());
       setSnapped(new Set());
       setSnapNote(null);
@@ -385,6 +389,7 @@ export function WholeSite() {
           </tbody>
         </table>
       )}
+      {res && res.status !== 'refused' && <HeightsWarning heights={res.heights} units={units} />}
       {res?.status === 'partial' && (
         <p className="notice warn small">
           {t('siteRegions.partial', { reason: res.reason ?? '' })}

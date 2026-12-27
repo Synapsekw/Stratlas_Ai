@@ -24,7 +24,6 @@ import {
   isBase,
   isTerrain,
   itemProblem,
-  newItemId,
   pileSeries,
   seriesApplies,
   sideKey,
@@ -56,20 +55,15 @@ import {
   useSpread,
 } from '../compareStore';
 import type { ItemShare } from '../engineProtocol';
+import { HeightsOverTime, HeightsWarning } from '../heightsNote';
 import { carriedItem } from '../seriesRule';
 import { updateMeasurement, useMeasure } from '../measureStore';
 import { usePrepareRunning, usePreparingSoon, useSurfaceStates } from '../surfaceStates';
 import { setSeriesFailed, useSeriesFailed } from '../useInventory';
 import { captureDateOf, weighRows } from '../volumes/surveyDates';
 import { emptyReason } from './pointHistory';
-import {
-  BaseFields,
-  BasePicker,
-  baseName,
-  DEFAULT_BASE,
-  missingName,
-  optionLabel,
-} from './BasePicker';
+import { BaseFields, BasePicker, baseName, missingName, optionLabel } from './BasePicker';
+import { DEFAULT_BASE, volumeItem } from './volumeItem';
 import '../../charts/charts.css';
 import '../compare.css';
 
@@ -134,14 +128,9 @@ export function volumeStatusLine(
   return { tone: 'ok', text: t('vol.status.ok') };
 }
 
-/** A new volume's comparison: the default base (Triangulated toe) under the current survey. */
-export function volumeItem(taken: readonly { id: string }[]): ComparisonItem {
-  return { id: newItemId(taken), from: DEFAULT_BASE, to: { kind: 'current' }, useDeadband: false };
-}
-
 /**
  * A person's Recompute of a volume, the card's button and the pile panel's History alike: a
- * volume with no comparison yet takes the default base first, then the engine computes it and the
+ * volume saved with no comparison takes the default base first, then the engine computes it and the
  * result is stored as an edit. Why it cannot run now (the engine still starting, an outline of
  * fewer than three points), or null once it has started.
  */
@@ -154,7 +143,7 @@ export function recomputeVolume(m: SurveyMeasurement): string | null {
         ? t('vol.card.needPoints')
         : null;
   if (reason) return reason;
-  // a new volume has no comparison yet: the default base, then compute
+  // a volume saved without a comparison: the default base, then compute
   if (m.items.length === 0)
     updateMeasurement(m.id, (x) =>
       x.items.length > 0 ? x : { ...x, items: [volumeItem(x.items)] },
@@ -215,7 +204,7 @@ export function VolumeDetail({ m }: { m: SurveyMeasurement }): ReactElement {
     JSON.stringify(first ?? null),
     String(points.length),
     m.updatedAt ?? m.createdAt,
-    String(captures.length),
+    captures.map((c) => `${c.id}@${c.date}`).join(','),
     surfacesStamp(surfaces),
   ].join('|');
   useEffect(() => {
@@ -414,10 +403,10 @@ export function VolumeDetail({ m }: { m: SurveyMeasurement }): ReactElement {
             const stale = !live && stored !== undefined && isStale({ current }, m, stored);
             // the share of the numbers shown (not of an older computation)
             const fromRun = computed?.results.find((r) => r.item === it.id);
-            const share =
-              shown && fromRun?.fingerprint === shown.fingerprint
-                ? (computed?.shares.find((x) => x.item === it.id) ?? null)
-                : null;
+            const sameRun = shown !== undefined && fromRun?.fingerprint === shown.fingerprint;
+            // a project that cannot be written keeps its saved figure: the check is the run's
+            const heights = shown?.heights ?? (sameRun ? fromRun.heights : undefined);
+            const share = sameRun ? (computed?.shares.find((x) => x.item === it.id) ?? null) : null;
             const carriedSeries = (m.series ?? []).some(
               (r) => r.item === it.id && r.carried !== undefined,
             );
@@ -431,7 +420,7 @@ export function VolumeDetail({ m }: { m: SurveyMeasurement }): ReactElement {
                 m={m}
                 item={it}
                 options={options}
-                result={shown}
+                result={shown && heights ? { ...shown, heights } : shown}
                 stale={stale}
                 share={share}
                 line={volumeStatusLine(shown, {
@@ -662,7 +651,14 @@ function ItemBlock({
         />
       )}
       {result && result.status !== 'refused' && (
-        <Figures result={result} stale={stale} share={share} units={units} />
+        <>
+          <Figures result={result} stale={stale} share={share} units={units} />
+          <HeightsWarning
+            heights={result.heights}
+            units={units}
+            {...(settings.locale ? { locale: settings.locale } : {})}
+          />
+        </>
       )}
       <IgnoreRow item={item} m={m} readOnly={readOnly} carried={carried} onChange={onChange} />
     </li>
@@ -956,6 +952,7 @@ function OverTime({
           </tbody>
         </table>
       </div>
+      <HeightsOverTime rows={rows} dateOf={(r) => short(r.date)} />
     </section>
   );
 }

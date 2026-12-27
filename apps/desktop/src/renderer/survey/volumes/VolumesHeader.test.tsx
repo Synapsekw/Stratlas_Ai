@@ -46,6 +46,9 @@ const { VolumesHeader } = await import('./VolumesHeader');
 const { datesPlayer } = await import('../../workspace/dates/datesPlayer');
 const { timelapseStore } = await import('../../workspace/dates/timelapse');
 
+const { timeline } = await import('../../workspace/timeline');
+const { workspace } = await import('@aio/workspace');
+
 const settings = defaultSurveySettings();
 const CAPTURES = [
   { id: 'c1', date: '2020-12-31', label: '31 Dec 2020' },
@@ -238,6 +241,102 @@ describe('VolumesHeader', () => {
     const lines = s.saveFile.mock.calls.at(-1)?.[1].data.split(/\r?\n/) ?? [];
     expect(lines.find((l) => l.includes('2021-01-10'))).toMatch(/,stale,/);
     expect(lines.find((l) => l.includes('2020-12-31'))).toMatch(/,ok,/);
+  });
+});
+
+describe('VolumesHeader: figures of another date', () => {
+  const surveys = [...CAPTURES, { id: 'c3', date: '2021-01-29', label: 'January' }];
+  beforeEach(() => {
+    workspace.setState({ project: { id: 'p1', manifest: { captures: surveys } } as never });
+  });
+  afterEach(() => {
+    timeline.setState({ focus: null });
+    workspace.setState({ project: null });
+    datesPlayer.setState({ playing: false, frame: null, t: null });
+  });
+
+  it('says so when the survey in focus has none yet', () => {
+    timeline.setState({ focus: 'c3' });
+    render(model());
+    expect(text('volumes-other-date')).toBe(
+      'Figures are from 10 Jan. The 29 Jan survey has none yet.',
+    );
+  });
+
+  it('says nothing on the date in focus, nor when no figure shows', () => {
+    timeline.setState({ focus: 'c2' });
+    render(model());
+    expect(text('volumes-other-date')).toBeNull();
+    timeline.setState({ focus: 'c3' });
+    render(model({ piles: 0 }));
+    expect(text('volumes-other-date')).toBeNull();
+  });
+});
+
+describe('VolumesHeader: piles over each other', () => {
+  const at = (x: number): SurveyMeasurement['points'] => [
+    [x, 0, 0],
+    [x + 10, 0, 0],
+    [x + 10, 10, 0],
+    [x, 10, 0],
+  ];
+  const counted = (...ids: string[]) =>
+    model({
+      groups: [{ piles: ids.map((id) => ({ id })) }] as unknown as InventoryModel['groups'],
+    });
+
+  it('names one pair, and leaves the total as it is', () => {
+    const piles = [pile('02', { points: at(0) }), pile('03', { points: at(5) })];
+    render(counted('02', '03'), piles);
+    expect(text('volumes-overlap')).toBe(
+      'Pile 02 and Pile 03 overlap, so the total counts that ground twice.',
+    );
+    expect(text('volumes-kpi-volume')).toBe('63 402.1 m³');
+    // one of them is not counted: its ground is in the total once
+    render(counted('02'), piles);
+    expect(text('volumes-overlap')).toBeNull();
+  });
+
+  it('compares a site-wide pile with one drawn on a survey date where both are drawn', () => {
+    // the second survey is lined up 20 m east: what is stored at x is drawn at x + 20
+    const c2 = { ...CAPTURES[1], lineUp: { eastM: 20, northM: 0, with: 'c1', at: '2026-10-16' } };
+    workspace.setState({
+      project: {
+        id: 'p1',
+        manifest: { captures: [CAPTURES[0], c2], layers: [], origin: [0, 0, 0] },
+      },
+    } as never);
+    const drawn = (x: number) =>
+      pile('03', { points: at(x), scope: { kind: 'survey', capture: 'c2' } });
+    // drawn 5 m along the site-wide pile
+    render(counted('02', '03'), [pile('02', { points: at(0) }), drawn(-15)]);
+    expect(text('volumes-overlap')).toBe(
+      'Pile 02 and Pile 03 overlap, so the total counts that ground twice.',
+    );
+    // over it as stored, 20 m beside it as drawn
+    render(counted('02', '03'), [pile('02', { points: at(0) }), drawn(0)]);
+    expect(text('volumes-overlap')).toBeNull();
+    workspace.setState({ project: null });
+  });
+
+  it("reads the date's own outline", () => {
+    const moved = pile('03', {
+      points: at(50),
+      outlines: [{ capture: 'c2', points: at(5) }],
+    });
+    render(counted('02', '03'), [pile('02', { points: at(0) }), moved]);
+    expect(text('volumes-overlap')).toContain('Pile 02 and Pile 03');
+  });
+
+  it('names several pairs in one line', () => {
+    render(counted('1', '2', '3'), [
+      pile('1', { points: at(0) }),
+      pile('2', { points: at(6) }),
+      pile('3', { points: at(12) }),
+    ]);
+    expect(text('volumes-overlap')).toBe(
+      'These piles overlap, so the total counts that ground twice: Pile 1 and Pile 2, Pile 2 and Pile 3.',
+    );
   });
 });
 

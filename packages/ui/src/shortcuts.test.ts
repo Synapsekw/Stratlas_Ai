@@ -57,6 +57,12 @@ describe('shortcut registry', () => {
     expect(matchShortcut('global', press('j'))).toBeNull();
   });
 
+  it('Ctrl+S (Cmd+S) saves the measurements', () => {
+    expect(matchShortcut('global', press('s', { ctrl: true }))).toBe('global.save');
+    expect(matchShortcut('global', press('s'))).toBeNull();
+    expect(matchShortcut('global', press('s', { ctrl: true, shift: true }))).toBeNull();
+  });
+
   it('has no two shortcuts on one key in scopes that are live together', () => {
     // A conflict means one key press would do two things. Either move one of them to another
     // key or, when one should win (road keys over the stage keys), list it in `shadows`.

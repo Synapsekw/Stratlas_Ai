@@ -14,13 +14,14 @@
  * A project imported from the old stockpile kit, whose dates have the kit's DSM grids but no DSM
  * raster or point cloud, gets those dates' surfaces made by the app itself (`kitSurface.ts`, no
  * Python needed), under the same setting and with the same once-per-open rule; its dates read as
- * preparing meanwhile.
+ * preparing meanwhile. Which dates those are is read again whenever the manifest changes: a
+ * stockpile build in an open project adds its dates to both the manifest and the kit's data.
  *
  * Whenever a `survey.prepare` job on the open project ends, however it was started, the prepared
  * surfaces are read again and published (`preparedSurfaces`), and the comparison and QA stores
  * are refreshed.
  */
-import type { HeightTiles, JobRecord, SurveyPrepareParams } from '@aio/schema';
+import type { HeightTiles, JobRecord, ProjectManifest, SurveyPrepareParams } from '@aio/schema';
 import type { Workspace } from '@aio/workspace';
 import type { StoreApi } from 'zustand/vanilla';
 import { isActive, sameFolder } from '../jobs';
@@ -95,6 +96,8 @@ export function connectSurfacesWatch(deps: SurfacesWatchDeps): () => void {
     redated: Set<string>;
     ours: string | null;
     kitDates?: string[];
+    /** The manifest `kitDates` was read for. */
+    kitDatesFor?: ProjectManifest;
   } | null = null;
 
   const current = () => deps.workspace.getState().project;
@@ -123,15 +126,17 @@ export function connectSurfacesWatch(deps: SurfacesWatchDeps): () => void {
     let surfaces = await deps.readSurfaces(mine.id);
     if (!still()) return;
     publish(mine.id, surfaces);
-    if (deps.kitDates && mine.kitDates === undefined) {
-      let dates: string[] = [];
+    const manifest = current()?.manifest;
+    if (deps.kitDates && manifest && mine.kitDatesFor !== manifest) {
+      let dates = mine.kitDates ?? [];
       try {
         dates = await deps.kitDates(mine.id);
       } catch {
-        // no kit dates
+        // the dates known before, if any
       }
       if (!still()) return;
       mine.kitDates = dates;
+      mine.kitDatesFor = manifest;
       deps.prepared.setState({ kitDates: dates });
     }
     const have = new Set((surfaces ?? []).flatMap((s) => (s.capture ? [s.capture] : [])));

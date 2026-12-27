@@ -31,6 +31,8 @@ import { DEFAULT_MEASURE_COLOUR } from './measureColours';
 import { knownTemplates, type MeasureState } from './measureStore';
 import { countedFigureOn, type IsCounted } from './volumes/inventory';
 
+export { captureInFocus } from './volumes/surveyDates';
+
 /**
  * A stockpile of the whole site (volumetrics redesign, spec section 5): a site-scoped volume
  * polygon, converted kit piles included. These sit in the project-level Stockpiles group, never
@@ -51,21 +53,6 @@ export function needsDate(
   const scope = m.scope;
   if (scope.kind === 'site') return !isStockpile(m);
   return !manifest?.captures.some((x) => x.id === scope.capture);
-}
-
-/**
- * The survey date whose figures the rows, labels and cards show: the date in focus (the notch's)
- * when the project has it, else the latest survey date; null without one.
- */
-export function captureInFocus(
-  focus: string | null,
-  manifest: { captures: readonly { id: string; date: string }[] } | null,
-): string | null {
-  // with no project open there is nothing to check the focus against
-  if (manifest === null) return focus;
-  const captures = manifest.captures;
-  if (focus !== null && captures.some((c) => c.id === focus)) return focus;
-  return [...captures].sort((a, b) => a.date.localeCompare(b.date)).at(-1)?.id ?? null;
 }
 
 /** The measurements of one date: `on` a capture id, null for "Needs a date", undefined for all. */

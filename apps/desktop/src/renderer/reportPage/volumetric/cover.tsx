@@ -296,7 +296,7 @@ function withSlots(sentence: string, slots: Readonly<Record<string, ReactNode>>)
 }
 
 /**
- * The overlap warning (D2): piles whose outlines substantially overlap, so the site total may
+ * The overlap warning (D2): piles whose outlines overlap, so the site total may
  * count the same material twice. A plain notice; nothing without overlaps.
  */
 export function OverlapNotice({

@@ -87,6 +87,7 @@ import { authorName } from '../author';
 import { bridge } from '../shell';
 import { timeline } from '../workspace/timeline';
 import { rowText } from './card/cardModel';
+import { volumeItem } from './card/volumeItem';
 import { designs, loadDesigns } from './designsStore';
 import {
   captureOfEpoch,
@@ -2125,7 +2126,7 @@ export function drawEvent(e: DrawEvent, env: DrawEnv, pick?: VertexPick): void {
     // the first vertex's layer says the measurement's date; its points are saved in that date's frame
     const manifest = openManifest();
     const dating = datePicks(drawPicks, manifest, s.space);
-    const m: SurveyMeasurement = {
+    const drawn: SurveyMeasurement = {
       ...measurementFrom(
         template ?? tool,
         {
@@ -2141,6 +2142,11 @@ export function drawEvent(e: DrawEvent, env: DrawEnv, pick?: VertexPick): void {
       ...(dating.source ? { source: dating.source } : {}),
       pickedOn: dating.pickedOn,
     };
+    // a volume has its comparison from the start, so its figure is worked out without a Recompute
+    const m: SurveyMeasurement =
+      tool === 'volume' && drawn.items.length === 0
+        ? { ...drawn, items: [volumeItem(drawn.items)] }
+        : drawn;
     drawPicks = [];
     addMeasurement(m);
     if (s.tool.then) {

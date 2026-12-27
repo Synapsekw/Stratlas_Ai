@@ -63,7 +63,8 @@ function setup(
   const refresh = vi.fn(() => Promise.resolve());
   const ready: (() => void)[] = [];
   const kitSeen: string[][] = [];
-  const kitDates = vi.fn(() => Promise.resolve(opts.kitDates ?? []));
+  const kit = { dates: opts.kitDates ?? [] };
+  const kitDates = vi.fn(() => Promise.resolve(kit.dates));
   const prepareKit = vi.fn((_id: string, _surfaces: HeightTiles[], dates: readonly string[]) => {
     kitSeen.push([...prepared.getState().kitPreparing]);
     have.surfaces = [
@@ -114,6 +115,8 @@ function setup(
     have,
     flags,
     ready,
+    kit,
+    kitDates,
     prepareKit,
     kitSeen,
   };
@@ -296,5 +299,35 @@ describe('connectSurfacesWatch', () => {
       expect(x.prepared.getState().kitDates).toEqual(['k1', 'k2']);
       x.stop();
     }
+  });
+
+  it('reads the kit dates again when the manifest changes, and prepares no date twice', async () => {
+    const survey = (n: number) => ({ id: `k${n}`, label: `Survey ${n}`, date: `2021-01-0${n}` });
+    const w = setup({ python: false });
+    // a new project: the stockpile build has written nothing yet
+    w.open(lineUpManifest({ captures: [], layers: [] }));
+    await flush();
+    expect(w.prepareKit).not.toHaveBeenCalled();
+    // the build ends: its dates are in the manifest and in the kit's volumes
+    w.kit.dates = ['k1', 'k2'];
+    const built = lineUpManifest({ captures: [survey(1), survey(2)], layers: [] });
+    w.workspace.getState().replaceManifest(built);
+    await flush();
+    expect(w.prepareKit.mock.calls.map((c) => c[2])).toEqual([['k1', 'k2']]);
+    expect(w.prepared.getState().kitDates).toEqual(['k1', 'k2']);
+    // the surfaces go again (a failed write): the dates were tried, so they are not made twice
+    w.have.surfaces = [];
+    w.kit.dates = ['k1', 'k2', 'k3'];
+    w.workspace
+      .getState()
+      .replaceManifest(lineUpManifest({ captures: [1, 2, 3].map(survey), layers: [] }));
+    await flush();
+    expect(w.prepareKit.mock.calls.map((c) => c[2])).toEqual([['k1', 'k2'], ['k3']]);
+    // the same manifest looked at again (Python turned up): the dates are not read once more
+    const reads = w.kitDates.mock.calls.length;
+    w.ready[0]?.();
+    await flush();
+    expect(w.kitDates).toHaveBeenCalledTimes(reads);
+    w.stop();
   });
 });

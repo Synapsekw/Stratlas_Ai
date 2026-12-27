@@ -17,9 +17,11 @@ import {
   useDiskChanged,
 } from '../../diskChanged';
 import { bridge } from '../../shell';
-import { isDirty, useMeasure } from '../../survey/measureStore';
+import { hasPersonEdits } from '../../exports/savedMeasurements';
+import { isDirty, measureStore, saveMeasurements, useMeasure } from '../../survey/measureStore';
 import {
   materialsSaveGeneration,
+  materialsSaveProblem,
   subscribeMaterialsSave,
 } from '../../survey/volumes/materialsSave';
 import { savedVolumetricModel } from './savedModel';
@@ -55,11 +57,24 @@ export interface VolumetricOptions {
 
 export type SaveState = 'idle' | 'saving' | 'saved' | 'error';
 
+/** The measurements have to be saved before the preview can go on. */
+export interface SaveFirst {
+  /** A person's unsaved edits, or figures the app worked out and could not save itself. */
+  reason: 'edits' | 'figures';
+  saving: boolean;
+  /** Why the last Save and continue failed, else null. */
+  error: string | null;
+  /** Save the measurements; the preview then goes on by itself. */
+  run: () => void;
+}
+
 export interface VolumetricEditor {
   /** The saved edits and the model are both in. */
   ready: boolean;
   /** Why the edits or the model could not be read, else null. */
   error: string | null;
+  /** Set while the preview waits for a person to save the measurements. */
+  saveFirst: SaveFirst | null;
   readOnly: boolean;
   /** The file as edited (null until anything is saved). */
   file: ReportTextFile | null;
@@ -167,10 +182,14 @@ export function useVolumetric(opts: VolumetricOptions): VolumetricEditor {
         status: mine ? s.status : null,
         file: mine ? s.file : null,
         settings: mine ? s.settings : null,
-        pending: mine && (isDirty(s) || s.resultsUnwritten),
+        edits: mine && !s.readOnly && hasPersonEdits(s),
+        unwritten: mine && !s.readOnly && (isDirty(s) || s.resultsUnwritten),
       };
     }),
   );
+  const saving = useMeasure((s) => s.saving);
+  const autosave = useMeasure((s) => s.autosave);
+  const [saveFailed, setSaveFailed] = useState<{ file: object; error: string } | null>(null);
   const reloads = useDiskChanged((s) => s.reloads);
   // A Materials Save refuses the model while it runs or has failed: ask again when that changes.
   const materials = useSyncExternalStore(subscribeMaterialsSave, () =>
@@ -285,7 +304,7 @@ export function useVolumetric(opts: VolumetricOptions): VolumetricEditor {
   useEffect(() => {
     if (!ready || projectId === null || modelKey === null || haveModel) return;
     let live = true;
-    void savedVolumetricModel(projectId, compareWith).then((r) => {
+    void savedVolumetricModel(projectId, compareWith, () => live).then((r) => {
       if (!live) return;
       const res = r.ok ? r.value : { ok: false as const, error: r.error };
       setModelState((before) => {
@@ -359,6 +378,30 @@ export function useVolumetric(opts: VolumetricOptions): VolumetricEditor {
     [write],
   );
 
+  const { status, edits, unwritten } = measurementSnapshot;
+  let reason: SaveFirst['reason'] | null = null;
+  if (projectId !== null && status === 'ready' && loadError === null) {
+    // with Autosave on, the save of an edit is on its way: the preview only waits for it
+    if (edits) reason = autosave && saving ? null : 'edits';
+    else if (unwritten && modelError !== null && materialsSaveProblem(projectId) === null)
+      reason = 'figures';
+  }
+  const saveFirst: SaveFirst | null = reason && {
+    reason,
+    saving,
+    error: saveFailed?.file === measurementSnapshot.file ? saveFailed.error : null,
+    run: () => {
+      const { file: asked, projectId: open, saving: busy } = measureStore.getState();
+      if (open !== projectId || busy) return;
+      setSaveFailed(null);
+      void saveMeasurements().then((ok) => {
+        const now = measureStore.getState();
+        if (!ok && now.projectId === projectId)
+          setSaveFailed({ file: asked, error: now.message ?? t('report.saveFirst') });
+      });
+    },
+  };
+
   const author = () => {
     const name = authorName();
     return name ? { author: name } : {};
@@ -367,6 +410,7 @@ export function useVolumetric(opts: VolumetricOptions): VolumetricEditor {
   return {
     ready: ready && model !== null,
     error: loadError ?? modelError,
+    saveFirst,
     readOnly,
     file,
     model,

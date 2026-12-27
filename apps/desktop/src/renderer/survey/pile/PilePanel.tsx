@@ -37,7 +37,13 @@ import { drawnPoints } from '../measureDates';
 import { measureStore, select, stopEditing, useMeasure } from '../measureStore';
 import { escapeStage } from '../stageEscape';
 import { useSeriesRun } from '../volumes/seriesRun';
-import { captureDateOf, datedCaptures, weighRows } from '../volumes/surveyDates';
+import {
+  captureDateOf,
+  datedCaptures,
+  figuresElsewhere,
+  weighRows,
+  type FiguresElsewhere,
+} from '../volumes/surveyDates';
 import { pickInVolumesView } from '../volumesPick';
 import { useTimeline } from '../../workspace/timeline';
 import { PileHeader } from './PileHeader';
@@ -60,6 +66,8 @@ export interface PileData {
   /** One row per survey date, oldest first (`volumeRows`). */
   rows: TimeRow[];
   figures: PileFigures;
+  /** The figures are another date's than the one in focus, and what that one has. */
+  elsewhere: (FiguresElsewhere & { has: 'none' | 'stale' | 'figure' }) | null;
   /** The first comparison's stored figure. */
   stored: ComparisonResult | undefined;
   /** Its one status line (the volume card's). */
@@ -108,6 +116,15 @@ function usePileData(m: SurveyMeasurement | null): PileData | null {
         )
       : [];
     const figures = pileFigures(rows);
+    // the figures stay the latest ones; on another date in focus the head says so
+    const other = figuresElsewhere(figures.current?.capture ?? null, focus, surveys);
+    const there = rows.find((r) => r.capture === other?.capture);
+    const has: 'none' | 'stale' | 'figure' =
+      there?.valueM3 == null || there.status === 'refused'
+        ? 'none'
+        : there.stale || there.status === 'stale'
+          ? 'stale'
+          : 'figure';
     const stored = first ? m.results.find((r) => r.item === first.id) : undefined;
     const carriedSeries = (m.series ?? []).some((r) => r.carried !== undefined);
     const line = volumeStatusLine(stored, {
@@ -125,6 +142,7 @@ function usePileData(m: SurveyMeasurement | null): PileData | null {
       material,
       rows,
       figures,
+      elsewhere: other && { ...other, has },
       stored,
       line,
       dateOf,

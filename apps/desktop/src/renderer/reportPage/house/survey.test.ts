@@ -1058,6 +1058,41 @@ describe('the survey sections', () => {
     expect(lifts[2]).toMatch(/0\.950 t\/m³/);
   });
 
+  it('checks the heights of the surveys of a saved figure between two, and prints what it finds', async () => {
+    // the last survey 0.4 m too low everywhere
+    const low = heights(BOXES.c3 ?? []).map((z) => z - 0.4);
+    const path = 'survey/surfaces/dsm-c3-low/0/0_0.bin';
+    BYTES.set(path, await encodeTile(low));
+    const surfaces = files.surfaces.map((x) =>
+      x.capture === 'c3' ? { ...x, id: 'dsm-c3-low', fingerprint: 'fp-c3-low' } : x,
+    );
+    const d = await buildSurveyData({ ...files, surfaces }, reader.bytes, { need: 'report' });
+    // the volumetric report asks the same of its two dates
+    const v = await buildSurveyData({ ...files, surfaces }, reader.bytes, {
+      need: 'report',
+      pileProfiles: true,
+    });
+    expect((await v.surveyHeights?.('c3', 'c2'))?.state).toBe('offset');
+    expect((await v.surveyHeights?.('c2', 'c1'))?.state).toBe('level');
+    expect(await v.surveyHeights?.('c2', 'gone')).toBeNull();
+    BYTES.delete(path);
+    const lift = d.measurements
+      .find((m) => m.id === 'm-cell')
+      ?.comparisons.find((c) => c.item === 'lift');
+    expect(lift?.result?.heights?.state).toBe('offset');
+    expect(lift?.reason).toMatch(/0\.40 m lower than the earlier one/);
+    expect(measurementsCsv(d)).toContain('0.40 m lower');
+    // a pile on its own base is no difference of two surveys
+    const pile = d.measurements.find((m) => m.id === 'm-pile')?.comparisons[0];
+    expect(pile?.reason).toBe('');
+    // surveys that agree are not remarked on
+    const same = data.measurements
+      .find((m) => m.id === 'm-cell')
+      ?.comparisons.find((c) => c.item === 'lift');
+    expect(same?.result?.heights?.state).toBe('level');
+    expect(same?.reason).toBe('');
+  });
+
   it('draws nothing for nothing', () => {
     expect(measurementPlan([], 'x')).toBe('');
   });

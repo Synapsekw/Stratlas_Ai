@@ -60,8 +60,10 @@ import {
   type SiteMaterial,
   type SitePoint,
   type SurfaceRef,
+  type SurfaceHeights,
   type SurveyMeasurement,
   type SurveyTemplate,
+  type SurveyUnits,
   type TemplatePart,
 } from '@aio/schema';
 import {
@@ -106,6 +108,7 @@ import {
 import { localeOf } from '@aio/geo';
 import { DEFAULT_ANGLES, isLocalSpace, spaceOfMeasurement, spacesOf } from '@aio/schema';
 import { t, type MessageKey } from '@aio/ui';
+import { heightsNote, heightsText } from '../../survey/heightsNote';
 import { baseName, kitBaseName, reviewedBase } from '../../survey/card/baseNames';
 import { cardModel, type CardModel } from '../../survey/card/cardModel';
 import {
@@ -542,6 +545,7 @@ class Engine {
       this.resolver(capture),
       {
         site: this.ctx.site,
+        heights: this.session.heights,
         shared: newShared(),
         ...this.ringShift(m),
         ...this.neighbours(m, m.points, capture),
@@ -553,6 +557,30 @@ class Engine {
     });
     this.memo.set(key, run);
     return run;
+  }
+
+  /** Its saved figures between two surveys, each with how the surveys agree in height. */
+  async checked(m: SurveyMeasurement): Promise<SurveyMeasurement> {
+    const results = await Promise.all(
+      m.results.map((r) => {
+        const it = m.items.find((x) => x.id === r.item);
+        return it ? this.session.withHeights(it, r, scopeOf(m)) : Promise.resolve(r);
+      }),
+    );
+    return { ...m, results };
+  }
+
+  /** How the prepared surfaces of two survey dates agree in height; null when one has none. */
+  async surveyHeights(earlier: string, later: string): Promise<SurfaceHeights | null> {
+    try {
+      const [from, to] = await Promise.all(
+        [earlier, later].map((c) => this.resolver(c)({ kind: 'current' })),
+      );
+      if (from?.kind !== 'grid' || to?.kind !== 'grid') return null;
+      return await this.session.heights(from, to);
+    } catch {
+      return null;
+    }
   }
 
   problems = new Map<string, string>();
@@ -734,6 +762,8 @@ export interface ReportSurveyData extends SurveyReportData {
     latest: string,
     compared: string | null,
   ) => Promise<Record<string, VolumetricPileProfile | null>>;
+  /** With `pileProfiles`: how two survey dates agree in height; null when one has no surface. */
+  surveyHeights?: (latest: string, compared: string) => Promise<SurfaceHeights | null>;
 }
 
 /**
@@ -808,7 +838,7 @@ async function volumesOverTime(
   const filled: SurveyMeasurement[] = [];
   for (const m of piles) {
     const it = m.items[0];
-    let next = m;
+    let next = engine ? await engine.checked(m) : m;
     if (engine && it && m.points.length >= 3) {
       const scope = scopeOf(m);
       try {
@@ -851,7 +881,7 @@ async function volumesOverTime(
           if (fresh.length > 0) {
             const keys = new Set(fresh.map(seriesKeyOf));
             next = {
-              ...m,
+              ...next,
               series: [...(m.series ?? []).filter((r) => !keys.has(seriesKeyOf(r))), ...fresh],
             };
           }
@@ -907,7 +937,11 @@ async function volumesOverTime(
 }
 
 /** A pile on each survey for the stockpile inventory and its CSV, from its rows over time. */
-function pileVolumes(p: PileOverTime, captures: readonly CaptureRef[]): PileVolume[] {
+function pileVolumes(
+  p: PileOverTime,
+  captures: readonly CaptureRef[],
+  units: SurveyUnits,
+): PileVolume[] {
   return p.rows.flatMap((r) => {
     const capture = captures.find((c) => c.id === r.capture);
     if (!capture) return [];
@@ -917,7 +951,12 @@ function pileVolumes(p: PileOverTime, captures: readonly CaptureRef[]): PileVolu
         capture,
         volumeM3: r.stale ? null : r.valueM3,
         status,
-        reason: r.reason ?? (r.status === 'missing' ? tk('house.survey.notComputed') : ''),
+        reason:
+          r.status === 'missing'
+            ? (r.reason ?? tk('house.survey.notComputed'))
+            : [r.reason, r.status === 'refused' ? '' : heightsNote(r.heights, units)?.text]
+                .filter(Boolean)
+                .join('. '),
       },
     ];
   });
@@ -1102,10 +1141,12 @@ export async function buildSurveyData(
     m.scope.kind === 'survey' ? capRef(m.scope.capture) : current;
 
   /** A measurement with its stored results as its card shows them (stale marked). */
-  const asShown = async (m: SurveyMeasurement): Promise<SurveyMeasurement> =>
-    m.family === 'polygon' && m.results.length > 0
-      ? { ...m, results: storedResults(m, computed ? await engine.prints(m) : null) }
-      : m;
+  const asShown = async (m: SurveyMeasurement): Promise<SurveyMeasurement> => {
+    if (m.family !== 'polygon' || m.results.length === 0) return m;
+    if (!computed) return { ...m, results: storedResults(m, null) };
+    const checked = await engine.checked(m);
+    return { ...checked, results: storedResults(checked, await engine.prints(m)) };
+  };
 
   /** Every item of a measurement: its stored result, never a fresh recompute. */
   const itemsOf = (m: SurveyMeasurement): ComparisonReport[] =>
@@ -1118,7 +1159,7 @@ export async function buildSurveyData(
         from: it.from,
         to: it.to,
         result: r,
-        reason: r ? '' : tk('house.survey.notComputed'),
+        reason: r ? heightsText(r, settings.units) : tk('house.survey.notComputed'),
       };
     });
 
@@ -1218,7 +1259,7 @@ export async function buildSurveyData(
     label: p.label,
     material: p.material,
     base: p.carried ?? p.base,
-    volumes: pileVolumes(p, captures),
+    volumes: pileVolumes(p, captures, settings.units),
   }));
   const stockpiles = stockpileInventory(piles, captures);
 
@@ -1364,7 +1405,11 @@ export async function buildSurveyData(
           tonnes,
           densityTPerM3: compaction(tonnes, volumeM3),
           status: volumeM3 !== null ? 'ok' : (shown?.status ?? 'missing'),
-          reason: volumeM3 !== null ? '' : (shown?.reason ?? tk('house.survey.noLift')),
+          // a lift is the difference of two surveys: whether they agree in height
+          reason:
+            volumeM3 !== null
+              ? heightsText(lift, settings.units)
+              : (shown?.reason ?? tk('house.survey.noLift')),
         });
       }
       const air =
@@ -1459,6 +1504,8 @@ export async function buildSurveyData(
     entries,
     settings,
     templates: files.templates,
-    ...(opts.pileProfiles ? { pileProfiles } : {}),
+    ...(opts.pileProfiles
+      ? { pileProfiles, surveyHeights: (a: string, b: string) => engine.surveyHeights(b, a) }
+      : {}),
   };
 }

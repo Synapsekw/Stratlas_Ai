@@ -61,6 +61,13 @@
   font-size: 8pt;
   line-height: 1.4;
 }
+/* one line: `NOTE_H` in change.tsx keeps its room */
+.vr-page-change .vr-c-heat-note {
+  margin: 0 0 2mm;
+  font-size: 8pt;
+  font-weight: 600;
+  line-height: 1.4;
+}
 .vr-page-change .vr-c-heat-dates {
   opacity: 0.7;
 }

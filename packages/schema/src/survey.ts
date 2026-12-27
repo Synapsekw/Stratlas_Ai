@@ -347,6 +347,27 @@ export const CarriedResult = z.looseObject({
 });
 export type CarriedResult = z.infer<typeof CarriedResult>;
 
+/**
+ * Whether the two surveys of a comparison agree in height over the ground that did not change
+ * (later minus earlier, over all the ground both cover, not only inside the polygon): `level`,
+ * at different heights (`offset`), leaning (`lean`) or bent (`bent`) against each other, or too
+ * little common ground to say (`unknown`, no figures). It never changes the volumes; the app warns
+ * beside them.
+ */
+export const SurfaceHeights = z.looseObject({
+  state: z.enum(['level', 'offset', 'lean', 'bent', 'unknown']),
+  /** The median height difference over that ground, metres. */
+  offsetM: z.number().optional(),
+  /** Its lowest and highest across the site (5th and 95th percentile), metres. */
+  lowM: z.number().optional(),
+  highM: z.number().optional(),
+  /** Of a plane only (absent for `bent`). */
+  slopeMPer100M: z.number().nonnegative().optional(),
+  /** The share of the compared cells that are that ground, 0 to 1. */
+  share: z.number().min(0).max(1).optional(),
+});
+export type SurfaceHeights = z.infer<typeof SurfaceHeights>;
+
 /** A comparison result; never shown as current when its `fingerprint` no longer matches. */
 export const ComparisonResult = z.looseObject({
   item: SurveyId,
@@ -387,6 +408,11 @@ export const ComparisonResult = z.looseObject({
    * a base has one; absent between two surfaces, on a refused result and on every older file.
    */
   peakM: z.number().nonnegative().optional(),
+  /**
+   * How the two surveys agree in height, on a result between two survey surfaces only. Absent on
+   * every older file, on a refused result and on one worked out by the Python core: not checked.
+   */
+  heights: SurfaceHeights.optional(),
 });
 
 /**

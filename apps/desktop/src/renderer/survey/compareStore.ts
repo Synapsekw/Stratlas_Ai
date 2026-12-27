@@ -16,6 +16,7 @@
 import { useEffect } from 'react';
 import {
   acceptMethodReview,
+  heightsMissing,
   outlineOn,
   pileNeighbours,
   SPREAD_BASES,
@@ -253,6 +254,27 @@ export function neighboursKey(m: SurveyMeasurement): string {
   return JSON.stringify(get().captures.map((c) => neighboursOf(m, outlineOn(m, c.id), c.id)));
 }
 
+/** The manifest's survey dates as the store holds them, in date order. */
+const capturesOf = (manifest: Pick<ProjectManifest, 'captures'>): CaptureInfo[] =>
+  [...manifest.captures]
+    .sort((a, b) => (a.date === b.date ? 0 : a.date < b.date ? -1 : 1))
+    .map((c) => ({ id: c.id, label: c.label, date: c.date }));
+
+/**
+ * Take the open project's survey dates when they changed (a stockpile build or an import added
+ * one, a date was edited). True when they did. While the project is still loading they are taken
+ * too: the load hands the engine the dates the store holds when it ends.
+ */
+function takeCaptures(): boolean {
+  const project = workspace.getState().project;
+  const { projectId } = get();
+  if (projectId === null || project?.id !== projectId) return false;
+  const captures = capturesOf(project.manifest);
+  if (JSON.stringify(captures) === JSON.stringify(get().captures)) return false;
+  set({ captures });
+  return true;
+}
+
 /** Load the open project's surfaces and designs and hand them to the engine. */
 export async function loadCompare(
   project: { id: string; root: string; manifest: ProjectManifest } | null,
@@ -267,12 +289,15 @@ export async function loadCompare(
     status: id ? 'loading' : 'idle',
   });
   if (!project) return;
-  const captures = [...project.manifest.captures]
-    .sort((a, b) => (a.date === b.date ? 0 : a.date < b.date ? -1 : 1))
-    .map((c) => ({ id: c.id, label: c.label, date: c.date }));
-  set({ captures });
+  // the manifest as it is now: it can have changed since the render that asked for the load
+  const open = workspace.getState().project;
+  set({ captures: capturesOf(open?.id === project.id ? open.manifest : project.manifest) });
   await refreshSurfaces();
 }
+
+/** Reads of the surfaces begun, and the newest one whose answer was taken. */
+let surfaceReads = 0;
+let surfacesTaken = 0;
 
 /**
  * Read `survey:surfaces` and `survey:readDesigns` again (after a prepare job). The QA store's
@@ -284,6 +309,7 @@ export async function refreshSurfaces(): Promise<void> {
   void refreshQa();
   const projectId = get().projectId;
   if (!projectId) return;
+  const read = ++surfaceReads;
   const [s, d] = await Promise.all([
     bridge.call('survey:surfaces', { projectId }),
     bridge.call('survey:readDesigns', { projectId }),
@@ -298,6 +324,9 @@ export async function refreshSurfaces(): Promise<void> {
     set({ status: 'error', error });
     return;
   }
+  // a read begun after this one has answered already: what it found is newer
+  if (read < surfacesTaken) return;
+  surfacesTaken = read;
   const surfaces = s.value.surfaces;
   // designs are G6's; without them the pickers offer surveys and bases only
   const designs = d.ok && d.value.ok ? d.value.file.designs : [];
@@ -931,7 +960,9 @@ export function scheduleCheck(delayMs = 120): void {
         // edit of its points or items
         if (!accepted && carriedItem(m, it.id)) return false;
         const r = m.results.find((x) => x.item === it.id);
-        return !r || r.status === 'stale' || r.fingerprint !== cur[k];
+        if (!r || r.status === 'stale' || r.fingerprint !== cur[k]) return true;
+        // between two surveys, saved before their heights were checked against each other
+        return heightsMissing(it, r);
       });
       const shown = get().computed[m.id];
       if (needs) await compute(m.id, { auto: true });
@@ -970,17 +1001,25 @@ export function followMeasurements(): () => void {
   const offDesigns = designsStore.subscribe((s, prev) => {
     if (s.file && s.file !== prev.file && s.projectId === get().projectId) takeDesigns(s.file);
   });
-  // a line-up changes the fingerprints: hand the engine the new shifts, then check again
-  let shiftsKey = shiftsKeyOf(workspace.getState().project?.manifest);
-  const offShifts = workspace.subscribe((ws, prev) => {
-    if (ws.project === prev.project) return;
-    const key = shiftsKeyOf(ws.project?.manifest);
-    if (key === shiftsKey) return;
-    shiftsKey = key;
+  /** Hand the engine the dates and line-ups as they are now, then check the figures again. */
+  const tellEngine = () => {
     const { projectId, status, surfaces, designs } = get();
+    // still loading: the load tells the engine when it ends
     if (!projectId || status !== 'ready') return;
     pushContext(projectId, surfaces, designs);
     scheduleCheck();
+  };
+  // a line-up or a survey date changes the fingerprints. The dates may have changed while the
+  // measurements layer was off screen too
+  let shiftsKey = shiftsKeyOf(workspace.getState().project?.manifest);
+  if (takeCaptures()) tellEngine();
+  const offShifts = workspace.subscribe((ws, prev) => {
+    if (ws.project === prev.project) return;
+    const dated = takeCaptures();
+    const key = shiftsKeyOf(ws.project?.manifest);
+    if (key === shiftsKey && !dated) return;
+    shiftsKey = key;
+    tellEngine();
   });
   noteCarried(measureStore.getState().file.measurements);
   const off = measureStore.subscribe((s, prev) => {

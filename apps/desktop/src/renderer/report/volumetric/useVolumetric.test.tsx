@@ -58,13 +58,17 @@ const input: VolumetricInput = {
 const model = volumetricModel(input);
 const { workspace } = await import('@aio/workspace');
 const { emptyMeasurements, defaultSurveySettings } = await import('@aio/schema');
-const { measureStore, saveSiteSettings } = await import('../../survey/measureStore');
+const { forgetMeasureWrites, measureStore, saveSiteSettings, setComputedResults } =
+  await import('../../survey/measureStore');
 const { beginMaterialsSave, cancelMaterialsSave, endMaterialsSave } =
   await import('../../survey/volumes/materialsSave');
 
 let saved: ReportTextFile | null = null;
 let readOnly = false;
 const writes: ReportTextFile[] = [];
+const measurementWrites: MeasurementsFile[] = [];
+let writeGate: Promise<void> | null = null;
+let writeError: string | null = null;
 const modelCalls: { compareWith?: string }[] = [];
 let measurementFile: MeasurementsFile;
 let savedModel = model;
@@ -90,6 +94,10 @@ const replacement = (): MeasurementsFile => ({
 
 beforeEach(() => {
   disk.reloads = 0;
+  forgetMeasureWrites();
+  measurementWrites.length = 0;
+  writeGate = null;
+  writeError = null;
   savedModel = model;
   measurementFile = emptyMeasurements();
   workspace.setState({
@@ -128,6 +136,15 @@ beforeEach(() => {
     if (channel === 'report:writeText') {
       writes.push(req.file as ReportTextFile);
       return Promise.resolve({ ok: true, value: { ok: true } });
+    }
+    if (channel === 'survey:writeMeasurements') {
+      const file = req.file as MeasurementsFile;
+      measurementWrites.push(file);
+      const error = writeError;
+      return (writeGate ?? Promise.resolve()).then(() => {
+        if (error === null) measurementFile = file;
+        return { ok: true, value: error === null ? { ok: true } : { ok: false, error } };
+      });
     }
     if (channel === 'survey:writeSettings')
       return Promise.resolve({ ok: true, value: { ok: true } });
@@ -390,7 +407,7 @@ describe('useVolumetric', () => {
   });
 
   it('keeps refusing a dirty preview when the same project gets a new manifest', async () => {
-    measureStore.setState({ resultsUnwritten: true });
+    measureStore.setState({ file: replacement() });
     await mount();
     await act(async () => {
       replaceSameProject();
@@ -403,12 +420,142 @@ describe('useVolumetric', () => {
   });
 
   it('refuses a stale saved-data preview when the measurements have unsaved edits', async () => {
-    measureStore.setState({ resultsUnwritten: true });
+    // a person's edit, with figures the app worked out waiting too: neither is saved silently
+    measureStore.setState({ file: replacement(), resultsUnwritten: true });
     await mount();
     expect(ed.model).toBeNull();
     expect(ed.error).toMatch(/save.*measurements/i);
+    expect(ed.saveFirst?.reason).toBe('edits');
     expect(modelCalls).toHaveLength(0);
+    expect(measurementWrites).toHaveLength(0);
     expect(measureStore.getState().autosave).toBe(false);
+  });
+
+  it('saves figures the app worked out itself, once, and goes on to the preview', async () => {
+    const worked = replacement();
+    measureStore.setState({
+      file: worked,
+      savedText: JSON.stringify(worked),
+      resultsUnwritten: true,
+    });
+    await mount();
+    await settle();
+    expect(measurementWrites).toEqual([worked]);
+    expect(ed.error).toBeNull();
+    expect(ed.saveFirst).toBeNull();
+    expect(ed.ready).toBe(true);
+    expect(modelCalls).toHaveLength(1);
+    expect(measureStore.getState()).toMatchObject({ resultsUnwritten: false, autosave: false });
+  });
+
+  it('saves figures that arrive while its own save is in flight, and counts them as no edit', async () => {
+    const worked = replacement();
+    measureStore.setState({
+      file: worked,
+      savedText: JSON.stringify(worked),
+      resultsUnwritten: true,
+    });
+    let release: () => void = () => undefined;
+    writeGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await mount();
+    expect(measureStore.getState().saving).toBe(true);
+    await act(async () => {
+      setComputedResults('line', () => [
+        {
+          item: 'volume',
+          status: 'ok',
+          cutM3: 0,
+          fillM3: 5,
+          netM3: 5,
+          totalM3: 5,
+          areaM2: 1,
+          areaCutM2: 0,
+          areaFillM2: 1,
+          areaUnchangedM2: 0,
+          uncoveredM2: 0,
+          fromLabel: 'Lowest point',
+          toLabel: 'July',
+          deadbandM: 0,
+          usedDeadband: false,
+          cellM: 0.1,
+          fingerprint: 'f',
+          engine: 'ts',
+          computedAt: '2026-10-06T09:00:00Z',
+        },
+      ]);
+      await vi.runOnlyPendingTimersAsync();
+    });
+    await act(async () => {
+      writeGate = null;
+      release();
+      await vi.runOnlyPendingTimersAsync();
+    });
+    await settle();
+    expect(measurementWrites).toHaveLength(2);
+    expect(measurementWrites[1]?.measurements[0]?.results).toHaveLength(1);
+    expect(ed.error).toBeNull();
+    expect(ed.saveFirst).toBeNull();
+    expect(ed.ready).toBe(true);
+  });
+
+  it('says why its own save failed, tries once, and goes on after Save and continue', async () => {
+    const worked = replacement();
+    measureStore.setState({
+      file: worked,
+      savedText: JSON.stringify(worked),
+      resultsUnwritten: true,
+    });
+    writeError = 'Disk full';
+    await mount();
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+    expect(measurementWrites).toHaveLength(1);
+    expect(ed.error).toMatch(/could not save measurements.*Disk full/i);
+    expect(ed.saveFirst?.reason).toBe('figures');
+    expect(modelCalls).toHaveLength(0);
+    writeError = null;
+    await act(async () => {
+      ed.saveFirst?.run();
+      await vi.runOnlyPendingTimersAsync();
+    });
+    await settle();
+    expect(measurementWrites).toHaveLength(2);
+    expect(ed.error).toBeNull();
+    expect(ed.ready).toBe(true);
+  });
+
+  it('never writes in a read-only project: it previews the saved figures', async () => {
+    readOnly = true;
+    measureStore.setState({ readOnly: true, resultsUnwritten: true });
+    await mount();
+    expect(measurementWrites).toHaveLength(0);
+    expect(ed.saveFirst).toBeNull();
+    expect(ed.ready).toBe(true);
+  });
+
+  it('keeps an edit unsaved when Save and continue fails, with the reason', async () => {
+    const edited = replacement();
+    measureStore.setState({ file: edited });
+    writeError = 'Disk full';
+    await mount();
+    await act(async () => {
+      ed.saveFirst?.run();
+      await vi.runOnlyPendingTimersAsync();
+    });
+    expect(ed.saveFirst).toMatchObject({ reason: 'edits', saving: false });
+    expect(ed.saveFirst?.error).toMatch(/Disk full/);
+    expect(ed.ready).toBe(false);
+    expect(measureStore.getState().file).toBe(edited);
+    writeError = null;
+    await act(async () => {
+      ed.saveFirst?.run();
+      await vi.runOnlyPendingTimersAsync();
+    });
+    await settle();
+    expect(ed.saveFirst).toBeNull();
+    expect(ed.ready).toBe(true);
+    expect(modelCalls).toHaveLength(1);
   });
   it('loads the saved edits and the model, and resolves the defaults', async () => {
     saved = editText(null, 'title', 'Monthly yard report', {}, new Date('2026-10-01T00:00:00Z'));
