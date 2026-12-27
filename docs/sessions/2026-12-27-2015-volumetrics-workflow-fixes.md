@@ -38,3 +38,9 @@ The founder asked for an evaluation of the whole Volumetrics workflow, then for 
 5. Rename a pile, open Reports and the volumetric report. Press Save and continue; the preview and the exports come back.
 
 Before landing: the pipeline pack needs a new number, because the outline code runs in it.
+
+## Added later the same day
+
+A pile that had been opened dropped out of the total of its date once a later survey date was added, in the inventory, the dates strip and the change to the next date, and stayed out after a reopen. Opening a pile stores its figure for the latest survey; with a later date that stored figure was checked against the later survey and read stale. It is now judged by its own date (`datedStale`), as every other date's figure is. The reported steps, a reopen included, give the right total in the real app.
+
+To test: open a pile, go back to the inventory, add a later survey date with its DSM file, then look at the date before. The pile is still counted.

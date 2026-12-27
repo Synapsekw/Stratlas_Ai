@@ -24,6 +24,7 @@ import {
   seriesRequests,
   type BaseSpread,
   type DraftRegion,
+  resolveCurrentPrevious,
 } from '@aio/survey';
 import type {
   ComparisonItem,
@@ -744,6 +745,24 @@ export function seriesStale(m: SurveyMeasurement, r: ComparisonResult): boolean 
   if (inputs !== undefined && inputs !== inputsKey(m, true)) return true;
   const fp = get().seriesCurrent[m.id]?.[seriesKeyOf(r)];
   return fp !== undefined && fp !== r.fingerprint;
+}
+
+/**
+ * Whether a figure is stale as the figure of its own survey date, the rule for totals, charts and
+ * tables per date. A stored result (`stored`) follows the latest survey: once a later date has a
+ * surface, the current fingerprint is that date's and says nothing about this figure's own date, so
+ * the figure is judged as any other date's (`seriesStale`), before a reopened project has worked its
+ * dates out too.
+ */
+export function datedStale(m: SurveyMeasurement, r: ComparisonResult, stored: boolean): boolean {
+  if (!stored) return seriesStale(m, r);
+  if (!isStale(get(), m, r)) return false;
+  const { surfaces, captures } = get();
+  const ids = captures.map((c) => c.id);
+  const now = resolveCurrentPrevious(surfaces, ids, captureOf(m)).current?.capture;
+  const own = seriesDate(r);
+  if (now === undefined || own === '' || own === now) return true;
+  return seriesStale(m, r);
 }
 
 /** The series run of each measurement in flight: a second ask waits, then looks again. */

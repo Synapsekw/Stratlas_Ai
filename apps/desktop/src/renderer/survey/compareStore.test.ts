@@ -38,6 +38,7 @@ const {
   loadCompare,
   hasCarried,
   isStale,
+  checkFingerprints,
   keepsCarried,
   acceptCarriedQuietly,
   prepareSurfaces,
@@ -46,6 +47,7 @@ const {
   refreshSurfaces,
   scheduleCheck,
   seriesStale,
+  datedStale,
   setEnginePort,
   setTonnes,
   spreadItem,
@@ -808,6 +810,46 @@ describe('results over time and the spread across bases', () => {
     expect(seriesStale(must(stored()), row)).toBe(true);
     expect(await computeSeries('m1')).toBe(true);
     expect(stored()?.series?.some((x) => seriesStale(must(stored()), x))).toBe(false);
+  });
+
+  it('a stored figure still counts on its own date once a later survey date is added', async () => {
+    // the pile was opened while c2 was the latest date: its stored figure is c2's
+    await compute('m1', { auto: true });
+    await computeSeries('m1');
+    const figure = must(stored()?.results[0]);
+    expect(figure.toCapture).toBe('c2');
+    // c3 arrives with its own surface, and "current" means c3 from now on
+    const later = [...caps, { id: 'c3', label: 'Three', date: '2026-03-01' }];
+    const surfaces = [
+      { ...cone, capture: 'c2' },
+      { ...cone, id: 'cone3', capture: 'c3', fingerprint: 'sha256:c3' },
+    ];
+    compareStore.setState({ captures: later, surfaces });
+    engineClient().setContext({
+      base: 'aio://project/p1/',
+      surfaces,
+      captures: ['c1', 'c2', 'c3'],
+      designs: [],
+      site: { verticalDatum: { kind: 'project' } },
+    });
+    await checkFingerprints();
+    const m = must(stored());
+    expect(isStale(compareStore.getState(), m, figure)).toBe(true);
+    expect(datedStale(m, figure, true)).toBe(false);
+    // a reopened project has not worked its dates out yet
+    const { seriesCurrent, seriesInputs } = compareStore.getState();
+    compareStore.setState({ seriesCurrent: {}, seriesInputs: {} });
+    expect(datedStale(m, figure, true)).toBe(false);
+    compareStore.setState({ seriesCurrent, seriesInputs });
+    // an edited outline makes it stale on its own date too
+    const moved = ring.map(([e, n, z]): [number, number, number] => [e + 1, n, z]);
+    expect(datedStale({ ...m, points: moved }, figure, true)).toBe(true);
+    // and so do other heights on that date
+    expect(datedStale(m, { ...figure, fingerprint: 'sha256:other' }, true)).toBe(true);
+    // on the latest date the stored figure goes by the current fingerprints as before
+    compareStore.setState({ captures: caps, surfaces: surfaces.slice(0, 1) });
+    expect(datedStale(m, figure, true)).toBe(true);
+    compareStore.setState({ surfaces: [] });
   });
 
   it("works each date out on that date's own outline; a changed outline makes it stale", async () => {

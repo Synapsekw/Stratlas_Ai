@@ -29,6 +29,7 @@ vi.mock('../compareStore', () => ({
   engineClient: () => ({ run: engine.run, site: engine.site }),
   isStale: () => false,
   seriesStale: () => false,
+  datedStale: () => false,
 }));
 vi.mock('../measureStore', () => ({
   useMeasure: (sel: (x: unknown) => unknown) => sel(s.measure),

@@ -896,7 +896,11 @@ async function volumesOverTime(
   const isStale = (m: SurveyMeasurement, r: ComparisonResult, stored: boolean): boolean => {
     if (r.carried) return false;
     if (r.status === 'stale') return true;
-    const fp = stored ? storedPrint.get(m.id) : seriesPrints.get(m.id)?.[seriesKeyOf(r)];
+    const own = seriesPrints.get(m.id)?.[seriesKeyOf(r)];
+    // the stored figure follows the latest survey; on its own date it holds while that date's
+    // inputs give the same fingerprint (the app's `datedStale`)
+    if (stored && own === r.fingerprint) return false;
+    const fp = stored ? storedPrint.get(m.id) : own;
     return fp !== undefined && fp !== r.fingerprint;
   };
   const inventory = inventorySeries(filled, captures, {

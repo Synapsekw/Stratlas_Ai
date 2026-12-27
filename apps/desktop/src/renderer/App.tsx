@@ -68,7 +68,7 @@ import { connectFollowImport, followImport, importFinished } from './flyability/
 import { connectRestartNotice } from './flyability/restartNotice';
 import { connectVideoLane } from './flyability/videoLane';
 import { followFindingVideo } from './flyability/videoOpen';
-import { compareStore, engineClient, isStale, seriesStale } from './survey/compareStore';
+import { compareStore, datedStale, engineClient } from './survey/compareStore';
 import { convertAfterJob, knownTemplates, measureStore } from './survey/measureStore';
 import { bridge, jobs, shell, useShell } from './shell';
 import { installLastView } from './library/lastView';
@@ -405,8 +405,7 @@ export function App() {
         settings: () => measureStore.getState().settings,
         templates: () => knownTemplates(measureStore.getState()),
         // the card's stale rule: the stored result by the fingerprints, a dated row by the series
-        isStale: (m, r, stored) =>
-          stored ? isStale(compareStore.getState(), m, r) : seriesStale(m, r),
+        isStale: datedStale,
         subscribe: (listener) => {
           const offMeasures = measureStore.subscribe((s, p) => {
             if (s.file !== p.file || s.settings !== p.settings || s.templates !== p.templates)

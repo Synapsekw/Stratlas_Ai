@@ -22,7 +22,7 @@ import { useWorkspace } from '@aio/workspace';
 import { useMemo, useState, type ReactElement } from 'react';
 import { saveMeasuredCsv } from '../../exports/measuredCsv';
 import { notCountedList } from '../BulkTotals';
-import { isStale, seriesStale, useCompare } from '../compareStore';
+import { datedStale, useCompare } from '../compareStore';
 import { fileBase } from '../exportHelpers';
 import { heightsText } from '../heightsNote';
 import { drawnPoints } from '../measureDates';
@@ -48,7 +48,6 @@ export function VolumesHeader({ model, piles }: VolumesHeaderProps): ReactElemen
   const settings = useMeasure((s) => s.settings);
   const kitDensityOf = useMeasure((s) => s.kitDensity);
   const captures = useCompare((s) => s.captures);
-  const current = useCompare((s) => s.current);
   const [csvError, setCsvError] = useState<string | null>(null);
   // playing through the dates: the figures are the last survey passed's, never between surveys
   const playing = useTimelapseSurveys();
@@ -74,8 +73,7 @@ export function VolumesHeader({ model, piles }: VolumesHeaderProps): ReactElemen
     };
     // the card's stale rule: the stored figure by the fingerprints, a dated one by the series
     const staleRow = (m: SurveyMeasurement, r: ComparisonResult) =>
-      r.status === 'stale' ||
-      (r === stored.get(m.id) ? isStale({ current }, m, r) : seriesStale(m, r));
+      r.status === 'stale' || datedStale(m, r, r === stored.get(m.id));
     const data = volumeSeriesCsv(ms, captures, units, settings.precision, {
       densityOf: density,
       isStale: staleRow,

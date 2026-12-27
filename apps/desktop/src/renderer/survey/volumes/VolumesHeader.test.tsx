@@ -25,6 +25,7 @@ vi.mock('../compareStore', () => ({
     sel({ captures: s.captures, current: {}, seriesCurrent: {}, seriesInputs: {} }),
   isStale: (_s: unknown, m: { id: string }) => s.stale.has(m.id),
   seriesStale: () => false,
+  datedStale: (m: { id: string }, _r: unknown, stored: boolean) => stored && s.stale.has(m.id),
 }));
 vi.mock('../measureStore', () => ({
   useMeasure: (sel: (x: unknown) => unknown) => sel({ settings: s.settings }),
