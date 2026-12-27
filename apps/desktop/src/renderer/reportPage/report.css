@@ -291,6 +291,20 @@ td.code {
 .review-pages tbody tr {
   break-inside: auto;
 }
+/* Keep short notes together with their labels without reserving a separate
+   heading line for each piece of evidence. Long notes can flow normally. */
+.review-pages .review-row {
+  display: grid;
+  grid-template-columns: 46mm minmax(0, 1fr);
+  gap: 3mm;
+  align-items: baseline;
+  margin: 1.1mm 0;
+  break-inside: avoid;
+}
+.review-row .review-label,
+.review-row .review-text {
+  margin: 0;
+}
 .review-overview {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: start;

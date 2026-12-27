@@ -123,6 +123,23 @@ const mission: InspectorMission = {
 };
 
 describe('picker model, mission folders', () => {
+  it('counts just the selected chambers and flights, excluding already imported chambers', () => {
+    const scan = flatScan(mission);
+    let c = initialChoice(scan);
+    expect(missionTotals(mission, c).spaces).toBe(2);
+    c = toggleInspection(c, scan, 'a');
+    c = toggleFlight(c, scan, 'b', 'b1');
+    expect(missionTotals(mission, c)).toEqual({
+      spaces: 1,
+      clouds: 1,
+      flightLines: 1,
+      findings: 2,
+      pictures: 10,
+      videos: 0,
+    });
+    expect(missionTotals(mission, toggleFlight(c, scan, 'b', 'b2')).spaces).toBe(0);
+  });
+
   it('counts what the folder holds in the words of the summary', () => {
     // each space: one cloud flight plus its merged cloud, two flight lines, two findings and,
     // from a scan that does not say which pictures, two pictures per snapshot
@@ -303,6 +320,9 @@ describe('picker model, what will arrive', () => {
     };
     // two main camera items and two thermal ones
     expect(missionTotals(m).videos).toBe(4);
+    const selected = initialChoice(flatScan(m));
+    expect(missionTotals(m, toggleVideos(selected, 'a')).videos).toBe(0);
+    expect(missionTotals(m, toggleFlight(selected, flatScan(m), 'a', 'a1')).videos).toBe(1);
   });
 });
 

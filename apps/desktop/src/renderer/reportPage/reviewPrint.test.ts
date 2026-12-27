@@ -311,6 +311,23 @@ describe('inspection report assets', () => {
   });
 });
 
+it('uses compact register rows for short evidence, preserving each label and its value', () => {
+  const { model, row } = setup();
+  const root = document.createElement('div');
+  root.innerHTML = reportHtml(model, new Map([[row.id, { inspection }]]));
+  const rows = [...root.querySelectorAll('.review-pages .review-row')];
+  expect(
+    rows.map((r) => [
+      r.querySelector('.review-label')?.textContent,
+      r.querySelector('.review-text')?.textContent,
+    ]),
+  ).toEqual([
+    ...inspection.details,
+    ['Assessment note', row.note],
+    ['Recommended action', row.inspectionAction],
+  ]);
+});
+
 it('points to the first house page and retains all twelve photos and the end of the assessment', () => {
   const { row } = setup();
   const root = document.createElement('div');

@@ -126,14 +126,22 @@ export function detailCamera(
 ): { mode: 'saved' | 'inspection' | 'cutaway'; camera: PerspectiveCamera } {
   const point = new Vector3(...position);
   const span = Math.max(0.1, box.getSize(new Vector3()).length());
-  const frame = (mode: 'saved' | 'inspection' | 'cutaway', camera: PerspectiveCamera) => {
+  const frame = (
+    mode: 'saved' | 'inspection' | 'cutaway',
+    camera: PerspectiveCamera,
+    standoff?: number,
+  ) => {
     const depth = -point.clone().applyMatrix4(camera.matrixWorldInverse).z;
     // Slice the shell away at an outside viewpoint, keeping the wall around the finding.
     const cut = mode === 'cutaway' || !box.containsPoint(camera.position);
     camera.near = Math.max(depth * 0.25, cut ? depth - Math.min(span * 0.12, depth * 0.45) : 0);
-    // Beyond one frame height the scan is completely faded. Do not fetch those nodes
-    // or count them when setting the point density for the foreground surface.
-    camera.far = depth + 2 * depth * Math.tan((camera.fov * Math.PI) / 360);
+    // Pulling back along a short inspection ray must not introduce a nearer wall
+    // that was behind the recorded camera.
+    if (standoff !== undefined) camera.near = Math.max(camera.near, depth - 0.75 * standoff);
+    // Even a tight saved view needs some depth behind the pin. Keep the same
+    // viewing rectangle but allow for gaps between the marker and the scan.
+    const height = 2 * depth * Math.tan((camera.fov * Math.PI) / 360);
+    camera.far = depth + Math.max(height, Math.min(0.75, 0.06 * span));
     camera.updateProjectionMatrix();
     return { mode, camera };
   };
@@ -154,10 +162,18 @@ export function detailCamera(
           .applyQuaternion(q.normalize())
           .dot(point.clone().sub(eye).normalize()) > 0.5);
     if (valid(eye) && distance > 0.01 && usable) {
-      // Crop around the sighting along the recorded camera-to-finding ray. Keep its roll.
+      // A drone only centimetres from the wall can frame just a few returns.
+      // Widen first, then back up along the recorded ray, preserving angle and roll.
       const up = q && new Vector3(0, 1, 0).applyQuaternion(q);
-      const fov = Math.min(52, (360 / Math.PI) * Math.atan((span * 0.135) / distance));
-      return frame('inspection', perspective(eye, point, aspect, fov, up));
+      const minHeight = Math.min(3, span * 0.14);
+      const height = Math.min(
+        span * 0.27,
+        Math.max(minHeight, 2 * distance * Math.tan((26 * Math.PI) / 180)),
+      );
+      const depth = Math.max(distance, height / (2 * Math.tan((37.5 * Math.PI) / 180)));
+      if (depth > distance) eye.sub(point).setLength(depth).add(point);
+      const fov = (360 / Math.PI) * Math.atan(height / (2 * depth));
+      return frame('inspection', perspective(eye, point, aspect, fov, up), distance);
     }
   }
   const direction = box.getCenter(new Vector3()).sub(point);

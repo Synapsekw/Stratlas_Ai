@@ -1,4 +1,6 @@
-import type { Issue, Sighting } from '@aio/schema';
+import { keepSightings, type Issue, type Sighting } from '@aio/schema';
+
+export { keepSightings };
 
 /**
  * Findings placed on a model (plan 2026-10-15-findings-on-model). A 3D sighting that was
@@ -49,29 +51,6 @@ export function placedFrom(issue: Pick<Issue, 'sightings'>): number | null {
     if (at !== undefined && (src?.on === 'image' || src?.on === 'video')) return at;
   }
   return null;
-}
-
-/**
- * The sightings `keep` says yes to, with every `from` pointing at the same sighting in the new
- * order; a `from` whose sighting went is dropped.
- */
-export function keepSightings(
-  sightings: readonly Sighting[],
-  keep: (s: Sighting, i: number) => boolean,
-): Sighting[] {
-  const moved = new Map<number, number>();
-  const kept: Sighting[] = [];
-  sightings.forEach((s, i) => {
-    if (!keep(s, i)) return;
-    moved.set(i, kept.length);
-    kept.push(s);
-  });
-  return kept.map((s) => {
-    const f = fromOf(s);
-    if (!f) return s;
-    const to = moved.get(f.sighting);
-    return withFrom(s, to === undefined ? null : { sighting: to });
-  });
 }
 
 /** Sightings placed after `offset` others (a merge): their `from` moves with them. */

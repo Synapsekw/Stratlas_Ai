@@ -83,7 +83,11 @@ export function useStagePick(
       const before = workspace.getState().selection;
       const stage = getActiveScene();
       const hit = stage ? (surfacePick ? surfacePick(stage, x, y) : stage.raycast(x, y)) : null;
+      // A surface placement owns even a miss. Clearing and then reselecting the
+      // finding would fly to its camera and open the evidence pane on every click.
+      if (surfacePick) e.preventDefault();
       cb.current(hit, { x: e.clientX, y: e.clientY });
+      if (surfacePick) return;
       // the stage selects on the same click (its own pointerup runs after this capture
       // listener); put the selection back once it has
       setTimeout(() => {

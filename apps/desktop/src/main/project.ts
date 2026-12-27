@@ -1,6 +1,8 @@
 import { openPackage, type ZipArchive } from '@aio/project/package';
 import {
+  isLocalFrame,
   Issue,
+  keepSightings,
   PACKAGE_EXTENSION,
   PACKAGE_ORIGIN_FILE,
   PackageOrigin,
@@ -9,6 +11,7 @@ import {
   type IpcResponse,
   type PackageHeader,
   type ProjectManifest,
+  type Sighting,
   type WalkLayer,
 } from '@aio/schema';
 import { stat } from 'node:fs/promises';
@@ -147,11 +150,41 @@ export async function readManifest(root: string): Promise<Loaded<ProjectManifest
   return parsed;
 }
 
+/** The exact fallback plane pin emitted by older crossview builds, never a manual point. */
+function videoOnPlane(s: Sighting, issue: Issue): string | undefined {
+  if (s.on !== 'mesh' || s.layer !== 'ground' || !s.from || s.geom.type !== 'spoint') return;
+  const { face, p, n } = s.geom;
+  if (face !== undefined || p[1] !== 0 || n[0] !== 0 || n[1] !== 1 || n[2] !== 0) return;
+  const source = issue.sightings[s.from.sighting];
+  return source?.on === 'video' ? source.layer : undefined;
+}
+
+/** Read old drafts consistently for editing and export without rewriting the project on open. */
+function withoutLocalPlanePins(issues: Issue[], m: ProjectManifest): Issue[] {
+  if (m.layers.some((l) => l.id === 'ground')) return issues;
+  const local = new Set(
+    m.layers.filter((l) => l.kind === 'video' && isLocalFrame(m, l)).map((l) => l.id),
+  );
+  if (!local.size) return issues;
+  return issues.map((issue) => {
+    const synthetic = (s: Sighting) => {
+      const video = videoOnPlane(s, issue);
+      return video !== undefined && local.has(video);
+    };
+    if (!issue.sightings.some(synthetic)) return issue;
+    return { ...issue, sightings: keepSightings(issue.sightings, (s) => !synthetic(s)) };
+  });
+}
+
 /**
  * Read `<root>/issues.json`; a missing file means no issues yet. With `seen` (the read the
  * person sees, `project:open`), what was read is remembered so the next save compares first.
  */
-export async function readIssues(root: string, seen?: SeenFiles): Promise<Loaded<Issue[]>> {
+export async function readIssues(
+  root: string,
+  seen?: SeenFiles,
+  manifest?: ProjectManifest,
+): Promise<Loaded<Issue[]>> {
   const file = join(root, 'issues.json');
   const raw = await loadJsonFile(file, 'issues.json (issues.json.bak)', seen);
   if (!raw.ok) return raw;
@@ -165,7 +198,12 @@ export async function readIssues(root: string, seen?: SeenFiles): Promise<Loaded
       error: `${file} is invalid${where}: ${first?.message ?? 'unknown error'}. Fix the file or restore issues.json.bak.`,
     };
   }
-  return { ok: true, value: parsed.data.issues };
+  const { issues } = parsed.data;
+  if (!manifest && issues.some((i) => i.sightings.some((s) => videoOnPlane(s, i)))) {
+    const result = await readManifest(root);
+    if (result.ok) manifest = result.value;
+  }
+  return { ok: true, value: manifest ? withoutLocalPlanePins(issues, manifest) : issues };
 }
 
 export function parseIssues(raw: unknown, where: string, fix: string): Loaded<Issue[]> {
@@ -217,7 +255,7 @@ export async function openPackageProject(
     id,
     root: file,
     manifest,
-    issues: issues.value,
+    issues: withoutLocalPlanePins(issues.value, manifest),
     package: { header, file, encrypted: archive.encrypted, sizeBytes: archive.sizeBytes },
   };
 }
@@ -252,7 +290,7 @@ export async function openProject(
   // drone panorama stitches that finished while the app was closed
   manifest = await withPanoStitches(root, manifest, log, readManifest);
   if (!manifest.ok) return manifest;
-  const issues = await readIssues(root, seenFiles);
+  const issues = await readIssues(root, seenFiles, manifest.value);
   if (!issues.ok) return issues;
   const id = registry.register(root);
   const origin = await readOrigin(root);

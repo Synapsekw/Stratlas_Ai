@@ -304,8 +304,11 @@ export function leftOutPois(scan: InspectorScan): number {
   return scan.inspections.reduce((n, i) => Math.max(n, i.poisWithoutSnapshot ?? 0), 0);
 }
 
-/** Everything the folder holds that an import can bring, with every inspection and flight ticked. */
-export function missionTotals(mission: InspectorMission): {
+/** What the selected inspections will bring. Without a choice this counts the whole folder. */
+export function missionTotals(
+  mission: InspectorMission,
+  choice?: Choice,
+): {
   spaces: number;
   clouds: number;
   flightLines: number;
@@ -314,8 +317,12 @@ export function missionTotals(mission: InspectorMission): {
   videos: number;
 } {
   const out = { spaces: 0, clouds: 0, flightLines: 0, findings: 0, pictures: 0, videos: 0 };
-  for (const i of flatScan(mission).inspections) {
-    const a = arrivals(i, { flights: importableIds(i) });
+  const scan = flatScan(mission);
+  const selected = choice ? (selectionOf(choice, scan)?.inspections ?? []) : null;
+  for (const i of scan.inspections) {
+    const entry = selected?.find((s) => s.id === i.id);
+    if (selected && !entry) continue;
+    const a = arrivals(i, { flights: entry?.flights ?? importableIds(i) }, entry?.videos !== false);
     out.spaces += 1;
     out.clouds += a.clouds;
     out.flightLines += a.flightLines;

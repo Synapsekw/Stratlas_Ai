@@ -606,7 +606,7 @@ export function IssueCard({
         </div>
         {kind && (
           <Classification
-            key={issue.id}
+            key={'classification-' + issue.id}
             issue={issue}
             kind={kind}
             model={model}
@@ -636,7 +636,7 @@ export function IssueCard({
         <ReviewDecision key={'review-' + issue.id} issue={issue} readOnly={readOnly} />
         {issue.external && (
           <InspectionEvidence
-            key={issue.id}
+            key={'evidence-' + issue.id}
             issue={issue}
             readOnly={readOnly}
             Preview={PhotoPreview}
@@ -647,7 +647,11 @@ export function IssueCard({
           <Evidence issue={issue} color={markColor} />
         )}
         {!issue.external && localFinding(m, issue) && (
-          <FindingMeasurementEvidence key={issue.id} issue={issue} readOnly={readOnly} />
+          <FindingMeasurementEvidence
+            key={'measurement-' + issue.id}
+            issue={issue}
+            readOnly={readOnly}
+          />
         )}
         {issue.external && (
           <InspectionLocator

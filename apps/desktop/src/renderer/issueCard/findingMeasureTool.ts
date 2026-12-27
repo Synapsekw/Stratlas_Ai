@@ -70,18 +70,6 @@ export function requestFindingMeasure(id: string, task: InspectionTask | null): 
     warn(t('fly.space.busy'));
     return;
   }
-  if (
-    task &&
-    !m.layers.some(
-      (l) =>
-        (l.kind === 'pointcloud' || l.kind === 'mesh') &&
-        !ws.hidden[l.id] &&
-        spaceOfLayer(l, m) === room,
-    )
-  ) {
-    warn(t('fly.move.noScan'));
-    return;
-  }
   if (ws.playing) ws.pause();
   ws.select({ kind: 'issue', id });
   const sh = shell.getState();
@@ -175,6 +163,20 @@ export function useFindingMeasureRequest(stage: EngineStage | null): void {
       state.editing
     ) {
       warn(t('fly.space.busy'));
+      return;
+    }
+    // While Issues is open, hidden still reflects the last room mounted in Scene.
+    // SpacesMount restores this room's visibility before setting the measurement space.
+    if (
+      req.task &&
+      !manifest.layers.some(
+        (l) =>
+          (l.kind === 'pointcloud' || l.kind === 'mesh') &&
+          !ws.hidden[l.id] &&
+          spaceOfLayer(l, manifest) === req.room,
+      )
+    ) {
+      warn(t('fly.move.noScan'));
       return;
     }
     setCameraMode(stage, 'free');

@@ -1,6 +1,6 @@
 import { getActiveScene } from '@aio/engine';
 import { normaliseSamples } from '@aio/geo';
-import { isLocalSpace, spaceOfIssue } from '@aio/schema';
+import { isLocalFrame, isLocalSpace, spaceOfIssue } from '@aio/schema';
 import type { Issue, Layer, PoseSample, ProjectManifest, Sighting, Vec2 } from '@aio/schema';
 import { assetUrl, workspace } from '@aio/workspace';
 import { useSyncExternalStore } from 'react';
@@ -165,7 +165,15 @@ export const issueEditor: IssueEditor = createIssueEditor({
   saver: issueSaver,
   author: () => author,
   readOnly: isAnnotateReadOnly,
-  derive: createDeriver({ ...cameraSources, scene: () => getActiveScene() }),
+  derive: createDeriver({
+    ...cameraSources,
+    scene: () => getActiveScene(),
+    isLocalLayer: (id) => {
+      const m = workspace.getState().project?.manifest;
+      const layer = m?.layers.find((l) => l.id === id);
+      return !!m && !!layer && isLocalFrame(m, layer);
+    },
+  }),
 });
 
 export function useIssueEditorState(): EditorState {

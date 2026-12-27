@@ -144,6 +144,30 @@ describe('local inspection report', () => {
     expect(root.textContent).toContain('Visual only.');
   });
 
+  it('tries a shorter gallery before sending a short action to a new page', () => {
+    const root = document.createElement('div');
+    const pager = new Pager({
+      root,
+      frame: () => {
+        const page = document.createElement('div');
+        root.appendChild(page);
+        return { page, body: page };
+      },
+      overflows: (body) =>
+        !!body.querySelector('.review-gallery:not(.compact)') &&
+        body.textContent.includes('Local action'),
+    });
+    layoutIssuePage(
+      pager,
+      { ...row, note: 'Short note', inspectionAction: 'Local action' },
+      { inspection: { photos: [{ src: 'photo.jpg', caption: 'Original' }], details: [] } },
+      extra,
+    );
+    expect(pager.pages).toHaveLength(1);
+    expect(root.querySelector('.review-gallery.compact')).not.toBeNull();
+    expect(root.textContent).toContain('Local action');
+  });
+
   it('falls back to paged paragraphs when the review does not fit alongside the evidence', () => {
     const root = document.createElement('div');
     const pager = new Pager({

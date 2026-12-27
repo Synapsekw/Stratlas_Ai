@@ -467,6 +467,30 @@ describe('Stage', () => {
       stage.dispose();
     });
 
+    it('keeps selection when the active placement tool consumes a background click', async () => {
+      const { stage, store, canvas, press } = await open();
+      store.getState().select({ kind: 'issue', id: 'moving' });
+      canvas.addEventListener(
+        'pointerup',
+        (e) => {
+          e.preventDefault();
+        },
+        {
+          capture: true,
+          once: true,
+        },
+      );
+      press('pointerdown', 790, 590);
+      canvas.dispatchEvent(
+        new MouseEvent('pointerup', { clientX: 790, clientY: 590, cancelable: true }),
+      );
+      expect(store.getState().selection).toEqual({ kind: 'issue', id: 'moving' });
+      press('pointerdown', 790, 590);
+      press('pointerup', 790, 590);
+      expect(store.getState().selection).toBeNull();
+      stage.dispose();
+    });
+
     it('does not select on an orbit drag; a background click and Escape clear the selection', async () => {
       const { stage, store, press } = await open();
       press('pointerdown', 400, 300);

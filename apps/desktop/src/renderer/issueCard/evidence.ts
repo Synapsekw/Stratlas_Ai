@@ -112,7 +112,7 @@ export function flyToSceneSelection(): void {
 }
 
 /** Open (or move) the evidence of an issue beside the 3D view. Returns false when it has none. */
-export function openEvidence(issueId: string): boolean {
+export function openEvidence(issueId: string, refocus = true): boolean {
   const ws = workspace.getState();
   const project = ws.project;
   const issue = ws.issues.find((i) => i.id === issueId);
@@ -157,7 +157,7 @@ export function openEvidence(issueId: string): boolean {
       ws.setTime(clip.atMs);
     }
   }
-  if (target) ws.flyTo(target);
+  if (refocus && target) ws.flyTo(target);
   return true;
 }
 
@@ -207,6 +207,15 @@ export function startEvidenceSplit(): () => void {
   window.addEventListener('keydown', onKey);
   const stopShell = shell.subscribe((s, prev) => {
     if (s.stageMode !== prev.stageMode && s.stageMode !== 'split') closeEvidence(false);
+    // The register can change the selection while Scene is parked. Returning does
+    // not fire another selection event. Keep the photo index for the same issue
+    // and leave any camera request made by the caller (e.g. Show view) intact.
+    if (s.screen !== 'scene' || prev.screen === 'scene') return;
+    const open = evidence.getState().open;
+    if (!open) return;
+    const { selection } = workspace.getState();
+    if (selection?.kind === 'issue' && selection.id === open.issueId) return;
+    if (selection?.kind !== 'issue' || !openEvidence(selection.id, false)) closeEvidence();
   });
   const checkSpace = () => {
     const open = evidence.getState().open;

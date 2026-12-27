@@ -1,3 +1,4 @@
+import type { Sighting } from '@aio/schema';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -5,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   openProject,
   ProjectRegistry,
+  readIssues,
   readManifest,
   slugify,
   withWalkLayers,
@@ -26,6 +28,64 @@ describe('slugify', () => {
     expect(slugify('Al-Zour LNG (2023)')).toBe('al-zour-lng-2023');
     expect(slugify('HCl')).toBe('hcl');
     expect(slugify('???')).toBe('project');
+  });
+});
+
+describe('old automatic video pins', () => {
+  const frame: Sighting = {
+    on: 'video',
+    layer: 'dji0789',
+    track: [{ t: 101, geom: { type: 'box', x: 500, y: 452, w: 502, h: 301 } }],
+  };
+  const ground: Sighting = {
+    on: 'mesh',
+    layer: 'ground',
+    geom: { type: 'spoint', p: [-1063, 0, 376], n: [0, 1, 0] },
+    from: { sighting: 0 },
+  };
+  const layers = sampleManifest().layers.map((l) =>
+    l.id === frame.layer ? { ...l, space: 'room' } : l,
+  );
+  const room = sampleManifest({
+    layers,
+    spaces: [{ id: 'room', name: 'Room', crs: { local: 'site' }, origin: [0, 0, 0] }],
+  });
+
+  it('omits only the synthetic local pin on open and export reads, leaving disk alone', async () => {
+    const manual: Sighting = { on: 'mesh', layer: 'ground', geom: ground.geom };
+    const cloud: Sighting = {
+      on: 'pointcloud',
+      layer: 'scan',
+      geom: { type: 'point3', p: [1, 0, 2] },
+    };
+    const real = { ...ground, layer: 'plant', from: { sighting: 2 } };
+    const issue = sampleIssue({ sightings: [frame, ground, frame, real, manual, cloud] });
+    const saved = JSON.stringify({ schema: 'aio.issues/1', issues: [issue] });
+    const dir = await writeProject(join(base, 'old'), room, { 'issues.json': saved });
+    const result = await openProject(dir, new ProjectRegistry());
+    if (!result.ok) throw new Error(result.error);
+    expect(result.issues[0]?.sightings).toEqual([
+      frame,
+      frame,
+      { ...real, from: { sighting: 1 } },
+      manual,
+      cloud,
+    ]);
+    expect(await readIssues(dir)).toEqual({ ok: true, value: result.issues });
+    expect(await readFile(join(dir, 'issues.json'), 'utf8')).toBe(saved);
+  });
+
+  it('keeps map-frame projections and real layers called ground', async () => {
+    const issue = sampleIssue({ sightings: [frame, ground] });
+    const saved = JSON.stringify({ schema: 'aio.issues/1', issues: [issue] });
+    const named = {
+      ...room,
+      layers: layers.map((l) => (l.id === 'plant' ? { ...l, id: 'ground' } : l)),
+    };
+    for (const m of [sampleManifest(), named]) {
+      const dir = await writeProject(join(base, 'real'), m, { 'issues.json': saved });
+      expect(await readIssues(dir)).toEqual({ ok: true, value: [issue] });
+    }
   });
 });
 

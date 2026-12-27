@@ -997,6 +997,38 @@ describe('the survey sections', () => {
     expect(lifts[2]).toMatch(/0\.950 t\/m³/);
   });
 
+  it('separates nearby and coincident local references while pointing at their true positions', () => {
+    const root = document.createElement('div');
+    root.innerHTML = measurementPlan(
+      [0, 0.02, 0, 0].map((x, i) => ({
+        ref: 'M' + String(i + 2),
+        family: 'line',
+        outline: [
+          [x, 0],
+          [x, 0.04],
+        ],
+      })),
+      'Chamber 1',
+      undefined,
+      { units: { distance: 'm' }, local: true },
+    );
+    const labels = [...root.querySelectorAll('.pl')];
+    expect(labels.map((l) => l.textContent)).toEqual(['M2', 'M3', 'M4', 'M5']);
+    const at = (e: Element, k: string) => Number(e.getAttribute(k));
+    for (const [i, l] of labels.entries()) {
+      for (const other of labels.slice(i + 1)) {
+        expect(
+          Math.abs(at(l, 'x') - at(other, 'x')) >= 20 ||
+            Math.abs(at(l, 'y') - at(other, 'y')) >= 13,
+        ).toBe(true);
+      }
+    }
+    const leaders = [...root.querySelectorAll('.plan-leader')];
+    expect(leaders).toHaveLength(4);
+    expect(leaders[0]?.getAttribute('x1')).toEqual(leaders[2]?.getAttribute('x1'));
+    expect(leaders[0]?.getAttribute('x1')).not.toEqual(leaders[1]?.getAttribute('x1'));
+  });
+
   it('draws nothing for nothing', () => {
     expect(measurementPlan([], 'x')).toBe('');
   });

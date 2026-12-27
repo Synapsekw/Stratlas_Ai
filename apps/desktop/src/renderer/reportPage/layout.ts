@@ -541,13 +541,13 @@ export function inspectionGallery(inspection: InspectionPrint): string {
 }
 
 /** Each label and paragraph can flow separately through either template's page layout. */
-export function inspectionText(entries: [string, string][]): string {
+export function inspectionText(entries: [string, string][], rows = false): string {
   return entries
     .filter(([, value]) => value.trim())
-    .map(
-      ([label, value]) =>
-        `<h3 class="review-label">${txt(label)}</h3><p class="review-text">${esc(noDashes(value))}</p>`,
-    )
+    .map(([label, value]) => {
+      const pair = `<h3 class="review-label">${txt(label)}</h3><p class="review-text">${esc(noDashes(value))}</p>`;
+      return rows ? `<div class="review-row">${pair}</div>` : pair;
+    })
     .join('');
 }
 
@@ -598,7 +598,7 @@ function issuePage(r: ReportRow, img: IssueImages | undefined, space: string | n
       <table class="review-pages" role="presentation"><thead><tr><td>${header}</td></tr></thead><tbody><tr><td>
       ${location}
       ${inspectionGallery(img.inspection)}
-      ${inspectionText([...img.inspection.details, ...fields, [t('house.issue.note'), r.note], [t('house.issue.action'), r.inspectionAction ?? '']])}
+      ${inspectionText([...img.inspection.details, ...fields, [t('house.issue.note'), r.note], [t('house.issue.action'), r.inspectionAction ?? '']], true)}
       </td></tr></tbody></table>
     </section>`;
   }

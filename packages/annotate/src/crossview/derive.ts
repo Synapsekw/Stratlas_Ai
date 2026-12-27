@@ -1,10 +1,12 @@
 import { movedSighting } from '../model/dateFrame';
 import type { DeriveSightings } from '../model/editor';
-import { backProject, geomCenter, type RaySurface } from './backproject';
+import { backProject, geomCenter, GROUND_LAYER, type RaySurface } from './backproject';
 import { sightingCamera, type CameraSources } from './camera';
 
 export interface DeriverSources extends CameraSources {
   scene: () => RaySurface | null;
+  /** Inside a local inspection the default map plane is not a measured surface. */
+  isLocalLayer?: (id: string) => boolean;
 }
 
 /**
@@ -24,6 +26,8 @@ export function createDeriver(src: DeriverSources): DeriveSightings {
     if (!cam || !px) return [];
     const hit = backProject(cam.pose, cam.lens, px, cam.size, scene);
     if (!hit) return [];
+    if (sighting.on === 'video' && hit.layer === GROUND_LAYER && src.isLocalLayer?.(sighting.layer))
+      return [];
     const pin = movedSighting(hit, src.shiftOf?.(hit.layer) ?? null, -1);
     const at = issue.sightings.lastIndexOf(sighting);
     return [{ ...pin, from: { sighting: at >= 0 ? at : issue.sightings.length - 1 } }];

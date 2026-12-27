@@ -1921,7 +1921,7 @@ export class Stage implements EngineStage {
   private readonly onPointerUp = (e: PointerEvent) => {
     const d = this.downAt;
     this.downAt = null;
-    if (!d || e.button !== 0) return;
+    if (!d || e.button !== 0 || e.defaultPrevented) return;
     const slop = e.pointerType === 'touch' ? 12 : CLICK_SLOP_PX;
     if (Math.hypot(e.clientX - d[0], e.clientY - d[1]) > slop) return;
     if (this.claimClick(e)) return;

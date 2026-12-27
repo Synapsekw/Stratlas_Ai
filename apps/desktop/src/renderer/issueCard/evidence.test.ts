@@ -125,6 +125,47 @@ describe('openEvidence', () => {
     expect(openEvidence('i1')).toBe(true);
     expect(flyTo).toHaveBeenCalledWith({ kind: 'point', p: [12, 4, 19], distance: 4 });
   });
+
+  it('shows the new register selection on return to Scene without replacing its requested view', () => {
+    const issues = spacesIssues();
+    const first = issues[0];
+    if (!first) throw new Error('missing finding');
+    const empty = {
+      ...first,
+      id: 'empty',
+      sightings: first.sightings.filter((s) => s.on !== 'image'),
+    };
+    const original = shell.getState();
+    const ws = workspace.getState();
+    ws.openProject({ id: 'p', root: '/p', manifest: spacesManifest() }, [...issues, empty]);
+    setActiveSpace('p', 'tank-a');
+    shell.setState({ screen: 'scene', stageMode: '3d' });
+    const stop = startEvidenceSplit();
+    try {
+      ws.select({ kind: 'issue', id: first.id });
+      expect(openEvidence(first.id)).toBe(true);
+      stepEvidence(1, 3);
+      shell.setState({ screen: 'issues' });
+      shell.setState({ screen: 'scene' });
+      expect(evidence.getState().open).toMatchObject({ issueId: first.id, index: 1 });
+      shell.setState({ screen: 'issues' });
+      ws.select({ kind: 'issue', id: 'fly-3' });
+      ws.flyTo({ kind: 'point', p: [7, 3, 5], distance: 2 });
+      const requestedView = workspace.getState().camera;
+      shell.setState({ screen: 'scene' });
+      expect(evidence.getState().open).toMatchObject({ issueId: 'fly-3', index: 0 });
+      expect(workspace.getState().camera).toBe(requestedView);
+      shell.setState({ screen: 'issues' });
+      ws.select({ kind: 'issue', id: empty.id });
+      shell.setState({ screen: 'scene' });
+      expect(evidence.getState().open).toBeNull();
+      expect(shell.getState().stageMode).toBe('3d');
+    } finally {
+      stop();
+      closeEvidence();
+      shell.setState(original);
+    }
+  });
 });
 it.each(['3d', 'split'] as const)('restores the %s layout only when the room changes', (mode) => {
   closeEvidence();
