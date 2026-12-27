@@ -103,6 +103,11 @@ export const enVreport = {
     '{a} and {b} overlap, so the site total may count the same material twice.',
   'vreport.overlap.warningMany':
     'Some piles overlap, so the site total may count the same material twice: {pairs}.',
+  // On {date}, piles measured with the outlines traced on {from}
+  'vreport.oldOutlines_one':
+    'On {date}, {count} pile is measured with its outline from {from}. If it moved or changed size in between, its volume may be wrong.',
+  'vreport.oldOutlines_other':
+    'On {date}, {count} piles are measured with their outlines from {from}. Where a pile moved or changed size in between, its volume may be wrong.',
   'vreport.overlap.pair': '{a} and {b}',
   'vreport.kpi.stock': 'Stock on hand',
   'vreport.kpi.stockTonnes': '{tonnes} at density',

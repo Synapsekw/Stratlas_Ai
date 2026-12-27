@@ -12,6 +12,7 @@ import type { ComparisonResult, SurveyMeasurement } from '@aio/schema';
 import {
   densityOn,
   effectiveUnits,
+  oldOutlinesOn,
   outlineOn,
   overlappingPiles,
   pileMaterial,
@@ -148,6 +149,19 @@ export function VolumesHeader({ model, piles }: VolumesHeaderProps): ReactElemen
         })),
     );
   }, [model, piles, manifest]);
+  // counted piles measured with another date's outline: a survey added after they were traced
+  const old = useMemo(() => {
+    if (!model) return [];
+    const counted = new Set(model.groups.flatMap((g) => g.piles.map((p) => p.id)));
+    return oldOutlinesOn(
+      piles.filter((m) => counted.has(m.id)),
+      model.on.capture,
+    );
+  }, [model, piles]);
+  const dayOf = (id: string) => {
+    const date = captures.find((c) => c.id === id)?.date;
+    return date ? formatDate(date) : id;
+  };
   const pairs = overlaps.map((o) =>
     t('vol.view.overlapPair', { a: names.get(o.a) ?? o.a, b: names.get(o.b) ?? o.b }),
   );
@@ -257,13 +271,22 @@ export function VolumesHeader({ model, piles }: VolumesHeaderProps): ReactElemen
         </dl>
       )}
 
-      {(elsewhere !== null || pairs.length > 0 || left.length > 0 || partial.length > 0) && (
+      {(elsewhere !== null ||
+        old.length > 0 ||
+        pairs.length > 0 ||
+        left.length > 0 ||
+        partial.length > 0) && (
         <div className="vh-status" role="status" data-testid="volumes-status">
           {elsewhere && (
             <p data-testid="volumes-other-date">
               {t('vol.elsewhere.none', { figures: elsewhere.figures, focus: elsewhere.focus })}
             </p>
           )}
+          {old.map((g) => (
+            <p key={g.from} data-testid="volumes-old-outlines">
+              {t('vol.view.oldOutlines', { count: g.piles.length, from: dayOf(g.from) })}
+            </p>
+          ))}
           {pairs.length > 0 && (
             <p data-testid="volumes-overlap">
               {pairs.length === 1

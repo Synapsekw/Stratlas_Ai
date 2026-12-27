@@ -186,6 +186,52 @@ describe('the Cut & fill pane', () => {
     });
   });
 
+  it('explains the inventory change whenever the two answers differ, larger or smaller', async () => {
+    const measured = (c1: number, c2: number) => {
+      const at = (toCapture: string, valueM3: number) =>
+        ({
+          item: 'v',
+          status: 'ok',
+          valueM3,
+          netM3: valueM3,
+          toCapture,
+        }) as unknown as ComparisonResult;
+      s.measure = {
+        settings: defaultSurveySettings(),
+        file: {
+          measurements: [
+            {
+              ...pile(1),
+              items: [{ id: 'v', from: { kind: 'smart' }, to: { kind: 'current' } }],
+              results: [at('c2', c2)],
+              series: [at('c1', c1)],
+            },
+          ],
+        },
+      };
+    };
+    // the pile's ground: 90 cut, 10 fill
+    figures = new Map([[1, [90, 10]]]);
+    const again = async (c1: number, c2: number) => {
+      act(() => root?.unmount());
+      host?.remove();
+      measured(c1, c2);
+      await render();
+    };
+    await again(500, 480);
+    expect(text('.cf-note')).toContain('inventory change is −20 m³');
+    await again(500, 200);
+    expect(text('.cf-note')).toContain('inventory change is −300 m³');
+    await again(500, 420);
+    expect(text('.cf-note')).toBe('');
+    // the whole site has its own reason
+    await again(500, 480);
+    const site = all('.cf-area button').find((b) => b.textContent === 'Whole site');
+    act(() => site?.click());
+    await flush();
+    expect(text('.cf-note')).toContain('also outside the piles');
+  });
+
   it('warns once when the two surveys lean against each other, and not when they are level', async () => {
     const heights = { state: 'lean' as const, lowM: -2, highM: 2, slopeMPer100M: 1.7 };
     engine.run.mockResolvedValue({ results: [res(10, 5, { heights })] });

@@ -44,3 +44,13 @@ Before landing: the pipeline pack needs a new number, because the outline code r
 A pile that had been opened dropped out of the total of its date once a later survey date was added, in the inventory, the dates strip and the change to the next date, and stayed out after a reopen. Opening a pile stores its figure for the latest survey; with a later date that stored figure was checked against the later survey and read stale. It is now judged by its own date (`datedStale`), as every other date's figure is. The reported steps, a reopen included, give the right total in the real app.
 
 To test: open a pile, go back to the inventory, add a later survey date with its DSM file, then look at the date before. The pile is still counted.
+
+Checks on a real yard then found more, all fixed: the 3D ground beside a gap in the survey no longer drops away, and piles that touch keep their place in the total when a date without data is added.
+
+## Three small additions (`fix/volumetrics-warnings`)
+
+- **Older outlines are named.** A survey added after the piles were traced is measured with the outlines of the date they came from. The Volumes panel, the dates strip and the customer report now say so, with that date. Piles with an outline of their own on the date, or one outline drawn for every date, get no notice. The piles are not traced again.
+- **More DSM files are read** when a survey is added later: the floating point predictor, a separate plane per band, and 32-bit heights with a second band for their coverage (0 there is a gap). The size limits and BigTIFF stay as they were.
+- **Cut & fill explains itself** whenever its net differs from the inventory change, in both directions and for the whole site. The figures are unchanged.
+
+To test: create a Survey project with one DSM, add a later date with its DSM, and look at that date in the Volumes panel, on the dates strip, in Cut & fill and in the volumetric report. The panel, the strip and the report name the date of the outlines, and Cut & fill says why its net is not the inventory change.

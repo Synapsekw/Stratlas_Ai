@@ -537,6 +537,7 @@ describe('pile panel and linked hover strings', () => {
       'cutfill.byPileHeader': ['unit'],
       'cutfill.folded': ['count', 'value'],
       'cutfill.note': ['delta'],
+      'cutfill.noteSite': ['delta'],
       'cutfill.legendTitle': ['from', 'to'],
       'cutfill.legendCut': ['value'],
       'cutfill.ignored': ['value'],

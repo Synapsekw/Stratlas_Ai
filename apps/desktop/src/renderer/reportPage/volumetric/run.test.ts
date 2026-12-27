@@ -367,6 +367,19 @@ describe('every pile, overlaps and profiles in the input', () => {
     expect(at([0, 1, 2])).toHaveLength(3);
   });
 
+  it("names the piles measured with another date's outlines, as the Volumes header does", () => {
+    const f = files();
+    const m = f.measurements[0];
+    if (!m) throw new Error('no pile');
+    const traced = { ...m, outlines: [{ capture: 'c1', points: m.points }] };
+    const input = volumetricInputOf(
+      { ...f, measurements: [traced, ...f.measurements.slice(1)] },
+      survey(),
+      { compareWith: null, frame: null },
+    );
+    expect(input.oldOutlines).toEqual([{ capture: 'c2', from: 'c1', piles: [m.id] }]);
+  });
+
   it('reads the overlap on the newest date that has a figure', () => {
     const s = survey();
     s.volumes.piles.forEach((p, i) => {

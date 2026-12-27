@@ -173,6 +173,11 @@ export const enSurvey = {
   'vol.view.notCounted': 'Not counted',
   'vol.view.notCountedEntry': '{name} ({reason})',
   'vol.view.partial': 'Partly outside the survey: {names}',
+  // {from}: the date the outlines were traced on
+  'vol.view.oldOutlines_one':
+    '{count} pile is measured with its outline from {from}. If it moved or changed size, its volume here is wrong until you correct the outline.',
+  'vol.view.oldOutlines_other':
+    '{count} piles are measured with their outlines from {from}. Where a pile moved or changed size, its volume here is wrong until you correct the outline.',
   'vol.view.overlap': '{pair} overlap, so the total counts that ground twice.',
   'vol.view.overlapMany': 'These piles overlap, so the total counts that ground twice: {pairs}.',
   'vol.view.overlapPair': '{a} and {b}',
@@ -370,7 +375,9 @@ export const enSurvey = {
   'cutfill.byPileHeader': 'cut ◂ │ ▸ fill · net {unit}',
   'cutfill.folded': '+ {count} piles within ±{value}',
   'cutfill.note':
-    'Surface to surface between the two surveys. The inventory change ({delta}) is smaller because each date measures its piles above their own base.',
+    'The inventory change is {delta}. It differs because this page compares the ground inside each pile’s latest outline, while the inventory measures the pile on each date, above its base and inside the outline used for that date.',
+  'cutfill.noteSite':
+    'The inventory change is {delta}. It differs because this page now compares all the ground both surveys cover, also outside the piles.',
   'cutfill.legendTitle': 'Height change {to} minus {from}',
   'cutfill.legendOwnTitle': '{name}: {to} minus {from}',
   'cutfill.legendCut': '{value} cut',

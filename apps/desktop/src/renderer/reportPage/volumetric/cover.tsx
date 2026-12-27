@@ -13,6 +13,7 @@ import {
   formatVolumeM3,
   pileTonnesShown,
   type VolumetricModel,
+  type VolumetricOldOutlines,
   type VolumetricOverlap,
   type VolumetricPile,
   type VolumetricPileRef,
@@ -326,11 +327,37 @@ export function OverlapNotice({
   );
 }
 
-/** The characters the overlap notice prints, for the page's budget. */
-const noticeChars = (overlaps: readonly VolumetricOverlap[]) =>
-  overlaps.length === 0
+const oldOutlinesText = (o: VolumetricOldOutlines) =>
+  t('vreport.oldOutlines', {
+    count: o.count,
+    date: dateText(o.date),
+    from: dateText(o.from),
+  });
+
+/** Piles measured with another date's outlines, a sentence per date; nothing without any. */
+export function OldOutlinesNotice({
+  old,
+}: {
+  old: readonly VolumetricOldOutlines[];
+}): ReactElement | null {
+  if (old.length === 0) return null;
+  return (
+    <p className="vr-notice" data-notice="old-outlines">
+      {old.map(oldOutlinesText).join(' ')}
+    </p>
+  );
+}
+
+/** The characters the notices print, for the page's budget. */
+const noticeChars = (
+  overlaps: readonly VolumetricOverlap[],
+  old: readonly VolumetricOldOutlines[],
+) =>
+  // each notice stands on its own lines
+  (old.length === 0 ? 0 : old.map(oldOutlinesText).join(' ').length + 2 * TEXT_LINE_CHARS) +
+  (overlaps.length === 0
     ? 0
-    : 70 + overlaps.reduce((n, o) => n + o.a.label.length + o.b.label.length + 16, 0);
+    : 70 + overlaps.reduce((n, o) => n + o.a.label.length + o.b.label.length + 16, 0));
 
 /** Page A, or one of its "A, continued" pages. */
 export function CoverPage({
@@ -345,6 +372,7 @@ export function CoverPage({
   const last = page.number === total;
   // the notice stands under the end of the table: on the page that holds the last row
   const notice = page.to >= model.piles.length ? model.overlaps : [];
+  const old = page.to >= model.piles.length ? model.oldOutlines : [];
   if (page.continued)
     return (
       <Page kind="cover" number={page.number} by={texts.preparedBy}>
@@ -352,6 +380,7 @@ export function CoverPage({
         <RankedTable model={model} rows={rows} />
         <PendingNote rows={rows} />
         <OverlapNotice overlaps={notice} />
+        <OldOutlinesNotice old={old} />
         <LastBlocks texts={texts} last={last} />
       </Page>
     );
@@ -359,7 +388,7 @@ export function CoverPage({
   const leadH = leadHeightMm({
     summaryChars: texts.summary?.length ?? 0,
     introChars: texts.intro?.length ?? 0,
-    noticeChars: noticeChars(notice),
+    noticeChars: noticeChars(notice, old),
     rows: rows.length,
     pending: rows.some((p) => p.pendingBase !== undefined),
     lastMm: lastBlocksMm(texts, last),
@@ -389,6 +418,7 @@ export function CoverPage({
       <RankedTable model={model} rows={rows} />
       <PendingNote rows={rows} />
       <OverlapNotice overlaps={notice} />
+      <OldOutlinesNotice old={old} />
       <LastBlocks texts={texts} last={last} />
     </Page>
   );

@@ -329,6 +329,26 @@ describe('VolumesHeader: piles over each other', () => {
     expect(text('volumes-overlap')).toContain('Pile 02 and Pile 03');
   });
 
+  it("says when piles are measured with another date's outlines", () => {
+    const traced = (id: string, x: number, on: string[]) =>
+      pile(id, { points: at(x), outlines: on.map((capture) => ({ capture, points: at(x) })) });
+    render(counted('02', '03'), [traced('02', 0, ['c1']), traced('03', 50, ['c1'])]);
+    expect(text('volumes-old-outlines')).toContain(
+      '2 piles are measured with their outlines from 31 Dec 2020.',
+    );
+    // only the piles the date has no outline of, and only those in the total
+    render(counted('02', '03'), [traced('02', 0, ['c1', 'c2']), traced('03', 50, ['c1'])]);
+    expect(text('volumes-old-outlines')).toContain('1 pile is measured with its outline from');
+    render(counted('02'), [traced('02', 0, ['c1', 'c2']), traced('03', 50, ['c1'])]);
+    expect(text('volumes-old-outlines')).toBeNull();
+    // corrected on this date (`points` is no date's outline any more), or drawn once for all dates
+    render(counted('02', '03'), [
+      { ...traced('02', 0, ['c1']), points: at(1) },
+      pile('03', { points: at(50) }),
+    ]);
+    expect(text('volumes-old-outlines')).toBeNull();
+  });
+
   it('names several pairs in one line', () => {
     render(counted('1', '2', '3'), [
       pile('1', { points: at(0) }),

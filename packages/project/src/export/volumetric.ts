@@ -114,6 +114,8 @@ export interface VolumetricInput {
    * caller's test (`overlappingPiles`, `@aio/survey`).
    */
   overlaps?: readonly { a: string; b: string }[];
+  /** Piles (measurement ids) measured on a date with the outlines of another (`oldOutlinesOn`). */
+  oldOutlines?: readonly { capture: string; from: string; piles: readonly string[] }[];
 }
 
 // ---------------------------------------------------------------- model
@@ -188,6 +190,13 @@ export interface VolumetricPileRef {
   label: string;
 }
 
+/** On `date`, `count` piles are measured with the outlines traced on `from` (ISO dates). */
+export interface VolumetricOldOutlines {
+  date: string;
+  from: string;
+  count: number;
+}
+
 /** Two piles whose outlines overlap; `a` is the one listed first. */
 export interface VolumetricOverlap {
   a: VolumetricPileRef;
@@ -251,6 +260,8 @@ export interface VolumetricModel {
   cards: string[];
   /** Overlapping pairs where both piles have a volume on the latest date. */
   overlaps: VolumetricOverlap[];
+  /** Piles measured with another date's outlines, on the latest and the compared date. */
+  oldOutlines: VolumetricOldOutlines[];
   /** Pile ids with a change, from the largest drawdown to the largest growth. */
   changeOrder: string[];
   frame: ReportViewsFrame | null;
@@ -492,6 +503,12 @@ export function volumetricModel(input: VolumetricInput): VolumetricModel {
     overlaps.push({ a: refOf(a), b: refOf(b) });
   }
   overlaps.sort((p, q) => p.a.number - q.a.number || p.b.number - q.b.number);
+  const dayOf = (id: string) => input.captures.find((c) => c.id === id)?.date ?? '';
+  const oldOutlines = [compared, latest].flatMap((on): VolumetricOldOutlines[] =>
+    (input.oldOutlines ?? [])
+      .filter((o) => on !== null && o.capture === on.id && o.piles.length > 0)
+      .map((o) => ({ date: dayOf(o.capture), from: dayOf(o.from), count: o.piles.length })),
+  );
   const changeOrder = [...both]
     .sort((a, b) => (a.changeM3 ?? 0) - (b.changeM3 ?? 0) || a.number - b.number)
     .map((p) => p.id);
@@ -524,6 +541,7 @@ export function volumetricModel(input: VolumetricInput): VolumetricModel {
     share,
     cards,
     overlaps,
+    oldOutlines,
     changeOrder,
     frame,
     text: { ...input.text },

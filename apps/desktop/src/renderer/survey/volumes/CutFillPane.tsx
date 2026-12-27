@@ -281,12 +281,12 @@ export function CutFillPane({ className, onPile }: CutFillPaneProps): ReactEleme
   const folded = foldSmall(counted);
   const maxBar = Math.max(1e-9, ...folded.shown.map((r) => Math.max(r.cutM3, r.fillM3)));
   const invDelta = pair ? inventoryChange(piles, pair.from, pair.to, isCounted) : null;
-  // the note says the inventory change is smaller: only shown when it is
+  // two answers for the same dates are always explained: shown when the figures as written differ
   const noteDelta =
     shownTotals !== null &&
-    area === 'piles' &&
     invDelta !== null &&
-    Math.abs(invDelta) < Math.abs(pileTotals.netM3)
+    volumeText(invDelta, units, 0, locale, true) !==
+      volumeText(shownTotals.netM3, units, 0, locale, true)
       ? invDelta
       : null;
 
@@ -538,7 +538,7 @@ export function CutFillPane({ className, onPile }: CutFillPaneProps): ReactEleme
                 i
               </span>
               <span>
-                {t('cutfill.note', {
+                {t(area === 'site' ? 'cutfill.noteSite' : 'cutfill.note', {
                   delta: `${volumeText(noteDelta, units, 0, locale, true)} ${unit}`,
                 })}
               </span>

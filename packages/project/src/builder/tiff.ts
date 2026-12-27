@@ -3,7 +3,8 @@ import { inflateCapped } from '../fs/inflate';
 
 /**
  * Small GeoTIFF reader for orthophotos and DSMs that fit in memory: classic TIFF (not BigTIFF),
- * strips or tiles, chunky pixels, no compression, LZW, Deflate or PackBits, horizontal predictor;
+ * strips or tiles, chunky or planar, no compression, LZW, Deflate or PackBits, horizontal or
+ * floating point predictor;
  * 8 / 16 bit integers and 32 bit floats. Larger or exotic files go to the pipeline pack.
  */
 export interface TiffImage {
@@ -348,7 +349,7 @@ const TOO_HIGH = 100_000;
 
 /**
  * The height of pixel `i` of the first band in metres (in the stored unit when that is not known),
- * NaN where there is none.
+ * NaN where there is none, or where a second band (the coverage) is 0.
  */
 export function heightReader(t: TiffImage): (i: number) => number {
   const { data, samples } = t;
@@ -361,7 +362,7 @@ export function heightReader(t: TiffImage): (i: number) => number {
     t.nodata !== undefined && t.format === 'float' ? Math.fround(t.nodata) : (t.nodata ?? NaN);
   return (i) => {
     const v = data[i * samples] ?? NaN;
-    if (v === none) return NaN;
+    if (v === none || (samples === 2 && data[i * 2 + 1] === 0)) return NaN;
     const z = (v * scale + offset) * unit;
     return z > low && z < TOO_HIGH ? z : NaN;
   };
@@ -371,6 +372,19 @@ export function heightReader(t: TiffImage): (i: number) => number {
 export function readTiffGeo(b: Uint8Array): { width: number; height: number; geo: TiffGeo } {
   const { tags } = readTags(b);
   return { width: first(tags, 256, 0) ?? 0, height: first(tags, 257, 0) ?? 0, geo: geoOf(tags) };
+}
+
+/**
+ * Undo TIFF predictor 3 on one row, in place: the bytes are differences, and the numbers' highest
+ * bytes stand first, then the next ones, whatever the file's byte order.
+ */
+function undoFloatPredictor(row: Uint8Array, samples: number, bps: number, le: boolean): void {
+  for (let i = samples; i < row.length; i++)
+    row[i] = ((row[i] ?? 0) + (row[i - samples] ?? 0)) & 0xff;
+  const bytes = row.slice();
+  const count = row.length / bps;
+  for (let i = 0; i < count; i++)
+    for (let b = 0; b < bps; b++) row[i * bps + (le ? bps - 1 - b : b)] = bytes[b * count + i] ?? 0;
 }
 
 /** Decode a whole (Geo)TIFF into memory. */
@@ -386,15 +400,17 @@ export function decodeTiff(b: Uint8Array): TiffImage {
   const predictor = first(tags, 317, 1) ?? 1;
   const sf = first(tags, 339, 1) ?? 1;
   if (!width || !height) throw new Error('TIFF has no image size.');
-  if (planar !== 1) throw new Error('Planar TIFF layout is converted by the processing tools.');
   if (first(tags, 262) === 6) throw new Error('YCbCr TIFF is converted by the processing tools.');
   if (![8, 16, 32].includes(bits)) throw new Error(`${String(bits)}-bit TIFF is not supported.`);
   const format: TiffImage['format'] = sf === 3 ? 'float' : sf === 2 ? 'int' : 'uint';
   if (format === 'float' && bits !== 32) throw new Error('Only 32-bit float TIFF is supported.');
-  if (predictor === 3)
-    throw new Error('Floating point predictor: the processing tools convert it.');
+  if (predictor === 3 && format !== 'float')
+    throw new Error('A floating point predictor on whole numbers is not supported.');
   const bps = bits / 8;
   const pixel = samples * bps;
+  // planar: every block holds one band, all blocks of the first band first
+  const inBlock = planar === 2 ? 1 : samples;
+  const blockPixel = inBlock * bps;
   const raw = new Uint8Array(width * height * pixel);
 
   const tiled = tags.has(322);
@@ -403,31 +419,38 @@ export function decodeTiff(b: Uint8Array): TiffImage {
   const offsets = list(tags, tiled ? 324 : 273);
   const counts = list(tags, tiled ? 325 : 279);
   const across = tiled ? Math.ceil(width / tw) : 1;
-  offsets.forEach((off, k) => {
+  const perBand = across * Math.ceil(height / rowsPer);
+  offsets.forEach((off, n) => {
+    const band = planar === 2 ? Math.floor(n / perBand) : 0;
+    const k = planar === 2 ? n % perBand : n;
     const chunkRows = rowsPer;
     const chunkW = tiled ? tw : width;
-    const expected = chunkW * chunkRows * pixel;
-    const block = decompress(compression, b.subarray(off, off + (counts[k] ?? 0)), expected);
+    const expected = chunkW * chunkRows * blockPixel;
+    const block = decompress(compression, b.subarray(off, off + (counts[n] ?? 0)), expected);
     const x0 = tiled ? (k % across) * tw : 0;
     const y0 = tiled ? Math.floor(k / across) * rowsPer : k * rowsPer;
-    const stride = chunkW * pixel;
+    const stride = chunkW * blockPixel;
     for (let r = 0; r < chunkRows && y0 + r < height; r++) {
       const row = block.subarray(r * stride, (r + 1) * stride);
       if (predictor === 2) {
         const dv = new DataView(row.buffer, row.byteOffset, row.byteLength);
         for (let x = 1; x < chunkW; x++) {
-          for (let s = 0; s < samples; s++) {
-            const i = (x * samples + s) * bps;
-            const j = ((x - 1) * samples + s) * bps;
+          for (let s = 0; s < inBlock; s++) {
+            const i = (x * inBlock + s) * bps;
+            const j = ((x - 1) * inBlock + s) * bps;
             if (bps === 1) row[i] = ((row[i] ?? 0) + (row[j] ?? 0)) & 0xff;
             else if (bps === 2)
               dv.setUint16(i, (dv.getUint16(i, le) + dv.getUint16(j, le)) & 0xffff, le);
             else dv.setUint32(i, (dv.getUint32(i, le) + dv.getUint32(j, le)) >>> 0, le);
           }
         }
-      }
+      } else if (predictor === 3) undoFloatPredictor(row, inBlock, bps, le);
       const w = Math.min(chunkW, width - x0);
-      raw.set(row.subarray(0, w * pixel), ((y0 + r) * width + x0) * pixel);
+      const at = ((y0 + r) * width + x0) * pixel;
+      if (planar === 2) {
+        for (let x = 0; x < w; x++)
+          raw.set(row.subarray(x * bps, (x + 1) * bps), at + x * pixel + band * bps);
+      } else raw.set(row.subarray(0, w * pixel), at);
     }
   });
 

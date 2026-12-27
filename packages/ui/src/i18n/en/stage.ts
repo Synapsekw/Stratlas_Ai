@@ -383,6 +383,7 @@ export const enStage = {
   'strip.pileChip': '{pile} ×',
   'strip.clearPile': 'Clear the pile and show the site',
   'strip.preparing': 'preparing · {percent} %',
+  'strip.oldOutlines': 'Outlines from {from}: check them',
   'strip.waiting': 'Change: waiting for {date}',
   'strip.preview': '· preview, unsaved',
   'strip.readout.date': '{date}',

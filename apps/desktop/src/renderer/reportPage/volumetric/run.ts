@@ -35,6 +35,7 @@ import {
 import {
   awaitsMethodReview,
   densityOn,
+  oldOutlinesOn,
   overlappingPiles,
   pileSeries,
   surfaceOfCapture,
@@ -224,6 +225,18 @@ export function volumetricInputOf(
     captures,
     piles,
     overlaps: figured ? overlapsOn(piles, figured.id) : [],
+    // by the Volumes header's own rule, over the piles with a figure on the date
+    oldOutlines: captures.flatMap((c) => {
+      const on = new Set(
+        piles.flatMap((p) =>
+          p.dates.some((d) => d.capture === c.id && d.volumeM3 !== null) ? [p.id] : [],
+        ),
+      );
+      return oldOutlinesOn(
+        files.measurements.filter((m) => on.has(m.id)),
+        c.id,
+      ).map((o) => ({ capture: c.id, ...o }));
+    }),
     compareWith: opts.compareWith,
     project: {
       name: manifest.name,

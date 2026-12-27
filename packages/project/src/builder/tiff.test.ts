@@ -52,6 +52,22 @@ describe('decodeTiff', () => {
     });
   }
 
+  for (const [name, o] of [
+    ['with the floating point predictor', { predictor: 3, samples: 1 }],
+    ['with the floating point predictor and two bands', { predictor: 3, samples: 2 }],
+    ['with a plane per band', { planar: true, samples: 3 }],
+    ['with a plane per band and the predictor', { planar: true, predictor: 3, samples: 2 }],
+  ] as const) {
+    it(`reads float heights ${name}`, () => {
+      const values = Array.from({ length: 7 * 5 * o.samples }, (_, i) =>
+        Math.fround(51.5 + i * 0.137 - (i % 5) * 20),
+      );
+      const file = { width: 7, height: 5, bits: 32, format: 'float', values, ...o } as const;
+      const t = decodeTiff(makeTiff({ ...file, compression: 8, rowsPerStrip: 2 }, deflate));
+      expect([...t.data]).toEqual(values);
+    });
+  }
+
   it('reads a float DSM with its no-data value', () => {
     const t = decodeTiff(
       makeTiff(

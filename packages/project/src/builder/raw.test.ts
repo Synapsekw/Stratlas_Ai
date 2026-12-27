@@ -532,6 +532,37 @@ describe('importRawFiles', () => {
     });
   });
 
+  it('imports heights with a coverage band, a plane per band, as a DSM with its gaps', async () => {
+    const root = await project();
+    const tif = join(dir, 'heights.tif');
+    await writeFile(
+      tif,
+      makeTiff(
+        {
+          width: 4,
+          height: 4,
+          samples: 2,
+          bits: 32,
+          format: 'float',
+          planar: true,
+          predictor: 3,
+          // the pixels outside the survey hold 0 with a coverage of 0
+          values: Array.from({ length: 16 }, (_, i) => (i < 4 ? [0, 0] : [50 + i, 1])).flat(),
+          epsg: 32639,
+          pixelScale: [0.5, 0.5],
+          tiepoint: [ORIGIN[0] - 1, ORIGIN[1] + 1],
+          compression: 8,
+        },
+        (x) => new Uint8Array(deflateSync(x)),
+      ),
+    );
+    const r = await importRawFiles(root, [tif], deps());
+    expect(r.items[0]).toMatchObject({ kind: 'raster', status: 'imported' });
+    expect(r.items[0]?.message).toContain('Heights 54.0 to 65.0 m.');
+    const m = await readManifest(root);
+    expect(m.layers.find((l) => l.kind === 'raster')).toMatchObject({ role: 'dsm' });
+  });
+
   describe('a GeoTIFF over the size limits', () => {
     const TOO_LARGE =
       'This GeoTIFF is too large to import yet (over 300 MB, over 12,000 x 12,000 pixels, or a BigTIFF). Reduce or split it in other software, then import the parts.';

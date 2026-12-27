@@ -22,6 +22,40 @@ export function outlineOn(
   return m.outlines?.find((o) => o.capture === capture)?.points ?? m.points;
 }
 
+/** Piles measured on a date with the outline of another one (`oldOutlinesOn`). */
+export interface OldOutlines {
+  /** The survey date the outlines come from. */
+  from: string;
+  /** The piles' ids, in the order given. */
+  piles: string[];
+}
+
+/**
+ * The piles whose figure on `capture` rests on another date's outline: each has outlines per date
+ * but none on this one, so `points` stands in for it (a survey added after the piles were traced).
+ * Grouped by the date the outline is of. An outline that is no date's was drawn by a person since,
+ * and a pile without outlines per date has the one outline it was given: neither is named.
+ */
+export function oldOutlinesOn(
+  piles: readonly Pick<SurveyMeasurement, 'id' | 'points' | 'outlines'>[],
+  capture: string,
+): OldOutlines[] {
+  const out: OldOutlines[] = [];
+  for (const m of piles) {
+    if (!m.outlines?.length || m.outlines.some((o) => o.capture === capture)) continue;
+    const from = m.outlines.findLast(
+      (o) =>
+        o.points.length === m.points.length &&
+        o.points.every((p, i) => p[0] === m.points[i]?.[0] && p[1] === m.points[i][1]),
+    )?.capture;
+    if (from === undefined) continue;
+    const group = out.find((g) => g.from === from);
+    if (group) group.piles.push(m.id);
+    else out.push({ from, piles: [m.id] });
+  }
+  return out;
+}
+
 /**
  * The other piles next to `m` on `capture` (the engine's `CompareOptions.neighbours`): the outline
  * on that date of every other volume polygon in the same frame (both site-wide, or both of the same

@@ -459,6 +459,21 @@ describe('page A, the overlap notice', () => {
     expect(render(volumetricModel(input())).querySelector('.vr-notice')).toBeNull();
   });
 
+  it("says which date's outlines the piles are measured with, on the dates shown", () => {
+    const on = (capture: string, from: string, ids: string[]) => ({ capture, from, piles: ids });
+    const model = volumetricModel(
+      input({
+        piles: piles(true).slice(0, 4),
+        oldOutlines: [on('c2', 'c1', ['m1', 'm2']), on('other', 'c1', ['m1'])],
+      }),
+    );
+    expect(model.oldOutlines).toHaveLength(1);
+    const d = render(model);
+    const notice = d.querySelector('[data-notice="old-outlines"]');
+    expect(notice?.textContent).toContain('2 piles are measured with their outlines from');
+    expect(notice?.textContent).toContain('its volume may be wrong');
+  });
+
   it('names both piles of one overlapping pair, under the table', () => {
     const model = volumetricModel(
       input({ piles: piles(true).slice(0, 4), overlaps: [{ a: 'm3', b: 'm1' }] }),

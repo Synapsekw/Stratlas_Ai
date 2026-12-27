@@ -1151,7 +1151,11 @@ async function importRaw(
         const size = (await stat(file)).size;
         // read where the file keeps its directory: at the start, or after the image data
         const head = await readTiffHeaderFile(file);
-        const role = head.samples === 1 && head.bits >= 16 ? 'dsm' : 'ortho';
+        // one band of 16 bits or more, or 32-bit numbers with a second band for their coverage
+        const role =
+          (head.samples === 1 && head.bits >= 16) || (head.samples === 2 && head.bits >= 32)
+            ? 'dsm'
+            : 'ortho';
         if (head.bigTiff || size > RASTER_BYTES || head.width * head.height > RASTER_PIXELS) {
           items.push({ file: name, kind: 'raster', status: 'error', message: RASTER_TOO_LARGE });
         } else {
