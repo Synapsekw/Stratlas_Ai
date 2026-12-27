@@ -1,0 +1,39 @@
+# Volumetrics workflow fixes
+
+Branch `fix/volumetrics-workflow`, on top of `feat/volumetrics-phase-2`. Local only, not merged.
+
+The founder asked for an evaluation of the whole Volumetrics workflow, then for the fixes, in one round with an end: no wrong volume without a warning, and nothing that blocks the user.
+
+## What changed
+
+- **Pile outlines reach the foot.** The floor model climbs the flank of a pile, so outlines stopped partway up the slope. The ground beneath each pile is now read from the yard around it. Pit edges, walls and trucks beside a pile do not count as yard.
+- **An imported DSM keeps its heights**, at full resolution, in metres and in the project CRS, so a third and later survey date can be measured. If heights cannot be kept the import says why.
+- **The customer report opens.** Figures the app worked out are saved without asking. A person's own unsaved edits get a Save and continue button, and Ctrl+S saves measurements.
+- **Figures appear by themselves** after a project is built, after a date changes and after a volume is drawn.
+- **Warnings** for overlapping piles (screen and customer report) and for two surveys that lean, bend or sit at different heights (screen, CSV files and reports). The height check is a port of the one Construction uses.
+
+## Evidence
+
+- Generated yard with known cones, in the real app: 413.9 m³ against 418.9 and 500.2 against 508.9; third survey 572.3 against 576.0 and 253.8 against 254.5. The figures were there within about a second.
+- One independent review found four faults that gave wrong results. All four are fixed and have tests.
+- On a copy of a real project the new outlines follow the foot of every freestanding pile.
+
+## Known, left for now
+
+- Existing projects keep the outlines they have. Build the project again to get the new ones.
+- Where a pile merges into an earth wall, a person has to check the outline.
+- A volume measured from a fixed level or a design is not flagged when surveys sit at different heights.
+- Older saved figures get the height warning once the measurement is opened.
+- DSM import stays limited to 300 MB and 12,000 x 12,000 pixels.
+- A pile leaning on a bank reads low on the toe surface base.
+- Ctrl+Z does not bring back a deleted pile; the Undo button does. The order of the new project steps, the crowded Project tab and the material names are unchanged.
+
+## How to test
+
+1. Create a Survey project with two DSM files. When the job says Done, the Volumes panel shows figures without reopening.
+2. Look at the outlines on the map: they run around the foot of each pile.
+3. Add a survey date, then Add data with its DSM file. The import says the heights are kept, and the Volumes panel shows the new date.
+4. Draw a volume around an existing pile. It has a figure at once, and the panel warns that the two overlap.
+5. Rename a pile, open Reports and the volumetric report. Press Save and continue; the preview and the exports come back.
+
+Before landing: the pipeline pack needs a new number, because the outline code runs in it.
