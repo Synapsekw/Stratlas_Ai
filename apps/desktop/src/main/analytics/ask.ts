@@ -261,6 +261,7 @@ export function createLocalAsk(d: LocalAskDeps): LocalAsk {
           sent,
           fields: req.fields,
           ...(req.wholeImage !== undefined ? { wholeImage: req.wholeImage } : {}),
+          ...(req.kind === 'find' ? { dropRows: true } : {}),
         });
         if ('error' in parsed) {
           // a list cut off before its first item cannot be kept: ask once more

@@ -193,6 +193,10 @@
 /* the footer: model, notes, Run */
 .askp-foot {
   display: grid;
+  /* a try-out's result and a comparison make it tall: it scrolls and leaves the request in view */
+  flex: none;
+  max-height: 66%;
+  overflow-y: auto;
   gap: var(--sp-3);
   padding: var(--sp-4) var(--sp-5) var(--sp-5);
   border-top: 1px solid var(--line-soft);
@@ -239,6 +243,10 @@
 .askp-compare {
   padding-top: var(--sp-3);
   border-top: 1px solid var(--line-soft);
+}
+.askp-trial .askp-acts {
+  margin-inline-start: 0;
+  gap: var(--sp-2);
 }
 .askp-counts {
   display: grid;

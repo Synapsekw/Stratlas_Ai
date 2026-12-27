@@ -13,7 +13,7 @@ import type { AiRequest, AskModelChoice, ProjectManifest } from '@aio/schema';
 import { Icon, useT, type MessageKey, type PhotoPick } from '@aio/ui';
 import { useMemo, useRef, useState, type ReactElement } from 'react';
 import { authorName } from '../../author';
-import type { DetectItem } from '../../detections/convert';
+import { itemKey, type DetectItem } from '../../detections/convert';
 import { dispatch } from '../../detections/store';
 import { bridge, shell, useCall } from '../../shell';
 import { CloudConfirm } from './CloudConfirm';
@@ -90,7 +90,14 @@ export function AskPanel({
   const [deleting, setDeleting] = useState(false);
   const [message, setMessage] = useState<{ text: string; err?: true } | null>(null);
   const [pair, setPair] = useState<{ key: string; capture: string; pair: DatePair } | null>(null);
-  const [confirm, setConfirm] = useState<{ info: ConfirmInfo; go: () => void } | null>(null);
+  const [confirmed, setConfirm] = useState<{
+    info: ConfirmInfo;
+    go: () => void;
+    /** The run it is about (`runState`): once that changes, the confirm no longer holds. */
+    of?: string;
+  } | null>(null);
+  const runState = `${lastRun?.runIds[0] ?? ''}|${lastRun?.phase ?? ''}`;
+  const confirm = confirmed?.of !== undefined && confirmed.of !== runState ? null : confirmed;
   const [runError, setRunError] = useState<string | null>(null);
   const starting = useRef(false);
   const [doubleCheck, setDoubleCheck] = useState(false);
@@ -168,17 +175,20 @@ export function AskPanel({
   const problem = editorProblem(editor, editor.kind === 'ask' ? question : editor.prompt);
   const runOff = readOnly || running || route === null || problem !== null || items.length === 0;
 
-  // a try-out that ended well, while the request is still the one it tried
+  // a try-out that read something, also one that was stopped or left a photo unread
   const tried =
     lastRun?.projectId === projectId &&
-    lastRun.phase === 'done' &&
+    !running &&
     lastRun.trialRest !== undefined &&
     lastRun.find !== undefined &&
+    lastRun.find.answers.length > 0 &&
     editor.kind === 'find'
-      ? { run: lastRun, rest: lastRun.trialRest, find: lastRun.find }
+      ? { rest: [...lastRun.remaining, ...lastRun.trialRest], find: lastRun.find }
       : null;
+  const keys = (xs: readonly DetectItem[]) => xs.map(itemKey).toSorted().join('\n');
   const sameRequest =
     tried !== null &&
+    keys(items) === keys([...tried.find.answers.map((a) => a.item), ...tried.rest]) &&
     JSON.stringify([tried.find.request, tried.find.route]) ===
       JSON.stringify([draftRequest(editor), route]);
 
@@ -228,6 +238,7 @@ export function AskPanel({
         go: () => {
           void start(route, true, what);
         },
+        of: runState,
       });
     } else void start(route, false, what);
   };
@@ -239,13 +250,14 @@ export function AskPanel({
   };
   /** Take the try-out's suggestions back, so other words start clean. */
   const discardTrial = () => {
-    const id = tried?.run.runIds[0];
-    if (id === undefined) return;
-    dispatch({
-      type: 'discardDrafts',
-      pass: aiPassName(id),
-      label: t('askPanel.trial.discardUndo'),
-    });
+    if (!tried) return;
+    // a Try again wrote its own pass
+    for (const id of tried.find.runIds)
+      dispatch({
+        type: 'discardDrafts',
+        pass: aiPassName(id),
+        label: t('askPanel.trial.discardUndo'),
+      });
     clearAskRun();
   };
 
@@ -748,7 +760,10 @@ export function AskPanel({
             {tried && !readOnly && (
               <div className="askp-trial" data-testid="ask-trial" role="status">
                 <p className="askp-note">
-                  {t('askPanel.trial.done', { count: tried.run.total, found: tried.run.found })}{' '}
+                  {t('askPanel.trial.done', {
+                    count: tried.find.answers.length,
+                    found: tried.find.found,
+                  })}{' '}
                   {t(sameRequest ? 'askPanel.trial.next' : 'askPanel.trial.changed')}
                 </p>
                 <div className="askp-acts">
@@ -767,7 +782,7 @@ export function AskPanel({
                       {t('askPanel.trial.rest', { count: tried.rest.length })}
                     </button>
                   )}
-                  {tried.run.found > 0 && (
+                  {tried.find.found > 0 && (
                     <button
                       type="button"
                       className="btn sm"
@@ -814,7 +829,7 @@ export function AskPanel({
                 readOnly={readOnly}
                 whyOff={whyOff}
                 onConfirm={(info, go) => {
-                  setConfirm({ info, go });
+                  setConfirm({ info, go, of: runState });
                 }}
               />
             )}

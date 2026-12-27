@@ -280,8 +280,9 @@ const REPEAT_TOLERANCE = 0.0021;
 
 /**
  * A small model that loses track repeats itself: "a car" again and again, each box the last one
- * moved by exactly the same step along one side. Real objects, even parked cars, are never placed
- * and sized that evenly. A run of REPEAT_MIN or more such boxes is dropped whole.
+ * moved by exactly the same step along one side. Parked cars are never placed and sized that
+ * evenly, but solar modules or windows can be: only the model on this PC, which does invent rows,
+ * is filtered, and the person is told how many boxes went (`rowsDropped`).
  */
 function dropRepeats(items: readonly AskItem[]): AskItem[] {
   const same = (a: number, b: number) => Math.abs(a - b) <= REPEAT_TOLERANCE;
@@ -313,22 +314,31 @@ function dropRepeats(items: readonly AskItem[]): AskItem[] {
   return items.filter((_, k) => !bad.has(k));
 }
 
+const ROWS_DROPPED = ' boxes repeated in an even row and were dropped.';
+
+/** How many boxes the guards dropped as invented rows, read from an answer's warnings. */
+export function rowsDropped(warnings: readonly string[]): number {
+  return warnings.reduce(
+    (n, w) => n + (w.endsWith(ROWS_DROPPED) ? Number(w.slice(0, -ROWS_DROPPED.length)) : 0),
+    0,
+  );
+}
+
 /**
- * The guards on one image's items: invented rows of boxes out (`dropRepeats`), tiny boxes out, whole-frame boxes out unless the request asks
+ * The guards on one image's items: with `dropRows` (the model on this PC) invented rows of boxes
+ * out (`dropRepeats`), tiny boxes out, whole-frame boxes out unless the request asks
  * for the whole image (before merging, so an "everything" box never swallows the real items),
  * overlapping boxes merged into the larger (largest first), then at most MAX_ASK_ITEMS kept in
  * the model's order.
  */
 export function guardItems(
   items: AskItem[],
-  o: { wholeImage?: boolean; sent: { width: number; height: number } },
+  o: { wholeImage?: boolean; dropRows?: boolean; sent: { width: number; height: number } },
 ): { items: AskItem[]; warnings: string[] } {
   const warnings: string[] = [];
-  const real = dropRepeats(items);
+  const real = o.dropRows === true ? dropRepeats(items) : items;
   if (real.length < items.length) {
-    warnings.push(
-      `${String(items.length - real.length)} boxes repeated in an even row and were dropped.`,
-    );
+    warnings.push(`${String(items.length - real.length)}${ROWS_DROPPED}`);
   }
   const small = real.filter(
     (it) =>
@@ -421,6 +431,8 @@ export function parseAskReply(
     sent: { width: number; height: number };
     fields: readonly FieldSpec[];
     wholeImage?: boolean;
+    /** Drop invented rows of boxes (`dropRepeats`). */
+    dropRows?: boolean;
   },
 ): { items: AskItem[]; warnings: string[] } | { error: string } {
   if (i.kind === 'ask') return { items: [], warnings: [] };
@@ -479,6 +491,7 @@ export function parseAskReply(
   const guarded = guardItems(items, {
     sent: i.sent,
     ...(i.wholeImage !== undefined ? { wholeImage: i.wholeImage } : {}),
+    ...(i.dropRows === true ? { dropRows: true } : {}),
   });
   return { items: guarded.items, warnings: [...warnings, ...guarded.warnings] };
 }

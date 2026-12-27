@@ -124,7 +124,8 @@ const shell = (await import('../../shell')) as unknown as {
 const { detections } = await import('../../detections/store');
 const { askAiRun, clearAskRun, retryAskRun, startAskRun, stopAskRun } = await import('./runs');
 const { readPrefs, lastCheck, skipCloudConfirm } = await import('./prefs');
-const { addMissed, compareTotals, comparison, startComparison } = await import('./compare');
+const { addMissed, compareTotals, missingCount, comparison, startComparison } =
+  await import('./compare');
 
 const MANIFEST = {
   layers: [
@@ -1057,6 +1058,42 @@ describe('custom request runs', () => {
     expect(run?.remaining).toEqual([items[1]]);
   });
 
+  it('gives up after three unreadable answers in a row, also once some were read', async () => {
+    void custom(photos(8));
+    await flush();
+    answer(0);
+    await flush();
+    for (const n of [1, 2, 3]) {
+      h.ask[n]?.answer.resolve(unreadable);
+      await flush();
+    }
+    expect(h.ask).toHaveLength(4);
+    expect(askAiRun.getState().run).toMatchObject({ phase: 'failed', done: 1 });
+    expect(askAiRun.getState().run?.remaining).toHaveLength(7);
+  });
+
+  it('Try again of a find keeps what it had: ids, answers and count', async () => {
+    const rest = photos(5).slice(3);
+    void custom(photos(3), { custom: { request: REQUEST, route: LOCAL, trialRest: rest } });
+    await flush();
+    answer(0);
+    await flush();
+    h.ask[1]?.answer.resolve(unreadable);
+    await flush();
+    answer(2);
+    await flush();
+    const first = askAiRun.getState().run;
+    void retryAskRun();
+    await flush();
+    answer(3);
+    await flush();
+    const run = askAiRun.getState().run;
+    expect(run).toMatchObject({ phase: 'done', done: 1, found: 1, trialRest: rest });
+    expect(run?.find?.runIds).toEqual([first?.runIds[0], run?.runIds[0]]);
+    expect(run?.find?.answers).toHaveLength(3);
+    expect(run?.find?.found).toBe(3);
+  });
+
   it('gives up after three unreadable answers with nothing read', async () => {
     void custom(photos(6));
     await flush();
@@ -1123,7 +1160,14 @@ describe('custom request runs', () => {
   describe('compared with another model', () => {
     const SOL = { kind: 'cloud' as const, provider: 'openai' as const, model: 'gpt-6.1-sol' };
     const start = (over: object = {}) =>
-      startComparison({ projectId: 'p', manifest: MANIFEST, route: SOL, confirmed: true, ...over });
+      startComparison({
+        projectId: 'p',
+        manifest: MANIFEST,
+        route: SOL,
+        runId: askAiRun.getState().run?.runIds[0] ?? '',
+        confirmed: true,
+        ...over,
+      });
     const reference = (n: number, boxes: number[][]) => {
       h.ask[n]?.answer.resolve({
         ok: true,
@@ -1181,6 +1225,46 @@ describe('custom request runs', () => {
         geom: { type: 'box', x: 2400, y: 1800, w: 400, h: 300 },
         origin: { provider: 'openai', model: 'gpt-6.1-sol' },
       });
+    });
+
+    it('adds an object once, also when a second comparison finds it again', async () => {
+      await found();
+      void start();
+      await flush();
+      reference(1, [[0.6, 0.6, 0.7, 0.7]]);
+      await flush();
+      addMissed(MANIFEST);
+      expect(drafts()).toHaveLength(2);
+      void start();
+      await flush();
+      reference(2, [
+        [0.6, 0.6, 0.7, 0.71],
+        [0.8, 0.1, 0.9, 0.2],
+      ]);
+      await flush();
+      const c = comparison.getState().value;
+      expect(c && missingCount(c)).toBe(1);
+      addMissed(MANIFEST);
+      expect(drafts()).toHaveLength(3);
+    });
+
+    it('goes on after a photo it cannot read, and compares only the run it was asked for', async () => {
+      void custom(photos(2));
+      await flush();
+      answer(0);
+      await flush();
+      answer(1);
+      await flush();
+      await start({ runId: 'another' });
+      expect(h.ask).toHaveLength(2);
+      void start();
+      await flush();
+      h.ask[2]?.answer.resolve(unreadable);
+      await flush();
+      reference(3, [[0.6, 0.6, 0.7, 0.7]]);
+      await flush();
+      expect(comparison.getState().value).toMatchObject({ phase: 'done', unread: 1 });
+      expect(comparison.getState().value?.rows).toHaveLength(1);
     });
 
     it('ends when the run it belongs to is closed, and nothing late is kept', async () => {

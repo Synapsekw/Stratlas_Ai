@@ -20,6 +20,10 @@ describe('the second look', () => {
 
   it('asks about the words typed and reads yes, no or neither', () => {
     expect(checkQuestion('find all the cars ', 'van')).toContain('"find all the cars"');
+    // the longest request an ask takes still leaves room for the question
+    const long = checkQuestion('x'.repeat(2000), 'y'.repeat(300));
+    expect(long.length).toBeLessThanOrEqual(2000);
+    expect(long).toMatch(/yes or no\.$/);
     expect(readCheck('Yes, a car.')).toBe(true);
     expect(readCheck('**No**. It is a shed.')).toBe(false);
     expect(readCheck('<think>yes</think> no')).toBe(false);

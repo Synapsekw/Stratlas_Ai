@@ -16,7 +16,7 @@
  * cannot be read is left for Try again and the run goes on. A find keeps what it answered per
  * photo (`answers`), which the comparison with another model reads.
  */
-import { ASK_PROMPT_VERSION, askSendMaxPx, sendSize, type AskRoute } from '@aio/ai';
+import { ASK_PROMPT_VERSION, askSendMaxPx, rowsDropped, sendSize, type AskRoute } from '@aio/ai';
 import { aiPassName, type DetectionRun } from '@aio/annotate/detections';
 import type { AskItem, IpcEvent, IpcRequest, ProjectManifest } from '@aio/schema';
 import { t } from '@aio/ui';
@@ -69,9 +69,19 @@ export interface AskRun {
   /** Items not looked at (after a stop or a failure); Try again sends them. */
   remaining: DetectItem[];
   /** A custom find: what the model answered for each photo it read, and the request it was asked. */
-  find?: { request: AskDraftRequest; route: AskRoute; answers: FindAnswer[] };
+  find?: FindSoFar & { request: AskDraftRequest; route: AskRoute };
+  /** Boxes left out because they stood in an invented even row (the model on this PC). */
+  rowsDropped?: number;
   /** A try-out on a few photos: the photos it left for the full run. */
   trialRest?: readonly DetectItem[];
+}
+
+/** What a find has so far, over its first run and every Try again. */
+export interface FindSoFar {
+  /** The first run's id, then one per Try again: each wrote its own pass. */
+  runIds: string[];
+  answers: FindAnswer[];
+  found: number;
 }
 
 /** What a find answered for one photo, boxes 0 to 1 of the photo. */
@@ -108,11 +118,13 @@ export interface AskRunInput {
     doubleCheck?: boolean;
     /** This run is a try-out: the photos left for the full run. */
     trialRest?: readonly DetectItem[];
+    /** Try again of a find: what it had before. */
+    before?: FindSoFar;
   };
 }
 
-/** After this many unreadable answers with nothing read, the run ends: the model is not coping. */
-const GIVE_UP_AFTER = 3;
+/** After this many unreadable answers in a row the run ends: the model is not coping. */
+export const GIVE_UP_AFTER = 3;
 
 /** Where a run sends: a custom request's route, else the backend Ask AI resolved. */
 const sendsToCloud = (i: AskRunInput) =>
@@ -142,7 +154,7 @@ const isLive = (token: number) => active?.token === token;
 /** Stop applies to a run that is going. */
 const going = (r: AskRun | null) => r?.phase === 'running' || r?.phase === 'queued';
 /** No other run starts until this one has ended. */
-const busy = (r: AskRun | null) => going(r) || r?.phase === 'stopping';
+export const busy = (r: AskRun | null) => going(r) || r?.phase === 'stopping';
 
 /** Change the run, unless it is no longer the one in hand. */
 function patch(token: number, f: (r: AskRun) => Partial<AskRun>): void {
@@ -433,7 +445,17 @@ async function runCustom(
       found: 0,
       phase: 'running',
       remaining: [],
-      ...(request.kind === 'find' ? { find: { request, route, answers: [] } } : {}),
+      ...(request.kind === 'find'
+        ? {
+            find: {
+              request,
+              route,
+              runIds: [...(custom.before?.runIds ?? []), runId],
+              answers: custom.before?.answers ?? [],
+              found: custom.before?.found ?? 0,
+            },
+          }
+        : {}),
       ...(custom.trialRest ? { trialRest: custom.trialRest } : {}),
     },
   });
@@ -465,6 +487,8 @@ async function runCustom(
   /** Photos whose answer could not be read; the run went on without them. */
   const skipped: DetectItem[] = [];
   let skipError = '';
+  let unreadInRow = 0;
+  let rows = 0;
   /** One ask of this run; Stop cancels it while it is in flight. */
   const ask = async (
     id: string,
@@ -555,7 +579,8 @@ async function runCustom(
       if ('code' in answer && answer.code === 'format' && !isStopped()) {
         skipped.push(unit.target);
         skipError = answer.error;
-        if (done > 0 || skipped.length < GIVE_UP_AFTER) continue;
+        unreadInRow += 1;
+        if (unreadInRow < GIVE_UP_AFTER) continue;
         end('failed', n + 1, answer.error);
         return;
       }
@@ -563,6 +588,8 @@ async function runCustom(
       else end('failed', n, answer.error);
       return;
     }
+    unreadInRow = 0;
+    rows += rowsDropped(answer.warnings);
     provider = answer.provider;
     model = answer.model;
     let items = answer.items;
@@ -605,7 +632,16 @@ async function runCustom(
     patch(token, (r) => ({
       done,
       found,
-      ...(r.find ? { find: { ...r.find, answers: [...r.find.answers, read] } } : {}),
+      ...(rows > 0 ? { rowsDropped: rows } : {}),
+      ...(r.find
+        ? {
+            find: {
+              ...r.find,
+              answers: [...r.find.answers, read],
+              found: r.find.found + drafts.length,
+            },
+          }
+        : {}),
     }));
   }
   if (skipped.length > 0 && !isStopped())
@@ -780,7 +816,15 @@ export async function retryAskRun(): Promise<{ refused: string } | undefined> {
   const custom = a.input.custom;
   if (custom) {
     // a custom run's route is explicit and was confirmed: what is left goes to it again
-    await begin(custom.pair ? a.input : { ...a.input, items: run.remaining });
+    await begin(
+      custom.pair
+        ? a.input
+        : {
+            ...a.input,
+            items: run.remaining,
+            custom: { ...custom, ...(run.find ? { before: run.find } : {}) },
+          },
+    );
     return undefined;
   }
   const b = a.input.backend;

@@ -12,6 +12,7 @@ import {
   addMissed,
   compareItems,
   compareTotals,
+  missingCount,
   startComparison,
   stopComparison,
   useComparison,
@@ -57,13 +58,15 @@ export function CompareModels({
   const photos = compareItems(run);
   const going = c?.phase === 'running';
   const totals = c ? compareTotals(c) : null;
+  const toAdd = c ? missingCount(c) : 0;
+  const runId = run.runIds[0] ?? '';
 
   const start = () => {
     if (!model) return;
     setError(null);
     const route: CloudRoute = { kind: 'cloud', provider: model.provider, model: model.model };
     const go = (confirmed: boolean) => {
-      startComparison({ projectId, manifest, route, confirmed }).catch((e: unknown) => {
+      startComparison({ projectId, manifest, route, runId, confirmed }).catch((e: unknown) => {
         setError(e instanceof Error ? e.message : String(e));
       });
     };
@@ -136,6 +139,9 @@ export function CompareModels({
               {t('askPanel.compare.failed', { error: c.error ?? '' })}
             </p>
           )}
+          {c.unread > 0 && (
+            <p className="askp-note">{t('askPanel.compare.unread', { count: c.unread })}</p>
+          )}
           {c.rows.length > 0 && (
             <>
               <dl className="askp-counts">
@@ -167,14 +173,14 @@ export function CompareModels({
                   type="button"
                   className="btn sm"
                   data-testid="ask-compare-add"
-                  disabled={c.added}
+                  disabled={toAdd === 0}
                   onClick={() => {
                     addMissed(manifest);
                   }}
                 >
-                  {c.added
+                  {toAdd === 0
                     ? t('askPanel.compare.added')
-                    : t('askPanel.compare.add', { count: totals.missed })}
+                    : t('askPanel.compare.add', { count: toAdd })}
                 </button>
               )}
             </>

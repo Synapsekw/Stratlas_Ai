@@ -144,6 +144,8 @@ export const enAskAi = {
   'askAi.run.failed': 'The AI run stopped: {error}',
   'askAi.run.unread_one': '{count} photo gave no readable answer. {error}',
   'askAi.run.unread_other': '{count} photos gave no readable answer. {error}',
+  'askAi.run.rows_one': '{count} box in an even row looked invented and was left out.',
+  'askAi.run.rows_other': '{count} boxes in even rows looked invented and were left out.',
   'askAi.run.stop': 'Stop',
   'askAi.run.retry_one': 'Try the {count} left again',
   'askAi.run.retry_other': 'Try the {count} left again',

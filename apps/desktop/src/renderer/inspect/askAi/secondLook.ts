@@ -33,7 +33,7 @@ export async function secondLook(o: {
       const crop = photo.part(checkView(item.box, photo), CHECK_SEND_MAX_PX);
       const answer = await o.ask(k, {
         kind: 'ask',
-        prompt: checkQuestion(o.prompt, item.label).slice(0, 2000),
+        prompt: checkQuestion(o.prompt, item.label),
         fields: [],
         images: [{ key: itemKey(o.item), ...crop }],
       });

@@ -230,21 +230,49 @@ describe('AskPanel, a try-out on a few photos', () => {
     h.run = {
       runIds: ['20261227-1'],
       projectId: 'proj',
-      phase: 'done',
-      total: 3,
-      found: 2,
-      remaining: [],
-      find: { request, route, answers: [] },
+      phase: 'failed',
+      total: 1,
+      found: 0,
+      // one of the three gave no readable answer, also when tried again
+      remaining: [{ kind: 'photo', layer: 'photos', photo: 'q7' }],
+      find: {
+        request,
+        route,
+        runIds: ['20261227-0', '20261227-1'],
+        answers: ['q1', 'q4'].map((photo) => ({
+          item: { kind: 'photo', layer: 'photos', photo },
+          size: { width: 4, height: 3 },
+          items: [],
+        })),
+        found: 2,
+      },
       trialRest,
-    };
+    } as unknown as typeof h.run;
     panel({ all: many });
-    expect(text('ask-trial')).toContain('Tried on 3 photos and found 2.');
+    expect(text('ask-trial')).toContain('Tried on 2 photos and found 2.');
     expect(q('ask-run')).toBeNull();
     await click('ask-trial-rest');
-    expect(started(1).items.map((x) => x.photo)).toEqual(['q0', 'q2', 'q3', 'q5', 'q6', 'q8']);
+    expect(started(1).items.map((x) => x.photo)).toEqual([
+      'q7',
+      'q0',
+      'q2',
+      'q3',
+      'q5',
+      'q6',
+      'q8',
+    ]);
     expect(started(1).custom.trialRest).toBeUndefined();
 
+    // another scope is another run: Run and Try come back
+    await click('ask-scope-photo');
+    expect(q('ask-trial-rest')).toBeNull();
+    expect(q('ask-run')).not.toBeNull();
+    await click('ask-scope-all');
+
     await click('ask-trial-discard');
+    expect(h.dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'discardDrafts', pass: 'ai-20261227-0.json' }),
+    );
     expect(h.dispatch).toHaveBeenCalledWith(
       expect.objectContaining({ type: 'discardDrafts', pass: 'ai-20261227-1.json' }),
     );

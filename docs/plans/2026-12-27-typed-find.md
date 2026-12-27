@@ -14,17 +14,29 @@ Eight photos of a construction site, three requests (cars and trucks; tower cran
 | Whole photo and four close-up sections, merged | 18 of 19 | 45    |
 | 2560 px, then a yes or no question per find    | 15 of 19 | 1     |
 
-The two frontier models found all 19, with 0 and 7 false. The set is small and the row filter was made after looking at it, so a second set of unseen photos checks it (session note).
+The two frontier models found all 19, with 0 and 7 false. The set is small and the row filter was made after looking at it, so a second set checks it.
+
+## The second set
+
+Eight other photos of the same kind of site, not looked at before: wide aerial views with small, distant objects, and four with little or nothing to find. No hand labels here. The yardstick is what one frontier model marked (48 objects, not all of them certain), so these are agreements, not true scores.
+
+| This PC                                   | Also marked by the frontier model | Marked by this PC alone |
+| ----------------------------------------- | --------------------------------- | ----------------------- |
+| 1344 px (invented rows dropped)           | 4 of 48                           | 52                      |
+| 2560 px, invented rows dropped (as built) | 12 of 48                          | 23                      |
+| As built, then the yes or no question     | 11 of 48                          | 10                      |
+
+The larger photo holds up on unseen photos. The model on this PC does not come close to the frontier model on small or distant objects, and it marks things on photos that hold none (a beach bed as a car, a shadow as a crane). Some disagreements are only about the box: it drew the mast of a crane where the other drew the whole crane.
 
 ## Decisions
 
 1. A find on this PC sends its photo at up to 2560 px (`askSendMaxPx`). Comparing dates and questions keep 1344 px: two large photos would fill the model's context.
-2. Five or more boxes in a row with the same step and size are invented and dropped (`dropRepeats` in `guardItems`), for every model.
+2. Five or more boxes in a row with the same step and size are invented and dropped (`dropRepeats` in `guardItems`), only for a find on this PC, and the run strip says how many. Solar modules or windows can stand that evenly, so there the filter can cost real objects.
 3. No close-up sections: about nine times the false finds of the 2560 px photo for no more objects found.
-4. The yes or no question is a choice in the panel, **off** by default: it drops most false finds and some real ones.
+4. The yes or no question is a choice in the panel, **off** by default: over both sets it dropped 17 of 28 doubtful finds and 4 of 30 good ones. It costs about 0.2 s a find.
 5. The try-out takes three photos spread over the scope. After it, "Run on the other N" sends only the rest, or its untouched suggestions are taken back in one undoable step.
 6. The comparison sends up to 10 of the run's photos to a cloud model, asks first like every cloud run, and adds nothing until the person says so.
-7. A photo whose answer cannot be read no longer ends the run: it is left for Try again. Three in a row with nothing read ends it.
+7. A photo whose answer cannot be read no longer ends the run: it is left for Try again. Three in a row end it.
 
 No contract change: every request is an ordinary `ai:ask`.
 

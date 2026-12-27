@@ -39,9 +39,10 @@ export function checkView(box: Box, photo: Size): AskView {
   return { x, y, width, height };
 }
 
-/** The question of the second look, sent as an `ask` with the crop. */
+/** The question of the second look, sent as an `ask` with the crop; a long request is shortened,
+ * so the question itself always fits the 2000 characters of an ask. */
 export function checkQuestion(request: string, label: string): string {
-  return `This is a crop of a larger photo. Someone was asked: "${request.trim()}" and marked the object in the middle of this crop as "${label.trim()}". Is the object in the middle really something the request asks for? Start your answer with one word, yes or no.`;
+  return `This is a crop of a larger photo. Someone was asked: "${request.trim().slice(0, 1500)}" and marked the object in the middle of this crop as "${label.trim().slice(0, 100)}". Is the object in the middle really something the request asks for? Start your answer with one word, yes or no.`;
 }
 
 /** The answer of the second look; null when it says neither, which keeps the find. */

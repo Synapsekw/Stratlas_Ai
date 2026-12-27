@@ -111,7 +111,8 @@ export const enAskPanel = {
   'askPanel.trial.done_one': 'Tried on {count} photo and found {found}.',
   'askPanel.trial.done_other': 'Tried on {count} photos and found {found}.',
   'askPanel.trial.next': 'Check them on the photos, then run the rest or change the words.',
-  'askPanel.trial.changed': 'The request has changed since, so try it again or run it.',
+  'askPanel.trial.changed':
+    'The request or the photos have changed since, so try it again or run it.',
   'askPanel.trial.rest_one': 'Run on the other {count} photo',
   'askPanel.trial.rest_other': 'Run on the other {count} photos',
   'askPanel.trial.discard': 'Remove these suggestions',
@@ -125,6 +126,8 @@ export const enAskPanel = {
   'askPanel.compare.off': 'Comparing needs a cloud AI model: {why}.',
   'askPanel.compare.going': 'Compared {done} of {total} photos.',
   'askPanel.compare.failed': 'The comparison stopped: {error}',
+  'askPanel.compare.unread_one': '{count} photo gave no readable answer.',
+  'askPanel.compare.unread_other': '{count} photos gave no readable answer.',
   'askPanel.compare.both': 'Found by both',
   'askPanel.compare.missed': 'Only {model} found',
   'askPanel.compare.extra': 'Only this run found',

@@ -4,7 +4,7 @@
   "prefix": "tf",
   "title": "Find anything you describe",
   "order": 123,
-  "state": "building",
+  "state": "ready",
   "plan": "docs/plans/2026-12-27-typed-find.md",
   "covers": [
     "apps/desktop/src/renderer/inspect/askAi/**",

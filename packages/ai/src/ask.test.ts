@@ -16,6 +16,7 @@ import {
   askSendMaxPx,
   guardItems,
   parseAskReply,
+  rowsDropped,
   readJsonList,
   routeAsk,
 } from './ask';
@@ -299,17 +300,20 @@ describe('guardItems, invented rows', () => {
     const row = Array.from({ length: 8 }, (_, k) => at(0.346 + k * 0.018, 0.35));
     const a = at(0.1, 0.1, 0.05, 0.04);
     const b = at(0.7, 0.8, 0.06, 0.05);
-    const r = guardItems([a, ...row, b], { sent });
+    const r = guardItems([a, ...row, b], { sent, dropRows: true });
     expect(r.items).toEqual([a, b]);
     expect(r.warnings).toEqual(['8 boxes repeated in an even row and were dropped.']);
+    expect(rowsDropped([...r.warnings, 'One item had no usable box and was skipped.'])).toBe(8);
+    // solar modules stand this evenly: a model that does not invent rows keeps them
+    expect(guardItems([a, ...row, b], { sent }).items).toHaveLength(10);
   });
 
   it('keeps parked cars, which are never spaced and sized that evenly, and short rows', () => {
     const steps = [0, 0.03, 0.055, 0.09, 0.115, 0.15];
     const cars = steps.map((d, k) => at(0.2 + d, 0.4 + (k % 2) * 0.004, 0.022 + (k % 3) * 0.003));
-    expect(guardItems(cars, { sent }).items).toEqual(cars);
+    expect(guardItems(cars, { sent, dropRows: true }).items).toEqual(cars);
     const four = Array.from({ length: 4 }, (_, k) => at(0.3 + k * 0.03, 0.5));
-    expect(guardItems(four, { sent }).items).toEqual(four);
+    expect(guardItems(four, { sent, dropRows: true }).items).toEqual(four);
   });
 });
 
@@ -334,8 +338,7 @@ describe('guardItems', () => {
       item([
         (n % 8) * 0.1,
         Math.floor(n / 8) * 0.1,
-        // sizes differ as real ones do: an even row is dropped as invented
-        (n % 8) * 0.1 + 0.05 + (n % 3) * 0.01,
+        (n % 8) * 0.1 + 0.05,
         Math.floor(n / 8) * 0.1 + 0.05,
       ]),
     );
@@ -362,8 +365,7 @@ describe('guardItems', () => {
       item([
         (n % 8) * 0.1,
         Math.floor(n / 8) * 0.1,
-        // sizes differ as real ones do: an even row is dropped as invented
-        (n % 8) * 0.1 + 0.05 + (n % 3) * 0.01,
+        (n % 8) * 0.1 + 0.05,
         Math.floor(n / 8) * 0.1 + 0.05,
       ]),
     );

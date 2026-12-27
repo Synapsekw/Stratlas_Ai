@@ -140,6 +140,7 @@ export {
   estimateAsk,
   guardItems,
   parseAskReply,
+  rowsDropped,
   readJsonList,
   routeAsk,
   type AskFamily,

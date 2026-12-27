@@ -17,7 +17,7 @@ import { dispatch } from '../../detections/store';
 import { bridge } from '../../shell';
 import { askItemsToDrafts } from './custom';
 import { cloudConfirmSkipped } from './prefs';
-import { askAiRun, type AskRun, type FindAnswer } from './runs';
+import { askAiRun, busy, GIVE_UP_AFTER, type AskRun, type FindAnswer } from './runs';
 import { sampleItems } from './sample';
 
 /** A comparison is a spot check: at most this many photos, spread over the run. */
@@ -40,14 +40,17 @@ export interface Comparison {
   phase: 'running' | 'done' | 'stopped' | 'failed';
   total: number;
   rows: CompareRow[];
+  /** Photos whose answer could not be read; the comparison went on without them. */
+  unread: number;
   error?: string;
   inputTokens: number;
   outputTokens: number;
   /** Null once an answer had no price. */
   costUsd: number | null;
-  /** The missed ones were added as suggestions. */
-  added: boolean;
 }
+
+/** What comparisons added to the review, per photo of one find (`FindSoFar.runIds[0]`). */
+let added: { find: string; boxes: Map<string, AskItem[]> } = { find: '', boxes: new Map() };
 
 export const comparison: StoreApi<{ value: Comparison | null }> = createStore<{
   value: Comparison | null;
@@ -71,6 +74,16 @@ export function compareTotals(c: Comparison): { both: number; missed: number; ex
   );
 }
 
+/** What Add would add for a row: the missed ones no earlier comparison of this find added. */
+const missing = (r: CompareRow): AskItem[] =>
+  added.find === askAiRun.getState().run?.find?.runIds[0]
+    ? compareFinds(added.boxes.get(itemKey(r.answer.item)) ?? [], r.missed).missed
+    : r.missed;
+
+/** How many suggestions Add would add. */
+export const missingCount = (c: Comparison): number =>
+  c.rows.reduce((n, r) => n + missing(r).length, 0);
+
 const patch = (id: string, p: Partial<Comparison>) => {
   const value = comparison.getState().value;
   if (value?.id === id) comparison.setState({ value: { ...value, ...p } });
@@ -83,11 +96,13 @@ export async function startComparison(o: {
   projectId: string;
   manifest: ProjectManifest;
   route: CloudRoute;
+  /** The run the person was shown (`AskRun.runIds[0]`): another one is not compared. */
+  runId: string;
   confirmed?: boolean;
 }): Promise<void> {
   const run = askAiRun.getState().run;
-  const runId = run?.runIds[0];
-  if (!run?.find || runId === undefined || run.projectId !== o.projectId) return;
+  const { runId } = o;
+  if (!run?.find || run.runIds[0] !== runId || run.projectId !== o.projectId || busy(run)) return;
   if (o.confirmed !== true && !cloudConfirmSkipped(o.projectId))
     throw new Error('A cloud run starts only once the person has confirmed what is sent.');
   stopComparison();
@@ -106,10 +121,11 @@ export async function startComparison(o: {
       inputTokens: 0,
       outputTokens: 0,
       costUsd: 0,
-      added: false,
+      unread: 0,
     },
   });
   const maxPx = askSendMaxPx('find', 'cloud');
+  let unreadInRow = 0;
   for (const [n, answer] of answers.entries()) {
     try {
       const p = await prepareItem(o.projectId, o.manifest.layers, answer.item, maxPx);
@@ -130,9 +146,14 @@ export async function startComparison(o: {
       current = null;
       const got = res.ok ? res.value : { ok: false as const, error: res.error };
       if (!got.ok) {
+        if ('code' in got && got.code === 'format' && ++unreadInRow < GIVE_UP_AFTER) {
+          patch(id, { unread: (comparison.getState().value?.unread ?? 0) + 1 });
+          continue;
+        }
         patch(id, { phase: 'failed', error: got.error });
         return;
       }
+      unreadInRow = 0;
       const was = comparison.getState().value;
       if (!was) return;
       patch(id, {
@@ -163,12 +184,13 @@ export function stopComparison(): void {
 export function addMissed(manifest: ProjectManifest): void {
   const c = comparison.getState().value;
   const find = askAiRun.getState().run?.find;
-  if (!c || !find || c.added || c.phase === 'running') return;
+  if (!c || !find || c.phase === 'running') return;
   const pass = aiPassName(c.id);
   const now = new Date().toISOString();
-  const drafts = c.rows.flatMap((r) =>
+  const add = c.rows.map((r) => ({ r, items: missing(r) }));
+  const drafts = add.flatMap(({ r, items }) =>
     askItemsToDrafts({
-      items: r.missed,
+      items,
       item: r.answer.item,
       size: r.answer.size,
       request: find.request,
@@ -200,7 +222,14 @@ export function addMissed(manifest: ProjectManifest): void {
       ...(c.costUsd !== null ? { costUsd: c.costUsd } : {}),
     },
   });
-  patch(c.id, { added: true });
+  const key = find.runIds[0] ?? '';
+  if (added.find !== key) added = { find: key, boxes: new Map() };
+  for (const { r, items } of add) {
+    const k = itemKey(r.answer.item);
+    added.boxes.set(k, [...(added.boxes.get(k) ?? []), ...items]);
+  }
+  // the same comparison, so what Add offers is counted again
+  patch(c.id, {});
 }
 
 // a comparison belongs to the run in the strip: another run, or none, ends it
