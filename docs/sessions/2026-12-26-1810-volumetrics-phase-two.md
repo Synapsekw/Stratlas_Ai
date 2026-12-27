@@ -52,3 +52,7 @@ Steps `vp2-review`, `vp2-report` and `vp2-date` of the [test section](../testing
 ## Next session entry point
 
 Review the branch, then hand Phase 1 and Phase 2 to the merge coordinator in that order.
+
+## Update, 27 Dec 2026: before and after run
+
+The four steps were driven in the Phase 1 and Phase 2 builds and compared by picture. The report's first page ran into its footer while piles waited for review; the table now marks those bases and explains the mark once under it. `vp2-date` names the menu entry the app shows. After the change, `volumetric-build` and `pile-panel` pass (15 tests). One `pile-panel` case had failed once before it and then passed six times in a row.
