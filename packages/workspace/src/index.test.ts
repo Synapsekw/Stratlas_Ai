@@ -168,6 +168,36 @@ describe('workspace store', () => {
 });
 
 describe('replaceManifest', () => {
+  it('hides a manually shown flight only when its cleaned copy arrives', () => {
+    const ws = createWorkspace();
+    const flight = {
+      kind: 'pointcloud' as const,
+      format: 'copc' as const,
+      src: { path: 'flight.copc.laz' },
+      id: 'flight',
+      name: 'Flight 3',
+      visible: false,
+    };
+    const before = { ...manifest, layers: [...manifest.layers, flight] };
+    ws.getState().openProject({ id: 'hcl', root: 'R', manifest: before });
+    ws.getState().setLayerVisible('flight', true);
+    ws.getState().setLayerVisible('tank', true);
+    const clean = {
+      ...flight,
+      id: 'clean',
+      visible: true,
+      derived: { kind: 'cleanup' as const, source: [flight.id] },
+    };
+    const after = { ...before, layers: [...before.layers, clean] };
+    ws.getState().replaceManifest(after);
+    expect(ws.getState().isLayerVisible('clean')).toBe(true);
+    expect(ws.getState().isLayerVisible('flight')).toBe(false);
+    expect(ws.getState().isLayerVisible('tank')).toBe(true);
+    ws.getState().setLayerVisible('flight', true);
+    ws.getState().replaceManifest({ ...after, name: 'Renamed' });
+    expect(ws.getState().isLayerVisible('flight')).toBe(true);
+  });
+
   it('swaps the manifest of the open project and keeps clock, selection and visibility', () => {
     const ws = createWorkspace();
     ws.getState().openProject({ id: 'hcl', root: 'R', manifest });

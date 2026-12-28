@@ -80,6 +80,28 @@ describe('printed location cameras', () => {
     expect(rolled.camera.up.x).toBeCloseTo(-1);
   });
 
+  it('shows wall context along a close inspection ray without admitting objects behind the drone', () => {
+    const near = { ...source, pos: [3.72, 2, 0] as Vec3 };
+    const { mode, camera } = detailCamera(box, aspect, p, 'cloud', undefined, near);
+    const point = new Vector3(...p);
+    const depth = point.distanceTo(camera.position);
+    expect(mode).toBe('inspection');
+    expect(point.clone().project(camera).x).toBeCloseTo(0);
+    expect(camera.getWorldDirection(new Vector3()).x).toBeCloseTo(1);
+    expect(2 * depth * Math.tan((camera.fov * Math.PI) / 360)).toBeGreaterThan(1.4);
+    expect(camera.near).toBeGreaterThanOrEqual(depth - 0.28);
+    expect(camera.near).toBeLessThan(depth);
+  });
+
+  it('keeps a tight saved pose exact and includes scan returns behind the pin', () => {
+    const tight = { ...view, eye: [3.8, 2, 0] as Vec3 };
+    const { mode, camera } = detailCamera(box, aspect, p, 'cloud', tight, source);
+    expect(mode).toBe('saved');
+    expect(camera.position.toArray()).toEqual(tight.eye);
+    expect(camera.fov).toBe(tight.fov);
+    expect(new Vector3(4.5, 2, 0).project(camera).z).toBeLessThan(1);
+  });
+
   it('cuts toward the pin when the source is absent, coincident, or facing away', () => {
     for (const candidate of [
       null,

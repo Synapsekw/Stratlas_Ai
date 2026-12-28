@@ -55,6 +55,25 @@ function deriver() {
 }
 
 describe('createDeriver', () => {
+  it('requires a real surface for a local video, keeping the fallback in map frames', () => {
+    const frame: Sighting = {
+      on: 'video',
+      layer: 'f108',
+      track: [{ t: 4, geom: { type: 'box', x: 630, y: 350, w: 20, h: 20 } }],
+    };
+    const derive = (local: boolean, hit: boolean) =>
+      createDeriver({
+        layers: () => layers,
+        scene: () => (hit ? scene : { projectionReceivers: () => [] }),
+        flight: () => samples,
+        imageSize: () => null,
+        isLocalLayer: (id) => local && id === frame.layer,
+      })(frame, makeIssue({ sightings: [frame] }));
+    expect(derive(true, false)).toEqual([]);
+    expect(derive(true, true)[0]?.layer).toBe('site');
+    expect(derive(false, false)[0]?.layer).toBe('ground');
+  });
+
   it('back-projects a photo sighting through the photo pose', () => {
     const s: Sighting = {
       on: 'image',

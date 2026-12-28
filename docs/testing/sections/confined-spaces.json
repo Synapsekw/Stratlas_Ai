@@ -3871,23 +3871,22 @@
         },
         {
           "id": "cs-real-review",
-          "title": "Review the imported findings",
+          "title": "Review imported observations and confirmed findings",
           "kind": "data",
           "where": "{{nav.issues}} of each space",
           "do": [
-            "Read the rating and status of the imported findings.",
-            "Rate one finding.",
-            "Approve every finding of one space.",
-            "Switch to the other space.",
-            "Make the register and the Issues CSV."
+            "Open a marked finding. Select another row and use J and K to move between records.",
+            "Open the selected record in the scene. Compare the photo code with the pin.",
+            "On a test copy, change one confirmed finding back to an observation. Check which row changed, then undo.",
+            "Switch spaces in Issues and start a measurement on a finding. Cancel it.",
+            "Export the register and Issues CSV. Compare the defect count with the confirmed rows."
           ],
           "expect": [
-            "Every imported finding arrives **Not rated** and {{card.status.draft}}.",
-            "The rating and the approvals stick.",
-            "The other space is untouched.",
-            "The register and the CSV show them."
+            "There is one set of review controls for the selected record. Its photo, marks and pin agree.",
+            "Only the selected row changes. Undo restores it.",
+            "The visible scan accepts a measurement in the new space.",
+            "The CSV lists all records with inspection_classification. Only confirmed records count as defects in the register."
           ],
-          "names": ["Not rated"],
           "needs": [
             {
               "data": "R"
@@ -3897,6 +3896,8 @@
           "covers": [
             "python/src/aio_pipelines/flyability/findings.py",
             "apps/desktop/src/renderer/issueCard/IssueCard.tsx",
+            "apps/desktop/src/renderer/issueCard/findingMeasureTool.ts",
+            "packages/project/src/export/csv.ts",
             "apps/desktop/src/renderer/screens/Issues.tsx"
           ],
           "proof": [
@@ -3912,7 +3913,7 @@
             },
             {
               "type": "eye",
-              "why": "Rating and approving real findings, and how the register reads after. The run on R is still due: the proofs above drive the same route on X."
+              "why": "On 27 Dec 2026 the four-room copy retained one set of controls across 24 changes, changed only the selected record, restored it on undo and started measuring directly after a room switch."
             }
           ],
           "was": ["b5710a9f9d93"]

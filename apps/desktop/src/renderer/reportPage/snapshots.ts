@@ -442,9 +442,10 @@ async function cloudSnapshotter(
     pin.visible = others.visible = false;
     if (point && view instanceof PerspectiveCamera) {
       const depth = -new Vector3(...point).applyMatrix4(view.matrixWorldInverse).z;
-      const frameHeight = 2 * depth * Math.tan((view.fov * Math.PI) / 360);
-      fog.near = depth - frameHeight * 0.15;
-      fog.far = depth + frameHeight * 0.95;
+      // Use the same depth allowance as the locator frustum, including saved close-ups.
+      const reach = view.far - depth;
+      fog.near = depth - reach * 0.15;
+      fog.far = depth + reach * 0.95;
     } else {
       fog.near = view.near;
       fog.far = view.far + (view.far - view.near);

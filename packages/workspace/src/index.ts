@@ -223,11 +223,19 @@ export function createWorkspace(): StoreApi<Workspace> {
       const { project, hidden, activeClip } = get();
       if (!project) return;
       const known = new Map(project.manifest.layers.map((l) => [l.id, l.visible]));
-      // new layers saved hidden, and known ones the new manifest saves switched off (a saved
-      // cleaned copy switches its original off): both start hidden. A layer whose saved state
-      // did not change keeps what the person chose in this session.
+      // A saved cleaned copy replaces its source even if that scan was only switched on in
+      // this session. Only act on arrival, so both can still be shown for comparison later.
+      const cleaned = new Set(
+        manifest.layers.flatMap((l) =>
+          !known.has(l.id) && l.visible && l.kind === 'pointcloud' && l.derived?.kind === 'cleanup'
+            ? (l.derived.source ?? [])
+            : [],
+        ),
+      );
       const added = manifest.layers.filter(
-        (l) => !l.visible && (!known.has(l.id) || known.get(l.id) === true),
+        (l) =>
+          !l.visible &&
+          (known.get(l.id) !== false || (l.kind === 'pointcloud' && cleaned.has(l.id))),
       );
       const clip = activeClip ? null : manifest.layers.find((l) => l.kind === 'video');
       set({

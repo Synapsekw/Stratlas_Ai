@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { issueEditor } from '@aio/annotate';
+import type { EngineStage } from '@aio/engine';
 import { emptyMeasurements, type SurveyMeasurement } from '@aio/schema';
+import type * as Video from '@aio/video';
 import { useWorkspace, workspace } from '@aio/workspace';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -9,13 +11,19 @@ import {
   spacesIssues,
   spacesManifest,
 } from '../../../../../packages/project/src/export/spaceFixtures';
-import { bridge } from '../shell';
+import { bridge, shell } from '../shell';
+import { setActiveSpace } from '../spaces/activeSpace';
 import { measureStore } from '../survey/measureStore';
-import { saveAndLink } from './findingMeasureTool';
+import { requestFindingMeasure, saveAndLink, useFindingMeasureRequest } from './findingMeasureTool';
 import { InspectionEvidence } from './InspectionEvidence';
 import { lightbox } from './state';
 
 const missingUrls = new Set<string>();
+// There is no WebGL camera in this test of the register-to-scene handoff.
+vi.mock('@aio/video', async (original) => ({
+  ...(await original<typeof Video>()),
+  setCameraMode: vi.fn(),
+}));
 // The background file probe needs Electron. Use real workspace, survey and undo state.
 vi.mock('../inspectionReview/availability', () => ({
   useInspectionAvailability: () => ({
@@ -157,6 +165,40 @@ afterEach(() => {
 });
 
 describe('inspection evidence in the card', () => {
+  it.each([true, false])(
+    'checks scan visibility after entering the requested room (visible: %s)',
+    (visible) => {
+      const screen = shell.getState().screen;
+      const stage = { tool: 'select' } as EngineStage;
+      function SceneRequest() {
+        useFindingMeasureRequest(stage);
+        return null;
+      }
+      try {
+        shell.setState({ screen: 'issues' });
+        setActiveSpace('p', 'tank-b');
+        // The register switched rooms while Scene was unmounted. Its prior scope still hides B.
+        workspace.getState().setLayerVisible('cloud-b', false);
+        const file = emptyMeasurements();
+        measureStore.setState({ space: null, file, savedText: JSON.stringify(file) });
+        requestFindingMeasure('fly-2', 'distance');
+        expect(shell.getState().screen).toBe('scene');
+        act(() => {
+          root.render(<SceneRequest />);
+        });
+        expect(measureStore.getState().tool).toBeNull();
+        act(() => {
+          workspace.getState().setLayerVisible('cloud-b', visible);
+          measureStore.setState({ space: 'tank-b' });
+        });
+        expect(measureStore.getState().tool?.tool).toBe(visible ? 'distance' : undefined);
+      } finally {
+        shell.setState({ screen });
+        setActiveSpace('p', 'tank-a');
+      }
+    },
+  );
+
   it('previews a fallback for a missing lead without rewriting the selection', () => {
     missingUrls.add('aio://project/p/photos/snap-1.jpg');
     show();

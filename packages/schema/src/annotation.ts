@@ -296,6 +296,33 @@ export type ExternalFinding = z.infer<typeof ExternalFinding>;
 export type Issue = z.infer<typeof Issue>;
 
 /**
+ * The sightings `keep` says yes to, with every `from` pointing at the same sighting in the new
+ * order; a `from` whose sighting went is dropped.
+ */
+export function keepSightings(
+  sightings: readonly Sighting[],
+  keep: (s: Sighting, i: number) => boolean,
+): Sighting[] {
+  const moved = new Map<number, number>();
+  const kept: Sighting[] = [];
+  sightings.forEach((s, i) => {
+    if (!keep(s, i)) return;
+    moved.set(i, kept.length);
+    kept.push(s);
+  });
+  return kept.map((s) => {
+    if (s.on !== 'mesh' && s.on !== 'pointcloud') return s;
+    const f = s.from;
+    if (!f) return s;
+    const to = moved.get(f.sighting);
+    if (to !== undefined) return { ...s, from: { sighting: to } };
+    const copy = { ...s };
+    delete copy.from;
+    return copy;
+  });
+}
+
+/**
  * Older Inspector imports used the image extent as the photo link. Some of these
  * rectangles were dragged, or nudged by a few pixels at the bottom-right handle.
  * Only test imported frames against the decoded image, never the thumbnail size.

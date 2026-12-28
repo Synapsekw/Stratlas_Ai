@@ -318,9 +318,9 @@ function ChamberBlock({
 }
 
 /** What was found, what is never read and what was left out, above the list. */
-function MissionSummary({ mission }: { mission: PickerMission }) {
+function MissionSummary({ mission, choice }: { mission: PickerMission; choice: Choice }) {
   const t = useT();
-  const totals = missionTotals(mission);
+  const totals = missionTotals(mission, choice);
   const { folders, files } = mission.skipped;
   const left = [
     ...(folders.length > 0 ? [t('fly.picker.skippedFolders', { count: folders.length })] : []),
@@ -454,7 +454,7 @@ export function InspectorPickerHost() {
           </div>
         ) : (
           <>
-            <MissionSummary mission={mission} />
+            <MissionSummary mission={mission} choice={choice} />
             <div className="fly-picker-list" data-testid="inspector-list">
               {only ? (
                 <>

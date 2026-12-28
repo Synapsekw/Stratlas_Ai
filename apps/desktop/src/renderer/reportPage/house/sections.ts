@@ -977,6 +977,14 @@ export function layoutIssuePage(
         // Short decisions fit beside their labels. Keep the normal paragraph
         // breaks (including very long notes) when the group needs more room.
         if (!pager.addIfFits(block)) {
+          // Try a slightly shorter photo strip before splitting a short note
+          // onto a continuation page. Restore the full size for long assessments.
+          const gallery = pager.pages.at(-1)?.querySelector('.review-gallery');
+          if (gallery) {
+            gallery.classList.add('compact');
+            if (pager.addIfFits(block)) continue;
+            gallery.classList.remove('compact');
+          }
           for (const child of [...block.children]) {
             if (child instanceof HTMLElement) pager.add(child, child.tagName === 'H3');
           }

@@ -372,6 +372,24 @@ describe('the issues CSV of a project with local frames', () => {
     return rows.map((r) => Object.fromEntries(head.map((h, i) => [h, r[i] ?? ''])));
   };
 
+  it('exports the report classification even when class and workflow status are misleading', () => {
+    const [one, two, three] = spacesIssues();
+    if (!one || !two || !three) throw new Error('fixture');
+    const rows = cells({
+      manifest: spacesManifest(),
+      issues: [
+        forPrint(one),
+        { ...two, status: 'approved' },
+        { ...three, inspectionReview: { classification: 'reference' } },
+      ],
+    });
+    expect(rows.map((row) => row.inspection_classification)).toEqual([
+      'confirmed',
+      'observation',
+      'reference',
+    ]);
+  });
+
   it('exports a specific measurement photo only when included in this finding', () => {
     const [first] = spacesIssues();
     if (!first) throw new Error('fixture');

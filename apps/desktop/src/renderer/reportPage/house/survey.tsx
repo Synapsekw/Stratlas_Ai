@@ -275,6 +275,50 @@ function entryChart(chart: EntryChart, data: ReportSurveyData): ReactElement {
 
 // ---------------------------------------------------------------- the plan
 
+interface PlanAnchor {
+  x: number;
+  y: number;
+  ref: string;
+}
+
+/** A trace in a room can be smaller than a letter, or share its footprint with
+ * another trace at a different height. Leave the geometry in place and offset
+ * the references, connecting each to its own projected centre. */
+function localPlanLabels(anchors: PlanAnchor[], width: number, height: number): string {
+  const placed: { x: number; y: number; half: number }[] = [];
+  const lines: string[] = [];
+  const labels: string[] = [];
+  for (const a of anchors) {
+    const half = 5 + a.ref.length * 3.5;
+    // Try opposite sides of the point, then successive rows above and below.
+    const sides = a.x < width / 2 ? [1, -1] : [-1, 1];
+    let x = a.x,
+      y = a.y;
+    search: for (let row = 0; row * 8 < height; row++) {
+      const cy = a.y + (row % 2 ? -1 : 1) * Math.ceil(row / 2) * 16;
+      if (cy < 9 || cy > height - 24) continue;
+      for (const side of sides) {
+        const cx = a.x + side * (half + 13);
+        if (cx < half || cx > width - half) continue;
+        if (placed.some((p) => Math.abs(p.x - cx) < p.half + half && Math.abs(p.y - cy) < 15))
+          continue;
+        if (anchors.some((p) => Math.abs(p.x - cx) < half + 3 && Math.abs(p.y - cy) < 9)) continue;
+        x = cx;
+        y = cy;
+        break search;
+      }
+    }
+    placed.push({ x, y, half });
+    lines.push(
+      `<line class="plan-leader" x1="${a.x.toFixed(1)}" y1="${a.y.toFixed(1)}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}"/>`,
+    );
+    labels.push(
+      `<text class="pl" x="${x.toFixed(1)}" y="${(y + 3).toFixed(1)}" text-anchor="middle">${esc(a.ref)}</text>`,
+    );
+  }
+  return `<g class="plan-labels">${lines.join('')}${labels.join('')}</g>`;
+}
+
 /**
  * The measurements from above, cropped to their extent: polygons, lines and points in the project
  * CRS (east right, north up) with their reference labels, a scale bar and a north arrow.
@@ -311,6 +355,7 @@ export function measurementPlan(
   const X = (e: number) => ox + (e - minE) * k;
   const Y = (n: number) => oy + (maxN - n) * k;
   const xy = (q: readonly number[]) => `${X(q[0] ?? 0).toFixed(1)},${Y(q[1] ?? 0).toFixed(1)}`;
+  const anchors: PlanAnchor[] = [];
   const shapes = items
     .map((m) => {
       const o = m.outline;
@@ -318,7 +363,10 @@ export function measurementPlan(
       if (!first) return '';
       const cx = o.reduce((s, q) => s + q[0], 0) / o.length;
       const cy = o.reduce((s, q) => s + q[1], 0) / o.length;
-      const tag = `<text class="pl" x="${X(cx).toFixed(1)}" y="${(Y(cy) + 3).toFixed(1)}" text-anchor="middle">${esc(m.ref)}</text>`;
+      if (site.local) anchors.push({ x: X(cx), y: Y(cy), ref: m.ref });
+      const tag = site.local
+        ? ''
+        : `<text class="pl" x="${X(cx).toFixed(1)}" y="${(Y(cy) + 3).toFixed(1)}" text-anchor="middle">${esc(m.ref)}</text>`;
       if (m.family === 'point')
         return `<circle class="svp" cx="${X(first[0]).toFixed(1)}" cy="${Y(first[1]).toFixed(1)}" r="2.4"/>${tag}`;
       const d = o.map((q, i) => `${i === 0 ? 'M' : 'L'}${xy(q)}`).join('');
@@ -336,7 +384,7 @@ export function measurementPlan(
   const sy = height - 6;
   const scale = `<g class="scale"><line x1="${ox.toFixed(1)}" y1="${String(sy)}" x2="${(ox + step * k).toFixed(1)}" y2="${String(sy)}"/><text x="${(ox + step * k + 4).toFixed(1)}" y="${String(sy + 3)}">${esc(stepText)}</text></g>`;
   const north = `<g class="north" transform="translate(${(width - 14).toFixed(1)},16)"><path d="M0,-10 L5,6 L0,3 L-5,6 Z"/><text y="18" text-anchor="middle">N</text></g>`;
-  return `<svg class="map" viewBox="0 0 ${String(width)} ${String(height)}" width="100%" role="img" aria-label="${esc(label)}">${shapes}${scale}${site.local ? '' : north}</svg>`;
+  return `<svg class="map" viewBox="0 0 ${String(width)} ${String(height)}" width="100%" role="img" aria-label="${esc(label)}">${shapes}${scale}${site.local ? localPlanLabels(anchors, width, height) : north}</svg>`;
 }
 
 /**

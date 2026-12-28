@@ -59,6 +59,20 @@ const show = (manifest: object, issues: readonly { id: string }[], issueId: stri
 const q = (testId: string) => host.querySelector(`[data-testid="${testId}"]`);
 
 describe('the card of a finding in a space', () => {
+  it('keeps exactly one decision for the visible record while stepping between findings', () => {
+    const [first, , third] = spacesIssues();
+    if (!first || !third) throw new Error('fixture');
+    third.inspectionReview = { classification: 'reference' };
+    show(spacesManifest(), [first, third], first.id);
+    for (const issue of [third, first, third]) {
+      act(() => root?.render(<IssueCard issueId={issue.id} place="issues" />));
+      expect(host.querySelectorAll('[data-testid="inspection-classification"]')).toHaveLength(1);
+      expect(q('record-kind')?.textContent).toBe(
+        issue === third ? t('inspection.reference') : t('inspection.observation'),
+      );
+    }
+  });
+
   it('shows a human finding measurement link beside its ordinary photo evidence only once', () => {
     const [issue] = spacesIssues();
     if (!issue) throw new Error('fixture');

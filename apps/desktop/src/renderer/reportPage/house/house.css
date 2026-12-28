@@ -131,9 +131,8 @@ dl {
 .pg-fc {
   flex: 1;
   text-align: center;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1.15;
+  text-wrap: balance;
 }
 /* M9: the audit head on every page */
 .pg-fa {
@@ -440,6 +439,17 @@ figcaption {
   font-weight: 600;
   fill: var(--ink);
 }
+.map .plan-leader {
+  stroke: var(--ink-2);
+  stroke-width: 0.7;
+}
+.map .plan-labels .pl {
+  font-size: 10px;
+  paint-order: stroke;
+  stroke: var(--paper);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
 .figs.n1 {
   grid-template-columns: 0.62fr;
 }
@@ -705,6 +715,20 @@ ol.contents li.sub {
 }
 .ip-review .small {
   grid-column: 1 / -1;
+}
+.review-gallery.compact {
+  margin: 1.5mm 0;
+}
+.review-gallery.compact img,
+.review-gallery.compact .noimg {
+  height: 58mm;
+}
+.review-gallery.compact.pictures-1 img,
+.review-gallery.compact.pictures-3 > figure :is(img, .noimg) {
+  height: 72mm;
+}
+.review-gallery.compact.pictures-3 > div :is(img, .noimg) {
+  height: 30mm;
 }
 .ip-head {
   display: flex;

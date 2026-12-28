@@ -1,4 +1,4 @@
-import { csvText } from '@aio/schema';
+import { csvText, inspectionKind } from '@aio/schema';
 import { measurementPhoto } from './inspectionEvidence';
 import { issueFlight } from './report';
 import {
@@ -66,6 +66,7 @@ export const INSPECTION_CSV_COLUMNS = [
   'measurement_id',
   'measurement_photo_layer',
   'measurement_photo_id',
+  'inspection_classification',
 ] as const;
 type Column =
   | (typeof CSV_COLUMNS)[number]
@@ -110,7 +111,7 @@ export function issuesCsv(ctx: ExportContext): string {
   // the local columns only where an issue needs them: any other file stays as it always was
   const columns: Column[] = [...CSV_COLUMNS];
   if ([...frames.values()].some((f) => f.local)) columns.push(...LOCAL_CSV_COLUMNS);
-  if (ctx.issues.some((i) => i.external ?? i.inspectionReview))
+  if (ctx.issues.some((i) => i.inspectionReview ?? inspectionKind(m, i)))
     columns.push(...INSPECTION_CSV_COLUMNS);
   const lines = [columns.join(',')];
   for (const issue of sortByCode(ctx.issues)) {
@@ -175,6 +176,8 @@ export function issuesCsv(ctx: ExportContext): string {
       measurement_id: review?.measurementId ?? '',
       measurement_photo_layer: picture?.layer ?? '',
       measurement_photo_id: picture?.photo ?? '',
+      // Class and workflow status are independent of the defect decision used by reports.
+      inspection_classification: inspectionKind(m, issue) ?? '',
     };
     lines.push(columns.map((c) => cell(NUMERIC.has(c) ? row[c] : csvText(row[c]))).join(','));
   }

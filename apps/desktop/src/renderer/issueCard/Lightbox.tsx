@@ -58,9 +58,13 @@ export function Lightbox() {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const id = matchShortcut('lightbox', e);
     if (id === 'lightbox.close') lightboxDispatch({ type: 'close' });
-    else if (id === 'lightbox.next') lightboxDispatch({ type: 'step', dir: 1, count });
-    else if (id === 'lightbox.prev') lightboxDispatch({ type: 'step', dir: -1, count });
-    else if (id === 'lightbox.fit') viewer.current?.fit();
+    else if (id === 'lightbox.next' || id === 'lightbox.prev') {
+      // The keyed viewer is replaced on every step. Keep focus on the persistent
+      // dialog so focus recovery cannot return it to the thumbnail behind it.
+      if (e.target instanceof Element && e.target.closest('.lb-stage'))
+        dialog.current?.focus({ preventScroll: true });
+      lightboxDispatch({ type: 'step', dir: id === 'lightbox.next' ? 1 : -1, count });
+    } else if (id === 'lightbox.fit') viewer.current?.fit();
     else if (id === 'lightbox.zoomIn') viewer.current?.zoom(ZOOM);
     else if (id === 'lightbox.zoomOut') viewer.current?.zoom(1 / ZOOM);
     else if (id === 'lightbox.marks') lightboxDispatch({ type: 'marks' });
