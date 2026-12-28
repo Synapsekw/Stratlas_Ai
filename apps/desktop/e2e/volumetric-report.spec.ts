@@ -121,6 +121,20 @@ async function inventoryOf(view: Locator): Promise<Record<string, Figures>> {
   return out;
 }
 
+/** The inventory once every pile of the date in focus shows its figure (a drawn pit comes last). */
+async function measuredInventory(view: Locator): Promise<Record<string, Figures>> {
+  await expect
+    .poll(
+      async () => {
+        const rows = Object.values(await inventoryOf(view));
+        return rows.length > 0 && rows.every((r) => Number.isFinite(r.volume));
+      },
+      { timeout: 120_000 },
+    )
+    .toBe(true);
+  return inventoryOf(view);
+}
+
 /** The local day as YYYY-MM-DD (the export names carry it). */
 const today = () => {
   const d = new Date();
@@ -160,11 +174,10 @@ test('the volumetric report shows the Volumes tab figures, prints them to PDF an
   const view = await opened(win, quarryProject);
   const header = view.getByTestId('volumes-header');
   await expect(header.getByTestId('volumes-date')).toContainText('31 Mar');
-  const latest = await inventoryOf(view);
+  const latest = await measuredInventory(view);
   await focusOn(win, 'm2');
   await expect(header.getByTestId('volumes-date')).toContainText('28 Feb');
-  await expect.poll(async () => Object.keys(await inventoryOf(view)).length).toBeGreaterThan(0);
-  const previous = await inventoryOf(view);
+  const previous = await measuredInventory(view);
   await focusOn(win, 'm3');
   await expect(header.getByTestId('volumes-date')).toContainText('31 Mar');
   for (const p of PILES) {
