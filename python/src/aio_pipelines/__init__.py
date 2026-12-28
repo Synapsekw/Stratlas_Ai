@@ -53,6 +53,8 @@ PROTOCOL = "aio.pipelines/1"
 # older app ignores; flyability.videos notes the folder it was given there).
 # Pack 0.39.0 adds optional photo labels and confirmation provenance to imported records.
 # Each keeps the floor.
+# Pack 0.40.0 raises the floor to 0.34.0: it writes `change: null` in volumes.json for a pile a survey
+# does not cover, which an older app cannot read (contract-changes, 2026-12-26).
 # The app refuses a pack outside the range; the syntax is read by `appRangeAllows` in packages/schema/src/versions.ts
 # (space-separated >=, >, <=, <, =).
-APP_RANGE = ">=0.22.0 <2.0.0"
+APP_RANGE = ">=0.34.0 <2.0.0"
