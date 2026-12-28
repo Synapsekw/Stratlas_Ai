@@ -11,6 +11,7 @@ import {
   houseReportModel,
   measurementsCsv,
   resolveReportBranding,
+  savedFileRevision,
   stockpileCsv,
 } from '@aio/project/export';
 import {
@@ -39,6 +40,7 @@ import { houseVolumes, measurementPlan, pilePlan } from './survey';
 import {
   buildSurveyData,
   readSurveyFiles,
+  readReportSurveyFiles,
   surveyPlan,
   surveyOrNone,
   surveySectionIds,
@@ -318,6 +320,36 @@ const reader = {
   text: (p: string) => Promise.resolve(p === 'survey/weighbridge.csv' ? WEIGH : null),
   bytes: (p: string) => Promise.resolve(BYTES.get(p) ?? null),
 };
+
+it('refuses changed measurement bytes at the report read rather than printing a later revision', async () => {
+  const changed = JSON.stringify({ schema: 'aio.measurements/1', measurements: [] });
+  await expect(
+    readSurveyFiles(
+      { ...reader, bytes: () => Promise.resolve(new TextEncoder().encode(changed)) },
+      manifest,
+      [],
+      'a'.repeat(64),
+    ),
+  ).rejects.toThrow(/measurement.*changed/i);
+});
+
+it('a revision-bound house report refuses unreadable survey data instead of omitting its sections', async () => {
+  const broken = { ...reader, bytes: () => Promise.reject(new Error('Measurements unreadable')) };
+  await expect(readReportSurveyFiles(broken, manifest, [], 'a'.repeat(64))).rejects.toThrow(
+    'Measurements unreadable',
+  );
+});
+
+it('keeps absent measurements optional for a revision-bound ordinary report', async () => {
+  const absent = {
+    json: () => Promise.resolve(null),
+    text: () => Promise.resolve(null),
+    bytes: () => Promise.resolve(null),
+  };
+  expect(
+    await readReportSurveyFiles(absent, manifest, [], await savedFileRevision(null)),
+  ).toBeNull();
+});
 
 /** The panel's resolver: every survey, the latest on screen, no line-up. */
 const panel = () =>
@@ -871,13 +903,42 @@ describe('the survey sections', () => {
     expect(v?.text.total).toBe(formatVolume(data.volumes.inventory.at(-1)?.totalM3 ?? 0));
   });
 
+  it('a pile moved to the new calculation says it waits for review, in the report and the CSV', async () => {
+    const read = await readSurveyFiles(kitReader(), manifest, []);
+    const kit = read?.measurements.find((m) => m.results.some((r) => r.carried));
+    const old = kit?.results[0];
+    if (!read || !kit || !old) throw new Error('no kit pile');
+    const now = { ...old, status: 'ok' as const, netM3: 170, fingerprint: 'engine' };
+    delete now.carried;
+    kit.results = [now];
+    delete kit.series;
+    kit.methodReview = {
+      from: 'kit',
+      changedAt: old.computedAt,
+      rows: [
+        { item: old.item, capture: old.toCapture ?? '', netM3: old.netM3, base: 'tin', cellM: 0.1 },
+      ],
+    };
+    const note = 'Toe surface (new calculation, waiting for review)';
+    const root = layout(
+      ['stockpiles'],
+      await buildSurveyData(read, reader.bytes, { need: 'report' }),
+    );
+    expect(text(root)).toContain(note);
+    const csv = async () =>
+      stockpileCsv(await buildSurveyData(read, reader.bytes, { need: 'stockpile-csv' }));
+    expect(await csv()).toContain(note);
+    kit.methodReview.acceptedAt = old.computedAt;
+    expect(await csv()).not.toContain('waiting for review');
+  });
+
   it('old project report prints the carried kit figure, labelled', async () => {
     const read = await readSurveyFiles(kitReader(), manifest, []);
     if (!read) throw new Error('no kit pile');
     const d = await buildSurveyData(read, reader.bytes, { need: 'report' });
     const root = layout(['stockpiles', 'volume-over-time'], d);
     const t = text(root);
-    expect(t).toContain('From an earlier version (kit, Toe surface)');
+    expect(t).toContain('From an earlier version (kit, Smooth toe surface)');
     const row = [...root.querySelectorAll('table.sv-piles tr')]
       .map(text)
       .find((r) => r.includes('Kit pile 1'));
@@ -1027,6 +1088,41 @@ describe('the survey sections', () => {
     expect(leaders).toHaveLength(4);
     expect(leaders[0]?.getAttribute('x1')).toEqual(leaders[2]?.getAttribute('x1'));
     expect(leaders[0]?.getAttribute('x1')).not.toEqual(leaders[1]?.getAttribute('x1'));
+  });
+
+  it('checks the heights of the surveys of a saved figure between two, and prints what it finds', async () => {
+    // the last survey 0.4 m too low everywhere
+    const low = heights(BOXES.c3 ?? []).map((z) => z - 0.4);
+    const path = 'survey/surfaces/dsm-c3-low/0/0_0.bin';
+    BYTES.set(path, await encodeTile(low));
+    const surfaces = files.surfaces.map((x) =>
+      x.capture === 'c3' ? { ...x, id: 'dsm-c3-low', fingerprint: 'fp-c3-low' } : x,
+    );
+    const d = await buildSurveyData({ ...files, surfaces }, reader.bytes, { need: 'report' });
+    // the volumetric report asks the same of its two dates
+    const v = await buildSurveyData({ ...files, surfaces }, reader.bytes, {
+      need: 'report',
+      pileProfiles: true,
+    });
+    expect((await v.surveyHeights?.('c3', 'c2'))?.state).toBe('offset');
+    expect((await v.surveyHeights?.('c2', 'c1'))?.state).toBe('level');
+    expect(await v.surveyHeights?.('c2', 'gone')).toBeNull();
+    BYTES.delete(path);
+    const lift = d.measurements
+      .find((m) => m.id === 'm-cell')
+      ?.comparisons.find((c) => c.item === 'lift');
+    expect(lift?.result?.heights?.state).toBe('offset');
+    expect(lift?.reason).toMatch(/0\.40 m lower than the earlier one/);
+    expect(measurementsCsv(d)).toContain('0.40 m lower');
+    // a pile on its own base is no difference of two surveys
+    const pile = d.measurements.find((m) => m.id === 'm-pile')?.comparisons[0];
+    expect(pile?.reason).toBe('');
+    // surveys that agree are not remarked on
+    const same = data.measurements
+      .find((m) => m.id === 'm-cell')
+      ?.comparisons.find((c) => c.item === 'lift');
+    expect(same?.result?.heights?.state).toBe('level');
+    expect(same?.reason).toBe('');
   });
 
   it('draws nothing for nothing', () => {

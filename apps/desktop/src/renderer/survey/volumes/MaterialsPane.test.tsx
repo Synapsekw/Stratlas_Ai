@@ -9,6 +9,7 @@ import {
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createStore } from 'zustand/vanilla';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -28,8 +29,7 @@ const calls = vi.hoisted(() => ({
 vi.mock('../measureStore', () => ({
   useMeasure: (sel: (x: unknown) => unknown) => sel(s.measure),
   measureStore: { getState: () => s.measure },
-  saveSiteSettings: vi.fn(),
-  replaceMeasurements: vi.fn(),
+  saveMaterials: vi.fn(),
   updateMeasurement: vi.fn(),
   select: vi.fn(),
 }));
@@ -56,7 +56,7 @@ const CAPTURES = [
 ];
 
 const { MaterialsPane } = await import('./MaterialsPane');
-const { createMaterialsDraft } = await import('./materialsDraft');
+const { createMaterialsDraft, followProject } = await import('./materialsDraft');
 
 const result = (to: string, net: number): ComparisonResult => ({
   item: 'pile',
@@ -179,6 +179,59 @@ const open = (id: string) => {
 };
 
 describe('the Materials pane', () => {
+  it('never shows an old project’s Save error over the new draft', async () => {
+    const ws = createStore<{ project: { id: string } | null }>(() => ({ project: { id: 'A' } }));
+    const off = followProject(draft, ws);
+    draft.getState().assign('sand', ['Pile 01']);
+    let finish!: (s: string | null) => void;
+    save.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    render();
+    click(q('survey-mat-save'));
+    await act(async () => {
+      ws.setState({ project: { id: 'B' } });
+      draft.getState().assign('agg', ['Pile 02']);
+      finish('A failed');
+      await Promise.resolve();
+    });
+    expect(q('survey-mat-error')).toBeNull();
+    expect(draft.getState().assignments).toEqual({ 'Pile 02': 'agg' });
+    off();
+  });
+
+  it('disables duplicate Save while waiting and offers retry after a partial failure', async () => {
+    draft.getState().assign('sand', ['Pile 01']);
+    let finish!: (s: string | null) => void;
+    save.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    render();
+    const button = q('survey-mat-save') as HTMLButtonElement;
+    click(button);
+    expect(button.disabled).toBe(true);
+    click(button);
+    expect(save).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      finish('Settings saved, assignment failed');
+      await Promise.resolve();
+    });
+    expect(host.textContent).toContain('assignment failed');
+    expect(button.disabled).toBe(false);
+    await act(async () => {
+      button.click();
+      await Promise.resolve();
+    });
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(button.disabled).toBe(true);
+  });
+
   it('the table shows density, swell, piles, m³ and tonnes per material and All materials', () => {
     render();
     expect(q('materials-pane')?.textContent).toContain('Materials');

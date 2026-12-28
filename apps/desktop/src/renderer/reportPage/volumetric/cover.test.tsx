@@ -151,6 +151,20 @@ describe('page A, the cover and summary', () => {
     expect(noError.querySelector('.vr-kpi-error')).toBeNull();
   });
 
+  it.each([
+    [-4100, '−4,100 m³'],
+    [-0.04, '0.0 m³'],
+  ] as const)(
+    'shows signed stock of %s without changing the direction of the change',
+    (stockM3, expected) => {
+      const d = render({ ...model, kpis: { ...model.kpis, stockM3 } });
+      expect(text(d, '.vr-kpi-stock .vr-kpi-figure')).toBe(expected);
+      expect(text(d, '.vr-kpi-change .vr-kpi-figure')).toBe(
+        `−${formatVolumeM3(model.kpis.changeM3 ?? 0)}`,
+      );
+    },
+  );
+
   it('leaves the change out with one date', () => {
     const one = volumetricModel(
       input({ captures: [{ id: 'c2', label: 'Survey 2', date: '2026-10-01' }] }),
@@ -445,6 +459,21 @@ describe('page A, the overlap notice', () => {
     expect(render(volumetricModel(input())).querySelector('.vr-notice')).toBeNull();
   });
 
+  it("says which date's outlines the piles are measured with, on the dates shown", () => {
+    const on = (capture: string, from: string, ids: string[]) => ({ capture, from, piles: ids });
+    const model = volumetricModel(
+      input({
+        piles: piles(true).slice(0, 4),
+        oldOutlines: [on('c2', 'c1', ['m1', 'm2']), on('other', 'c1', ['m1'])],
+      }),
+    );
+    expect(model.oldOutlines).toHaveLength(1);
+    const d = render(model);
+    const notice = d.querySelector('[data-notice="old-outlines"]');
+    expect(notice?.textContent).toContain('2 piles are measured with their outlines from');
+    expect(notice?.textContent).toContain('its volume may be wrong');
+  });
+
   it('names both piles of one overlapping pair, under the table', () => {
     const model = volumetricModel(
       input({ piles: piles(true).slice(0, 4), overlaps: [{ a: 'm3', b: 'm1' }] }),
@@ -513,6 +542,23 @@ describe('page A, long texts', () => {
     const d = render(model, { parts: { summary: long }, pileNotes: {} });
     expect(d.querySelector<HTMLElement>('.vr-lead')?.style.height).toBe(`${String(tight)}mm`);
     expect(d.querySelector<HTMLElement>('.vr-photo')?.style.height).toBe(`${String(tight)}mm`);
+  });
+
+  it('marks a base that waits for review and says so once under the table, with room for it', () => {
+    const waiting = piles(false).map((p) => ({
+      ...p,
+      base: 'Toe surface (new calculation, waiting for review)',
+      pendingBase: 'Toe surface',
+    }));
+    const d = render(volumetricModel(input({ piles: waiting })));
+    const cells = [...d.querySelectorAll('td.vr-col-base')].map((c) => c.textContent);
+    expect(new Set(cells)).toEqual(new Set(['Toe surface*']));
+    const notes = d.querySelectorAll('[data-notice="pending"]');
+    expect(notes).toHaveLength(1);
+    expect(notes[0]?.textContent).toBe('* New calculation, waiting for review');
+    expect(render(model).querySelector('[data-notice="pending"]')).toBeNull();
+    const c = { introChars: 0, noticeChars: 0, rows: 12, summaryChars: 600 };
+    expect(leadHeightMm({ ...c, pending: true })).toBeCloseTo(leadHeightMm(c) - 6.5);
   });
 
   it('has no clip or clamp on a text box in the stylesheet', () => {

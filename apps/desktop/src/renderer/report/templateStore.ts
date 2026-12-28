@@ -22,6 +22,7 @@ import { createStore } from 'zustand/vanilla';
 import { bridge } from '../shell';
 import { isDirty, measureStore, saveMeasurements, writesSettled } from '../survey/measureStore';
 import { measurementHasChart } from '../survey/card/chartRule';
+import { captureMeasurementSave, verifyMeasurementSave } from '../exports/savedMeasurements';
 
 /** The most entries a template holds (`ReportTemplateFile.entries`, max 500). */
 export const TEMPLATE_MAX = 500;
@@ -131,14 +132,19 @@ async function write(projectId: string, next: ReportTemplateFile): Promise<void>
  * tree order); the ones in it already are left where they are. Nothing new, nothing written.
  * Throws the sentence main gave when the template cannot be read or saved.
  */
-export function addManyToReport(
+export async function addManyToReport(
   ids: readonly string[],
   parts?: TemplateParts,
 ): Promise<{ added: string[]; already: string[] }> {
+  const projectId = openProject();
+  const revision = captureMeasurementSave(projectId);
   return queued(async () => {
-    const projectId = openProject();
+    const before = verifyMeasurementSave(revision);
+    if (before) throw new Error(before);
     await savedFirst(projectId);
     const read0 = (await read(projectId)) ?? emptyReportTemplate();
+    const changed = verifyMeasurementSave(revision);
+    if (changed) throw new Error(changed);
     // the entries of measurements deleted since are dropped (they count toward the limit)
     const store = loadedFor(projectId);
     const present = store ? new Set(store.file.measurements.map((m) => m.id)) : null;

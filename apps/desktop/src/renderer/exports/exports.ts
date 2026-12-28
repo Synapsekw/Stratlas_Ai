@@ -1,4 +1,6 @@
 import { prepareIssueExport } from './savedIssues';
+import { defaultExportName, EXPORT_FILTERS } from '@aio/project/export';
+import { captureProjectData, flushProjectData, verifyProjectData } from './savedProjectData';
 import { getActiveStage, type EngineStage } from '@aio/engine';
 import type { ExportFormat } from '@aio/schema';
 import { workspace } from '@aio/workspace';
@@ -37,6 +39,10 @@ export type ExportOutcome = 'done' | 'cancelled' | 'error';
 export interface ExportScope {
   /** Only these issues (a report of one space); every issue of the project when absent. */
   issueIds?: readonly string[] | undefined;
+  /** The volumetric report: the saved report text this export was prepared for. */
+  textRevision?: string | undefined;
+  /** Asked right before the file is written: why it must not be, or null. */
+  check?: (() => string | null) | undefined;
 }
 
 /**
@@ -49,21 +55,70 @@ export async function exportIssues(
 ): Promise<ExportOutcome> {
   const project = workspace.getState().project;
   if (!project) return 'error';
+  const measured = [
+    'house-pdf',
+    'survey-report-pdf',
+    'measurements-csv',
+    'stockpile-csv',
+    'volumetric-pdf',
+    'volumetric-html',
+  ].includes(format)
+    ? captureProjectData(project.id)
+    : null;
   listenExportProgress();
   const id = jobId();
   const t = toasts.getState();
   t.start(id, actionLabel(format));
+  if (measured && !measured.ok) {
+    t.finish(id, 'error', measured.error);
+    return 'error';
+  }
   const saved = await prepareIssueExport(project.id, scope.issueIds);
   if (!saved.ok) {
     t.finish(id, 'error', saved.error);
     return 'error';
   }
   t.progress(id, 'Choose where to save', 0, 0);
+  let outPath: string | undefined;
+  let measurementRevision: string | undefined;
+  if (measured?.ok) {
+    const chosen = await bridge.call('dialog:savePath', {
+      defaultName: defaultExportName(project.manifest.name, format),
+      filters: [EXPORT_FILTERS[format]],
+    });
+    if (!chosen.ok || chosen.value.error) {
+      t.finish(
+        id,
+        'error',
+        !chosen.ok ? chosen.error : (chosen.value.error ?? 'Could not choose a file.'),
+      );
+      return 'error';
+    }
+    if (!chosen.value.path) {
+      t.dismiss(id);
+      return 'cancelled';
+    }
+    outPath = chosen.value.path;
+    const data = await flushProjectData(measured.value);
+    const changed = verifyProjectData(measured.value);
+    if (!data.ok || changed) {
+      t.finish(id, 'error', !data.ok ? data.error : (changed ?? 'The project changed.'));
+      return 'error';
+    }
+    measurementRevision = data.value.measurementRevision;
+  }
+  const stale = scope.check?.() ?? null;
+  if (stale !== null) {
+    t.finish(id, 'error', stale);
+    return 'error';
+  }
   const r = await bridge.call('export:run', {
     jobId: id,
     projectId: project.id,
     format,
     issueRevision: saved.value,
+    ...(outPath ? { outPath, measurementRevision } : {}),
+    ...(scope.textRevision ? { textRevision: scope.textRevision } : {}),
     ...(scope.issueIds ? { issueIds: [...scope.issueIds] } : {}),
   });
   if (!r.ok) {

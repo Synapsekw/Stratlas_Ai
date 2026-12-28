@@ -39,6 +39,7 @@ import { timeline } from '../../workspace/timeline';
 import { primaryScene } from '../../workspace/compare';
 import { compareStore } from '../compareStore';
 import { drawnSampler } from '../dateSurfaces';
+import { scopeShift } from '../measureDates';
 import { stageClamp, type Frame } from '../measureScene';
 import { measureStore } from '../measureStore';
 import { baseSpecOf, buildPileBase, heightExtent } from './pileBase';
@@ -124,6 +125,7 @@ async function sample(
   const built = await buildPileBase({
     spec: baseSpecOf(m),
     ring,
+    placed: scopeShift(m.scope, manifestNow()),
     step: grid.step,
     at: (xs, ys) => at(xs, ys),
     interior: () => heightExtent(zs),

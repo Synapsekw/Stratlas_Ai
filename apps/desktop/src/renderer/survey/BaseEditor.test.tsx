@@ -1,10 +1,15 @@
 // @vitest-environment jsdom
 // The custom base editor's Use ground here and Interpolate between, from the buttons and from a
 // vertex row's right-click menu.
-import { defaultSurveySettings, type BaseSpec, type SurveyMeasurement } from '@aio/schema';
+import {
+  defaultSurveySettings,
+  type BaseSpec,
+  type ProjectManifest,
+  type SurveyMeasurement,
+} from '@aio/schema';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -12,6 +17,7 @@ vi.mock('./measureStore', () => ({
   useMeasure: (sel: (s: unknown) => unknown) => sel({ settings: defaultSurveySettings() }),
 }));
 
+const { workspace } = await import('@aio/workspace');
 const { BaseEditor } = await import('./BaseEditor');
 
 type Custom = Extract<BaseSpec, { kind: 'custom' }>;
@@ -46,12 +52,12 @@ afterEach(() => {
   document.body.innerHTML = '';
 });
 
-function mount(onChange: (b: BaseSpec) => void) {
+function mount(onChange: (b: BaseSpec) => void, of = m, value = base) {
   const host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
   act(() => {
-    root?.render(<BaseEditor m={m} base={base} disabled={false} onChange={onChange} />);
+    root?.render(<BaseEditor m={of} base={value} disabled={false} onChange={onChange} />);
   });
   return host;
 }
@@ -104,5 +110,70 @@ describe('the custom base editor', () => {
     const next = onChange.mock.calls[0]?.[0] as Custom;
     expect(next.vertices[1]).toEqual({ e: 3, n: 0, offsetM: 0 });
     expect(next.vertices[0]).toEqual(base.vertices[0]);
+  });
+});
+
+describe('the custom base editor on a lined-up date', () => {
+  // June is lined up 2 m east and 1 m south: the polygon and its base are saved before that move
+  const manifest = {
+    schema: 'aio.project/1',
+    id: 'p1',
+    name: 'Dated',
+    crs: { epsg: 32640 },
+    origin: [0, 0, 0],
+    captures: [
+      {
+        id: 'jun',
+        label: 'June',
+        date: '2026-06-01',
+        lineUp: { eastM: 2, northM: -1, with: 'jan', at: '2026-10-16T08:00:00Z' },
+      },
+    ],
+    layers: [],
+    severityModels: [],
+    classCatalogues: [],
+  } as unknown as ProjectManifest;
+  const jun: SurveyMeasurement = { ...m, scope: { kind: 'survey', capture: 'jun' } };
+  const cells = (row: number) =>
+    [
+      ...(document
+        .querySelectorAll('[data-testid="survey-base-row"]')
+        [row]?.querySelectorAll('td.mono') ?? []),
+    ].map((td) => Number(td.textContent));
+
+  beforeEach(() => {
+    workspace.getState().openProject({ id: 'p1', root: 'E:/t', manifest });
+  });
+  afterEach(() => {
+    workspace.getState().closeProject();
+  });
+
+  it('shows the vertices where the polygon is drawn', () => {
+    mount(vi.fn(), jun);
+    // N, then E (the default order)
+    expect(cells(1)).toEqual([-1, 5]);
+    act(() => root?.unmount());
+    root = null;
+    document.body.innerHTML = '';
+    // a site-wide measurement is drawn where it is saved
+    mount(vi.fn());
+    expect(cells(1)).toEqual([0, 3]);
+  });
+
+  it('saves edited and seeded vertices as the polygon is saved, without the line-up', () => {
+    const onChange = vi.fn();
+    mount(onChange, jun, { ...base, vertices: base.vertices.slice(0, 3) });
+    act(() => {
+      document.querySelector<HTMLButtonElement>('[data-testid="survey-base-ground"]')?.click();
+    });
+    expect(onChange.mock.lastCall?.[0]).toMatchObject({ vertices: [{}, { e: 3, n: 0 }, {}] });
+    const seed = [...document.querySelectorAll('button')].find((b) =>
+      b.textContent.includes("Use the polygon's vertices"),
+    );
+    act(() => {
+      seed?.click();
+    });
+    const seeded = onChange.mock.lastCall?.[0] as Custom;
+    expect(seeded.vertices.map((v) => [v.e, v.n])).toEqual(m.points.map((p) => [p[0], p[1]]));
   });
 });

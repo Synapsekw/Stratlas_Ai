@@ -468,6 +468,29 @@ describe('measurements follow a layer put on another date', () => {
     expect(byId('a')?.points).toEqual(pts);
   });
 
+  it('a comparison side naming a surface with its date goes with the layer of the surface', () => {
+    compareStore.setState({
+      surfaces: [
+        { id: 's1', capture: 'jan', source: { kind: 'dsm', layer: 'model-jan' } },
+      ] as unknown as ReturnType<typeof compareStore.getState>['surfaces'],
+    });
+    const against = (capture: string) => [
+      {
+        id: 'i1',
+        from: { kind: 'survey' as const, surface: 's1', capture },
+        to: { kind: 'current' as const },
+        useDeadband: false,
+      },
+    ];
+    load([m('a', { items: against('jan') }), m('b', { items: against('jun') })]);
+    off = followLayerDates();
+    redate('model-jan', 'jun');
+    expect(byId('a')?.items).toEqual(against('jun'));
+    expect(byId('a')?.scope).toEqual({ kind: 'survey', capture: 'jan' });
+    expect(computeAll).toHaveBeenLastCalledWith(['a']);
+    compareStore.setState({ surfaces: [] });
+  });
+
   it('an antenna measurement follows its layer with values unchanged', () => {
     const tilt = m('t', {
       tool: 'antenna-tilt',
@@ -570,6 +593,12 @@ describe('a kit pile with carried kit figures and a date move (volumetric parity
     expect(measureStore.getState().note?.undo).toBe(true);
     expect(undoMeasureChange(out.ok ? (out.seq ?? -1) : -1)).toBe(true);
     expect(file()).toEqual([before]);
+  });
+
+  it('a kit date without a figure leaves no zero behind as "was"', () => {
+    const none = { ...carried, status: 'refused' as const, netM3: 0, totalM3: 0 };
+    const next = replaceWithStandard({ ...pile(), results: [none] }, { ...full, netM3: 58 });
+    expect(next.previousResults).toBeUndefined();
   });
 
   it('a copy to another date is a new measurement: no kit pile, figures over time or was', async () => {

@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const app = {
   rasterPacks: undefined as PackagePlan['rasterPacks'],
   sent: [] as { channel: string; payload: unknown }[],
+  textError: null as string | null,
 };
 
 const basePlan = {
@@ -27,6 +28,14 @@ function answer(channel: string, payload: unknown): unknown {
       },
     };
   if (channel === 'package:export') return { ok: true, value: { ok: true, path: null } };
+  if (channel === 'report:readText')
+    return {
+      ok: true,
+      value: app.textError
+        ? { ok: false, error: app.textError }
+        : { ok: true, file: null, readOnly: false, revision: 'b'.repeat(64) },
+    };
+  if (channel === 'dialog:savePath') return { ok: true, value: { path: 'C:/out/project.aio' } };
   return { ok: false, error: 'none' };
 }
 
@@ -37,6 +46,30 @@ const prepare = vi.hoisted(() =>
   ),
 );
 vi.mock('../exports/savedIssues', () => ({ prepareIssueExport: prepare }));
+const { textFlush } = vi.hoisted(() => ({ textFlush: vi.fn<() => Promise<void>>() }));
+const textCheck = vi.hoisted(() => vi.fn<() => string | null>(() => null));
+vi.mock('../report/volumetric/textOutputs', () => ({
+  flushVolumetricText: textFlush,
+  captureVolumetricText: (projectId: string) => ({ projectId, generation: 0 }),
+  verifyVolumetricText: textCheck,
+}));
+const flushData = vi.hoisted(() =>
+  vi.fn(
+    (): Promise<
+      | { ok: true; value: { measurementRevision: string; changeRevisions: [] } }
+      | { ok: false; error: string }
+    > =>
+      Promise.resolve({
+        ok: true,
+        value: { measurementRevision: 'a'.repeat(64), changeRevisions: [] },
+      }),
+  ),
+);
+vi.mock('../exports/savedProjectData', () => ({
+  captureProjectData: () => ({ ok: true, value: {} }),
+  flushProjectData: flushData,
+  verifyProjectData: () => null,
+}));
 vi.mock('@aio/workspace', () => {
   const state = () => ({ project: { id: 'p1', manifest: { name: 'Quarry' } } });
   return {
@@ -85,8 +118,17 @@ const TERRAIN = {
 let host: HTMLDivElement;
 let root: Root | undefined;
 const flush = () => act(() => Promise.resolve());
+const scrolled: (string | null)[] = [];
 beforeEach(() => {
+  scrolled.length = 0;
+  Element.prototype.scrollIntoView = function (this: Element) {
+    scrolled.push(this.textContent);
+  };
+  textFlush.mockReset().mockResolvedValue(undefined);
+  prepare.mockClear();
+  textCheck.mockReset().mockReturnValue(null);
   app.sent = [];
+  app.textError = null;
   (window as unknown as { aio: object }).aio = { on: () => () => undefined };
   host = document.createElement('div');
   document.body.append(host);
@@ -127,6 +169,70 @@ it('keeps a failed save out of the archive and displays the reason', async () =>
   });
   expect(app.sent.some((s) => s.channel === 'package:export')).toBe(false);
   expect(document.body.textContent).toContain('Could not save the latest edits.');
+});
+
+it('refuses delivery when a retained report draft cannot reach disk', async () => {
+  textFlush.mockRejectedValueOnce(new Error('The report text could not be saved.'));
+  await open();
+  await act(async () => {
+    document.querySelector<HTMLButtonElement>('[data-testid="pkg-export"]')?.click();
+    await Promise.resolve();
+  });
+  expect(textFlush).toHaveBeenCalledWith('p1');
+  expect(prepare).not.toHaveBeenCalled();
+  expect(app.sent.some((s) => s.channel === 'package:export')).toBe(false);
+  expect(document.body.textContent).toContain('The report text could not be saved.');
+});
+
+const exportNow = () =>
+  act(async () => {
+    document.querySelector<HTMLButtonElement>('[data-testid="pkg-export"]')?.click();
+    await new Promise((r) => setTimeout(r, 0));
+  });
+
+it('binds the package to the saved report text, read without taking over the editor baseline', async () => {
+  await open();
+  await exportNow();
+  expect(app.sent.find((s) => s.channel === 'report:readText')?.payload).toEqual({
+    projectId: 'p1',
+    report: 'volumetric',
+    verificationOnly: true,
+  });
+  expect(app.sent.find((s) => s.channel === 'package:export')?.payload).toMatchObject({
+    textRevision: 'b'.repeat(64),
+  });
+});
+
+it('refuses a package when the report text changed while the save dialog was open', async () => {
+  textCheck.mockImplementation(() =>
+    app.sent.some((s) => s.channel === 'dialog:savePath') ? 'The report text changed.' : null,
+  );
+  await open();
+  await exportNow();
+  expect(app.sent.some((s) => s.channel === 'dialog:savePath')).toBe(true);
+  expect(app.sent.some((s) => s.channel === 'package:export')).toBe(false);
+  expect(document.body.textContent).toContain('The report text changed.');
+});
+
+it('refuses a package whose report text cannot be read', async () => {
+  app.textError = 'report/volumetric.json is invalid';
+  await open();
+  await exportNow();
+  expect(app.sent.some((s) => s.channel === 'package:export')).toBe(false);
+  expect(document.body.textContent).toContain('report/volumetric.json is invalid');
+  // the reason stands at the end of a long form: it is brought into view
+  expect(scrolled.at(-1)).toContain('report/volumetric.json is invalid');
+});
+
+it('does not dispatch a package after a failed measurement or change save', async () => {
+  flushData.mockResolvedValueOnce({ ok: false, error: 'Measurements changed. Export again.' });
+  await open();
+  await act(async () => {
+    document.querySelector<HTMLButtonElement>('[data-testid="pkg-export"]')?.click();
+    await Promise.resolve();
+  });
+  expect(app.sent.some((s) => s.channel === 'package:export')).toBe(false);
+  expect(document.body.textContent).toContain('Measurements changed');
 });
 
 describe('PackageExport imagery and terrain', () => {

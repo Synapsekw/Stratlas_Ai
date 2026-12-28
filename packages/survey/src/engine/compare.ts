@@ -25,9 +25,10 @@ import type {
   ComparisonItem,
   ComparisonResult,
   DateShift,
+  SurfaceHeights,
   SurfaceRef,
 } from '@aio/schema';
-import { hasTurn, shiftEN } from '@aio/schema';
+import { hasTurn, isZeroShift, shiftEN } from '@aio/schema';
 import { buildBase, f3, Refused, TIN_STEP_M, type Samples } from './bases';
 import { canonical, sha256Hex, type Json } from './fingerprint';
 import {
@@ -44,6 +45,7 @@ import {
   type Window,
   type XY,
 } from './geometry';
+import type { Overview } from './heights';
 import { bilinear, checkSignal, sampleCells, type GridSurface } from './tiles';
 import {
   earClip,
@@ -82,6 +84,8 @@ export type ResolvedSurface =
       fingerprint: string;
       capture?: string;
       grid: GridSurface;
+      /** A prepared surface as a whole, for the height check (`heights.ts`). */
+      overview?: Overview;
     } & Lined)
   | ({
       kind: 'tin';
@@ -148,7 +152,8 @@ export interface CompareOptions {
    * surface's `dateTurn`) and `ringCurrentTurn` (the date's turn now) go beside them: the ring is
    * turned too, and the turn joins the fingerprint. With `ringCurrent` or `ringCurrentTurn` given,
    * the current line-up is `ringCurrent` (default `ringShift`) with `ringCurrentTurn`; with
-   * neither, it is `ringShift` with `ringTurn`.
+   * neither, it is `ringShift` with `ringTurn`. The vertices of a custom base are stored as the
+   * ring is and take `ringShift` and `ringTurn` with it, before a height is read under them.
    */
   ringShift?: Shift;
   ringCurrent?: Shift;
@@ -172,6 +177,14 @@ export interface CompareOptions {
    * when none does, so a pile on its own keeps the fingerprint it had).
    */
   neighbours?: readonly (readonly (readonly number[])[])[];
+  /**
+   * How two survey surfaces agree in height (`HeightChecks`), written on a result between them
+   * (`heights`). It changes no figure and no fingerprint; absent, results do not say.
+   */
+  heights?: (
+    from: Extract<ResolvedSurface, { kind: 'grid' }>,
+    to: Extract<ResolvedSurface, { kind: 'grid' }>,
+  ) => Promise<SurfaceHeights>;
 }
 
 /**
@@ -226,6 +239,8 @@ export async function fingerprint(
   ringCurrentTurn?: Turn,
   neighbours?: CompareOptions['neighbours'],
   overlapOnly?: boolean,
+  ringShift?: Shift,
+  ringTurn?: Turn,
 ): Promise<string> {
   const touching = onPerimeter(item) ? touchingRings(ring, neighbours) : [];
   const lineUp: Record<string, Json> = {};
@@ -245,6 +260,12 @@ export async function fingerprint(
     const fp = turnFp(t);
     if (fp) lineUpTurn[k] = fp;
   }
+  // a custom base moved with its ring, by the line-up the surface was prepared with (absent when
+  // nothing is moved, so every other result keeps its print; results from before the base was moved
+  // read stale)
+  const moved =
+    (item.from.kind === 'custom' || item.to.kind === 'custom') &&
+    !isZeroShift(enShift(ringShift, ringTurn));
   const obj: Record<string, Json | undefined> = {
     engine: ENGINE_VERSION,
     ring: ring.map((p) => [p[0], p[1]]),
@@ -259,6 +280,9 @@ export async function fingerprint(
     neighbours: touching.length > 0 ? touching : undefined,
     // the whole site's overlap box (absent otherwise, so every other result keeps its print)
     overlapOnly: overlapOnly ? true : undefined,
+    baseLineUp: moved
+      ? { shift: [ringShift?.[0] ?? 0, ringShift?.[1] ?? 0], turn: turnFp(ringTurn) }
+      : undefined,
   };
   return `sha256:${await sha256Hex(canonical(obj))}`;
 }
@@ -498,6 +522,8 @@ export async function compareItem(
         : opts.ringTurn,
       opts.neighbours,
       opts.overlapOnly,
+      opts.ringShift,
+      opts.ringTurn,
     ),
     computedAt: (opts.now ?? (() => new Date().toISOString()))(),
   };
@@ -568,7 +594,7 @@ export async function compareItem(
         rf,
         rt,
         surf,
-        { le, ln, cell, deadband, useDb, free },
+        { le, ln, cell, deadband, useDb, free, placed },
         signal,
         opts.shared,
         gridOut,
@@ -585,6 +611,7 @@ export async function compareItem(
         useDb ? deadband : 0,
         signal,
         free,
+        placed,
       );
     }
   } catch (e) {
@@ -609,12 +636,16 @@ export async function compareItem(
     res.peakM = Math.max(surf === rt ? tot.dzMax : -tot.dzMin, 0);
   const pct = Math.floor(share * 100 + 0.5);
   if (opts.overlapOnly) {
-    return tot.uncovered >= area ? refuse('The two surfaces do not overlap.', tot.uncovered) : res;
-  }
-  if (share > REFUSE_SHARE) return refuse(`${pct}% outside the survey`, tot.uncovered);
-  if (share > PARTIAL_SHARE) {
+    if (tot.uncovered >= area) return refuse('The two surfaces do not overlap.', tot.uncovered);
+  } else if (share > REFUSE_SHARE) {
+    return refuse(`${pct}% outside the survey`, tot.uncovered);
+  } else if (share > PARTIAL_SHARE) {
     res.status = 'partial';
     res.reason = `${pct}% outside the survey`;
+  }
+  if (opts.heights && rf?.kind === 'grid' && rt?.kind === 'grid') {
+    res.heights = await opts.heights(rf, rt);
+    checkSignal(signal);
   }
   return res;
 }
@@ -667,6 +698,7 @@ async function gridPath(
     deadband: number;
     useDb: boolean;
     free: readonly (readonly XY[])[];
+    placed: DateShift;
   },
   signal: AbortSignal | undefined,
   shared: Shared | undefined,
@@ -709,6 +741,7 @@ async function gridPath(
       interior,
       atPoints: (xs, ys) => s.points(xs, ys),
       toLocal: (e, n) => [e - le, n - ln],
+      placed: g.placed,
     });
     sides[name] = base instanceof Tin ? tinSide(base, true) : planarSide(base);
     labels[name] = label;
@@ -791,6 +824,7 @@ async function exactPath(
   db: number,
   signal: AbortSignal | undefined,
   free: readonly (readonly XY[])[],
+  placed: DateShift,
 ): Promise<[Totals, { from?: string; to?: string }]> {
   const ptris = earClip(lring);
   const sides: { from?: ExactSide; to?: ExactSide } = {};
@@ -809,6 +843,7 @@ async function exactPath(
       interior: () => Promise.resolve(tinExtremes(ptris, sTin)),
       atPoints: points,
       toLocal: (e, n) => [e - le, n - ln],
+      placed,
     });
     sides[name] = base;
     labels[name] = label;

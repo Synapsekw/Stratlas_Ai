@@ -6,7 +6,13 @@
  *
  * Pure but for the ground sampler it is handed: site coordinates (E, N) in, heights out.
  */
-import { isSurfaceSide, type BaseSpec, type SitePoint, type SurveyMeasurement } from '@aio/schema';
+import {
+  isSurfaceSide,
+  type BaseSpec,
+  type DateShift,
+  type SitePoint,
+  type SurveyMeasurement,
+} from '@aio/schema';
 import { buildBase, densify, samplePoints, Tin } from '@aio/survey';
 import { ringBase } from './pileLook';
 
@@ -20,6 +26,11 @@ export interface PileBaseInput {
   spec: BaseSpec;
   /** The pile's boundary where it is drawn (site coordinates). */
   ring: readonly SitePoint[];
+  /**
+   * The line-up `ring` was drawn with (`scopeShift`), null or absent for none: a custom base's
+   * vertices are saved without it and take it here.
+   */
+  placed?: DateShift | null;
   /** The step the boundary's edge is sampled at, metres. */
   step: number;
   /** The ground the base is sampled on. */
@@ -86,6 +97,7 @@ export async function buildPileBase(inp: PileBaseInput): Promise<BaseAt | null> 
           ys.map((y) => y + ln),
         ),
       toLocal: (e, n) => [e - le, n - ln],
+      placed: inp.placed ?? null,
     });
     return (es, ns) => {
       const xs = es.map((e) => e - le);

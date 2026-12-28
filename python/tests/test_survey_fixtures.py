@@ -58,6 +58,15 @@ def test_every_status_and_path_is_covered():
     assert any(c["expected"]["cellM"] > 0 for c in STORED)
 
 
+def test_a_lined_up_custom_base_is_the_volume_of_the_one_nothing_moves():
+    by_id = {c["id"]: c["expected"] for c in STORED}
+    want = by_id["custom-base-prepared-before-line-up"]
+    for name in ("lined-up", "turned", "scaled", "line-up-removed"):
+        got = by_id[f"custom-base-{name}"]
+        assert got["totalM3"] == pytest.approx(want["totalM3"], rel=1e-7), name
+    assert by_id["custom-base-turned"]["netM3"] == pytest.approx(-want["netM3"], rel=1e-7)
+
+
 def test_the_prepared_cone_tile_holds_the_fixture_heights():
     tile = decode_tile((OUT / "tiles" / "cone" / "0" / "0_0.bin").read_bytes())
     cone = resolved(SURFACES["cone"])

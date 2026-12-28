@@ -1,7 +1,8 @@
 """Volumetric survey processing: ground, pile detection, bases, volumes, matching, change.
 
-Ported from Volumetric Survey Kit ``process.py`` with the maths unchanged (the review checks
-recomputed volumes against the kit's to 0.5 %). The script became a function, takes one or two
+Ported from Volumetric Survey Kit ``process.py``. The volume maths is unchanged; the outlines are
+not: the kit's floor model climbs the flank of a pile, so its outlines stopped partway up the slope
+and the volumes came out too low. ``reach_toe`` carries each outline out to the foot. The script became a function, takes one or two
 survey dates (two give cut and fill between dates), and reports progress and honours cancel.
 
 Input: DSMs on the common grid (``grid.dsm_res`` cells, NaN = no data), keyed by epoch id.
@@ -15,10 +16,13 @@ from collections.abc import Callable
 
 import numpy as np
 from scipy import ndimage as ndi
+from scipy.interpolate import LinearNDInterpolator, NearestNDInterpolator
 from scipy.sparse import csr_matrix, lil_matrix
 from scipy.sparse.linalg import spsolve
 from skimage import filters, measure, morphology, segmentation
 from skimage.draw import polygon as draw_polygon
+
+from ..survey.compare import PARTIAL_SHARE, REFUSE_SHARE
 
 F = 5  # segmentation at F x dsm_res (0.5 m for a 0.1 m DSM)
 EPOCH_META = (
@@ -63,6 +67,93 @@ def segment(nd):
     sm = ndi.gaussian_filter(nd, 2)
     mk = measure.label(morphology.h_maxima(np.where(g, sm, 0), 1.5) & g)  # split heaps at saddles > 1.5 m
     return segmentation.watershed(-sm, mk, mask=g)
+
+
+TOE_ND = 0.12  # the foot: where the pile stands this far above the ground rebuilt beneath it (m)
+TOE_REACH = 12  # cells an outline may move out, 6 m: a pile on a bank must not run down the bank
+YARD_STEP = 0.5  # ground around a pile this far off the rest is a pit, a wall or a truck (m)
+TOE_CLEAR = 3  # cells around a pile not trusted as ground
+
+
+def yard_plane(at, z):
+    """Heights around a pile with the cells that are no yard put back on it. A pit edge, a wall or a
+    truck beside the pile would otherwise pull the ground beneath it down or up."""
+    a = np.c_[at - at.mean(axis=0), np.ones(len(at))]
+    on = np.ones(len(at), bool)
+    level = np.full(len(at), np.median(z))
+    for _ in range(12):
+        off = np.abs(z - level)
+        keep = off <= max(YARD_STEP, 3 * float(np.median(off)))
+        c, *_ = np.linalg.lstsq(a[keep], z[keep], rcond=None)
+        level = a @ c
+        if (keep == on).all():
+            break
+        on = keep
+    on = np.abs(z - level) <= YARD_STEP
+    return np.where(on, z, level) if on.mean() >= 0.5 else z
+
+
+def ground_beneath(z5, nod, hide, first):
+    """The ground under ``hide``, straight across from the yard around it. A pile the survey is cut
+    close to has no yard: its ground is read along the cut, else it is the ``first`` floor."""
+    out = np.where(nod, 0.0, z5)
+    known = ~nod & ~hide
+    w = ndi.uniform_filter(known.astype(float), 5)
+    yard = ndi.uniform_filter(np.where(known, out, 0.0), 5) / np.maximum(w, 1e-9)
+    around = np.ones((3, 3), bool)
+    cut = ndi.binary_dilation(nod, around, border_value=1) & ~nod
+    lab, _ = ndi.label(hide, around)
+    for i, sl in enumerate(ndi.find_objects(lab), 1):
+        box = tuple(slice(max(0, a.start - 2), a.stop + 2) for a in sl)
+        under = lab[box] == i
+        rim = ndi.binary_dilation(under, around, iterations=2) & known[box]
+        heights = yard[box]
+        if rim.sum() < 8:
+            rim, heights = under & cut[box], out[box]
+        if rim.sum() < 8:
+            out[box][under] = first[box][under]
+            continue
+        at, cells = np.argwhere(rim), np.argwhere(under)
+        z = yard_plane(at, heights[rim])
+        g = NearestNDInterpolator(at, z)(cells)
+        if np.linalg.matrix_rank(at - at[0]) == 2:
+            flat = LinearNDInterpolator(at, z)(cells)
+            g = np.where(np.isnan(flat), g, flat)
+        out[box][under] = g
+    return out
+
+
+def above_ground(z5, nod, zl, other, first):
+    """Height above the ground rebuilt beneath the piles; 0 away from them."""
+    hide = ndi.binary_dilation(zl > 0, iterations=TOE_CLEAR)
+    g = ground_beneath(z5, nod, hide | other, first)
+    return np.where(hide & ~nod & ~other, np.where(nod, 0.0, z5) - g, 0.0)
+
+
+def reach_toe(zl, floors, other, check=lambda: None):
+    """Carry each pile zone out to its foot on any of the dates. ``other`` marks heaps that are not
+    reported; they are no ground and no zone grows into them. Zones that meet keep their divide."""
+    dist = ndi.distance_transform_edt(zl == 0)
+    if not zl.any():
+        return zl
+    for z5, nod, first in floors:
+        for _ in range(6):
+            check()
+            nd = above_ground(z5, nod, zl, other, first)
+            grown = segmentation.watershed(
+                dist, zl, mask=(zl > 0) | ((nd > TOE_ND) & (dist <= TOE_REACH) & ~other)
+            )
+            more = int((grown > 0).sum() - (zl > 0).sum())
+            zl = grown
+            if more < 4:
+                break
+    return zl
+
+
+def onto_ground(lab, free):
+    """One cell further out, onto the ground. The base is read along the outline, so an outline that
+    ends on the last cell of the slope lifts the whole base."""
+    return np.where(free | (lab > 0), segmentation.expand_labels(lab, 1), 0)
 
 
 def aoi_mask(shape, aoi):
@@ -177,6 +268,19 @@ def ring_of(mask, R, X0, Y1, oy=0, ox=0):
     return [[round(X0 + (ox + p[1] - 1 + 0.5) * R, 2), round(Y1 - (oy + p[0] - 1 + 0.5) * R, 2)] for p in c]
 
 
+def pile_status(miss: float, first: bool, last: bool) -> str:
+    """What two dates say of a pile zone: ``miss`` is the share of the zone without heights on one
+    date or the other, ``first`` and ``last`` whether the pile was found on each. The limits are
+    the volume engine's. A date with a gap cannot show that a pile came or went."""
+    if miss > REFUSE_SHARE:
+        return "not-covered"
+    if first and last:
+        return "matched"
+    if miss > PARTIAL_SHARE:
+        return "partly-covered"
+    return "removed" if first else "new"
+
+
 def process(
     job: dict,
     Z10: dict[str, np.ndarray],
@@ -221,7 +325,23 @@ def process(
         cy, cx = map(int, r.centroid)
         if r.area * R * R >= MIN_AREA and r.intensity_max >= MIN_H and aoi[cy, cx]:
             keep[r.label] = True
+    other = (zl > 0) & ~keep[zl]
     zl = np.where(keep[zl], zl, 0)
+    check()
+    # the second look: with the piles known, the ground beneath them is read from the yard around
+    z5s = {}
+    for e in EPS:
+        z5 = agg(Z10[e], np.nanmean)
+        z5s[e] = (z5, np.isnan(z5), GR[e])
+    zl = reach_toe(zl, list(z5s.values()), other, check)
+    ND = {}
+    # the ground beside a pile, never the floor of a pit it stands next to
+    beside = {}
+    for e in EPS:
+        z5, nod, first = z5s[e]
+        ND[e] = above_ground(z5, nod, zl, other, first)
+        beside[e] = ~nod & ~other & (np.abs(ND[e]) <= YARD_STEP / 2)
+    zl = onto_ground(zl, np.logical_or.reduce(list(beside.values())))
     # reviewer edits: clip lines (keep the side holding 'keep') and excluded zones
     yy, xx = np.mgrid[0 : zl.shape[0], 0 : zl.shape[1]]
     for cl in DET.get("clip_lines", []):
@@ -261,7 +381,7 @@ def process(
     LAB = {}
     for e in EPS:
         check()
-        pres = filters.apply_hysteresis_threshold(ND[e], 0.25, 1.0)
+        pres = filters.apply_hysteresis_threshold(ND[e], TOE_ND, 1.0)
         pres = morphology.opening(pres, morphology.disk(1))
         lab = np.where(pres, zl, 0)
         out = np.zeros_like(lab)  # drop crumbs: keep components >= 25 m2
@@ -270,7 +390,8 @@ def process(
                 sub = r.image
                 vals = lab[r.slice][sub]
                 out[r.slice][sub] = vals
-        LAB[e] = out
+        LAB[e] = onto_ground(out, (zl > 0) & beside[e])
+        LAB[e][LAB[e] != zl] = 0
     nz = int(zl.max())
     log(f"{nz} pile zones")
     cents = ndi.center_of_mass(zl > 0, zl, range(1, nz + 1))
@@ -306,7 +427,8 @@ def process(
             area = float(m.sum() * R10 * R10)
             zt = d["z"][m]
             ring = ring_of(LAB[e][y0:y1, x0:x1] == k, R, X0, Y1, y0, x0)
-            sig = float(meta[e].get("cp_rmse_z_m") or 0.0) * area
+            # no checkpoints: the error is not known, which is not an error of zero
+            rmse = meta[e].get("cp_rmse_z_m")
             P["epochs"][e] = {
                 "k": int(k),
                 "area_m2": round(area, 1),
@@ -321,21 +443,40 @@ def process(
                 "ring": ring,
                 "ground_toe_frac": round(d["ground_toe_frac"], 2),
                 "vol": {b: {kk: round(vv, 1) for kk, vv in v.items()} for b, v in vol.items()},
-                "survey_err_m3": round(sig, 1),
+                **({} if rmse is None else {"survey_err_m3": round(float(rmse) * area, 1)}),
             }
+        u = zl == zid
+        u10 = ndi.zoom(u.astype(np.float32), F, order=0)[: Z10[ea].shape[0], : Z10[ea].shape[1]] > 0.5
+        gaps = {e: np.isnan(Z10[e][u10]) for e in EPS}
+        miss = float(np.logical_or.reduce(list(gaps.values())).mean())
+        P["coverage"] = {
+            "common": round(1 - miss, 4),
+            "missing": {e: round(float(g.mean()), 4) for e, g in gaps.items()},
+        }
         if two:  # survey-to-survey change over the zone (independent of any base)
-            u = zl == zid
-            u10 = ndi.zoom(u.astype(np.float32), F, order=0)[: Z10[ea].shape[0], : Z10[ea].shape[1]] > 0.5
-            dz = (Z10[eb] - Z10[ea])[u10]
-            dz = dz[~np.isnan(dz)]
-            P["change"] = {
-                "fill": round(float(dz[dz > deadband].sum() * R10 * R10), 1),
-                "cut": round(float(-dz[dz < -deadband].sum() * R10 * R10), 1),
-            }
-            P["change"]["net"] = round(P["change"]["fill"] - P["change"]["cut"], 1)
-            P["status"] = "matched" if all(ids[e] for e in EPS) else ("new" if ids[ea] is None else "removed")
+            P["status"] = pile_status(miss, bool(ids[ea]), bool(ids[eb]))
+            if P["status"] != "not-covered":
+                dz = (Z10[eb] - Z10[ea])[u10]
+                dz = dz[~np.isnan(dz)]
+                P["change"] = {
+                    "fill": round(float(dz[dz > deadband].sum() * R10 * R10), 1),
+                    "cut": round(float(-dz[dz < -deadband].sum() * R10 * R10), 1),
+                }
+                P["change"]["net"] = round(P["change"]["fill"] - P["change"]["cut"], 1)
         else:
             P["status"] = "measured"
+        if miss > PARTIAL_SHARE:
+            where = ", ".join(
+                f"{meta[e].get('label') or e} has no heights on {100 * g.mean():.0f} % of it"
+                for e, g in gaps.items()
+                if g.mean() > 0
+            )
+            tail = (
+                "not covered well enough, so no change is given"
+                if P["status"] == "not-covered"
+                else "partly covered, so its figures are for the surveyed part"
+            )
+            log(f"{pid} is {tail}: {where}.", "warn")
         res["piles"].append(P)
         log(
             f"{pid} {P['status']} "

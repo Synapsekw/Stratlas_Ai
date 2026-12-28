@@ -2,7 +2,14 @@ import type { MeasurementsFile, SitePoint, SurveyMeasurement, VolumesFile } from
 import { MeasurementsFile as MeasurementsFileSchema } from '@aio/schema';
 import { describe, expect, it } from 'vitest';
 import { kitToSite, openWithKitPiles } from './kitPiles';
-import { addKitOutlines, kitOutlines, outlineOn, pileNeighbours, seriesRequests } from './outlines';
+import {
+  addKitOutlines,
+  kitOutlines,
+  outlineOn,
+  overlappingPiles,
+  pileNeighbours,
+  seriesRequests,
+} from './outlines';
 
 const sq = (x0: number, z0: number, s: number): [number, number][] => [
   [x0, z0],
@@ -300,5 +307,27 @@ describe('pileNeighbours: the other piles a pile shares an edge with on a date',
     const b = vol('b', box(10, 0, 20, 10));
     expect(pileNeighbours(own, [own, b], 'c1')).toEqual([ringOfBox(10, 0, 20, 10)]);
     expect(pileNeighbours(own, [own, b], 'c2')).toEqual([]);
+  });
+});
+
+describe('overlappingPiles', () => {
+  const pile = (id: string, x: number, s = 10) => ({ id, ring: sq(x, 0, s) });
+
+  it("names each pair that shares ground once, in the piles' own order", () => {
+    const piles = [pile('a', 0), pile('b', 8), pile('c', 16), pile('d', 100)];
+    expect(overlappingPiles(piles)).toEqual([
+      { a: 'a', b: 'b' },
+      { a: 'b', b: 'c' },
+    ]);
+  });
+
+  it('leaves out piles that only touch, or cross by a sliver', () => {
+    expect(overlappingPiles([pile('a', 0), pile('b', 10)])).toEqual([]);
+    expect(overlappingPiles([pile('a', 0), pile('b', 9.8)])).toEqual([]);
+  });
+
+  it('flags a small pile inside a large one, and skips one without an outline', () => {
+    expect(overlappingPiles([pile('a', 0, 100), pile('b', 20, 5)])).toHaveLength(1);
+    expect(overlappingPiles([pile('a', 0), { id: 'b', ring: [] }])).toEqual([]);
   });
 });

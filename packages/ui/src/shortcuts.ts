@@ -113,6 +113,7 @@ export const SHORTCUTS = [
     keys: ['Alt+Right'],
     label: 'keys.global.nextSurvey',
   },
+  { id: 'global.save', scope: 'global', keys: ['Ctrl+S'], label: 'keys.global.save' },
   { id: 'global.agent', scope: 'global', keys: ['Ctrl+J'], label: 'keys.global.agent' },
   { id: 'global.help', scope: 'global', keys: ['F1'], label: 'keys.global.help' },
 

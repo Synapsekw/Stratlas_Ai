@@ -7,7 +7,7 @@
 // model only ranks, adds and compares. "Change" is each pile's latest volume less its volume on the
 // compared date (founder), never a surface-to-surface figure. JSON safe (the
 // `report:volumetricModel` payload). Pure and renderer safe.
-import type { ReportPageId, ReportViewsFrame, VolumetricTextId } from '@aio/schema';
+import type { ReportPageId, ReportViewsFrame, SurfaceHeights, VolumetricTextId } from '@aio/schema';
 import {
   pileTonnesShown,
   stockpileCsv,
@@ -73,6 +73,11 @@ export interface VolumetricPileInput {
   /** The base in words: the base picker's name ("Toe surface", "Previous survey"). */
   base: string;
   /**
+   * Only on a pile moved to the current calculation that waits for review: its base without the
+   * remark `base` carries. The table prints this with a mark, and says the remark once under it.
+   */
+  pendingBase?: string;
+  /**
    * One entry per survey date the pile is known on. A pile that was never computed still has its
    * outline and footprint here, with `volumeM3` null.
    */
@@ -105,10 +110,12 @@ export interface VolumetricInput {
   /** Pages switched on or off; a missing page is on. */
   pages?: Partial<Record<ReportPageId, boolean>>;
   /**
-   * Pairs of piles (measurement ids) whose outlines substantially overlap on the latest date: the
-   * caller's test (`overlapShare` at `SAME_PILE_SHARE`, `@aio/survey`).
+   * Pairs of piles (measurement ids) whose outlines overlap on the latest date: the
+   * caller's test (`overlappingPiles`, `@aio/survey`).
    */
   overlaps?: readonly { a: string; b: string }[];
+  /** Piles (measurement ids) measured on a date with the outlines of another (`oldOutlinesOn`). */
+  oldOutlines?: readonly { capture: string; from: string; piles: readonly string[] }[];
 }
 
 // ---------------------------------------------------------------- model
@@ -141,6 +148,8 @@ export interface VolumetricPile {
   label: string;
   material: string | null;
   base: string;
+  /** The base without its "waiting for review" remark; only on a pile that waits. */
+  pendingBase?: string;
   latestM3: number | null;
   previousM3: number | null;
   /** Latest less previous, m³; null unless the pile has both. */
@@ -181,7 +190,14 @@ export interface VolumetricPileRef {
   label: string;
 }
 
-/** Two piles whose outlines substantially overlap; `a` is the one listed first. */
+/** On `date`, `count` piles are measured with the outlines traced on `from` (ISO dates). */
+export interface VolumetricOldOutlines {
+  date: string;
+  from: string;
+  count: number;
+}
+
+/** Two piles whose outlines overlap; `a` is the one listed first. */
 export interface VolumetricOverlap {
   a: VolumetricPileRef;
   b: VolumetricPileRef;
@@ -222,6 +238,11 @@ export interface VolumetricModel {
   /** The newest date with figures, and the date it is compared with (null with one date). */
   latest: CaptureRef | null;
   compared: CaptureRef | null;
+  /**
+   * How those two surveys agree in height, for the picture of what moved between them; missing when
+   * they were not checked. Put on the model by the report's run.
+   */
+  heights?: SurfaceHeights;
   /** Every date with figures, oldest first (the editor's Compare with list). */
   dates: CaptureRef[];
   /** The dates the interactive file shows: the 6 newest with figures, oldest first. */
@@ -239,6 +260,8 @@ export interface VolumetricModel {
   cards: string[];
   /** Overlapping pairs where both piles have a volume on the latest date. */
   overlaps: VolumetricOverlap[];
+  /** Piles measured with another date's outlines, on the latest and the compared date. */
+  oldOutlines: VolumetricOldOutlines[];
   /** Pile ids with a change, from the largest drawdown to the largest growth. */
   changeOrder: string[];
   frame: ReportViewsFrame | null;
@@ -379,6 +402,7 @@ export function volumetricModel(input: VolumetricInput): VolumetricModel {
       label: p.label,
       material: p.material?.name ?? null,
       base: p.base,
+      ...(p.pendingBase !== undefined ? { pendingBase: p.pendingBase } : {}),
       latestM3,
       previousM3,
       changeM3,
@@ -479,6 +503,12 @@ export function volumetricModel(input: VolumetricInput): VolumetricModel {
     overlaps.push({ a: refOf(a), b: refOf(b) });
   }
   overlaps.sort((p, q) => p.a.number - q.a.number || p.b.number - q.b.number);
+  const dayOf = (id: string) => input.captures.find((c) => c.id === id)?.date ?? '';
+  const oldOutlines = [compared, latest].flatMap((on): VolumetricOldOutlines[] =>
+    (input.oldOutlines ?? [])
+      .filter((o) => on !== null && o.capture === on.id && o.piles.length > 0)
+      .map((o) => ({ date: dayOf(o.capture), from: dayOf(o.from), count: o.piles.length })),
+  );
   const changeOrder = [...both]
     .sort((a, b) => (a.changeM3 ?? 0) - (b.changeM3 ?? 0) || a.number - b.number)
     .map((p) => p.id);
@@ -511,6 +541,7 @@ export function volumetricModel(input: VolumetricInput): VolumetricModel {
     share,
     cards,
     overlaps,
+    oldOutlines,
     changeOrder,
     frame,
     text: { ...input.text },
@@ -569,6 +600,11 @@ export function formatVolumeM3(m3: number): string {
   return `${v.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })} m³`;
 }
 
+/** Stock keeps its sign unless the rounded volume would read as negative zero. */
+export function formatStockM3(m3: number): string {
+  return `${m3 <= -0.05 ? '−' : ''}${formatVolumeM3(m3)}`;
+}
+
 /** A survey date in words: "3 September 2026". */
 export function formatReportDate(iso: string): string {
   const d = new Date(`${iso.slice(0, 10)}T00:00:00Z`);
@@ -614,7 +650,7 @@ const COUNTER_SHARE = 0.05;
  * The "In short" sentence (spec section 5): the site total's rise or fall since the compared date
  * (or "held steady" under 1 % of the stock), up to two piles that moved most the same way, then the
  * largest pile that moved the other way when its change is at least 5 % of the total's. With one
- * date, the stock on hand across the piles. Never a minus sign or a dash.
+ * date, the signed stock on hand across the piles. Changes use words for the direction.
  */
 export function inShortSentence(
   model: VolumetricModel,
@@ -626,7 +662,7 @@ export function inShortSentence(
   const { kpis, latest, compared } = model;
   if (!compared || kpis.changeM3 === null)
     return t('vreport.short.oneDate', {
-      volume: vol(kpis.stockM3),
+      volume: (opts.volume ?? formatStockM3)(kpis.stockM3),
       count: kpis.piles,
       date: latest ? date(latest.date) : '',
     });

@@ -110,6 +110,13 @@ it('a new project with one model and one cloud can be re-centred', async () => {
   expect((await readManifestFile(root)).origin).toEqual([530050, 3199950, 20]);
 });
 
+it('height grids in the project CRS stay as they are and do not stop it', async () => {
+  const root = await withModelAndCloud();
+  await mkdir(join(root, 'sources'), { recursive: true });
+  await writeFile(join(root, 'sources', 'raster-a.json'), '{}');
+  expect(await recentreBlockers(root, await readManifestFile(root))).toEqual([]);
+});
+
 it('refuses with reasons when the project holds issues or other placed files', async () => {
   const root = await withModelAndCloud();
   await writeFile(

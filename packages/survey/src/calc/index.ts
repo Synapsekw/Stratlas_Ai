@@ -11,3 +11,4 @@ export * from './timeline';
 export * from './kitPiles';
 export * from './figures';
 export * from './outlines';
+export * from './methodReview';

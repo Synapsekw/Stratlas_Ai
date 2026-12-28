@@ -222,6 +222,25 @@ describe('report template store', () => {
     expect(disk.order).toEqual(['measurements', 'template']);
   });
 
+  it('refuses a project switch during the measurement save before writing the report selection', async () => {
+    loaded();
+    measureStore.setState((s) => ({
+      file: { ...s.file, measurements: [...s.file.measurements, m('fresh', 'distance')] },
+    }));
+    let release: () => void = () => undefined;
+    disk.gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const adding = addToReport('fresh');
+    await vi.waitFor(() => {
+      expect(measureStore.getState().saving).toBe(true);
+    });
+    workspace.getState().openProject({ id: 'other', root: '/other', manifest });
+    release();
+    await expect(adding).rejects.toThrow(/changed|again/i);
+    expect(disk.writes).toBe(0);
+  });
+
   it('refuses with "Save the measurements first" when the save cannot be made', async () => {
     loaded();
     measureStore.setState((s) => ({

@@ -156,7 +156,8 @@ export function MaterialsPane({ draft = materialsDraft }: MaterialsPaneProps): R
   const materials = state.draft ?? settings.materials;
   const [selected, setSelected] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [fileError, setError] = useState<string | null>(null);
+  const error = fileError ?? state.saveError;
   const file = useRef<HTMLInputElement>(null);
   const titleId = useId();
   const colId = useId();
@@ -175,10 +176,10 @@ export function MaterialsPane({ draft = materialsDraft }: MaterialsPaneProps): R
   const current = materials.find((m) => m.id === selected);
   const dirty = state.dirty();
 
-  const save = async () => {
+  const save = () => {
     setNote(null);
-    const err = await draft.getState().save();
-    setError(err);
+    setError(null);
+    void draft.getState().save();
   };
   const cancel = () => {
     draft.getState().cancel();
@@ -187,17 +188,20 @@ export function MaterialsPane({ draft = materialsDraft }: MaterialsPaneProps): R
   };
   const footer = !readOnly && (
     <div className="mp-foot">
-      <button type="button" className="btn sm ghost" onClick={cancel} disabled={!dirty}>
+      <button
+        type="button"
+        className="btn sm ghost"
+        onClick={cancel}
+        disabled={!dirty || state.saving}
+      >
         {t('materials.cancel')}
       </button>
       <button
         type="button"
         className="btn sm primary"
         data-testid="survey-mat-save"
-        disabled={!dirty}
-        onClick={() => {
-          void save();
-        }}
+        disabled={!dirty || state.saving}
+        onClick={save}
       >
         {t('materials.save')}
       </button>

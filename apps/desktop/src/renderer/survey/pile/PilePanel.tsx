@@ -28,7 +28,15 @@ import {
 } from '@aio/survey';
 import { Tabs, useT } from '@aio/ui';
 import { useWorkspace } from '@aio/workspace';
-import { useEffect, useId, useMemo, useRef, type KeyboardEvent, type ReactElement } from 'react';
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  type KeyboardEvent,
+  type ReactElement,
+} from 'react';
 import { useStore } from 'zustand';
 import { volumeStatusLine, type StatusLine } from '../card/VolumeDetail';
 import { useSurveyDates } from '../card/slots';
@@ -37,7 +45,13 @@ import { drawnPoints } from '../measureDates';
 import { measureStore, select, stopEditing, useMeasure } from '../measureStore';
 import { escapeStage } from '../stageEscape';
 import { useSeriesRun } from '../volumes/seriesRun';
-import { captureDateOf, datedCaptures, weighRows } from '../volumes/surveyDates';
+import {
+  captureDateOf,
+  datedCaptures,
+  figuresElsewhere,
+  weighRows,
+  type FiguresElsewhere,
+} from '../volumes/surveyDates';
 import { pickInVolumesView } from '../volumesPick';
 import { useTimeline } from '../../workspace/timeline';
 import { PileHeader } from './PileHeader';
@@ -60,6 +74,8 @@ export interface PileData {
   /** One row per survey date, oldest first (`volumeRows`). */
   rows: TimeRow[];
   figures: PileFigures;
+  /** The figures are another date's than the one in focus, and what that one has. */
+  elsewhere: (FiguresElsewhere & { has: 'none' | 'stale' | 'figure' }) | null;
   /** The first comparison's stored figure. */
   stored: ComparisonResult | undefined;
   /** Its one status line (the volume card's). */
@@ -108,6 +124,15 @@ function usePileData(m: SurveyMeasurement | null): PileData | null {
         )
       : [];
     const figures = pileFigures(rows);
+    // the figures stay the latest ones; on another date in focus the head says so
+    const other = figuresElsewhere(figures.current?.capture ?? null, focus, surveys);
+    const there = rows.find((r) => r.capture === other?.capture);
+    const has: 'none' | 'stale' | 'figure' =
+      there?.valueM3 == null || there.status === 'refused'
+        ? 'none'
+        : there.stale || there.status === 'stale'
+          ? 'stale'
+          : 'figure';
     const stored = first ? m.results.find((r) => r.item === first.id) : undefined;
     const carriedSeries = (m.series ?? []).some((r) => r.carried !== undefined);
     const line = volumeStatusLine(stored, {
@@ -125,6 +150,7 @@ function usePileData(m: SurveyMeasurement | null): PileData | null {
       material,
       rows,
       figures,
+      elsewhere: other && { ...other, has },
       stored,
       line,
       dateOf,
@@ -210,6 +236,13 @@ export function PilePanel({
     if (lead && typeof lead.scrollIntoView === 'function')
       lead.scrollIntoView({ block: 'nearest' });
   }, [tab]);
+  // the panel takes over the scroll box of the list it was opened from: it opens at its own top, not
+  // as far down as the list was scrolled. A step with the arrows keeps the panel and its place.
+  const panel = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const box = panel.current?.closest('.wb-panel-scroll');
+    if (box) box.scrollTop = 0;
+  }, []);
   // the pile's figures on the other dates follow its edits with the panel alone on screen too
   useSeriesRun(useMemo(() => (m ? [m] : []), [m]));
   const data = usePileData(m);
@@ -220,7 +253,7 @@ export function PilePanel({
   useEffect(() => {
     if (pts) pileView.getState().fitAxisTo(id, JSON.stringify(pts), pts);
   }, [id, pts]);
-  if (!data) return null;
+  if (!data || !pts) return null;
 
   const onKey = (e: KeyboardEvent<HTMLElement>) => {
     if (e.key !== 'Escape' || e.defaultPrevented) return;
@@ -240,6 +273,7 @@ export function PilePanel({
   ];
   return (
     <section
+      ref={panel}
       className="pp"
       data-testid="pile-panel"
       data-id={data.m.id}
@@ -248,6 +282,7 @@ export function PilePanel({
     >
       <PileHeader
         data={data}
+        points={pts}
         order={ids}
         dates={dates}
         onOpen={(next) => {

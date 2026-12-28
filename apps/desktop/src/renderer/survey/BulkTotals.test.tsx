@@ -36,6 +36,7 @@ vi.mock('./compareStore', () => ({
   useCompare: (sel: (x: unknown) => unknown) => sel(compare),
   isStale: (_s: unknown, m: { id: string }) => stale.has(m.id),
   seriesStale: () => false,
+  datedStale: (m: { id: string }, _r: unknown, stored: boolean) => stored && stale.has(m.id),
   computeAll,
   recomputeCarried,
   hasCarried: (m: SurveyMeasurement) => m.results.some((r) => r.carried !== undefined),

@@ -121,6 +121,7 @@ The same list is in **Settings**, **Keyboard**. On a Mac, Ctrl is ⌘ (Command) 
 | Space          | Play or pause the video and the timeline |
 | Alt ←          | Go to the previous survey date           |
 | Alt →          | Go to the next survey date               |
+| Ctrl S         | Save the measurements                    |
 | Ctrl J         | Ask AI                                   |
 | F1             | Open or close the user guide             |
 

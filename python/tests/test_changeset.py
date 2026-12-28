@@ -39,16 +39,27 @@ def test_the_writer_round_trips_every_fixture(tmp_path, path):
 
 
 def region(iid, verdict="changed", **extra):
-    return {"kind": "region", "id": iid, "verdict": verdict, **extra}
+    x = sum(ord(c) for c in iid)
+    return {
+        "kind": "region",
+        "id": iid,
+        "verdict": verdict,
+        "outlineLocal": [[x, 0, 0], [x + 1, 0, 0], [x, 0, 1]],
+        **extra,
+    }
 
 
-def test_a_recompute_keeps_reviews_by_item_id_and_backs_up_the_old_file(tmp_path):
+def known(data):
+    return {**data, "reviewEvidence": {"version": 1, "inputs": "unchanged-source", "algorithm": "region-v1"}}
+
+
+def test_a_recompute_keeps_unchanged_region_reviews_and_backs_up_the_old_file(tmp_path):
     out = tmp_path / "change" / "c1-c2-raster.json"
     review = {"status": "dismissed", "by": "reviewer", "at": "2026-10-06T09:00:00Z", "note": "Shadow"}
     first = change_set(
-        "c1-c2-raster", "c1", "c2", "change.raster", [region("r1", review=review), region("r2")]
+        "c1-c2-raster", "c1", "c2", "change.raster", [region("r1", score=0.4, review=review), region("r2")]
     )
-    write_change_set(out, first)
+    write_change_set(out, known(first))
     again = change_set(
         "c1-c2-raster",
         "c1",
@@ -57,14 +68,14 @@ def test_a_recompute_keeps_reviews_by_item_id_and_backs_up_the_old_file(tmp_path
         [region("r1", score=0.4), region("r3")],
         stats={"items": 2},
     )
-    merged = write_change_set(out, again)
+    merged = write_change_set(out, known(again))
     assert merged["items"][0]["review"] == review
     assert "review" not in merged["items"][1]
     assert (out.parent / "c1-c2-raster.json.bak").exists()
     assert json.loads((out.parent / "c1-c2-raster.json.bak").read_text("utf-8"))["items"][1]["id"] == "r2"
 
 
-def test_a_recompute_keeps_the_ai_label_of_a_region_with_the_same_id(tmp_path):
+def test_a_recompute_keeps_the_ai_label_of_a_region_with_unchanged_evidence(tmp_path):
     out = tmp_path / "change" / "c1-c2-raster.json"
     label = {"kind": "vehicle", "what": "a truck", "model": "m", "at": "2026-11-11T09:00:00Z"}
     newer = {"kind": "water", "at": "2026-11-12T09:00:00Z"}
@@ -73,9 +84,9 @@ def test_a_recompute_keeps_the_ai_label_of_a_region_with_the_same_id(tmp_path):
         "c1",
         "c2",
         "change.raster",
-        [region("r1", aiLabel=label), region("r2", aiLabel=label), region("r4", aiLabel=label)],
+        [region("r1", score=0.4, aiLabel=label), region("r2", aiLabel=label), region("r4", aiLabel=label)],
     )
-    write_change_set(out, first)
+    write_change_set(out, known(first))
     again = change_set(
         "c1-c2-raster",
         "c1",
@@ -83,7 +94,7 @@ def test_a_recompute_keeps_the_ai_label_of_a_region_with_the_same_id(tmp_path):
         "change.raster",
         [region("r1", score=0.4), region("r3"), region("r4", aiLabel=newer)],
     )
-    merged = write_change_set(out, again)
+    merged = write_change_set(out, known(again))
     by_id = {it["id"]: it for it in merged["items"]}
     assert by_id["r1"]["aiLabel"] == label
     assert "aiLabel" not in by_id["r3"]

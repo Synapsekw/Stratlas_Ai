@@ -490,3 +490,26 @@ describe('the backfill on a project', () => {
     offNotes();
   });
 });
+
+describe('a custom base filed on a lined-up date', () => {
+  it('is saved in the frame of that date, with its polygon', async () => {
+    const e = env({ jan: 7, jun: 20 });
+    const lineUp = { eastM: 2, northM: -1, with: 'jun', at: '2026-10-16T08:00:00Z' };
+    const manifest = {
+      ...e.manifest,
+      captures: e.manifest.captures.map((c) => (c.id === 'jan' ? { ...c, lineUp } : c)),
+    };
+    const vertices = pts.map(([x, y]) => ({ e: x, n: y, offsetM: -0.2 }));
+    const items: SurveyMeasurement['items'] = [
+      { id: 'i', from: { kind: 'custom', vertices }, to: { kind: 'current' }, useDeadband: false },
+    ];
+    const [got] = await planBackfill([m('a', { items })], { ...e, manifest });
+    const from = got?.items[0]?.from;
+    expect(from?.kind === 'custom' && from.vertices).toEqual([
+      { e: -2, n: 1, offsetM: -0.2 },
+      { e: 8, n: 1, offsetM: -0.2 },
+      { e: 8, n: 11, offsetM: -0.2 },
+    ]);
+    expect(got?.points.map((p) => p[0])).toEqual([-2, 8, 8]);
+  });
+});

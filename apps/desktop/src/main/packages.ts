@@ -25,12 +25,18 @@ import {
   type RasterPackKind,
   type ReportFile,
 } from '@aio/schema';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { basename, dirname, extname, join } from 'node:path';
+import { basename, dirname, extname, isAbsolute, join } from 'node:path';
 import { embedSummary, planEmbed, writeEmbed } from './packs/embed';
 import { chooseRasterEmbeds, planRasterEmbeds, writeRasterEmbeds } from './packs/rasterEmbed';
-import { verifiedIssues } from '@aio/project/export';
+import {
+  savedFileRevision,
+  verifiedIssues,
+  verifiedMeasurementFile,
+  verifiedReportText,
+} from '@aio/project/export';
+import { ChangeSet, reportTextPath } from '@aio/schema';
 import {
   ISSUES_SCHEMA,
   readIssues,
@@ -285,11 +291,17 @@ export function createPackageJobs(deps: PackageJobDeps) {
       jobId,
       options,
       issueRevision,
+      measurementRevision,
+      textRevision,
+      changeRevisions,
+      outPath,
     }: IpcRequest<'package:export'>): Promise<IpcResponse<'package:export'>> {
+      if (outPath && !isAbsolute(outPath))
+        return { ok: false, error: 'Choose an absolute output path.' };
       const m = await manifestOf(options.projectId);
       if (!m.ok) return m;
       if (jobs.has(jobId)) return { ok: false, error: 'This export is already running.' };
-      const chosen = await deps.chooseTarget(`${m.manifest.id}${PACKAGE_EXTENSION}`);
+      const chosen = outPath ?? (await deps.chooseTarget(`${m.manifest.id}${PACKAGE_EXTENSION}`));
       if (chosen === null) return { ok: true, path: null };
       const out =
         extname(chosen).toLowerCase() === PACKAGE_EXTENSION
@@ -325,6 +337,42 @@ export function createPackageJobs(deps: PackageJobDeps) {
         const extraMembers = [...(embed?.members ?? []), ...(rasterEmbed?.members ?? [])];
         // Pin the checked bytes. A later edit during a large archive must not replace the reviewed list.
         const issueMembers = [];
+        for (const expected of changeRevisions ?? []) {
+          if (!/^change\/[A-Za-z0-9._-]+\.json$/.test(expected.path))
+            throw new Error('Invalid change record path.');
+          const data = await readFile(join(m.root, ...expected.path.split('/')));
+          if ((await savedFileRevision(data)) !== expected.revision)
+            throw new Error(
+              'The saved change reviews changed. Check the reviews and export again.',
+            );
+          ChangeSet.parse(JSON.parse(data.toString('utf8').replace(/^\uFEFF/, '')));
+          issueMembers.push({ name: expected.path, data });
+        }
+        if (measurementRevision) {
+          const bytes = await readFile(join(m.root, 'survey', 'measurements.json')).catch(
+            (error: unknown) => {
+              if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+              throw error;
+            },
+          );
+          const file = await verifiedMeasurementFile(bytes, measurementRevision);
+          issueMembers.push({
+            name: 'survey/measurements.json',
+            data: bytes ?? Buffer.from(JSON.stringify(file)),
+          });
+        }
+        const omit: string[] = [];
+        if (textRevision) {
+          const name = reportTextPath('volumetric');
+          const bytes = await readFile(join(m.root, ...name.split('/'))).catch((error: unknown) => {
+            if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+            throw error;
+          });
+          await verifiedReportText(bytes, textRevision);
+          if (bytes) issueMembers.push({ name, data: bytes });
+          // text first saved from here on was not checked, so it stays out
+          else omit.push(name);
+        }
         if (issueRevision) {
           const saved = await readIssues(m.root);
           if (!saved.ok) throw new Error(saved.error);
@@ -353,6 +401,7 @@ export function createPackageJobs(deps: PackageJobDeps) {
             deps.progress({ jobId, ...p });
           },
           extra: [...extraMembers, ...issueMembers],
+          omit,
         });
         return { ok: true, path: out, bytes: r.bytes };
       } catch (e) {

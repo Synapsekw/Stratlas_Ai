@@ -29,6 +29,7 @@ import { dateText } from '../../reportPage/volumetric/chrome';
 import { PAGE_IDS, PILE_NOTE_MAX } from './editorModel';
 import { exportRun, figuresKey, picturesFingerprint, volumetricView } from './editorView';
 import { exportVolumetric, takePicturesNow, type VolumetricFormat } from './exportRun';
+import { registerVolumetricCommit } from './textOutputs';
 import { useVolumetric } from './useVolumetric';
 import './volumetricEditor.css';
 
@@ -326,14 +327,24 @@ export function VolumetricEditor(props: VolumetricEditorProps) {
   useEffect(() => {
     commitNow.current = commit;
   });
+  useEffect(
+    () =>
+      registerVolumetricCommit(projectId, () => {
+        commitNow.current();
+      }),
+    [projectId],
+  );
   const commitLater = () => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(commit, COMMIT_MS);
   };
   const model = ed.preview;
-  const latestDate = model?.latest ?? null;
-  const compared = model?.compared ?? null;
-  const pair = latestDate && compared ? { from: compared.id, to: latestDate.id } : null;
+  // the fields stay while the figures are read again; the preview and the exports wait for them
+  const fields = ed.fieldsModel;
+  const latestDate = fields?.latest ?? null;
+  const compared = fields?.compared ?? null;
+  const pair =
+    model?.latest && model.compared ? { from: model.compared.id, to: model.latest.id } : null;
   const dates = useMemo(() => model?.dates.map((d) => d.id) ?? [], [model]);
   const fingerprint = useMemo(
     () => picturesFingerprint(measurements, dates, pair),
@@ -416,7 +427,7 @@ export function VolumetricEditor(props: VolumetricEditorProps) {
     />
   );
 
-  const oneDate = model !== null && model.compared === null;
+  const oneDate = fields !== null && fields.compared === null;
   const pagesOn = PAGE_IDS.filter((p) => ed.pages[p]);
   const pageOff = (id: ReportPageId) => id === 'change' && oneDate;
   const saveNote: ReactNode =
@@ -450,18 +461,43 @@ export function VolumetricEditor(props: VolumetricEditorProps) {
         <div className="vre-side">
           <div className="vre-fields">
             {ed.readOnly && <p className="notice">{t('vreport.readOnly')}</p>}
-            {ed.error && (
-              <p className="notice danger" role="alert">
-                {t('vreport.preview.failed', { error: ed.error })}
-              </p>
+            {ed.saveFirst ? (
+              <div
+                className="notice danger vre-save-first"
+                role="alert"
+                data-testid="volumetric-save-first"
+              >
+                <span>
+                  {ed.saveFirst.reason === 'edits'
+                    ? t('vreport.saveFirst.edits')
+                    : t('vreport.preview.failed', { error: ed.error ?? '' })}
+                  {ed.saveFirst.reason === 'edits' && ed.saveFirst.error && (
+                    <> {ed.saveFirst.error}</>
+                  )}
+                </span>
+                <button
+                  type="button"
+                  className="btn sm primary"
+                  disabled={ed.saveFirst.saving}
+                  onClick={ed.saveFirst.run}
+                >
+                  {t('vreport.saveFirst.save')}
+                </button>
+              </div>
+            ) : (
+              ed.error && (
+                <p className="notice danger" role="alert">
+                  {t('vreport.preview.failed', { error: ed.error })}
+                </p>
+              )
             )}
             {oneDate && <p className="notice">{t('vreport.oneDate')}</p>}
-            {!ed.ready && !ed.error && (
+            {!ed.ready && !ed.error && !ed.saveFirst && (
               <p className="muted small" aria-busy="true">
                 {t('vreport.preview.loading')}
               </p>
             )}
-            {ed.ready && model && (
+            {fields && (
               <>
                 {FIELDS_TOP.map(field)}
                 {!oneDate && (
@@ -482,7 +518,7 @@ export function VolumetricEditor(props: VolumetricEditorProps) {
                         ed.setCompareWith(e.target.value || null);
                       }}
                     >
-                      {[...model.dates]
+                      {[...fields.dates]
                         .filter((d) => d.id !== latestDate?.id)
                         .reverse()
                         .map((d) => (
@@ -497,13 +533,13 @@ export function VolumetricEditor(props: VolumetricEditorProps) {
                   </div>
                 )}
                 {FIELDS_TEXT.map(field)}
-                {model.piles.length > 0 && (
+                {fields.piles.length > 0 && (
                   <fieldset className="vre-notes">
                     <legend className="caps">{t('vreport.field.pileNotes')}</legend>
                     <p className="faint small vre-hint">
                       {t('vreport.field.pileNote.hint', { max: PILE_NOTE_MAX })}
                     </p>
-                    {model.piles.map((p) => {
+                    {fields.piles.map((p) => {
                       const label = t('vreport.field.pileNote', { pile: p.label });
                       return (
                         <label key={p.id} className="vre-note">
@@ -613,9 +649,11 @@ export function VolumetricEditor(props: VolumetricEditorProps) {
         ) : (
           <div className="vre-preview vre-preview-empty">
             <p className="muted small">
-              {ed.error
-                ? t('vreport.preview.failed', { error: ed.error })
-                : t('vreport.preview.loading')}
+              {ed.saveFirst
+                ? t('vreport.saveFirst.preview')
+                : ed.error
+                  ? t('vreport.preview.failed', { error: ed.error })
+                  : t('vreport.preview.loading')}
             </p>
           </div>
         )}

@@ -10,6 +10,7 @@
 // the stored results are reported as they were saved (and say so).
 import {
   compaction,
+  verifiedMeasurementFile,
   earthworksProgress,
   localFrameName,
   parseWeighbridge,
@@ -59,8 +60,10 @@ import {
   type SiteMaterial,
   type SitePoint,
   type SurfaceRef,
+  type SurfaceHeights,
   type SurveyMeasurement,
   type SurveyTemplate,
+  type SurveyUnits,
   type TemplatePart,
 } from '@aio/schema';
 import {
@@ -105,7 +108,8 @@ import {
 import { localeOf } from '@aio/geo';
 import { DEFAULT_ANGLES, isLocalSpace, spaceOfMeasurement, spacesOf } from '@aio/schema';
 import { t, type MessageKey } from '@aio/ui';
-import { baseName, kitBaseName } from '../../survey/card/baseNames';
+import { heightsNote, heightsText } from '../../survey/heightsNote';
+import { baseName, kitBaseName, reviewedBase } from '../../survey/card/baseNames';
 import { cardModel, type CardModel } from '../../survey/card/cardModel';
 import {
   dsmHeightAt,
@@ -120,7 +124,7 @@ import { presample, readsSurface } from '../../survey/card/terrain';
 import type { EngineContext } from '../../survey/engineProtocol';
 import { EngineSession } from '../../survey/engineServe';
 import { drawnShifts, onDrawnPoints } from '../../survey/dateReadout';
-import { drawnPoints } from '../../survey/measureDates';
+import { drawnPoints, scopeShift } from '../../survey/measureDates';
 import { editedOutline } from '../../survey/measureMove';
 import { pileProfile } from '../volumetric/pileProfiles';
 import { captureDateOf, weighRows } from '../../survey/volumes/surveyDates';
@@ -260,9 +264,14 @@ export async function readSurveyFiles(
   read: SurveyReader,
   manifest: ProjectManifest,
   surfaceIds: readonly string[],
+  measurementRevision?: string | null,
 ): Promise<SurveyFiles | null> {
+  const measurementFile = async () => {
+    if (!measurementRevision) return read.json(MEASUREMENTS_FILE);
+    return verifiedMeasurementFile(await read.bytes(MEASUREMENTS_FILE), measurementRevision);
+  };
   const [fileRaw, kitRaw, editsRaw, settingsRaw] = await Promise.all([
-    read.json(MEASUREMENTS_FILE),
+    measurementFile(),
     read.json(KIT_VOLUMES_FILE),
     read.json(KIT_EDITS_FILE),
     read.json(SURVEY_SETTINGS_FILE),
@@ -309,6 +318,22 @@ export async function readSurveyFiles(
  * say) leaves the survey parts out of the report, logged, rather than failing a report that
  * prints other things too. A survey report has nothing else to print, so it fails with the reason.
  */
+export async function readReportSurveyFiles(
+  read: SurveyReader,
+  manifest: ProjectManifest,
+  surfaceIds: readonly string[],
+  measurementRevision?: string | null,
+): Promise<SurveyFiles | null> {
+  try {
+    return await readSurveyFiles(read, manifest, surfaceIds, measurementRevision);
+  } catch (error) {
+    // A revision-bound request must never become a successful report with its measurements omitted.
+    if (measurementRevision) throw error;
+    console.warn('Report: the survey files are unreadable and left out', error);
+    return null;
+  }
+}
+
 export async function surveyOrNone(
   build: () => Promise<ReportSurveyData>,
   surveyOnly: boolean,
@@ -489,6 +514,7 @@ class Engine {
       base: ENGINE_BASE,
       surfaces: files.surfaces,
       captures: captures.map((c) => c.id),
+      dates: Object.fromEntries(captures.map((c) => [c.id, c.date])),
       designs: files.designs,
       site: {
         verticalDatum: s.verticalDatum,
@@ -519,6 +545,7 @@ class Engine {
       this.resolver(capture),
       {
         site: this.ctx.site,
+        heights: this.session.heights,
         shared: newShared(),
         ...this.ringShift(m),
         ...this.neighbours(m, m.points, capture),
@@ -530,6 +557,30 @@ class Engine {
     });
     this.memo.set(key, run);
     return run;
+  }
+
+  /** Its saved figures between two surveys, each with how the surveys agree in height. */
+  async checked(m: SurveyMeasurement): Promise<SurveyMeasurement> {
+    const results = await Promise.all(
+      m.results.map((r) => {
+        const it = m.items.find((x) => x.id === r.item);
+        return it ? this.session.withHeights(it, r, scopeOf(m)) : Promise.resolve(r);
+      }),
+    );
+    return { ...m, results };
+  }
+
+  /** How the prepared surfaces of two survey dates agree in height; null when one has none. */
+  async surveyHeights(earlier: string, later: string): Promise<SurfaceHeights | null> {
+    try {
+      const [from, to] = await Promise.all(
+        [earlier, later].map((c) => this.resolver(c)({ kind: 'current' })),
+      );
+      if (from?.kind !== 'grid' || to?.kind !== 'grid') return null;
+      return await this.session.heights(from, to);
+    } catch {
+      return null;
+    }
   }
 
   problems = new Map<string, string>();
@@ -603,9 +654,12 @@ export interface PileOverTime {
   label: string;
   folder: string | null;
   material: SiteMaterial | null;
-  /** The base in words: its standard name, or the survey or design it is. */
+  /**
+   * The base in words: its standard name, or the survey or design it is. A pile moved to the app's
+   * own calculation says there that it waits for review, until a person accepts it.
+   */
   base: string;
-  /** "From an earlier version (kit, Toe surface)" when its figures are carried over, else null. */
+  /** "From an earlier version (kit, Smooth toe surface)" when its figures are carried over, else null. */
   carried: string | null;
   /** One row per survey date (`volumeRows` of `pileSeries`), stale rows marked. */
   rows: TimeRow[];
@@ -708,6 +762,8 @@ export interface ReportSurveyData extends SurveyReportData {
     latest: string,
     compared: string | null,
   ) => Promise<Record<string, VolumetricPileProfile | null>>;
+  /** With `pileProfiles`: how two survey dates agree in height; null when one has no surface. */
+  surveyHeights?: (latest: string, compared: string) => Promise<SurfaceHeights | null>;
 }
 
 /**
@@ -782,7 +838,7 @@ async function volumesOverTime(
   const filled: SurveyMeasurement[] = [];
   for (const m of piles) {
     const it = m.items[0];
-    let next = m;
+    let next = engine ? await engine.checked(m) : m;
     if (engine && it && m.points.length >= 3) {
       const scope = scopeOf(m);
       try {
@@ -825,7 +881,7 @@ async function volumesOverTime(
           if (fresh.length > 0) {
             const keys = new Set(fresh.map(seriesKeyOf));
             next = {
-              ...m,
+              ...next,
               series: [...(m.series ?? []).filter((r) => !keys.has(seriesKeyOf(r))), ...fresh],
             };
           }
@@ -840,7 +896,11 @@ async function volumesOverTime(
   const isStale = (m: SurveyMeasurement, r: ComparisonResult, stored: boolean): boolean => {
     if (r.carried) return false;
     if (r.status === 'stale') return true;
-    const fp = stored ? storedPrint.get(m.id) : seriesPrints.get(m.id)?.[seriesKeyOf(r)];
+    const own = seriesPrints.get(m.id)?.[seriesKeyOf(r)];
+    // the stored figure follows the latest survey; on its own date it holds while that date's
+    // inputs give the same fingerprint (the app's `datedStale`)
+    if (stored && own === r.fingerprint) return false;
+    const fp = stored ? storedPrint.get(m.id) : own;
     return fp !== undefined && fp !== r.fingerprint;
   };
   const inventory = inventorySeries(filled, captures, {
@@ -869,7 +929,7 @@ async function volumesOverTime(
         label: m.label,
         folder: m.folder?.trim() ? m.folder.trim() : null,
         material: info.material(m),
-        base: it ? standardBaseName(it.from) : '',
+        base: it ? reviewedBase(standardBaseName(it.from), m, tk) : '',
         carried: carried ? tk('vol.status.carried', { base: kitBaseName(carried.base, tk) }) : null,
         // each date weighs at the material's density on that date (`densityOn`)
         rows,
@@ -881,7 +941,11 @@ async function volumesOverTime(
 }
 
 /** A pile on each survey for the stockpile inventory and its CSV, from its rows over time. */
-function pileVolumes(p: PileOverTime, captures: readonly CaptureRef[]): PileVolume[] {
+function pileVolumes(
+  p: PileOverTime,
+  captures: readonly CaptureRef[],
+  units: SurveyUnits,
+): PileVolume[] {
   return p.rows.flatMap((r) => {
     const capture = captures.find((c) => c.id === r.capture);
     if (!capture) return [];
@@ -891,7 +955,12 @@ function pileVolumes(p: PileOverTime, captures: readonly CaptureRef[]): PileVolu
         capture,
         volumeM3: r.stale ? null : r.valueM3,
         status,
-        reason: r.reason ?? (r.status === 'missing' ? tk('house.survey.notComputed') : ''),
+        reason:
+          r.status === 'missing'
+            ? (r.reason ?? tk('house.survey.notComputed'))
+            : [r.reason, r.status === 'refused' ? '' : heightsNote(r.heights, units)?.text]
+                .filter(Boolean)
+                .join('. '),
       },
     ];
   });
@@ -1076,10 +1145,12 @@ export async function buildSurveyData(
     m.scope.kind === 'survey' ? capRef(m.scope.capture) : current;
 
   /** A measurement with its stored results as its card shows them (stale marked). */
-  const asShown = async (m: SurveyMeasurement): Promise<SurveyMeasurement> =>
-    m.family === 'polygon' && m.results.length > 0
-      ? { ...m, results: storedResults(m, computed ? await engine.prints(m) : null) }
-      : m;
+  const asShown = async (m: SurveyMeasurement): Promise<SurveyMeasurement> => {
+    if (m.family !== 'polygon' || m.results.length === 0) return m;
+    if (!computed) return { ...m, results: storedResults(m, null) };
+    const checked = await engine.checked(m);
+    return { ...checked, results: storedResults(checked, await engine.prints(m)) };
+  };
 
   /** Every item of a measurement: its stored result, never a fresh recompute. */
   const itemsOf = (m: SurveyMeasurement): ComparisonReport[] =>
@@ -1092,7 +1163,7 @@ export async function buildSurveyData(
         from: it.from,
         to: it.to,
         result: r,
-        reason: r ? '' : tk('house.survey.notComputed'),
+        reason: r ? heightsText(r, settings.units) : tk('house.survey.notComputed'),
       };
     });
 
@@ -1192,7 +1263,7 @@ export async function buildSurveyData(
     label: p.label,
     material: p.material,
     base: p.carried ?? p.base,
-    volumes: pileVolumes(p, captures),
+    volumes: pileVolumes(p, captures, settings.units),
   }));
   const stockpiles = stockpileInventory(piles, captures);
 
@@ -1338,7 +1409,11 @@ export async function buildSurveyData(
           tonnes,
           densityTPerM3: compaction(tonnes, volumeM3),
           status: volumeM3 !== null ? 'ok' : (shown?.status ?? 'missing'),
-          reason: volumeM3 !== null ? '' : (shown?.reason ?? tk('house.survey.noLift')),
+          // a lift is the difference of two surveys: whether they agree in height
+          reason:
+            volumeM3 !== null
+              ? heightsText(lift, settings.units)
+              : (shown?.reason ?? tk('house.survey.noLift')),
         });
       }
       const air =
@@ -1405,6 +1480,7 @@ export async function buildSurveyData(
       out[m.id] = await pileProfile({
         m,
         ring: drawnPoints({ scope: m.scope, points: [...editedOutline(m, latest.id)] }, manifest),
+        placed: scopeShift(m.scope, manifest),
         latest,
         compared: compared && earlier ? compared : null,
         surfaces: (line) =>
@@ -1432,6 +1508,8 @@ export async function buildSurveyData(
     entries,
     settings,
     templates: files.templates,
-    ...(opts.pileProfiles ? { pileProfiles } : {}),
+    ...(opts.pileProfiles
+      ? { pileProfiles, surveyHeights: (a: string, b: string) => engine.surveyHeights(b, a) }
+      : {}),
   };
 }

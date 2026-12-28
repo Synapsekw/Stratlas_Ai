@@ -15,7 +15,8 @@ import pytest
 
 from aio_pipelines.pipelines import all_pipelines
 from aio_pipelines.runtime import JobError
-from aio_pipelines.survey.compare import Resolved, canonical, compare_item
+from aio_pipelines.similarity import Similarity
+from aio_pipelines.survey.compare import ProjectSurfaces, Resolved, canonical, compare_item
 from aio_pipelines.survey.grid import ArraySurface, Window, coverage
 from aio_pipelines.survey.tin import delaunay
 from conftest import run_job
@@ -623,3 +624,171 @@ def test_a_survey_ring_follows_a_turned_line_up(tmp_path):
     # little of it moves between fill and cut
     assert got["netM3"] == pytest.approx(want["netM3"], rel=2e-3)
     assert got["fillM3"] == pytest.approx(want["fillM3"], abs=1.5)
+
+
+# ----------------------------------------------------------- a custom base on a lined-up date
+
+
+def tilted_base(points):
+    """A custom base over ``points``: 98 m at the west edge, rising 0.1 m per metre east."""
+    return {
+        "kind": "custom",
+        "vertices": [{"e": e, "n": n, "z": 98.0 + 0.1 * (e - points[0][0])} for e, n in points],
+    }
+
+
+def level_design():
+    v = [[E0 - 50, N0 - 50, 100.0], [E0 + 80, N0 - 50, 100.0], [E0 + 15, N0 + 90, 100.0]]
+    return Resolved(
+        kind="tin", name="d", fingerprint="d", vertices=np.array(v), triangles=np.array([[0, 1, 2]])
+    )
+
+
+def volume_on(line_up, surface, base_of=tilted_base, ring=BOX, **kw):
+    """The volume of ``surface`` over a base, both the ring and the base stored before ``line_up``."""
+    return compare_item(ring, item(base_of(ring), sv("s")), lambda ref: surface, ring_shift=line_up, **kw)
+
+
+@pytest.mark.parametrize(
+    "line_up",
+    [
+        Similarity(1.0, 0.0),
+        Similarity(2.0, -1.0, 0.8, 1.0, E0 - 200, N0 - 200),
+        Similarity(2.0, -1.0, 0.8, 1.02, E0 - 60, N0 - 60),
+    ],
+    ids=["shift", "turn", "scale"],
+)
+def test_a_custom_base_moves_with_its_ring(line_up):
+    level = grid(0.1, lambda X, Y: 100.0 + 0 * X)
+    # under the ring the base rises from 98 to 99.2 m: 1.4 m of fill on average over 144 m2
+    truth = 144 * 1.4
+    still = volume_on(Similarity(0.0, 0.0), level)
+    assert still["fillM3"] == pytest.approx(truth, rel=1e-9)
+    # the surface is level, so the volume follows the area alone: a shift and a turn keep it
+    moved = volume_on(line_up, level)
+    assert moved["status"] == "ok"
+    assert moved["fillM3"] == pytest.approx(truth * line_up.scale**2, rel=1e-6)
+    # exact path: a level design the same way
+    exact = volume_on(line_up, level_design())
+    assert exact["cellM"] == 0
+    assert exact["fillM3"] == pytest.approx(truth * line_up.scale**2, rel=1e-9)
+
+
+def test_an_offset_vertex_reads_the_height_under_the_moved_vertex():
+    # the ground steps up by 3 m at x = 11: the stored box (4 to 10) lies on the low side, the
+    # placed one (12 to 18) on the high side, where the base must follow it
+    step = grid(0.5, lambda X, Y: np.where(X > 11, 103.0, 100.0))
+    ring = [[E0 + 4, N0 + 4], [E0 + 10, N0 + 4], [E0 + 10, N0 + 10], [E0 + 4, N0 + 10]]
+
+    def base(points):
+        return {"kind": "custom", "vertices": [{"e": e, "n": n, "offsetM": -1.0} for e, n in points]}
+
+    got = volume_on(Similarity(8.0, 0.0), step, base, ring)
+    assert got["fillM3"] == pytest.approx(36.0, rel=1e-9)
+
+
+def test_a_turned_rectangle_keeps_its_triangles():
+    # the four corners of a rectangle lie on one circle: either diagonal is a Delaunay one, and
+    # with uneven corners each gives another base, so rounding must not choose
+    level = level_design()
+
+    def base(points):
+        zs = (98.0, 99.0, 98.0, 99.0)
+        return {
+            "kind": "custom",
+            "vertices": [{"e": e, "n": n, "z": z} for (e, n), z in zip(points, zs, strict=True)],
+        }
+
+    want = volume_on(Similarity(0.0, 0.0), level, base)["fillM3"]
+    for k in range(12):
+        turned = Similarity(1.37, -0.61, 0.13 * (k + 1), 1.0, E0 - 200, N0 - 200)
+        assert volume_on(turned, level, base)["fillM3"] == pytest.approx(want, rel=1e-9), k
+
+
+def test_only_a_moved_custom_base_changes_its_fingerprint():
+    level = grid(0.5, lambda X, Y: 100.0 + 0 * X)
+    shift, none = Similarity(2.0, -1.0), Similarity(0.0, 0.0)
+    smart = {"kind": "smart"}
+
+    def fp(line_up, now, base_of=tilted_base):
+        return volume_on(line_up, level, base_of, ring_current=now)["fingerprint"]
+
+    # the prints of the engine before it moved the base: what a saved result holds
+    before = {
+        "lined-up": "sha256:20b706e992c341e60b7446b7459841e3073f38499edfb4bafe95b3005dc99927",
+        "removed": "sha256:707271bec9f818867a392bb4b414499d97ade29b496a14cba75a0d0aeb389723",
+        "not-prepared": "sha256:20b706e992c341e60b7446b7459841e3073f38499edfb4bafe95b3005dc99927",
+        "smart": "sha256:760a1634e9bf3ad6f5ba141e6f7519010aa41bb3283ffcb78771194c49fc08bf",
+    }
+    assert fp(shift, shift) != before["lined-up"]
+    # the line-up was taken off, but the surface still sits at it: that base was wrong too
+    assert fp(shift, none) != before["removed"]
+    # nothing was moved: the saved result was right and stays current
+    assert fp(none, shift) == before["not-prepared"]
+    assert fp(shift, shift, lambda points: smart) == before["smart"]
+
+
+def test_a_saved_custom_base_is_moved_in_the_job(tmp_path):
+    ring = around(ORIGIN[0] - 10, ORIGIN[1] + 8, 13)
+    flat = {"kind": "custom", "vertices": [{"e": e, "n": n, "offsetM": 0.0} for e, n in ring]}
+    pile = {"id": "a", "from": flat, "to": {"kind": "current"}, "useDeadband": False}
+
+    def run(project, job_id):
+        result, _ = run_job(
+            pipeline(),
+            project,
+            {"items": [{"measurement": "pile", "ring": ring, "item": pile}]},
+            job_id=job_id,
+        )
+        doc = json.loads((project / result["outputs"]["commit"]["out"]).read_text("utf-8"))
+        return doc["results"][0]["result"]
+
+    plain = tmp_path / "plain"
+    prepared(plain)
+    want = run(plain, "j1")
+    moved = tmp_path / "moved"
+    surface_project(moved, pile=1000.0, pit=300.0)
+    line_up(moved, 6.0, -5.0)
+    run_job(all_pipelines()["survey.prepare"], moved, PREP, job_id="prep")
+    save_measurements(moved, measurement("pile", {"kind": "survey", "capture": "c2"}))
+    got = run(moved, "j2")
+    assert got["status"] == want["status"] == "ok"
+    assert got["netM3"] == pytest.approx(want["netM3"], rel=1e-3)
+
+
+# ------------------------------------------------------------------- a surface and its own date
+
+
+def test_a_surface_named_with_another_date_is_refused(tmp_path):
+    prepared(tmp_path)
+    ps = ProjectSurfaces(tmp_path)
+    dates = {c["id"]: c["date"] for c in ps.manifest()["captures"]}
+    good = ps.resolve({"kind": "survey", "surface": "dsm-c1", "capture": "c1"})
+    assert good.capture == "c1"
+    with pytest.raises(JobError) as e:
+        ps.resolve({"kind": "survey", "surface": "dsm-c1", "capture": "c2"})
+    assert str(e.value) == (
+        f'The surface "DSM 1" belongs to {dates["c1"]}, not {dates["c2"]}. '
+        "Choose a surface of that date, or prepare the surfaces again."
+    )
+    wrong = {"id": "a", "from": {"kind": "smart"}, "to": sv("dsm-c1") | {"capture": "c2"}}
+    r = compare_item(PILE, wrong, ps.resolve)
+    assert r["status"] == "refused" and r["reason"] == str(e.value)
+
+
+def test_a_surface_without_a_date_takes_the_given_one(tmp_path):
+    prepared(tmp_path)
+    ps = ProjectSurfaces(tmp_path)
+    ps.metas()["dsm-c1"].pop("capture")
+    assert ps.resolve({"kind": "survey", "surface": "dsm-c1", "capture": "c2"}).capture == "c2"
+
+
+def test_dates_on_one_day_are_told_apart_and_unknown_ones_named(tmp_path):
+    prepared(tmp_path)
+    ps = ProjectSurfaces(tmp_path)
+    for c in ps.manifest()["captures"]:
+        c["date"] = "2026-06-01"
+    with pytest.raises(JobError, match=r"belongs to 2026-06-01 \(c1\), not 2026-06-01 \(c2\)\."):
+        ps.grid("dsm-c1", "c2")
+    with pytest.raises(JobError, match=r"belongs to 2026-06-01, not gone\."):
+        ps.grid("dsm-c1", "gone")

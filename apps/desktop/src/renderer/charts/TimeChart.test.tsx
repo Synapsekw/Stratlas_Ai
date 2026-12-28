@@ -435,6 +435,48 @@ describe('TimeChart bars (the pile History)', () => {
     expect(h.querySelector('[data-bar-change="a"]')).toBeNull();
   });
 
+  it('keeps both stale values visible without a percentage between them', () => {
+    const h = renderBars({
+      bars: true,
+      data: {
+        kind: 'volume',
+        rows: [
+          row('a', '2026-09-01', 100, { stale: true }),
+          row('b', '2026-09-15', 83.2, { status: 'stale', stale: true }),
+        ],
+      },
+    });
+    expect(h.querySelectorAll('rect[data-bar][data-stale]')).toHaveLength(2);
+    expect(h.querySelector('[data-bar-value="b"]')?.textContent).toBe('83.2');
+    expect(h.querySelector('[data-bar-change]')).toBeNull();
+  });
+
+  it('skips a stale baseline for the next eligible volume and its tonnes readout', () => {
+    const h = renderBars({
+      bars: true,
+      values: { value: (r) => r.tonnes, format: String },
+      data: {
+        kind: 'volume',
+        rows: [
+          row('a', '2026-09-01', 100, { tonnes: 150 }),
+          row('b', '2026-09-15', 900, { tonnes: 1350, stale: true }),
+          row('c', '2026-10-01', 120, { tonnes: 210, status: 'partial', changeM3: 20 }),
+        ],
+      },
+    });
+    const plot = h.querySelector<HTMLElement>('[data-testid="time-plot"]');
+    const change = () =>
+      h.querySelector('[data-testid="time-readout"] dl > :last-child dd')?.textContent;
+    act(() => plot?.focus());
+    expect(change()).toBe('+60');
+    act(() => {
+      plot?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+    });
+    expect(change()).toBe('-');
+    expect(h.querySelector('[data-bar-change="b"]')).toBeNull();
+    expect(h.querySelector('[data-bar-change="c"]')?.textContent).toBe('+40.0 %');
+  });
+
   it('takes its values and axis title from outside (tonnes)', () => {
     const h = renderBars({
       bars: true,

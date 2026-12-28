@@ -1,0 +1,316 @@
+{
+  "format": "quadrion-test-section/1",
+  "id": "volumetrics-phase-one",
+  "prefix": "vp",
+  "title": "Volumetrics Phase 1",
+  "order": 6,
+  "state": "building",
+  "plan": "docs/superpowers/plans/2026-12-26-volumetrics-phase-1.md",
+  "data": {
+    "A": "Use a fresh disposable copy for each check, with one survey date and one computed stockpile whose smart and lowest bases give different volumes.",
+    "B": "Use a prepared copy with a known history where all saved figures are stale and the surface is unavailable for recomputation.",
+    "C": "Use a disposable report project prepared with a reversible report-write failure and an empty output folder."
+  },
+  "groups": [
+    {
+      "id": "setup",
+      "phase": "setup",
+      "title": "Before testing",
+      "steps": [
+        {
+          "id": "vp-build",
+          "title": "Match the app and processing tools to this build",
+          "kind": "eye",
+          "where": "{{nav.settings}}",
+          "do": [
+            "Open {{settings.page.about}} and compare the app commit with this page.",
+            "Open {{settings.page.tools}} and read {{tools.version}}."
+          ],
+          "expect": [
+            "The commits match and the app version is {{app}}.",
+            "The processing tools version is {{pack}}."
+          ],
+          "needs": [
+            {
+              "pack": "current"
+            }
+          ],
+          "after": [],
+          "covers": [
+            "apps/desktop/src/renderer/screens/settings/About.tsx",
+            "apps/desktop/src/renderer/screens/settings/ProcessingTools.tsx"
+          ],
+          "proof": [
+            {
+              "type": "e2e",
+              "spec": "platform.spec.ts",
+              "test": "about lists the version, folders and licences, and refuses an unsigned installer"
+            },
+            {
+              "type": "e2e",
+              "spec": "processing-tools.spec.ts",
+              "test": "the start notice leads to Settings, where a pack file installs and processing follows"
+            },
+            {
+              "type": "eye",
+              "why": "Compare the versions on this computer with the build shown on this page."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "project",
+      "phase": "own-data",
+      "title": "Check disposable project copies",
+      "steps": [
+        {
+          "id": "vp-material",
+          "title": "Keep the assignment, density and tonnage after restarting",
+          "kind": "data",
+          "where": "{{wb.panel.project}} > {{wb.tab.volumes}} > {{volumes.segment.materials}}",
+          "do": [
+            "Turn off {{measureBench.saved.autosave}} and note the pile volume.",
+            "Choose {{materials.add}}, enter a distinct name and a density of 1.8 t/m³, then use {{materials.assign}} to select the pile.",
+            "Click {{materials.save}} once. When it finishes, quit the app without a separate measurement save.",
+            "Restart, reopen the copy and check the material, density and tonnage in the pile overview."
+          ],
+          "expect": [
+            "The assigned material and density are still selected.",
+            "The volume is unchanged. The displayed tonnes agree with the saved volume in cubic metres multiplied by 1.8, rounded for display."
+          ],
+          "needs": [
+            {
+              "data": "A"
+            }
+          ],
+          "after": ["vp-build"],
+          "covers": [
+            "apps/desktop/src/renderer/survey/measureStore.ts",
+            "apps/desktop/src/renderer/survey/volumes/materialsDraft.ts",
+            "apps/desktop/src/renderer/survey/volumes/MaterialsPane.tsx",
+            "apps/desktop/src/renderer/survey/pile/PileHeader.tsx",
+            "apps/desktop/src/renderer/survey/volumes/materialsSave.ts"
+          ],
+          "proof": [
+            {
+              "type": "e2e",
+              "spec": "volumetrics-phase-one-real.spec.ts",
+              "test": "@realdata Materials Save survives a fresh process with autosave off"
+            },
+            {
+              "type": "unit",
+              "file": "apps/desktop/src/renderer/survey/measureStore.test.ts",
+              "test": "saves only targeted materials and new assigned piles, retaining unrelated pending edits"
+            },
+            {
+              "type": "unit",
+              "file": "apps/desktop/src/renderer/survey/volumes/MaterialsPane.test.tsx",
+              "test": "disables duplicate Save while waiting and offers retry after a partial failure"
+            },
+            {
+              "type": "eye",
+              "why": "Check the selected name against the material you assigned to this pile."
+            }
+          ]
+        },
+        {
+          "id": "vp-stale",
+          "title": "Keep old figures in History without showing them as current",
+          "kind": "data",
+          "where": "{{wb.tab.volumes}} > {{pile.tab.history}}",
+          "do": [
+            "Open the pile whose surface cannot be read and wait for the calculation to stop.",
+            "Compare the headline, chart and dated rows with the saved figures for that pile."
+          ],
+          "expect": [
+            "The headline shows {{vol.status.stale}} with no current volume or change.",
+            "The earlier values are still visible by date and marked stale. None is labelled latest.",
+            "The chart marks every bar as stale and shows no percentage change or latest marker."
+          ],
+          "needs": [
+            {
+              "data": "B"
+            }
+          ],
+          "after": ["vp-build"],
+          "covers": [
+            "apps/desktop/src/renderer/survey/pile/pileView.ts",
+            "apps/desktop/src/renderer/survey/card/VolumeDetail.tsx",
+            "packages/survey/src/calc/timeline.ts",
+            "apps/desktop/src/renderer/charts/TimeChart.tsx"
+          ],
+          "proof": [
+            {
+              "type": "unit",
+              "file": "apps/desktop/src/renderer/survey/pile/pileView.test.ts",
+              "test": "compares a partial figure with the previous eligible date, skipping a stale value"
+            },
+            {
+              "type": "unit",
+              "file": "apps/desktop/src/renderer/charts/TimeChart.test.tsx",
+              "test": "keeps both stale values visible without a percentage between them"
+            },
+            {
+              "type": "e2e",
+              "spec": "volumetrics-current-real.spec.ts",
+              "test": "@realdata stale figures stay in history without a current headline after a surface read failure"
+            },
+            {
+              "type": "eye",
+              "why": "Compare each dated row with the figures recorded before the surface became unavailable."
+            }
+          ]
+        },
+        {
+          "id": "vp-sign",
+          "title": "Keep a negative stock total on the cover and in the PDF",
+          "kind": "data",
+          "where": "{{nav.reports}} > {{vreport.open}}",
+          "do": [
+            "Use a fresh copy. Set {{pile.base}} to {{base.level}} above the top of the pile.",
+            "Wait for a negative volume, save the measurements and note the signed value and units.",
+            "Open the report, check the cover and choose {{vreport.export.pdf}}. Read the first page in a PDF viewer."
+          ],
+          "expect": [
+            "The stock total and generated summary both show the minus sign.",
+            "The signed amount and units agree across the pile, preview and PDF at the displayed precision."
+          ],
+          "needs": [
+            {
+              "data": "A"
+            }
+          ],
+          "after": ["vp-build"],
+          "covers": [
+            "apps/desktop/src/renderer/reportPage/volumetric/cover.tsx",
+            "packages/project/src/export/volumetric.ts"
+          ],
+          "proof": [
+            {
+              "type": "unit",
+              "file": "apps/desktop/src/renderer/reportPage/volumetric/cover.test.tsx",
+              "test": "shows signed stock of -4100 without changing the direction of the change"
+            },
+            {
+              "type": "e2e",
+              "spec": "volumetrics-current-real.spec.ts",
+              "test": "@realdata a high fixed base keeps negative stock on the preview and PDF cover"
+            },
+            {
+              "type": "eye",
+              "why": "Check that the minus sign is visible at the printed size in your PDF viewer."
+            }
+          ]
+        },
+        {
+          "id": "vp-base",
+          "title": "Use the edited base in the preview and exported report",
+          "kind": "data",
+          "where": "{{nav.reports}} > {{vreport.open}}",
+          "do": [
+            "Open a fresh copy and turn off {{measureBench.saved.autosave}}. Note the original volume.",
+            "Switch {{pile.base}} from {{base.smart}} to {{base.lowest}}. Wait for the new figure and open the report without saving manually.",
+            "Read the pile page. Press `Ctrl+K` and export the volumetric report as PDF. Reopen the project and compare the base and volume."
+          ],
+          "expect": [
+            "The preview shows the updated base and figure or asks for a save before showing a result.",
+            "A successful export and the reopened pile both show {{base.lowest}} and the new volume."
+          ],
+          "needs": [
+            {
+              "data": "A"
+            }
+          ],
+          "after": ["vp-build"],
+          "covers": [
+            "apps/desktop/src/renderer/survey/measureStore.ts",
+            "apps/desktop/src/renderer/report/volumetric/useVolumetric.ts",
+            "apps/desktop/src/renderer/report/volumetric/exportRun.ts"
+          ],
+          "proof": [
+            {
+              "type": "e2e",
+              "spec": "volumetrics-phase-one-real.spec.ts",
+              "test": "@realdata volumetric preview and palette PDF use the edited base with autosave off"
+            },
+            {
+              "type": "unit",
+              "file": "apps/desktop/src/renderer/report/volumetric/useVolumetric.test.tsx",
+              "test": "keeps a changed-file preview blocked while dirty and fetches the newly saved model after Save"
+            },
+            {
+              "type": "unit",
+              "file": "apps/desktop/src/renderer/report/volumetric/useVolumetric.test.tsx",
+              "test": "asks again once a Materials Save ends or its failed draft is cancelled"
+            },
+            {
+              "type": "eye",
+              "why": "Confirm that this pile gives distinguishable numbers for the two bases."
+            }
+          ]
+        },
+        {
+          "id": "vp-text",
+          "title": "Block output when report text cannot be saved",
+          "kind": "data",
+          "where": "{{nav.reports}} > {{vreport.open}}",
+          "do": [
+            "With report writes blocked on the test copy, enter a distinct phrase in {{vreport.field.title}}.",
+            "Try {{vreport.export.pdf}} and {{vreport.export.html}} in the editor. Leave the editor, try exporting from the menu and `Ctrl+K`, then try creating a package.",
+            "Restore writes, retry the save and repeat the exports. Open the package on a clean profile."
+          ],
+          "expect": [
+            "Each blocked attempt reports the save failure. The phrase stays editable and no new file is issued.",
+            "After retry, the phrase appears in the saved report, both exported formats and the report opened from the package."
+          ],
+          "needs": [
+            {
+              "data": "C"
+            }
+          ],
+          "after": ["vp-build"],
+          "covers": [
+            "apps/desktop/src/renderer/report/volumetric/useVolumetric.ts",
+            "apps/desktop/src/renderer/report/volumetric/VolumetricEditor.tsx",
+            "apps/desktop/src/renderer/report/volumetric/exportRun.ts",
+            "apps/desktop/src/renderer/report/volumetric/textOutputs.ts",
+            "apps/desktop/src/renderer/shell/PackageExport.tsx"
+          ],
+          "proof": [
+            {
+              "type": "unit",
+              "file": "apps/desktop/src/renderer/report/volumetric/useVolumetric.persistence.test.tsx",
+              "test": "rejects a failed flush and retries the retained text"
+            },
+            {
+              "type": "unit",
+              "file": "apps/desktop/src/renderer/report/volumetric/VolumetricEditor.test.tsx",
+              "test": "flushes an unblurred field before an output outside the editor toolbar"
+            },
+            {
+              "type": "e2e",
+              "spec": "volumetrics-text-save-real.spec.ts",
+              "test": "@realdata failed report text blocks delivery until the preserved draft reaches disk"
+            },
+            {
+              "type": "unit",
+              "file": "apps/desktop/src/renderer/report/volumetric/textDelivery.test.ts",
+              "test": "writes no file when an edit during the save dialog could not be saved"
+            },
+            {
+              "type": "unit",
+              "file": "apps/desktop/src/renderer/shell/PackageExport.test.tsx",
+              "test": "refuses a package when the report text changed while the save dialog was open"
+            },
+            {
+              "type": "eye",
+              "why": "Compare the exact phrase with each file and the package on a separate profile."
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "retired": []
+}

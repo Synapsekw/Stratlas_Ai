@@ -1,0 +1,14 @@
+{
+ "schema": "aio.grid/1",
+ "kind": "dsm",
+ "file": "raster-turned.png",
+ "x0": 301000,
+ "y1": 2575003.5,
+ "res": 0.399999999864,
+ "width": 22,
+ "height": 20,
+ "scale": 0.001,
+ "offset": 99,
+ "nodata": 0,
+ "epsg": 32631
+}

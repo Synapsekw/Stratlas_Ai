@@ -24,6 +24,7 @@ The app speaks the user's language: surveying words (UTM, toe, chainage, PCI) an
 | The bar at the top centre of the stage (modes, view and tools) | **stage tools** | Matches its accessible name, "Stage tools". |
 | The point shading that brings out the shape of a point cloud | **depth shading** | The renderer calls it eye-dome lighting; the UI does not. |
 | The volume base fitted through the pile's toe | **Toe surface** | The standard base. "Toe" is a surveying word and stays. |
+| The toe base of the old stockpile kit, on figures from an earlier version | **Smooth toe surface** | Another calculation than the Toe surface; the two never share a name. |
 | Cut and fill between two surfaces | **Cut & fill**, **cut and fill** | "Cut & fill" on every label, title, button and tab. "cut and fill" inside a sentence or a longer phrase: "Find cut and fill regions", "Cut and fill together" (the row that adds the two). |
 | One heap of material | **pile** | "Pile 2 of 19", "No piles yet", "Detect piles". |
 | The folder and group that hold the piles | **Stockpiles** | The left sidebar group. Never the name of one heap in the volumetrics screens. |

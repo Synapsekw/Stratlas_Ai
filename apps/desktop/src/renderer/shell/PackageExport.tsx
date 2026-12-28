@@ -7,9 +7,19 @@ import {
 } from '@aio/schema';
 import { Dialog, formatBytes, Icon, Switch, t } from '@aio/ui';
 import { useWorkspace } from '@aio/workspace';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { EXPORT_CHOICES, groupLayers, toggleGroup, validatePassphrase } from '../packageModel';
 import { prepareIssueExport } from '../exports/savedIssues';
+import {
+  captureVolumetricText,
+  flushVolumetricText,
+  verifyVolumetricText,
+} from '../report/volumetric/textOutputs';
+import {
+  captureProjectData,
+  flushProjectData,
+  verifyProjectData,
+} from '../exports/savedProjectData';
 import { bridge, shell, useShell } from '../shell';
 
 type Phase =
@@ -91,6 +101,12 @@ function ExportForm({ projectId, name }: { projectId: string; name: string }) {
     });
   }, [running]);
 
+  // how it ended stands below the whole form, out of sight in a small window: show it
+  const outcome = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    outcome.current?.scrollIntoView({ block: 'nearest' });
+  }, [phase.kind]);
+
   const groups = useMemo(() => groupLayers(plan?.layers ?? [], excluded), [plan, excluded]);
   const passError = encrypt ? validatePassphrase(pass, again) : null;
   const tooBig = plan?.freeBytes !== undefined && plan.totalBytes > plan.freeBytes;
@@ -102,17 +118,72 @@ function ExportForm({ projectId, name }: { projectId: string; name: string }) {
 
   const start = async () => {
     if (passError) return;
+    const dataToken = captureProjectData(projectId);
+    if (!dataToken.ok) {
+      setPhase({ kind: 'error', message: dataToken.error });
+      return;
+    }
     const jobId = newJobId();
     setPhase({ kind: 'running', jobId, progress: null });
+    try {
+      await flushVolumetricText(projectId);
+    } catch (error) {
+      setPhase({ kind: 'error', message: error instanceof Error ? error.message : String(error) });
+      return;
+    }
+    const textToken = captureVolumetricText(projectId);
+    const text = await bridge.call('report:readText', {
+      projectId,
+      report: 'volumetric',
+      verificationOnly: true,
+    });
+    if (!text.ok || !text.value.ok || !text.value.revision) {
+      setPhase({
+        kind: 'error',
+        message: !text.ok
+          ? text.error
+          : !text.value.ok
+            ? text.value.error
+            : 'The saved report text could not be verified. Try again.',
+      });
+      return;
+    }
     const saved = await prepareIssueExport(projectId);
     if (!saved.ok) {
       setPhase({ kind: 'error', message: saved.error });
+      return;
+    }
+    const chosen = await bridge.call('dialog:savePath', {
+      defaultName: `${projectId}.aio`,
+      filters: [{ name: 'Quadrion package', extensions: ['aio'] }],
+    });
+    if (!chosen.ok || chosen.value.error) {
+      setPhase({
+        kind: 'error',
+        message: !chosen.ok ? chosen.error : (chosen.value.error ?? 'Could not choose a file.'),
+      });
+      return;
+    }
+    if (!chosen.value.path) {
+      setPhase({ kind: 'setup' });
+      return;
+    }
+    const data = await flushProjectData(dataToken.value);
+    const changed = verifyProjectData(dataToken.value) ?? verifyVolumetricText(textToken);
+    if (!data.ok || changed) {
+      setPhase({
+        kind: 'error',
+        message: !data.ok ? data.error : (changed ?? 'The project changed.'),
+      });
       return;
     }
     const welcome = message.trim();
     const r = await bridge.call('package:export', {
       jobId,
       issueRevision: saved.value,
+      outPath: chosen.value.path,
+      ...data.value,
+      textRevision: text.value.revision,
       options: {
         projectId,
         exclude: [...excluded],
@@ -480,7 +551,7 @@ function ExportForm({ projectId, name }: { projectId: string; name: string }) {
         </section>
       )}
       {phase.kind === 'done' && (
-        <p className="notice" role="status" data-testid="pkg-done">
+        <p ref={outcome} className="notice" role="status" data-testid="pkg-done">
           <Icon name="check" size={14} />
           <span>
             <b>Package written.</b> {phase.path}
@@ -489,7 +560,7 @@ function ExportForm({ projectId, name }: { projectId: string; name: string }) {
         </p>
       )}
       {phase.kind === 'error' && (
-        <p className="notice danger" role="alert">
+        <p ref={outcome} className="notice danger" role="alert">
           <Icon name="warn" size={14} />
           {phase.message}
         </p>

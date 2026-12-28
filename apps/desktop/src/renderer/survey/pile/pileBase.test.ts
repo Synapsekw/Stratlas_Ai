@@ -76,6 +76,18 @@ describe('buildPileBase', () => {
       expect(z?.[k]).toBeCloseTo(ground(ES[k] ?? 0, NS[k] ?? 0) - 2, 6);
   });
 
+  it('a Custom base stored before a line-up is built where the boundary is drawn', async () => {
+    // the boundary is drawn 8 m east and 3 m south of where it and its base are stored
+    const spec: BaseSpec = {
+      kind: 'custom',
+      vertices: RING.map(([e, n]) => ({ e: e - 8, n: n + 3, offsetM: -2 })),
+    };
+    const base = await buildPileBase({ ...input(spec), placed: { eastM: 8, northM: -3 } });
+    const z = base?.(ES, NS);
+    for (let k = 0; k < INSIDE; k++)
+      expect(z?.[k]).toBeCloseTo(ground(ES[k] ?? 0, NS[k] ?? 0) - 2, 6);
+  });
+
   it('is null when no base can be built (no survey under the edge)', async () => {
     expect(await buildPileBase(input({ kind: 'smart' }, noSurvey))).toBeNull();
     expect(

@@ -33,6 +33,7 @@ from typing import Any
 import numpy as np
 
 from ..captures import capture_similarity, date_shift, date_similarity
+from ..elevation import reproject_heights
 from ..params import known_keys, number, text
 from ..runtime import JobError, Step, StepContext, input_fingerprint
 from ..spaces import layer_frame_origin, one_frame, require_project_frame
@@ -63,6 +64,7 @@ from .imagery import (
     write_pyramid,
 )
 from .register import estimate_shift, misaligned
+from .review_evidence import provenance, region_id
 from .sources import GridSource, cloud_source, grid_source, height_offset_m
 
 PRODUCER = "change.surface"
@@ -301,17 +303,14 @@ class Surface:
             # the date's line-up moves the file: the grid is read through its inverse
             with rasterio.open(self.path) as ds:
                 src_crs = ds.crs or dst_crs
-                reproject(
-                    rasterio.band(ds, 1),
-                    out,
-                    src_transform=ds.transform,
+                h = reproject_heights(
+                    ds,
+                    out.shape,
                     src_crs=src_crs,
-                    src_nodata=ds.nodata,
                     dst_transform=~self.sim.crs_affine() @ grid.crs_transform(self.origin),
                     dst_crs=dst_crs or src_crs,
-                    dst_nodata=nodata,
-                    resampling=Resampling.bilinear,
                 )
+                return h - float(self.origin[2])
         h = out.astype(np.float64)
         h[(out <= nodata * 0.5) | ~np.isfinite(h)] = np.nan
         return h - float(self.origin[2])
@@ -596,10 +595,10 @@ class ChangeSurface:
                 found.append((verdict, mask, poly, vol))
             found.sort(key=lambda f: (round(f[2].centroid.y / grid.cell), f[2].centroid.x))
             items, feats = [], []
-            for i, (verdict, mask, poly, vol) in enumerate(found, start=1):
-                iid = f"region:{i:04d}"
+            for verdict, mask, poly, vol in found:
                 y = float(np.nanmean(hb[mask])) if np.isfinite(hb[mask]).any() else 0.0
                 ring, local = outline(m, poly, y)
+                iid = region_id({"kind": "region", "outlineLocal": local})
                 x0, z0, x1, z1 = poly.bounds
                 area = round(float(mask.sum() * grid.cell**2), 2)
                 amount = vol["fillM3"] if verdict == "fill" else vol["cutM3"]
@@ -697,6 +696,7 @@ class ChangeSurface:
                 line_up=(capture_similarity(m, a), capture_similarity(m, b)),
                 scope=scope,
             )
+            cs["reviewEvidence"] = provenance(r["inputs"])
             atomic_write_json(ctx.stage("work/change-set.json"), cs)
             return {"items": len(items), "setId": sid, "out": out_dir}
 

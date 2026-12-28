@@ -537,6 +537,7 @@ describe('pile panel and linked hover strings', () => {
       'cutfill.byPileHeader': ['unit'],
       'cutfill.folded': ['count', 'value'],
       'cutfill.note': ['delta'],
+      'cutfill.noteSite': ['delta'],
       'cutfill.legendTitle': ['from', 'to'],
       'cutfill.legendCut': ['value'],
       'cutfill.ignored': ['value'],
@@ -591,7 +592,9 @@ describe('pile panel and linked hover strings', () => {
       expect(v, k).not.toMatch(/[–—]/);
       expect([...placeholders(v)].sort(), k).toEqual(p);
     }
-    expect(en['base.kitTin']).toBe('Toe surface');
+    // the old kit's method is another one than the current toe surface: never the same name
+    expect(en['base.kitTin']).toBe('Smooth toe surface');
+    expect(en['base.kitTin']).not.toBe(en['base.smart']);
     expect(t('timelapse.playing', { date: '5 Jan 2021' })).toBe('Playing · 5 Jan 2021');
     expect(t('volumes.more', { count: 2 })).toBe('+ 2 more');
   });

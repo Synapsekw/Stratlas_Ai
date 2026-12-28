@@ -47,6 +47,13 @@ vi.mock('../compareStore', () => ({
 }));
 // the volume card's own Recompute (it has its tests there)
 vi.mock('../card/VolumeDetail', () => ({ recomputeVolume: calls.recomputeVolume }));
+// the saved-state check has its own tests (exports/materialsSaveGuard.test.ts)
+vi.mock('../../exports/measuredCsv', () => ({
+  saveMeasuredCsv: async (defaultName: string, data: string) => {
+    await calls.saveFile('csv', { defaultName, data });
+    return 'x.csv';
+  },
+}));
 vi.mock('../../shell', () => ({ bridge: { call: calls.saveFile } }));
 // the head's "⋯" menu reads the shell; it has its own tests
 vi.mock('../card/CardActions', () => ({ CardMenu: () => null }));
@@ -123,6 +130,7 @@ function dataOf(over: Partial<SurveyMeasurement> = {}): PileData {
     material,
     rows,
     figures: pileFigures(rows),
+    elsewhere: null,
     stored: m.results[0],
     line: { tone: 'ok', text: 'Up to date' },
     dateOf: () => null,

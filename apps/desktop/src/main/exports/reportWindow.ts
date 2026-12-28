@@ -98,13 +98,19 @@ export interface ReportWindowOptions {
  * alone reads as "no list given", which is every issue of the project.
  */
 export function reportQuery(
-  args: { projectId: string; issueIds?: string[] | undefined; issueRevision?: string | undefined },
+  args: {
+    projectId: string;
+    issueIds?: string[] | undefined;
+    issueRevision?: string | undefined;
+    measurementRevision?: string | undefined;
+  },
   branding: ReportBrandingSettings | undefined,
   contents?: ReportContentsSettings,
   audit?: AuditSummary | null,
 ): Record<string, string> {
   const query: Record<string, string> = { project: args.projectId };
   if (args.issueRevision) query.revision = args.issueRevision;
+  if (args.measurementRevision) query.measurementRevision = args.measurementRevision;
   if (args.issueIds) {
     query.ids = args.issueIds.join(',');
     if (args.issueIds.length === 0) query.none = '1';
@@ -129,6 +135,9 @@ export function pageQuery(
     projectId: string;
     issueIds?: string[] | undefined;
     issueRevision?: string | undefined;
+    /** Volumetric exports: the saved report text's revision, checked again as the page reads it. */
+    textRevision?: string | undefined;
+    measurementRevision?: string | undefined;
     kind?: ReportKind | undefined;
     compareWith?: string | undefined;
   },
@@ -152,8 +161,12 @@ export function pageQuery(
     };
   }
   if (isVolumetric(args.kind)) {
-    const query = reportQuery({ projectId: args.projectId }, opts.branding);
+    const query = reportQuery(
+      { projectId: args.projectId, measurementRevision: args.measurementRevision },
+      opts.branding,
+    );
     query.only = args.kind ?? '';
+    if (args.textRevision) query.textRevision = args.textRevision;
     if (args.compareWith) query.compare = args.compareWith;
     if (opts.surveySurfaces?.length) query.surfaces = opts.surveySurfaces.join(',');
     return query;
@@ -231,7 +244,11 @@ async function layOut(
  * HTML share one computation. Never prints.
  */
 export async function reportModel(
-  args: { projectId: string; compareWith?: string | undefined },
+  args: {
+    projectId: string;
+    compareWith?: string | undefined;
+    measurementRevision?: string | undefined;
+  },
   signal: AbortSignal,
   opts: ReportWindowOptions,
 ): Promise<unknown> {
@@ -269,6 +286,8 @@ export async function printReport(
     outPath: string;
     issueIds?: string[] | undefined;
     issueRevision?: string | undefined;
+    textRevision?: string | undefined;
+    measurementRevision?: string | undefined;
     /** `processing`: the house page with the processing section alone (`photo-report-pdf`). */
     kind?: ReportKind;
   },

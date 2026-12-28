@@ -28,7 +28,8 @@ import { createStore, type StoreApi } from 'zustand/vanilla';
 import { timeline } from '../../workspace/timeline';
 import { showBench } from '../../workspace/workbench/followTool';
 import { workbench, type WorkbenchState } from '../../workspace/workbench/workbenchStore';
-import { measureStore, replaceMeasurements, saveSiteSettings } from '../measureStore';
+import { measureStore, saveMaterials } from '../measureStore';
+import { beginMaterialsSave, cancelMaterialsSave, endMaterialsSave } from './materialsSave';
 import { captureDateOf, datedCaptures, type DatedCapture } from './surveyDates';
 import { volumesPane } from './volumesPane';
 
@@ -262,8 +263,24 @@ export interface MaterialsDraftDeps {
   focus?(): string | null;
   /** Called once, at the first edit: start watching what drops the draft (a project change). */
   watch?(): void;
-  /** Write the materials and the piles' materials; null when saved, else why not. */
-  save(materials: SiteMaterial[], assignments: Assignments): Promise<string | null>;
+  /**
+   * Write the materials and the piles' materials; null when saved, else why not. The materials
+   * are written first: `onMaterialsSaved` says they are on disk, even when the rest then fails.
+   */
+  save(
+    materials: SiteMaterial[],
+    assignments: Assignments,
+    onMaterialsSaved?: () => void,
+  ): Promise<string | null>;
+  /** The open project, whose outputs wait for a Save that is out or failed. */
+  project?(): string | null;
+}
+
+/** What the last Save sent, and whether its materials reached disk (set when they do). */
+interface Submitted {
+  materials: readonly SiteMaterial[];
+  densityEdits: Readonly<Record<string, DensityEdit>>;
+  materialsSaved: boolean;
 }
 
 export interface MaterialsDraftState {
@@ -274,6 +291,10 @@ export interface MaterialsDraftState {
   assignments: Assignments;
   /** The density edit per material (its value and the date it applies from). */
   densityEdits: Readonly<Record<string, DensityEdit>>;
+  /** The last Save that did not finish (the next one starts from what it did save). */
+  submitted: Submitted | null;
+  saving: boolean;
+  saveError: string | null;
   /** True while anything is unsaved. */
   dirty(): boolean;
   /** The materials as they would be saved. */
@@ -290,6 +311,8 @@ export interface MaterialsDraftState {
   /** Merge a CSV's materials into the draft by id. */
   importCsv(text: string): { read: number; problems: string[] };
   cancel(): void;
+  /** Put the draft away without the person's say (another project was opened). */
+  drop(): void;
   /** Save the draft; null when saved, else why not (the draft is kept). */
   save(): Promise<string | null>;
 }
@@ -377,12 +400,34 @@ export function createMaterialsDraft(deps: MaterialsDraftDeps): StoreApi<Materia
       if (f !== null && dated.some((c) => c.id === f)) return f;
       return dated.at(-1)?.id ?? null;
     };
-    const cleared = { draft: null, since: null, assignments: {}, densityEdits: {} };
-    return {
+    let generation = 0;
+    const cleared = {
       draft: null,
       since: null,
       assignments: {},
       densityEdits: {},
+      submitted: null,
+      saving: false,
+      saveError: null,
+    };
+    /**
+     * What is left to save after a Save that wrote the materials only: the edits since then,
+     * compared with what it wrote. A field put back to its first value is such an edit.
+     */
+    const settle = (s: MaterialsDraftState): MaterialsDraftState => {
+      const sent = s.submitted;
+      if (!sent?.materialsSaved) return s;
+      set({
+        submitted: null,
+        ...(s.draft !== null ? { since: sent.materials } : {}),
+        densityEdits: Object.fromEntries(
+          Object.entries(s.densityEdits).filter(([id, edit]) => sent.densityEdits[id] !== edit),
+        ),
+      });
+      return get();
+    };
+    return {
+      ...cleared,
       dirty: () => {
         const s = get();
         return s.draft !== null || Object.keys(s.assignments).length > 0;
@@ -461,11 +506,23 @@ export function createMaterialsDraft(deps: MaterialsDraftDeps): StoreApi<Materia
         return { read: got.materials.length, problems: got.problems };
       },
       cancel: () => {
+        const project = deps.project?.() ?? null;
+        if (project !== null) cancelMaterialsSave(project);
+        get().drop();
+      },
+      drop: () => {
+        generation++;
         set(cleared);
       },
       save: async () => {
-        if (deps.readOnly()) return t('materials.error.readOnly');
-        const s = get();
+        const started = generation;
+        const fail = (saveError: string) => {
+          if (generation === started) set({ saveError });
+          return saveError;
+        };
+        if (deps.readOnly()) return fail(t('materials.error.readOnly'));
+        if (get().saving) return 'Materials are already being saved.';
+        const s = settle(get());
         const list =
           s.draft !== null && s.since !== null
             ? rebaseMaterials(s.draft, s.since, deps.base(), s.densityEdits, deps.captures())
@@ -475,28 +532,70 @@ export function createMaterialsDraft(deps: MaterialsDraftDeps): StoreApi<Materia
           const p = SiteMaterialSchema.safeParse(m);
           if (!p.success) {
             const i = p.error.issues[0];
-            return t('materials.error.invalid', {
-              material: m.name || t('materials.error.nth', { n: k + 1 }),
-              problem: i
-                ? `${i.path.join('.') || t('materials.error.field')} ${i.message}`
-                : t('materials.error.notMaterial'),
-            });
+            return fail(
+              t('materials.error.invalid', {
+                material: m.name || t('materials.error.nth', { n: k + 1 }),
+                problem: i
+                  ? `${i.path.join('.') || t('materials.error.field')} ${i.message}`
+                  : t('materials.error.notMaterial'),
+              }),
+            );
           }
-          if (ids.has(m.id)) return t('materials.error.idTwice', { id: m.id });
+          if (ids.has(m.id)) return fail(t('materials.error.idTwice', { id: m.id }));
           ids.add(m.id);
         }
-        const err = await deps.save(list, get().assignments);
-        if (err) return err;
-        set(cleared);
-        return null;
+        const submitted: Submitted = {
+          materials: s.draft ?? list,
+          densityEdits: s.densityEdits,
+          materialsSaved: false,
+        };
+        set({ saving: true, saveError: null, submitted });
+        const project = deps.project?.() ?? null;
+        const mark = project === null ? 0 : beginMaterialsSave(project);
+        let outcome: string | null = null;
+        try {
+          const err = await deps.save(list, s.assignments, () => {
+            submitted.materialsSaved = true;
+          });
+          if (generation !== started)
+            return (outcome = 'The project or material draft changed during Save.');
+          if (err) return fail((outcome = err));
+          const live = get();
+          // Retire only the edits sent by this Save. A later edit can even restore a field
+          // to its old value, so its next comparison must start with the submitted draft.
+          const assignments = Object.fromEntries(
+            Object.entries(live.assignments).filter(([id, value]) => s.assignments[id] !== value),
+          );
+          if (s.draft === live.draft) set({ ...cleared, assignments });
+          else
+            set({
+              assignments,
+              submitted: null,
+              since: submitted.materials,
+              densityEdits: Object.fromEntries(
+                Object.entries(live.densityEdits).filter(
+                  ([id, edit]) => s.densityEdits[id] !== edit,
+                ),
+              ),
+            });
+          return null;
+        } catch (e) {
+          outcome = t('materials.error.notSaved', {
+            error: e instanceof Error ? e.message : String(e),
+          });
+          return fail(outcome);
+        } finally {
+          if (project !== null) endMaterialsSave(project, mark, outcome);
+          if (generation === started && get().saving) set({ saving: false });
+        }
       },
     };
   });
 }
 
 /**
- * Drop the draft and the pending pile assignments when another project opens (or the project
- * closes): they belong to the project they were made in, never to the next one's Save.
+ * Clear ordinary drafts on project change. Keep a failed or interrupted save in memory for retry only
+ * in its original project. A late completion cannot publish into a different load.
  */
 export function followProject(
   draft: StoreApi<MaterialsDraftState>,
@@ -505,12 +604,35 @@ export function followProject(
     subscribe(listener: (s: { project: { id: string } | null }) => void): () => void;
   },
 ): () => void {
+  const interrupted = new Map<
+    string,
+    Pick<
+      MaterialsDraftState,
+      'draft' | 'since' | 'assignments' | 'densityEdits' | 'submitted' | 'saveError'
+    >
+  >();
   let id = projects.getState().project?.id ?? null;
   return projects.subscribe((s) => {
     const next = s.project?.id ?? null;
     if (next === id) return;
+    const { saving, saveError, draft: list, since, ...rest } = draft.getState();
+    const { assignments, densityEdits, submitted } = rest;
+    if (id && (saving || saveError))
+      interrupted.set(id, {
+        draft: list,
+        since,
+        assignments,
+        densityEdits,
+        submitted,
+        saveError: saveError ?? 'Save interrupted. Review the assignments and retry.',
+      });
     id = next;
-    draft.getState().cancel();
+    draft.getState().drop();
+    if (id) {
+      const retry = interrupted.get(id);
+      if (retry) draft.setState(retry);
+      interrupted.delete(id);
+    }
   });
 }
 
@@ -520,25 +642,11 @@ export const materialsDraft = createMaterialsDraft({
   captures: () => workspace.getState().project?.manifest.captures ?? [],
   readOnly: () => measureStore.getState().readOnly,
   focus: () => timeline.getState().focus,
-  // from the first edit on, a project change drops the draft (never at import: tests mock stores)
+  // Watch from the first edit only (never at import: tests mock stores).
   watch: () => {
     followProject(materialsDraft, workspace);
   },
-  save: async (materials, assignments) => {
-    const s = measureStore.getState();
-    const err = await saveSiteSettings({ ...s.settings, materials });
-    if (err) return t('materials.error.notSaved', { error: err });
-    const next = measureStore
-      .getState()
-      .file.measurements.filter((m) => m.id in assignments)
-      .map((m) => {
-        const next = { ...m };
-        const id = assignments[m.id];
-        if (id) next.material = id;
-        else delete next.material;
-        return next;
-      });
-    if (next.length > 0) replaceMeasurements(next);
-    return null;
-  },
+  project: () => measureStore.getState().projectId,
+  save: (materials, assignments, onMaterialsSaved) =>
+    saveMaterials(materials, assignments, onMaterialsSaved),
 });

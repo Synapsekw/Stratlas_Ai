@@ -263,6 +263,7 @@ describe('labelRegion', () => {
   it('sends a confirmed label and saves what the answer says on the region', async () => {
     let saved: ChangeSet | null = null;
     changeStore.setState({
+      projectId: 'p',
       sets: { 'c1-c2-raster': set() },
       save: (next: ChangeSet) => {
         saved = next;
@@ -289,7 +290,7 @@ describe('labelRegion', () => {
 
   it('says the error when the ask fails and saves nothing', async () => {
     const save = vi.fn(() => Promise.resolve(true));
-    changeStore.setState({ sets: { 'c1-c2-raster': set() }, save });
+    changeStore.setState({ projectId: 'p', sets: { 'c1-c2-raster': set() }, save });
     const p = await prepared();
     const err = await sendLabel(p, {
       confirmed: true,
@@ -298,6 +299,31 @@ describe('labelRegion', () => {
     expect(err).toMatch(/The cloud is off/);
     expect(save).not.toHaveBeenCalled();
   });
+
+  it.each(['evidence', 'project'] as const)(
+    'does not attach an AI answer after the %s changes',
+    async (changed) => {
+      const save = vi.fn(() => Promise.resolve(true));
+      changeStore.setState({ projectId: 'p', sets: { 'c1-c2-raster': set() }, save });
+      const p = await prepared();
+      let release: (value: IpcResponse<'ai:ask'>) => void = () => undefined;
+      const pending = new Promise<IpcResponse<'ai:ask'>>((resolve) => {
+        release = resolve;
+      });
+      const running = sendLabel(p, {
+        confirmed: true,
+        io: { ask: () => pending, now: () => '2026-11-11T09:00:00Z' },
+      });
+      if (changed === 'project') changeStore.setState({ projectId: 'q' });
+      else
+        changeStore.setState({
+          sets: { 'c1-c2-raster': { ...set(), items: [region({ areaM2: 800 })] } },
+        });
+      release(answer());
+      expect(await running).toEqual(expect.stringMatching(/changed|again/i));
+      expect(save).not.toHaveBeenCalled();
+    },
+  );
 
   it('says why when no AI can answer', async () => {
     const p = await prepareLabel({

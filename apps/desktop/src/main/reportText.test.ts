@@ -1,4 +1,5 @@
 import { REPORT_TEXT_SCHEMA, withVersion, type ReportTextFile } from '@aio/schema';
+import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -15,6 +16,7 @@ afterEach(async () => {
 });
 
 const REL = 'report/volumetric.json';
+const revisionOf = (bytes: string | Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 
 const text = (summary: string, extra: Partial<ReportTextFile> = {}): ReportTextFile => ({
   schema: REPORT_TEXT_SCHEMA,
@@ -35,6 +37,7 @@ describe('report text store', () => {
       ok: true,
       file: null,
       readOnly: false,
+      revision: revisionOf(''),
     });
     const one = text('First', { pages: { change: false }, compareWith: 'cap-1' });
     expect(await writeReportText(root, 'volumetric', one)).toEqual({ ok: true });
@@ -42,6 +45,7 @@ describe('report text store', () => {
       ok: true,
       file: one,
       readOnly: false,
+      revision: revisionOf(await readFile(join(root, REL))),
     });
     const two = text('Second');
     expect(await writeReportText(root, 'volumetric', two)).toEqual({ ok: true });
@@ -92,6 +96,53 @@ describe('report text store', () => {
     expect(await readFile(join(root, REL), 'utf8')).toBe(theirs);
   });
 
+  it.each(['replacement', 'removal'] as const)(
+    'a verification read does not acknowledge an external %s as the editor baseline',
+    async (change) => {
+      await writeReportText(root, 'volumetric', text('Loaded A'));
+      expect((await readReportText(root, 'volumetric')).ok).toBe(true);
+      const theirs = JSON.stringify(text('External B'));
+      if (change === 'replacement') await writeFile(join(root, REL), theirs);
+      else await rm(join(root, REL));
+      expect(await readReportText(root, 'volumetric', true)).toEqual({
+        ok: true,
+        file: change === 'replacement' ? text('External B') : null,
+        readOnly: false,
+        revision: revisionOf(change === 'replacement' ? theirs : ''),
+      });
+      const saved = await writeReportText(root, 'volumetric', text('Unsaved A prime'));
+      expect(saved).toMatchObject({
+        ok: false,
+        error: expect.stringContaining(CHANGED_ON_DISK_PHRASE) as unknown,
+      });
+      if (change === 'replacement') expect(await readFile(join(root, REL), 'utf8')).toBe(theirs);
+      else await expect(readFile(join(root, REL))).rejects.toMatchObject({ code: 'ENOENT' });
+    },
+  );
+
+  it('a verification read cannot acknowledge a file created since the editor loaded no edits', async () => {
+    expect(await readReportText(root, 'volumetric')).toMatchObject({ ok: true, file: null });
+    await mkdir(join(root, 'report'));
+    const theirs = JSON.stringify(text('External first save'));
+    await writeFile(join(root, REL), theirs);
+    expect((await readReportText(root, 'volumetric', true)).ok).toBe(true);
+    expect(await writeReportText(root, 'volumetric', text('My first save'))).toMatchObject({
+      ok: false,
+    });
+    expect(await readFile(join(root, REL), 'utf8')).toBe(theirs);
+  });
+
+  it('a normal editor reload acknowledges the replacement and allows the next edit', async () => {
+    await writeReportText(root, 'volumetric', text('Loaded A'));
+    await readReportText(root, 'volumetric');
+    await writeFile(join(root, REL), JSON.stringify(text('External B')));
+    expect(await readReportText(root, 'volumetric')).toMatchObject({
+      ok: true,
+      file: text('External B'),
+    });
+    expect(await writeReportText(root, 'volumetric', text('Edited B'))).toEqual({ ok: true });
+  });
+
   it('refuses a file of another report type', async () => {
     const w = await writeReportText(root, 'volumetric', { ...text('x'), report: 'other' });
     expect(w.ok).toBe(false);
@@ -107,9 +158,10 @@ describe('report text store', () => {
       ok: true,
       file,
       readOnly: true,
+      revision: revisionOf(await archive.read()),
     });
     expect(
       await readPackageReportText({ entries: new Map(), read: archive.read }, 'volumetric'),
-    ).toEqual({ ok: true, file: null, readOnly: true });
+    ).toEqual({ ok: true, file: null, readOnly: true, revision: revisionOf('') });
   });
 });

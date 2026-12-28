@@ -367,6 +367,50 @@ describe('planMoveToDate', () => {
     expect(repick.ground.mock.calls[0]?.[1]).toEqual(pts);
   });
 
+  it('stores a custom base in the target frame with its polygon, moved or filed', async () => {
+    const items = [
+      {
+        id: 'i1',
+        from: { kind: 'custom', vertices: pts.map(([e, n, z]) => ({ e, n, z })) },
+        to: { kind: 'current' },
+        useDeadband: false,
+      },
+    ] as unknown as SurveyMeasurement['items'];
+    const plan = await planMoveToDate(
+      [m('moved', { items }), m('filed', { items, scope: { kind: 'site' } })],
+      'jun',
+      envOf(LAYERS, fakeRepick(), { junEastM: 2 }),
+    );
+    expect(plan.ok).toBe(true);
+    if (!plan.ok) return;
+    for (const x of plan.next) {
+      const from = x.items[0]?.from;
+      if (from?.kind !== 'custom') throw new Error('no custom base');
+      expect(from.vertices.map((v) => [v.e, v.n])).toEqual(x.points.map((p) => [p[0], p[1]]));
+      // the base's own heights are what the person set
+      expect(from.vertices.map((v) => v.z)).toEqual([1, 2, 3]);
+    }
+  });
+
+  it('a rewritten surface ref names the target date, so the engine does not refuse it', async () => {
+    const item = {
+      id: 'i1',
+      from: { kind: 'survey', surface: 's-jan', capture: 'jan' },
+      to: { kind: 'design', design: 'd1', layer: 'l1' },
+      useDeadband: false,
+    };
+    const plan = await planMoveToDate(
+      [m('a', { items: [item] } as unknown as Partial<SurveyMeasurement>)],
+      'jun',
+      envOf(LAYERS, fakeRepick()),
+    );
+    expect(plan.ok && plan.next[0]?.items[0]?.from).toEqual({
+      kind: 'survey',
+      surface: 's-jun',
+      capture: 'jun',
+    });
+  });
+
   it("converts every per-date outline to the target's frame, keeping each capture", async () => {
     const repick = fakeRepick();
     const ring = (e: number): SitePoint[] => [

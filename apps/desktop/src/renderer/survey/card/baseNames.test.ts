@@ -63,9 +63,9 @@ describe('one name per base', () => {
 });
 
 describe('kit base names', () => {
-  it('the kit tin base reads "Toe surface", as the engine\'s smart base does', () => {
-    expect(kitBaseName('tin', t)).toBe('Toe surface');
-    expect(kitBaseName('tin', t)).toBe(t('base.smart'));
+  it("the kit tin base has its own name, never the current toe surface's", () => {
+    expect(kitBaseName('tin', t)).toBe('Smooth toe surface');
+    expect(kitBaseName('tin', t)).not.toBe(t('base.smart'));
   });
 
   it('names the other kit bases plainly, and an unknown id as it is', () => {

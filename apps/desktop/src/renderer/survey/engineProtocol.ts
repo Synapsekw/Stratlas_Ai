@@ -26,6 +26,8 @@ export interface EngineContext {
   shifts?: Record<string, [number, number]>;
   /** The turn beside each date's line-up (its `lineUpTurn`; dates without one are absent). */
   turns?: Record<string, CaptureLineUpTurn>;
+  /** Each survey date's day (its `date`), to name a date in a message. */
+  dates?: Record<string, string>;
 }
 
 /** The difference of one item on a coarse grid for heat maps (row 0 south). */

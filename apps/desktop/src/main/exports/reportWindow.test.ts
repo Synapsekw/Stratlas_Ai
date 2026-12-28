@@ -58,6 +58,22 @@ afterEach(async () => {
 });
 
 describe('pageQuery', () => {
+  it.each(['volumetric-pdf', 'volumetric-html'] as const)(
+    'passes the saved report text revision to the %s reader',
+    (kind) => {
+      expect(pageQuery({ projectId: 'p', kind, textRevision: 'b'.repeat(64) }, {})).toMatchObject({
+        textRevision: 'b'.repeat(64),
+      });
+    },
+  );
+  it.each(['house', 'survey', 'volumetric-pdf', 'volumetric-html', 'volumetric-model'] as const)(
+    'passes the saved measurement revision to the actual %s reader',
+    (kind) => {
+      expect(
+        pageQuery({ projectId: 'p', kind, measurementRevision: 'a'.repeat(64) }, {}),
+      ).toMatchObject({ measurementRevision: 'a'.repeat(64) });
+    },
+  );
   const full = {
     branding: { companyName: 'Survey Co' },
     contents: { sections: { cover: false } },

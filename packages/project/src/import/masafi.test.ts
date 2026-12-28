@@ -284,6 +284,40 @@ describe('Masafi stockpile import (synthetic kit build)', () => {
     expect(v.check.maxRelDiff).toBeLessThan(0.005);
   });
 
+  it('keeps an unknown survey error and an uncovered pile unknown', async () => {
+    const js = readFileSync(src('data/site.js'), 'utf8');
+    const site = JSON.parse(js.slice(js.indexOf('=') + 1, -1)) as {
+      epochs: Record<string, Record<string, unknown>>;
+      piles: Record<string, unknown>[];
+      change_not_covered?: string[];
+    };
+    const pile = site.piles[0] as {
+      epochs: Record<string, { survey_err_m3: number }>;
+      change?: unknown;
+      status: string;
+      coverage?: unknown;
+    };
+    for (const e of ['e1', 'e2']) (pile.epochs[e] ?? { survey_err_m3: 0 }).survey_err_m3 = 0;
+    Object.assign(site.epochs.e2 ?? {}, { cp_rmse_z_m: 0 }); // checkpoints without an error: a real zero
+    delete pile.change;
+    pile.status = 'not-covered';
+    pile.coverage = { common: 0.4, missing: { e1: 0, e2: 0.6 } };
+    site.change_not_covered = ['P01'];
+    const dest = join(root, 'out-uncovered');
+    try {
+      writeFileSync(src('data/site.js'), `window.VS_SITE=${JSON.stringify(site)};`);
+      await importMasafi({ src: src(), out: dest, regionBufferM: 0.5 });
+    } finally {
+      writeFileSync(src('data/site.js'), js);
+    }
+    const v = VolumesFile.parse(JSON.parse(readFileSync(join(dest, 'volumes.json'), 'utf8')));
+    const p = v.piles[0];
+    expect(p).toMatchObject({ status: 'not-covered', change: null, coverage: { common: 0.4 } });
+    expect(v.changeNotCovered).toEqual(['P01']);
+    expect(p?.epochs.e1).not.toHaveProperty('surveyErrM3');
+    expect(p?.epochs.e2?.surveyErrM3).toBe(0);
+  }, 60_000);
+
   it('writes a volumes.json the volumetric workspace reads, with its grids and survey layers', () => {
     const v = VolumesFile.parse(JSON.parse(readFileSync(join(out(), 'volumes.json'), 'utf8')));
     expect(v.grids).toEqual({

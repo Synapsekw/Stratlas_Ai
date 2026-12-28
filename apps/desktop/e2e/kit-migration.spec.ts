@@ -266,7 +266,7 @@ async function expectNorthCarried(win: Page, readOnly = false): Promise<void> {
     await expect(card.getByRole('textbox', { name: 'Rename' })).toHaveCount(0);
   } else card = await focusMeasure(win, 'Pile North');
   await expect(card.getByTestId('survey-cmp-status').first()).toHaveText(
-    'From an earlier version (kit, Toe surface)',
+    'From an earlier version (kit, Smooth toe surface)',
   );
   // the figure alone: the headline carries its status as a chip beside it
   await expect(card.getByTestId('card-status')).toHaveText('From an earlier version');
@@ -750,4 +750,63 @@ test('a kit project without a DSM or cloud layer gets a surface per date from it
     timeout: 60_000,
   });
   await expect(profile.getByTestId('pile-profile-chart')).toBeVisible({ timeout: 60_000 });
+});
+
+test('a pile that gets a surface per date from its kit DSMs is moved to the current calculation, listed with its old figures, and accepted with Undo', async ({
+  win,
+  dataRoot,
+}, testInfo) => {
+  test.setTimeout(180_000);
+  const dir = dataRoot.projectDir;
+  await openTiny(win);
+  const view = await volumesView(win);
+  const notice = view.getByTestId('volumes-method');
+  await expect(notice).toContainText('1 pile moved to the current calculation', {
+    timeout: 90_000,
+  });
+  // written by the app on its own, both old figures kept, nobody's acceptance
+  const review = async () =>
+    (await readMeasurements(dir)).measurements.find((m) => m.label === 'Pile North')?.methodReview;
+  await expect.poll(async () => (await review())?.rows.length ?? 0).toBe(2);
+  expect((await review())?.rows.map((r) => [r.capture, r.netM3, r.base])).toEqual([
+    ['capture-1', NORTH_E1, 'tin'],
+    ['capture-2', NORTH_E2_EDITED, 'tin'],
+  ]);
+  expect((await review())?.acceptedAt).toBeUndefined();
+  const north = view.getByTestId('volumes-pile').filter({ hasText: 'Pile North' });
+  await expect(north.getByTestId('volumes-pile-review')).toBeVisible();
+
+  // the list: old, new and difference on both dates
+  await notice.getByTestId('volumes-method-review').click();
+  const pile = notice.getByTestId('volumes-method-pile');
+  await expect(pile).toContainText('Old: Smooth toe surface');
+  await expect(pile).toContainText('New: Toe surface');
+  const rows = pile.locator('tbody tr');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(0).locator('td')).toHaveCount(3, { timeout: 60_000 });
+  await expect(rows.nth(1).locator('td')).toHaveCount(3, { timeout: 60_000 });
+  expect(figure(await rows.nth(0).locator('td').first().innerText())).toBeCloseTo(
+    NORTH_E2_EDITED,
+    1,
+  );
+  expect(figure(await rows.nth(1).locator('td').first().innerText())).toBeCloseTo(NORTH_E1, 1);
+  // nothing is cut off in the docked panel
+  const over = await notice.evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(over).toBeLessThanOrEqual(0);
+  await notice.scrollIntoViewIfNeeded();
+  await win.screenshot({ path: testInfo.outputPath('method-review.png') });
+
+  // accept, take it back, accept again and save
+  await pile.getByTestId('volumes-method-accept').click();
+  await expect(notice).toHaveCount(0);
+  await win.getByRole('button', { name: 'Undo', exact: true }).first().click();
+  await expect(notice).toBeVisible();
+  await north.click({ timeout: 15_000 });
+  const panel = win.locator('#wb-panel-selection').getByTestId('pile-panel');
+  await expect(panel.getByTestId('pile-method')).toContainText('waiting for review');
+  await win.screenshot({ path: testInfo.outputPath('method-pile.png') });
+  await panel.getByTestId('pile-method-accept').click();
+  await expect(panel.getByTestId('pile-method')).toHaveCount(0);
+  await (await measureSaved(win)).getByTestId('survey-list-save').click();
+  await expect.poll(async () => (await review())?.acceptedAt ?? null).not.toBeNull();
 });

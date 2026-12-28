@@ -1,5 +1,5 @@
 import type { SiteMaterial, SurveyMeasurement } from '@aio/schema';
-import type { MaterialGroup } from '@aio/survey';
+import { oldOutlinesOn, type MaterialGroup, type OldOutlines } from '@aio/survey';
 import { countedGroups, type IsCounted } from '../../survey/volumes/inventory';
 import type { StripDate, StripMode } from './stripModel';
 
@@ -47,6 +47,8 @@ export interface StripDay {
   tonnes: number | null;
   /** The counted piles' figures. */
   piles: ReadonlyMap<string, StripPileFigure>;
+  /** Counted piles measured with another date's outline (absent: none). */
+  oldOutlines?: readonly OldOutlines[];
 }
 
 const DAY_MS = 86_400_000;
@@ -117,6 +119,10 @@ export function stripDays(
     }
     if (pileFigures.size > 0) previous = capture;
     const tag = tagOf(capture);
+    const old = oldOutlinesOn(
+      piles.filter((p) => pileFigures.has(p.id)),
+      capture,
+    );
     return {
       capture,
       t,
@@ -127,6 +133,7 @@ export function stripDays(
       volumeM3: volume,
       tonnes,
       piles: pileFigures,
+      ...(old.length > 0 ? { oldOutlines: old } : {}),
     };
   });
 }

@@ -3,7 +3,7 @@
  * on a click, change issues. Confirming a match gives both issues one track; "Close as resolved"
  * closes the earlier issue with `resolvedIn`; "Make issue" drafts an issue on the later date.
  */
-import { focusIssue, isAnnotateReadOnly, issueSaver } from '@aio/annotate';
+import { focusIssue, isAnnotateReadOnly, issueSaver, sightingInDateFrame } from '@aio/annotate';
 import {
   canMakeIssue,
   changeStore,
@@ -146,6 +146,7 @@ export function createChangeActions(): ChangeRowActions {
       if (!set || !project) return 'Open the project first.';
       if (isAnnotateReadOnly()) return READ_ONLY;
       const { item } = row;
+      if (!canMakeIssue(item)) return 'This change cannot be made into an issue.';
       const m = project.manifest;
       const laterModel =
         m.layers.find((l) => (l.kind === 'mesh' || l.kind === 'pointcloud') && l.capture === set.to)
@@ -163,7 +164,13 @@ export function createChangeActions(): ChangeRowActions {
         detection: item.kind === 'detection' ? await laterDetection(item, m, project.id) : null,
       });
       if (!r.ok) return r.error;
-      saveIssues([r.issue]);
+      // Model component centres are already lined up; sightings store their layer's own frame.
+      // Vector geometry and image detections come from the source and must stay as supplied.
+      const issue =
+        item.kind === 'component'
+          ? { ...r.issue, sightings: r.issue.sightings.map((s) => sightingInDateFrame(s, m)) }
+          : r.issue;
+      saveIssues([issue]);
       // a finding from a later photo can be placed on the later model (spec section 6)
       offerPlacement([r.issue.id], 'change');
       return markReviewed(row, r.issue.id);

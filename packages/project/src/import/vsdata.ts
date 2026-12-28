@@ -200,6 +200,9 @@ export const VsSite = z.object({
       status: z.string().optional(),
       zone_ring: z.array(EN),
       change: Fcn.optional(),
+      coverage: z
+        .object({ common: z.number(), missing: z.record(z.string(), z.number()) })
+        .optional(),
       epochs: z.record(
         z.string(),
         z.object({
@@ -217,6 +220,7 @@ export const VsSite = z.object({
   ),
   site_change: z.object({ fill: z.number(), cut: z.number(), net: z.number() }).loose(),
   pile_change: Fcn,
+  change_not_covered: z.array(z.string()).optional(),
   totals: z.record(z.string(), z.record(z.string(), z.number())),
   grid: z
     .object({

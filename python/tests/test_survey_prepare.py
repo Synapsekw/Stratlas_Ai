@@ -506,3 +506,30 @@ def test_a_cloud_of_a_local_space_is_refused_as_a_survey_surface(tmp_path):
     params = {"surfaces": [{"id": "s2", "name": "Later", "source": {"kind": "cloud", "layer": "surf-b"}}]}
     with pytest.raises(JobError, match="cannot be made a survey surface"):
         run_job(pipeline(), tmp_path, params)
+
+
+def test_changed_date_details_are_saved_without_preparing_again(tmp_path):
+    """The same file under another date and name (Phase 2, task 4): the tiles stay, their record
+    follows, and running it again changes nothing."""
+    surface_project(tmp_path)
+    run_job(pipeline(), tmp_path, TWO)
+    before = meta(tmp_path, "dsm-c2")
+    folder = tmp_path / "survey" / "surfaces" / "dsm-c2"
+    tiles = {p: (p.stat().st_mtime_ns, p.read_bytes()) for p in folder.rglob("*.bin")}
+    moved = {"surfaces": [{**dsm("dsm-c2", "surf-b", "c3"), "name": "DSM, corrected date"}]}
+    result, _ = run_job(pipeline(), tmp_path, moved, job_id="j2")
+    after = meta(tmp_path, "dsm-c2")
+    assert after["capture"] == "c3" and after["name"] == "DSM, corrected date"
+    rest = {"capture", "name"}
+    assert {k: v for k, v in after.items() if k not in rest} == {
+        k: v for k, v in before.items() if k not in rest
+    }
+    assert {p: (p.stat().st_mtime_ns, p.read_bytes()) for p in folder.rglob("*.bin")} == tiles
+    assert result["outputs"]["commit"]["prepared"] == ["dsm-c2"]
+    result, _ = run_job(pipeline(), tmp_path, moved, job_id="j3")
+    assert result["outputs"]["surface-1"]["skipped"] is True
+    assert result["outputs"]["commit"]["prepared"] == []
+    # a surface that no longer names a date loses it
+    bare = {"surfaces": [{k: v for k, v in moved["surfaces"][0].items() if k != "capture"}]}
+    run_job(pipeline(), tmp_path, bare, job_id="j4")
+    assert "capture" not in meta(tmp_path, "dsm-c2")

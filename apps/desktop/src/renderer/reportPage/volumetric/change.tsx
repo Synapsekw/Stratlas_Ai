@@ -40,6 +40,8 @@ const ROW_MIN = 3.6;
 /** Page C's body, and what its headings, captions and texts take beside the pictures and rows. */
 const BODY_H = 250;
 const FIXED_H = 76;
+/** The line on the heights of the two surveys, with the space under it. */
+const NOTE_H = 6;
 const CONTINUED_FIXED_H = 18;
 
 export interface ChangeLayout {
@@ -60,6 +62,8 @@ export function changeLayout(c: {
   rows: number;
   continued: boolean;
   lastMm?: number;
+  /** The line on the heights of the two surveys stands above the cut and fill picture. */
+  note?: boolean;
 }): ChangeLayout {
   const lastMm = c.lastMm ?? 0;
   const rows = Math.max(1, c.rows);
@@ -71,7 +75,7 @@ export function changeLayout(c: {
       rowH: tenth(Math.min(ROW_H, Math.max(ROW_MIN, room / rows))),
     };
   }
-  let short = PAIR_H + HEAT_H + rows * ROW_H - (BODY_H - FIXED_H - lastMm);
+  let short = PAIR_H + HEAT_H + rows * ROW_H - (BODY_H - FIXED_H - lastMm - (c.note ? NOTE_H : 0));
   const give = (most: number) => {
     const g = Math.min(most, Math.max(0, short));
     short -= g;
@@ -193,10 +197,12 @@ export function ChangePage({
     .filter((p): p is VolumetricPile => p !== undefined);
   const last = page.number === total;
   const closing = <LastBlocks texts={texts} last={last} />;
+  const heights = model.heights && model.heights.state !== 'level' ? model.heights.state : null;
   const layout = changeLayout({
     rows: rows.length,
     continued: page.continued,
     lastMm: lastBlocksMm(texts, last),
+    note: heights !== null,
   });
   if (page.continued)
     return (
@@ -241,6 +247,7 @@ export function ChangePage({
           })}
         </p>
         <p className="vr-c-heat-explain">{t('vreport.change.heatExplain')}</p>
+        {heights && <p className="vr-c-heat-note">{t(`vreport.change.heights.${heights}`)}</p>}
         <div className="vr-c-heat-body">
           <SitePicture
             className="vr-c-heatmap"

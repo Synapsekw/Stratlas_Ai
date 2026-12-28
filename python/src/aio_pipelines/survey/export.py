@@ -48,6 +48,7 @@ dropping an export) behaves as one that holds local spaces.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import re
@@ -130,9 +131,12 @@ class DesignParts:
         return not (self.surfaces or self.alignments or self.points or self.linework)
 
 
-def _read_json(path: Path, what: str) -> Any:
+def _read_json(path: Path, what: str, expected_revision: str | None = None) -> Any:
     try:
-        return json.loads(path.read_text("utf-8"))
+        data = path.read_bytes()
+        if expected_revision and hashlib.sha256(data).hexdigest() != expected_revision:
+            raise JobError("The saved measurements changed. Check the measurements and export again.")
+        return json.loads(data.decode("utf-8-sig"))
     except (OSError, ValueError) as e:
         raise JobError(f"The {what} could not be read: {e}") from e
 
@@ -271,7 +275,7 @@ def local_space_of(project: Path, params: dict[str, Any]) -> str | None:
         p = project / "survey" / "measurements.json"
         if not p.is_file():
             return None  # the export itself says that nothing is saved
-        doc = _read_json(p, "measurements")
+        doc = _read_json(p, "measurements", params.get("measurementRevision"))
         ms = [m for m in (doc.get("measurements") or []) if isinstance(m, dict)]
         ids = params.get("measurements")
         if ids:
@@ -1082,11 +1086,13 @@ def _drawn(project: Path, ms: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return out
 
 
-def _measurements(project: Path, ids: list[str] | None) -> list[dict[str, Any]]:
+def _measurements(
+    project: Path, ids: list[str] | None, expected_revision: str | None = None
+) -> list[dict[str, Any]]:
     p = project / "survey" / "measurements.json"
     if not p.is_file():
         raise JobError("The site has no saved measurements.")
-    doc = _read_json(p, "measurements")
+    doc = _read_json(p, "measurements", expected_revision)
     ms = [m for m in (doc.get("measurements") or []) if isinstance(m, dict)]
     if ids:
         by = {m.get("id"): m for m in ms}
@@ -1154,7 +1160,7 @@ def export_measurements(ctx: StepContext, params: dict[str, Any], frame: Frame, 
     from .compare import ProjectSurfaces
 
     fmt = params["format"]
-    ms = _measurements(ctx.project, params.get("measurements"))
+    ms = _measurements(ctx.project, params.get("measurements"), params.get("measurementRevision"))
     if frame.kind == "local" and params.get("surface"):
         raise JobError(
             f"{frame.meta['crs']}: a space with its own frame has no survey surface to cut the "
@@ -1259,7 +1265,7 @@ def export_section(ctx: StepContext, params: dict[str, Any], frame: Frame, out: 
     from .compare import ProjectSurfaces
     from .section import sample_section
 
-    ms = _measurements(ctx.project, params.get("measurements"))
+    ms = _measurements(ctx.project, params.get("measurements"), params.get("measurementRevision"))
     lines = [m for m in ms if m.get("family") == "line" and len(m.get("points") or []) >= 2]
     if not lines:
         raise JobError("Sections are cut along line measurements; choose one or more.")
@@ -1349,6 +1355,7 @@ class SurveyExport:
             "overlay",
             "measurements",
             "cleanup",
+            "measurementRevision",
             "out",
         }
     )
@@ -1361,6 +1368,11 @@ class SurveyExport:
 
     def validate(self, params: dict[str, Any]) -> dict[str, Any]:
         known_keys(params, set(self.keys), self.name)
+        revision = params.get("measurementRevision")
+        if revision is not None and (
+            not isinstance(revision, str) or not re.fullmatch(r"[a-f0-9]{64}", revision)
+        ):
+            raise JobError("measurementRevision must be a saved measurement revision.")
         cleanup = params.get("cleanup")
         if cleanup is not None:
             if params.get("what") != "cloud":

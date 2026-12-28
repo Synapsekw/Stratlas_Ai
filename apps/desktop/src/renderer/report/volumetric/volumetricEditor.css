@@ -23,6 +23,12 @@
 .vre-fields > .notice {
   margin: 0;
 }
+.vre-save-first {
+  flex-wrap: wrap;
+}
+.vre-save-first > span {
+  flex: 1 1 180px;
+}
 .vre-field {
   display: grid;
   gap: 6px;

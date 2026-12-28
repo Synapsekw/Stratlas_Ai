@@ -347,6 +347,27 @@ export const CarriedResult = z.looseObject({
 });
 export type CarriedResult = z.infer<typeof CarriedResult>;
 
+/**
+ * Whether the two surveys of a comparison agree in height over the ground that did not change
+ * (later minus earlier, over all the ground both cover, not only inside the polygon): `level`,
+ * at different heights (`offset`), leaning (`lean`) or bent (`bent`) against each other, or too
+ * little common ground to say (`unknown`, no figures). It never changes the volumes; the app warns
+ * beside them.
+ */
+export const SurfaceHeights = z.looseObject({
+  state: z.enum(['level', 'offset', 'lean', 'bent', 'unknown']),
+  /** The median height difference over that ground, metres. */
+  offsetM: z.number().optional(),
+  /** Its lowest and highest across the site (5th and 95th percentile), metres. */
+  lowM: z.number().optional(),
+  highM: z.number().optional(),
+  /** Of a plane only (absent for `bent`). */
+  slopeMPer100M: z.number().nonnegative().optional(),
+  /** The share of the compared cells that are that ground, 0 to 1. */
+  share: z.number().min(0).max(1).optional(),
+});
+export type SurfaceHeights = z.infer<typeof SurfaceHeights>;
+
 /** A comparison result; never shown as current when its `fingerprint` no longer matches. */
 export const ComparisonResult = z.looseObject({
   item: SurveyId,
@@ -387,6 +408,11 @@ export const ComparisonResult = z.looseObject({
    * a base has one; absent between two surfaces, on a refused result and on every older file.
    */
   peakM: z.number().nonnegative().optional(),
+  /**
+   * How the two surveys agree in height, on a result between two survey surfaces only. Absent on
+   * every older file, on a refused result and on one worked out by the Python core: not checked.
+   */
+  heights: SurfaceHeights.optional(),
 });
 
 /**
@@ -525,6 +551,33 @@ export const PreviousResult = z.looseObject({
 });
 export type PreviousResult = z.infer<typeof PreviousResult>;
 
+/**
+ * The app replaced the stockpile kit's figures of this measurement with its own calculation at
+ * `changedAt`: each replaced figure (`netM3` on the kit base `base`, on a grid of `cellM`) by item
+ * and survey date. Without `acceptedAt` it waits for a person's review; accepting it records who,
+ * when and the figure of each date then (`acceptedM3`). Loose, absent on every older file.
+ */
+export const MethodReview = z.looseObject({
+  from: z.literal('kit'),
+  changedAt: IsoTime,
+  rows: z
+    .array(
+      z.looseObject({
+        item: SurveyId,
+        /** Empty when the date of the old figure is not known. */
+        capture: z.union([Id, z.literal('')]),
+        netM3: z.number(),
+        base: z.string().min(1).max(200),
+        cellM: z.number().nonnegative(),
+        acceptedM3: z.number().optional(),
+      }),
+    )
+    .max(1000),
+  acceptedAt: IsoTime.optional(),
+  acceptedBy: z.string().max(200).optional(),
+});
+export type MethodReview = z.infer<typeof MethodReview>;
+
 /** The measurement came from a kit pile; `pile` is its id. Absent on every older file. */
 export const MeasurementOrigin = z.looseObject({
   kind: z.literal('kit-pile'),
@@ -589,6 +642,8 @@ export const SurveyMeasurement = z.looseObject({
   series: z.array(ComparisonResult).max(1000).optional(),
   /** Results a recompute replaced. Absent on every older file. */
   previousResults: z.array(PreviousResult).max(20).optional(),
+  /** Its move from the kit's calculation to the app's, for a person to accept. */
+  methodReview: MethodReview.optional(),
   /** Outlines per survey date, one per capture; `points` is used on any other date. */
   outlines: MeasurementOutlines.optional(),
   createdAt: IsoTime,

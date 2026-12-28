@@ -17,6 +17,7 @@ import type {
   VolumeBaseId,
   VolumesFile,
 } from '@aio/schema';
+import { PARTIAL_SHARE, REFUSE_SHARE } from '../engine/compare';
 import { addKitOutlines, kitOutlines } from './outlines';
 
 /** The Datasets folder converted kit piles land in. */
@@ -38,7 +39,7 @@ export const kitBaseLabel = (base: string): string =>
   (KIT_BASE_LABEL as Readonly<Record<string, string>>)[base] ?? base;
 
 /** The kit computed pile volumes on 10 cm grids. */
-const KIT_CELL_M = 0.1;
+export const KIT_CELL_M = 0.1;
 /** The schema's longest measurement label. */
 const LABEL_MAX = 200;
 
@@ -361,10 +362,18 @@ export function convertKitPiles(
     const itemId = opts.newId();
     const series: ComparisonResult[] = carry
       ? dates.map(({ capture, ep }) => {
-          const v = ep.volumes[base];
+          // the kit measured only what the survey covers: said as the engine says it
+          const missing = pile.coverage?.missing[capture.epoch] ?? 0;
+          const partial = missing > PARTIAL_SHARE;
+          // too little of the pile seen for a figure: none, as the build gives no change for it
+          const refused = missing > REFUSE_SHARE;
+          const v = refused ? { cut: 0, fill: 0, net: 0 } : ep.volumes[base];
           return {
             item: itemId,
-            status: 'ok',
+            status: refused ? 'refused' : partial ? 'partial' : 'ok',
+            ...(partial
+              ? { reason: `${String(Math.floor(missing * 100 + 0.5))}% outside the survey` }
+              : {}),
             cutM3: v.cut,
             fillM3: v.fill,
             netM3: v.net,
@@ -373,7 +382,7 @@ export function convertKitPiles(
             areaCutM2: 0,
             areaFillM2: 0,
             areaUnchangedM2: 0,
-            uncoveredM2: 0,
+            uncoveredM2: partial ? missing * ringArea(pile.zoneRing) : 0,
             fromLabel: KIT_BASE_LABEL[base],
             toLabel: capture.label,
             toCapture: ep.captureId,

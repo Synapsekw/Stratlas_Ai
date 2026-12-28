@@ -414,6 +414,29 @@ export async function measureSaved(win: Page): Promise<Locator> {
 }
 
 /**
+ * Save the measurements, volumes the app worked out included: with Autosave off they stay unsaved,
+ * and the volumetric report asks for a save before it shows its figures. Figures that arrive after
+ * a save need another, so this ends only once the footer has said "All saved" for a while.
+ */
+export async function saveMeasures(win: Page): Promise<void> {
+  const saved = await measureSaved(win);
+  let calm = 0;
+  await expect
+    .poll(
+      async () => {
+        const save = saved.getByTestId('survey-list-save');
+        if (await save.isEnabled()) {
+          calm = 0;
+          await save.click();
+        } else calm += 1;
+        return calm;
+      },
+      { timeout: 60_000, intervals: [500] },
+    )
+    .toBeGreaterThanOrEqual(4);
+}
+
+/**
  * The way back from an armed tool's card to the Tools tab's list (UI revision W8): it puts the
  * tool down, as Esc does.
  */

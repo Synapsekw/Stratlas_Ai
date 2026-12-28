@@ -22,7 +22,7 @@ import { copyFile, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/pro
 import { join } from 'node:path';
 import { expect, hasPipelinePython, PIPELINE_ENV, test, VENV_PYTHON } from './fixtures';
 import { openOffline } from './htmlOffline';
-import { stageMode, volumesView } from './island';
+import { saveMeasures, stageMode, volumesView } from './island';
 import { pdfText } from './pdf';
 import { openDemo } from './surveyJobs';
 import type { SurveyDemoProject } from './surveyFixtures';
@@ -118,6 +118,7 @@ async function opened(win: Page, p: SurveyDemoProject): Promise<void> {
   });
   await expect(stripOf(win).locator('circle.ds-dot')).toHaveCount(3, { timeout: 240_000 });
   await expect(view.getByTestId('volumes-site-total')).toBeVisible({ timeout: 120_000 });
+  await saveMeasures(win);
 }
 
 /** Reports, Customer reports, Open volumetric report: the editor with its preview. */

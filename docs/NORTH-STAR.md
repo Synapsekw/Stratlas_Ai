@@ -1,6 +1,6 @@
 ---
 type: north-star
-last-updated: 2026-12-23
+last-updated: 2026-12-27
 ---
 
 # North star
@@ -28,6 +28,9 @@ The full table, with plans, is [plans/ROADMAP.md](plans/ROADMAP.md). Status and 
 ## 3. Now
 
 - **Confined space retest, 27 Dec 2026**. [Review fixes](sessions/2026-12-27-1900-confined-review.md) cover record selection, unsupported video positions, photos, measurement after room changes and report readability. Test copies only. The installed release is unchanged.
+- **[Volumetrics workflow fixes](sessions/2026-12-27-2015-volumetrics-workflow-fixes.md)** are ready for review on `fix/volumetrics-workflow` (on top of Phase 2), not merged. Pile outlines reach the foot of the pile, a third survey date works from a DSM file, the customer report is no longer blocked, and doubtful figures carry a warning. It needs a new pipeline pack number.
+- **[Volumetrics Phase 2](sessions/2026-12-26-1810-volumetrics-phase-two.md)** is ready for review on `feat/volumetrics-phase-2` (on top of Phase 1), not merged. Heights are read in their units, a survey gap is no removed pile, custom bases follow aligned dates, corrected dates reach prepared surfaces, and older piles moved to the current calculation wait for a person to accept them. It needs a new pipeline pack number. Phases 3 and 4 are not approved.
+- **[Volumetrics Phase 1](sessions/2026-12-26-1407-volumetrics-phase-one.md)** is approved by the founder (26 Dec 2026) on `codex/volumetrics-phase-1`, not merged. Material saves, stale and negative figures, previews and every report export now agree with the saved project. All seven review findings are repaired, and the checks on protected real-project copies pass. The [test section](testing/sections/volumetrics-phase-one.json) stays in `building` until the branch lands.
 
 - **Phase**: the Windows release target is **installer 0.33.0 with pipeline pack 0.39.0**. Install the matching processing tools separately for Inspector imports. Formal approval for delivery remains a separate step. Earlier builds are recorded in the release session notes and the `QuadrionAI-<version>-BUILT-FROM.txt` beside each build.
 - **Way of working** (founder, 18 Nov 2026): a feature freeze. One section of the product is finalized at a time, tested by the founder and approved before the next: volumetrics, telecom, confined spaces, vertical asset inspection. Volumetrics is approved (28 Nov 2026) and telecom is approved (28 Nov 2026); the section in focus next is confined spaces, then vertical asset inspection. Tools are shown by project type (below).

@@ -25,6 +25,7 @@ export const PileEpoch = z
     areaM2: z.number().nonnegative(),
     topM: z.number(),
     heightM: z.number(),
+    /** Checkpoint height error times the area; absent when the survey's error is not known. */
     surveyErrM3: z.number().optional(),
     /** Share of the toe on the yard floor (the rest leans on a wall or another pile). */
     groundToeFrac: z.number().optional(),
@@ -36,18 +37,37 @@ export const PileEpoch = z
   })
   .loose();
 
+/**
+ * How much of a pile's zone the surveys cover, as shares of its area (0 to 1): `common` has
+ * heights on every date, `missing` is what each date (by `epoch`) has none on.
+ */
+export const PileCoverage = z.object({
+  common: z.number().min(0).max(1),
+  missing: z.record(z.string(), z.number().min(0).max(1)),
+});
+
 export const StockPile = z
   .object({
     id: Id,
     name: z.string(),
     material: z.string().nullable().optional(),
+    /**
+     * `measured` (one date), `matched`, `new`, `removed`, `partly-covered` (found on one date
+     * only, and the other misses part of it: whether it came or went is not known) or
+     * `not-covered` (over 20 % of it misses a date: no change is given).
+     */
     status: z.string().optional(),
     /** Centre in the project CRS (easting, northing). */
     centreEN: Vec2.optional(),
     /** Zone over both dates; change is measured inside it. */
     zoneRing: RingXZ,
-    /** Surface to surface change from the first to the last date, deadband applied. */
-    change: FillCut,
+    /**
+     * Surface to surface change from the first to the last date over the cells both cover,
+     * deadband applied; null when the surveys do not cover the pile well enough to say.
+     */
+    change: FillCut.nullable(),
+    /** Absent in files made before Volumetrics Phase 2. */
+    coverage: PileCoverage.optional(),
     /** Keyed by the capture `epoch`; a pile may be absent on a date. */
     epochs: z.record(z.string(), PileEpoch),
   })
@@ -93,7 +113,10 @@ export const VolumesFile = z
     piles: z.array(StockPile),
     /** Per epoch: net volume per base plus `area_m2`. */
     totals: z.record(z.string(), z.record(z.string(), z.number())),
+    /** Sum of the piles' changes, less those in `changeNotCovered`. */
     pileChange: FillCut,
+    /** The piles without a change figure because a survey does not cover them. */
+    changeNotCovered: z.array(Id).optional(),
     siteChange: FillCut.extend({ area_m2: z.number().optional() }).loose(),
     aoi: RingXZ.nullable().optional(),
     excluded: z.array(z.object({ reason: z.string(), ring: RingXZ }).loose()).optional(),
@@ -136,6 +159,7 @@ export type VolumeBaseId = z.infer<typeof VolumeBaseId>;
 export type FillCut = z.infer<typeof FillCut>;
 export type BaseVolumes = z.infer<typeof BaseVolumes>;
 export type PileEpoch = z.infer<typeof PileEpoch>;
+export type PileCoverage = z.infer<typeof PileCoverage>;
 export type StockPile = z.infer<typeof StockPile>;
 export type VolumeCapture = z.infer<typeof VolumeCapture>;
 export type VolumeGrids = z.infer<typeof VolumeGrids>;

@@ -28,6 +28,7 @@ export * from './jobs';
 export * from './detections';
 export * from './update';
 export * from './change';
+export * from './changeEvidence';
 export * from './procmodel';
 export * from './addons';
 export * from './inference';

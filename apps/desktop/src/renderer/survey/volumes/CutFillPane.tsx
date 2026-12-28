@@ -10,7 +10,7 @@
  * without a prepared surface is waited for, not estimated.
  */
 import { formatNumber, fromSI, localeOf, unitLabel, type NumberLocale } from '@aio/geo';
-import type { SurveyUnits } from '@aio/schema';
+import type { SurfaceHeights, SurveyUnits } from '@aio/schema';
 import { foldSmall, inventoryPiles } from '@aio/survey';
 import { Button, formatDate, useT } from '@aio/ui';
 import { dateTags, useWorkspace } from '@aio/workspace';
@@ -20,6 +20,7 @@ import { bridge } from '../../shell';
 import { compareDates, defaultPair } from '../../workspace/dates/compareDates';
 import { engineClient, useCompare } from '../compareStore';
 import { fileBase } from '../exportHelpers';
+import { heightsText, HeightsWarning } from '../heightsNote';
 import { useMeasure } from '../measureStore';
 import { useFocusCapture } from '../qaHelpers';
 import { useCounted } from '../useInventory';
@@ -56,7 +57,12 @@ interface Figures {
   key: string;
   /** Inside piles only (whole site runs no pile). */
   rows: CutFillRow[];
-  site: { cutM3: number; fillM3: number; netM3: number } | null;
+  site: {
+    cutM3: number;
+    fillM3: number;
+    netM3: number;
+    heights?: SurfaceHeights | undefined;
+  } | null;
   /** The whole-site run has answered (or failed): nothing more is coming. */
   siteDone: boolean;
 }
@@ -270,28 +276,35 @@ export function CutFillPane({ className, onPile }: CutFillPaneProps): ReactEleme
   const partial = rows.filter((r) => r.status === 'partial');
   const pileTotals = cutFillTotals(rows);
   const shownTotals = area === 'site' ? (current?.site ?? null) : current ? pileTotals : null;
+  // one pair of surveys, one answer: a pile's or the whole site's
+  const heights = rows.find((r) => r.heights)?.heights ?? current?.site?.heights;
   const folded = foldSmall(counted);
   const maxBar = Math.max(1e-9, ...folded.shown.map((r) => Math.max(r.cutM3, r.fillM3)));
   const invDelta = pair ? inventoryChange(piles, pair.from, pair.to, isCounted) : null;
-  // the note says the inventory change is smaller: only shown when it is
+  // two answers for the same dates are always explained: shown when the figures as written differ
   const noteDelta =
     shownTotals !== null &&
-    area === 'piles' &&
     invDelta !== null &&
-    Math.abs(invDelta) < Math.abs(pileTotals.netM3)
+    volumeText(invDelta, units, 0, locale, true) !==
+      volumeText(shownTotals.netM3, units, 0, locale, true)
       ? invDelta
       : null;
 
   const exportCsv = async () => {
     if (!current || !pair) return;
     const sorted = [...current.rows].sort((a, b) => a.netM3 - b.netM3);
-    const data = cutFillCsv(sorted, {
-      pile: t('volumes.col.pile'),
-      cut: `${t('cutfill.cut')} ${unit}`,
-      fill: `${t('cutfill.fill')} ${unit}`,
-      net: `${t('cutfill.net')} ${unit}`,
-      total: t('volumes.siteTotal'),
-    });
+    const data = cutFillCsv(
+      sorted,
+      {
+        pile: t('volumes.col.pile'),
+        cut: `${t('cutfill.cut')} ${unit}`,
+        fill: `${t('cutfill.fill')} ${unit}`,
+        net: `${t('cutfill.net')} ${unit}`,
+        note: t('cutfill.csv.notes'),
+        total: t('volumes.siteTotal'),
+      },
+      (r) => heightsText(r, units),
+    );
     const name = `${t('volumes.segment.cutFill')} ${dateOf(pair.from)} ${dateOf(pair.to)}`;
     const r = await bridge.call('dialog:saveFile', { defaultName: `${fileBase(name)}.csv`, data });
     const message = r.ok ? r.value.error : r.error;
@@ -419,6 +432,7 @@ export function CutFillPane({ className, onPile }: CutFillPaneProps): ReactEleme
 
           {shownTotals && !waitingFor ? (
             <>
+              <HeightsWarning heights={heights} units={units} locale={locale} />
               <div className="cf-kpi">
                 <div className="cf-tile" data-kpi="cut">
                   <span className="cf-cap">{t('cutfill.cut')}</span>
@@ -524,7 +538,7 @@ export function CutFillPane({ className, onPile }: CutFillPaneProps): ReactEleme
                 i
               </span>
               <span>
-                {t('cutfill.note', {
+                {t(area === 'site' ? 'cutfill.noteSite' : 'cutfill.note', {
                   delta: `${volumeText(noteDelta, units, 0, locale, true)} ${unit}`,
                 })}
               </span>

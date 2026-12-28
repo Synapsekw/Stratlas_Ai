@@ -3,7 +3,8 @@ import { inflateCapped } from '../fs/inflate';
 
 /**
  * Small GeoTIFF reader for orthophotos and DSMs that fit in memory: classic TIFF (not BigTIFF),
- * strips or tiles, chunky pixels, no compression, LZW, Deflate or PackBits, horizontal predictor;
+ * strips or tiles, chunky or planar, no compression, LZW, Deflate or PackBits, horizontal or
+ * floating point predictor;
  * 8 / 16 bit integers and 32 bit floats. Larger or exotic files go to the pipeline pack.
  */
 export interface TiffImage {
@@ -15,7 +16,18 @@ export interface TiffImage {
   /** Interleaved samples, row by row. */
   data: Uint8Array | Uint16Array | Int16Array | Float32Array;
   nodata?: number;
+  /** How the first band stores heights, when not as plain metres. */
+  heights?: TiffHeights;
+  /** Empty pixels are marked by a mask in the file, which is not read, and by no no-data value. */
+  masked?: boolean;
   geo: TiffGeo;
+}
+
+/** `metres = (stored * scale + offset) * unitM`; `unitM` is null for a unit that is not known. */
+export interface TiffHeights {
+  scale: number;
+  offset: number;
+  unitM: number | null;
 }
 
 export interface TiffGeo {
@@ -259,10 +271,120 @@ function geoOf(tags: Tags): TiffGeo {
   return geo;
 }
 
+const FOOT = 0.3048;
+const US_FOOT = 1200 / 3937;
+/** The names `aio_pipelines/elevation.py` knows, so that both read a file the same way. */
+const HEIGHT_UNITS = new Map<string, number>(
+  (
+    [
+      [1, ['', 'm', 'metre', 'metres', 'meter', 'meters']],
+      [0.1, ['dm', 'decimetre', 'decimetres', 'decimeter', 'decimeters']],
+      [0.01, ['cm', 'centimetre', 'centimetres', 'centimeter', 'centimeters']],
+      [0.001, ['mm', 'millimetre', 'millimetres', 'millimeter', 'millimeters']],
+      [FOOT, ['ft', 'foot', 'feet', 'international foot', 'international feet']],
+      [US_FOOT, ['us survey foot', 'us survey feet', 'u.s. survey foot', 'u.s. survey feet']],
+      [US_FOOT, ['us-ft', 'us ft', 'ft us', 'ftus', 'usft', 'survey foot', 'foot us', 'foot_us']],
+    ] as const
+  ).flatMap(([m, names]) => names.map((n) => [n, m] as const)),
+);
+
+/**
+ * Metres per unit of the vertical CRS in the GeoTIFF keys, which GDAL takes when the band names no
+ * unit: VerticalUnitsGeoKey (4099), or a vertical CRS (4096) known to be in feet. Null: not known.
+ */
+function verticalUnitOf(tags: Tags): number | null {
+  const keys = list(tags, 34735);
+  const key = (id: number): number | undefined => {
+    for (let i = 4; i + 3 < keys.length; i += 4)
+      if (keys[i] === id && keys[i + 1] === 0) return keys[i + 3];
+    return undefined;
+  };
+  const unit = key(4099) ?? { 6360: 9003, 8228: 9002 }[key(4096) ?? 0];
+  if (unit === undefined || unit === 0 || unit === 9001) return 1;
+  return unit === 9002 ? FOOT : unit === 9003 ? US_FOOT : null;
+}
+
+/**
+ * The scale, offset and unit of the first band: what GDAL writes for it (tag 42112), else the unit
+ * of the file's vertical CRS; undefined for plain metres.
+ */
+function heightsOf(tags: Tags): TiffHeights | undefined {
+  const text = tags.get(42112);
+  const xml = typeof text === 'string' ? text : '';
+  const item = (role: string): string | undefined => {
+    for (const [, attrs = '', text = ''] of xml.matchAll(/<Item\b([^>]*)>([^<]*)<\/Item>/g))
+      if (attrs.includes(`role="${role}"`) && (/sample="(\d+)"/.exec(attrs)?.[1] ?? '0') === '0')
+        return text.trim();
+    return undefined;
+  };
+  const scale = Number(item('scale') ?? 1);
+  const offset = Number(item('offset') ?? 0);
+  const unit = item('unittype')?.toLowerCase().replace(/\s+/g, ' ');
+  const unitM = unit ? (HEIGHT_UNITS.get(unit) ?? null) : verticalUnitOf(tags);
+  if (scale === 1 && offset === 0 && unitM === 1) return undefined;
+  return { scale, offset, unitM };
+}
+
+/** Whether a later directory is a transparency mask (NewSubfileType bit 2) of the image. */
+function hasMask(b: Uint8Array, le: boolean): boolean {
+  const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  let at = v.getUint32(4, le);
+  for (let k = 0; k < 64 && at > 0 && at + 2 <= b.length; k++) {
+    const n = v.getUint16(at, le);
+    const next = at + 2 + n * 12;
+    if (next + 4 > b.length) return false;
+    for (let i = 0; i < n; i++) {
+      const e = at + 2 + i * 12;
+      if (v.getUint16(e, le) === 254 && (v.getUint32(e + 8, le) & 4) !== 0) return true;
+    }
+    at = v.getUint32(next, le);
+  }
+  return false;
+}
+
+/** Heights under this, in the band's own unit, are a no-data value the file does not declare. */
+const NO_HEIGHT = -9000;
+/** No ground is this high (metres): a no-data value the file does not declare. */
+const TOO_HIGH = 100_000;
+
+/**
+ * The height of pixel `i` of the first band in metres (in the stored unit when that is not known),
+ * NaN where there is none, or where a second band (the coverage) is 0.
+ */
+export function heightReader(t: TiffImage): (i: number) => number {
+  const { data, samples } = t;
+  const { scale, offset, unitM } = t.heights ?? { scale: 1, offset: 0, unitM: 1 };
+  const unit = unitM ?? 1;
+  // small units reach -9000 at real heights: there only a height in metres can be ruled out
+  const low = unit >= FOOT ? NO_HEIGHT * unit : NO_HEIGHT;
+  // a no-data value written in decimals is the nearest float in the image
+  const none =
+    t.nodata !== undefined && t.format === 'float' ? Math.fround(t.nodata) : (t.nodata ?? NaN);
+  return (i) => {
+    const v = data[i * samples] ?? NaN;
+    if (v === none || (samples === 2 && data[i * 2 + 1] === 0)) return NaN;
+    const z = (v * scale + offset) * unit;
+    return z > low && z < TOO_HIGH ? z : NaN;
+  };
+}
+
 /** Size and GeoTIFF placement from the first directory (a COG keeps it at the start), no pixels. */
 export function readTiffGeo(b: Uint8Array): { width: number; height: number; geo: TiffGeo } {
   const { tags } = readTags(b);
   return { width: first(tags, 256, 0) ?? 0, height: first(tags, 257, 0) ?? 0, geo: geoOf(tags) };
+}
+
+/**
+ * Undo TIFF predictor 3 on one row, in place: the bytes are differences, and the numbers' highest
+ * bytes stand first, then the next ones, whatever the file's byte order.
+ */
+function undoFloatPredictor(row: Uint8Array, samples: number, bps: number, le: boolean): void {
+  for (let i = samples; i < row.length; i++)
+    row[i] = ((row[i] ?? 0) + (row[i - samples] ?? 0)) & 0xff;
+  const bytes = row.slice();
+  const count = row.length / bps;
+  for (let i = 0; i < count; i++)
+    for (let b = 0; b < bps; b++) row[i * bps + (le ? bps - 1 - b : b)] = bytes[b * count + i] ?? 0;
 }
 
 /** Decode a whole (Geo)TIFF into memory. */
@@ -278,15 +400,17 @@ export function decodeTiff(b: Uint8Array): TiffImage {
   const predictor = first(tags, 317, 1) ?? 1;
   const sf = first(tags, 339, 1) ?? 1;
   if (!width || !height) throw new Error('TIFF has no image size.');
-  if (planar !== 1) throw new Error('Planar TIFF layout is converted by the processing tools.');
   if (first(tags, 262) === 6) throw new Error('YCbCr TIFF is converted by the processing tools.');
   if (![8, 16, 32].includes(bits)) throw new Error(`${String(bits)}-bit TIFF is not supported.`);
   const format: TiffImage['format'] = sf === 3 ? 'float' : sf === 2 ? 'int' : 'uint';
   if (format === 'float' && bits !== 32) throw new Error('Only 32-bit float TIFF is supported.');
-  if (predictor === 3)
-    throw new Error('Floating point predictor: the processing tools convert it.');
+  if (predictor === 3 && format !== 'float')
+    throw new Error('A floating point predictor on whole numbers is not supported.');
   const bps = bits / 8;
   const pixel = samples * bps;
+  // planar: every block holds one band, all blocks of the first band first
+  const inBlock = planar === 2 ? 1 : samples;
+  const blockPixel = inBlock * bps;
   const raw = new Uint8Array(width * height * pixel);
 
   const tiled = tags.has(322);
@@ -295,31 +419,38 @@ export function decodeTiff(b: Uint8Array): TiffImage {
   const offsets = list(tags, tiled ? 324 : 273);
   const counts = list(tags, tiled ? 325 : 279);
   const across = tiled ? Math.ceil(width / tw) : 1;
-  offsets.forEach((off, k) => {
+  const perBand = across * Math.ceil(height / rowsPer);
+  offsets.forEach((off, n) => {
+    const band = planar === 2 ? Math.floor(n / perBand) : 0;
+    const k = planar === 2 ? n % perBand : n;
     const chunkRows = rowsPer;
     const chunkW = tiled ? tw : width;
-    const expected = chunkW * chunkRows * pixel;
-    const block = decompress(compression, b.subarray(off, off + (counts[k] ?? 0)), expected);
+    const expected = chunkW * chunkRows * blockPixel;
+    const block = decompress(compression, b.subarray(off, off + (counts[n] ?? 0)), expected);
     const x0 = tiled ? (k % across) * tw : 0;
     const y0 = tiled ? Math.floor(k / across) * rowsPer : k * rowsPer;
-    const stride = chunkW * pixel;
+    const stride = chunkW * blockPixel;
     for (let r = 0; r < chunkRows && y0 + r < height; r++) {
       const row = block.subarray(r * stride, (r + 1) * stride);
       if (predictor === 2) {
         const dv = new DataView(row.buffer, row.byteOffset, row.byteLength);
         for (let x = 1; x < chunkW; x++) {
-          for (let s = 0; s < samples; s++) {
-            const i = (x * samples + s) * bps;
-            const j = ((x - 1) * samples + s) * bps;
+          for (let s = 0; s < inBlock; s++) {
+            const i = (x * inBlock + s) * bps;
+            const j = ((x - 1) * inBlock + s) * bps;
             if (bps === 1) row[i] = ((row[i] ?? 0) + (row[j] ?? 0)) & 0xff;
             else if (bps === 2)
               dv.setUint16(i, (dv.getUint16(i, le) + dv.getUint16(j, le)) & 0xffff, le);
             else dv.setUint32(i, (dv.getUint32(i, le) + dv.getUint32(j, le)) >>> 0, le);
           }
         }
-      }
+      } else if (predictor === 3) undoFloatPredictor(row, inBlock, bps, le);
       const w = Math.min(chunkW, width - x0);
-      raw.set(row.subarray(0, w * pixel), ((y0 + r) * width + x0) * pixel);
+      const at = ((y0 + r) * width + x0) * pixel;
+      if (planar === 2) {
+        for (let x = 0; x < w; x++)
+          raw.set(row.subarray(x * bps, (x + 1) * bps), at + x * pixel + band * bps);
+      } else raw.set(row.subarray(0, w * pixel), at);
     }
   });
 
@@ -342,6 +473,9 @@ export function decodeTiff(b: Uint8Array): TiffImage {
   const img: TiffImage = { width, height, samples, bits, format, data, geo };
   if (typeof nd === 'string' && nd.trim() !== '' && Number.isFinite(Number(nd)))
     img.nodata = Number(nd);
+  const heights = heightsOf(tags);
+  if (heights) img.heights = heights;
+  if (img.nodata === undefined && hasMask(b, le)) img.masked = true;
   return img;
 }
 
@@ -384,6 +518,12 @@ export function tiffGeoreferenced(t: Pick<TiffImage, 'geo'>, world?: readonly nu
   return Boolean(world ?? t.geo.transform ?? (t.geo.pixelScale && t.geo.tiepoint));
 }
 
+export interface TiffCorners {
+  tl: [number, number];
+  tr: [number, number];
+  bl: [number, number];
+}
+
 /**
  * Model coordinates of the image corners (outer pixel edges): top-left, top-right, bottom-left.
  * From the GeoTIFF tags, or a world file when given (it names the centre of the first pixel).
@@ -391,22 +531,23 @@ export function tiffGeoreferenced(t: Pick<TiffImage, 'geo'>, world?: readonly nu
 export function tiffCorners(
   t: Pick<TiffImage, 'width' | 'height' | 'geo'>,
   world?: readonly number[],
-): { tl: [number, number]; tr: [number, number]; bl: [number, number] } {
+): TiffCorners {
   let affine: (i: number, j: number) => [number, number];
+  // a point raster names pixel centres: its first pixel starts half a pixel before (0, 0)
+  const half = t.geo.pixelIsPoint ? 0.5 : 0;
   if (world) {
     const [a = 1, d = 0, b = 0, e = -1, c = 0, f = 0] = world;
     affine = (i, j) => [a * (i - 0.5) + b * (j - 0.5) + c, d * (i - 0.5) + e * (j - 0.5) + f];
   } else if (t.geo.transform) {
     const m = t.geo.transform;
     affine = (i, j) => [
-      (m[0] ?? 1) * i + (m[1] ?? 0) * j + (m[3] ?? 0),
-      (m[4] ?? 0) * i + (m[5] ?? -1) * j + (m[7] ?? 0),
+      (m[0] ?? 1) * (i - half) + (m[1] ?? 0) * (j - half) + (m[3] ?? 0),
+      (m[4] ?? 0) * (i - half) + (m[5] ?? -1) * (j - half) + (m[7] ?? 0),
     ];
   } else if (t.geo.pixelScale && t.geo.tiepoint) {
     const [sx, sy] = t.geo.pixelScale;
     const [ti, tj, x, y] = t.geo.tiepoint;
-    const shift = t.geo.pixelIsPoint ? 0.5 : 0;
-    affine = (i, j) => [x + (i - ti + shift) * sx, y - (j - tj + shift) * sy];
+    affine = (i, j) => [x + (i - ti - half) * sx, y - (j - tj - half) * sy];
   } else throw new Error('The TIFF has no georeference (no GeoTIFF tags and no world file).');
   return { tl: affine(0, 0), tr: affine(t.width, 0), bl: affine(0, t.height) };
 }
@@ -456,6 +597,7 @@ export function rasterToRgba(
   }
   // DSM: average heights per output pixel, then hillshade x elevation ramp.
   const z = new Float32Array(w * h).fill(Number.NaN);
+  const heightAt = heightReader(t);
   let lo = Infinity;
   let hi = -Infinity;
   for (let y = 0; y < h; y++)
@@ -464,8 +606,8 @@ export function rasterToRgba(
       let n = 0;
       for (let dy = 0; dy < step; dy++)
         for (let dx = 0; dx < step; dx++) {
-          const v = at(x * step + dx, y * step + dy, 0);
-          if (isNo(v) || v < -1e4) continue;
+          const v = heightAt((y * step + dy) * t.width + x * step + dx);
+          if (Number.isNaN(v)) continue;
           sum += v;
           n++;
         }
@@ -510,6 +652,7 @@ export function rasterToRgba(
     width: w,
     height: h,
     data: out,
-    ...(hi >= lo ? { range: [lo, hi] as [number, number] } : {}),
+    // the caller prints it in metres, so an unknown unit gives none
+    ...(hi >= lo && t.heights?.unitM !== null ? { range: [lo, hi] as [number, number] } : {}),
   };
 }

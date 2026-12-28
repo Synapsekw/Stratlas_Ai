@@ -14,6 +14,11 @@ import { actionAllowed, actionLabel } from '../../exports/exportModel';
 import { exportIssues, toasts } from '../../exports/exports';
 import { dateText } from '../../reportPage/volumetric/chrome';
 import { bridge, shell } from '../../shell';
+import {
+  captureMeasurementSave,
+  flushMeasurementSave,
+  verifyMeasurementSave,
+} from '../../exports/savedMeasurements';
 import { picturesStopped, type CaptureRequest } from './captureViews';
 import {
   exportRun,
@@ -25,6 +30,7 @@ import {
 } from './editorView';
 import { takeReportPictures } from './liveStage';
 import { showPictureProgress } from './PictureProgress';
+import { captureVolumetricText, flushVolumetricText, verifyVolumetricText } from './textOutputs';
 
 export { exportRun, type ExportRunPhase, type ExportRunState, type VolumetricFormat };
 
@@ -84,39 +90,56 @@ export function captureRequest(
   };
 }
 
+interface Source {
+  model: VolumetricModel;
+  measurements: readonly SurveyMeasurement[];
+  /** The saved report text the model's compared date comes from. */
+  textRevision: string;
+}
+
 type Read<T> = { ok: true; value: T } | { ok: false; error: string };
 
 /** The model and the measurements as the export will print them, read outside the editor. */
-async function readSource(
-  projectId: string,
-): Promise<Read<{ model: VolumetricModel; measurements: readonly SurveyMeasurement[] }>> {
+async function readSource(projectId: string): Promise<Read<Source>> {
+  const token = captureMeasurementSave(projectId);
+  const saved = await flushMeasurementSave(token);
+  if (!saved.ok) return saved;
   const [text, read] = await Promise.all([
-    bridge.call('report:readText', { projectId, report: 'volumetric' }),
-    bridge.call('survey:readMeasurements', { projectId }),
+    bridge.call('report:readText', { projectId, report: 'volumetric', verificationOnly: true }),
+    bridge.call('survey:readMeasurements', { projectId, verificationOnly: true }),
   ]);
   if (!read.ok) return { ok: false, error: read.error };
   if (!read.value.ok) return { ok: false, error: read.value.error };
-  // the compared date the editor saved; an unreadable text file falls back to the default pair
-  const compareWith = text.ok && text.value.ok ? (text.value.file?.compareWith ?? null) : null;
+  if (read.value.revision !== saved.value)
+    return { ok: false, error: 'The saved measurements changed. Export again.' };
+  if (!text.ok) return { ok: false, error: text.error };
+  if (!text.value.ok) return { ok: false, error: text.value.error };
+  const textRevision = text.value.revision;
+  if (!textRevision)
+    return { ok: false, error: 'The saved report text could not be verified. Try again.' };
+  // A successfully read absent file uses the default pair; an unreadable file refuses export.
+  const compareWith = text.value.file?.compareWith ?? null;
   const m = await bridge.call('report:volumetricModel', {
     projectId,
+    measurementRevision: saved.value,
     ...(compareWith !== null ? { compareWith } : {}),
   });
   if (!m.ok) return { ok: false, error: m.error };
   if (!m.value.ok) return { ok: false, error: m.value.error };
+  const changed = verifyMeasurementSave(token);
+  if (changed) return { ok: false, error: changed };
   return {
     ok: true,
-    value: { model: m.value.model as VolumetricModel, measurements: read.value.file.measurements },
+    value: {
+      model: m.value.model as VolumetricModel,
+      measurements: read.value.file.measurements,
+      textRevision,
+    },
   };
 }
 
-async function sourceOf(
-  projectId: string,
-  src: ExportSource,
-  title: string,
-): Promise<Read<{ model: VolumetricModel; measurements: readonly SurveyMeasurement[] }>> {
-  if (src.model && src.measurements)
-    return { ok: true, value: { model: src.model, measurements: src.measurements } };
+async function sourceOf(projectId: string, title: string): Promise<Read<Source>> {
+  // Re-read the verified saved model: an editor model may predate an unsaved geometry edit.
   // working out the figures takes a while on a large site: say so until the pictures start
   const id = runId();
   const toast = toasts.getState();
@@ -147,6 +170,7 @@ function say(title: string, text: string): void {
 async function run(format: VolumetricFormat | null, src: ExportSource): Promise<ExportRunPhase> {
   const project = workspace.getState().project;
   if (!project || running()) return 'idle';
+  const measurements = captureMeasurementSave(project.id);
   const pkg = shell.getState().pkg;
   if (format !== null && !actionAllowed(format, pkg)) return 'idle';
   const title = format === null ? t('vreport.pictures.progressTitle') : actionLabel(format);
@@ -155,10 +179,18 @@ async function run(format: VolumetricFormat | null, src: ExportSource): Promise<
   let hide: (() => void) | null = null;
   try {
     await src.flush?.();
-    const source = await sourceOf(project.id, src, title);
+    await flushVolumetricText(project.id);
+    const text = captureVolumetricText(project.id);
+    const source = await sourceOf(project.id, title);
     if (!source.ok) {
       say(title, source.error);
       return end('failed', source.error);
+    }
+    // the pictures show the compared pair the text names, so older text gets none
+    const edited = verifyVolumetricText(text);
+    if (edited !== null) {
+      say(title, edited);
+      return end('failed', edited);
     }
     const plan = captureRequest(project.id, source.value.model, source.value.measurements);
     // a package cannot save new pictures (`report:saveViews` refuses it): without any it says so
@@ -180,8 +212,16 @@ async function run(format: VolumetricFormat | null, src: ExportSource): Promise<
       picturesTaken(project.id);
     }
     if (format === null) return end('done');
+    const changed = verifyMeasurementSave(measurements) ?? verifyVolumetricText(text);
+    if (changed) {
+      say(title, changed);
+      return end('failed', changed);
+    }
     exportRun.setState({ phase: 'writing' });
-    const outcome = await exportIssues(format);
+    const outcome = await exportIssues(format, {
+      textRevision: source.value.textRevision,
+      check: () => verifyVolumetricText(text),
+    });
     if (outcome === 'done' && carried) {
       // the file went out with pictures that may be older than its figures: say so, once
       const id = runId();

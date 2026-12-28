@@ -213,12 +213,22 @@ export interface FixtureTiff {
   /** Interleaved sample values. */
   values: readonly number[];
   compression?: 1 | 5 | 8;
-  predictor?: 1 | 2;
+  predictor?: 1 | 2 | 3;
+  /** Each band in its own strips (PlanarConfiguration 2). */
+  planar?: boolean;
   rowsPerStrip?: number;
   epsg?: number;
   pixelScale?: [number, number];
   tiepoint?: [number, number];
+  /** Row-major 4x4 ModelTransformation, for a turned raster (in place of scale and tiepoint). */
+  transform?: number[];
+  /** RasterPixelIsPoint: the tiepoint names the centre of the first pixel. */
+  pixelIsPoint?: boolean;
+  /** VerticalUnitsGeoKey (4099), e.g. 9002 for the foot. */
+  verticalUnit?: number;
   nodata?: string;
+  /** GDAL's own metadata (tag 42112): a band's scale, offset and unit. */
+  gdalMetadata?: string;
   /**
    * Write the directory after the image data, as libtiff does (most scanner software and image
    * tools): a reader that only looks at the start of the file does not find it.
@@ -241,8 +251,26 @@ export function makeTiff(o: FixtureTiff, compress: (b: Uint8Array) => Uint8Array
   const rows = o.rowsPerStrip ?? o.height;
   const stride = o.width * o.samples * bps;
   const strips: Uint8Array[] = [];
-  for (let y = 0; y < o.height; y += rows) {
-    const s = raw.slice(y * stride, Math.min(o.height, y + rows) * stride);
+  const bands = o.planar ? o.samples : 1;
+  for (let k = 0; k < bands * Math.ceil(o.height / rows); k++) {
+    const perBand = Math.ceil(o.height / rows);
+    const band = Math.floor(k / perBand);
+    const y = (k % perBand) * rows;
+    const chunky = raw.slice(y * stride, Math.min(o.height, y + rows) * stride);
+    const s = o.planar ? chunky.filter((_, i) => Math.floor(i / bps) % o.samples === band) : chunky;
+    if (o.predictor === 3) {
+      // the numbers' bytes, highest first, then each byte's difference to the one before
+      const line = s.length / Math.min(rows, o.height - y);
+      for (let r = 0; r < s.length; r += line) {
+        const row = s.slice(r, r + line);
+        const count = line / bps;
+        for (let i = 0; i < line; i++)
+          s[r + (bps - 1 - (i % bps)) * count + Math.floor(i / bps)] = row[i] ?? 0;
+        const step = o.planar ? 1 : o.samples;
+        for (let i = line - 1; i >= step; i--)
+          s[r + i] = ((s[r + i] ?? 0) - (s[r + i - step] ?? 0)) & 0xff;
+      }
+    }
     if (o.predictor === 2 && o.bits === 8) {
       for (let r = 0; r < s.length / stride; r++)
         for (let x = o.width - 1; x >= 1; x--)
@@ -269,16 +297,27 @@ export function makeTiff(o: FixtureTiff, compress: (b: Uint8Array) => Uint8Array
     { tag: 277, type: 3, values: [o.samples] },
     { tag: 278, type: 4, values: [rows] },
     { tag: 279, type: 4, values: strips.map((s) => s.length) },
-    { tag: 284, type: 3, values: [1] },
+    { tag: 284, type: 3, values: [o.planar ? 2 : 1] },
   ];
   if (o.predictor) tags.push({ tag: 317, type: 3, values: [o.predictor] });
   const fmt = o.format === 'float' ? 3 : o.format === 'int' ? 2 : 1;
   tags.push({ tag: 339, type: 3, values: Array<number>(o.samples).fill(fmt) });
   if (o.pixelScale) tags.push({ tag: 33550, type: 12, values: [...o.pixelScale, 0] });
   if (o.tiepoint) tags.push({ tag: 33922, type: 12, values: [0, 0, 0, ...o.tiepoint, 0] });
-  if (o.epsg)
-    tags.push({ tag: 34735, type: 3, values: [1, 1, 0, 2, 1024, 0, 1, 1, 3072, 0, 1, o.epsg] });
+  if (o.transform) tags.push({ tag: 34264, type: 12, values: o.transform });
+  if (o.epsg) {
+    const lonLat = o.epsg === 4326;
+    const keys = [
+      [1024, lonLat ? 2 : 1],
+      ...(o.pixelIsPoint ? [[1025, 2]] : []),
+      [lonLat ? 2048 : 3072, o.epsg],
+      ...(o.verticalUnit ? [[4099, o.verticalUnit]] : []),
+    ];
+    const values = [1, 1, 0, keys.length, ...keys.flatMap(([k = 0, v = 0]) => [k, 0, 1, v])];
+    tags.push({ tag: 34735, type: 3, values });
+  }
   if (o.nodata) tags.push({ tag: 42113, type: 2, values: o.nodata });
+  if (o.gdalMetadata) tags.push({ tag: 42112, type: 2, values: o.gdalMetadata });
   tags.sort((a, b) => a.tag - b.tag);
   const size = (t: T) =>
     typeof t.values === 'string'

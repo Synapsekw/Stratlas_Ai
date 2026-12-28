@@ -21,7 +21,12 @@ import {
   type AskRoute,
   type UnitBox,
 } from '@aio/ai';
-import { changeStore, type ChangePairContext, type RegisterRow } from '@aio/change';
+import {
+  changeStore,
+  regionEvidenceKey,
+  type ChangePairContext,
+  type RegisterRow,
+} from '@aio/change';
 import type {
   ChangeAiLabel,
   ChangeItem,
@@ -202,6 +207,9 @@ export interface PreparedLabel {
   projectId: string;
   setId: string;
   itemId: string;
+  /** The evidence the crops described, captured before any asynchronous work. */
+  evidence: string;
+  createdAt: string;
   route: AskRoute;
   request: IpcRequest<'ai:ask'>;
   /** Where the region falls in the crops. */
@@ -269,6 +277,10 @@ export async function prepareLabel(i: {
   const { row, ctx } = i;
   const item = row.item;
   if (item.kind !== 'region') return { error: t('change.aiLabel.noPlace') };
+  const source = changeStore.getState().sets[row.setId];
+  // A row without a loaded set cannot later prove that its answer still describes that set.
+  const evidence = source ? regionEvidenceKey(source, item) : '';
+  const createdAt = source?.createdAt ?? '';
   const io = i.io ?? browserLabelIo(ctx.projectId);
   const origin = ctx.manifest.origin;
   const placed = labelWindow(item, origin);
@@ -304,6 +316,8 @@ export async function prepareLabel(i: {
       projectId: ctx.projectId,
       setId: row.setId,
       itemId: item.id,
+      evidence,
+      createdAt,
       route,
       mark: placed.mark,
       request: changeLabelAsk({
@@ -345,6 +359,15 @@ export async function sendLabel(
   const store = changeStore.getState();
   const set = store.sets[p.setId];
   if (!set) return t('change.aiLabel.failed', { error: `no change set ${p.setId}` });
+  const current = set.items.find((item) => item.id === p.itemId);
+  if (
+    store.projectId !== p.projectId ||
+    !p.evidence ||
+    set.createdAt !== p.createdAt ||
+    current?.kind !== 'region' ||
+    regionEvidenceKey(set, current) !== p.evidence
+  )
+    return t('change.aiLabel.evidenceChanged');
   const saved = await store.save(withAiLabel(set, p.itemId, { ...read, at: io.now() }));
   return saved ? null : (changeStore.getState().error ?? t('change.aiLabel.failed', { error: '' }));
 }

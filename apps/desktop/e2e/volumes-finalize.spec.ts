@@ -446,21 +446,19 @@ test('a volume drawn in the view is a new pile with a volume, and the number bes
   await bar.getByRole('button', { name: /^Stop/ }).click();
   await expect(bar).toHaveCount(0);
 
-  // the new volume is the selected measurement, in the Measure card: drawn, not worked out yet
+  // the new volume is the selected measurement, in the Measure card: worked out on its own on the
+  // default base, Toe surface, with no Recompute
   const card = win.getByTestId('survey-panel');
   await expect(card).toBeVisible();
   const name = await card.getByRole('textbox', { name: 'Rename' }).inputValue();
   expect(before.map((x) => x.label)).not.toContain(name);
-  await expect(card.getByTestId('vol-new-item')).toContainText('Not computed yet');
+  await expect(card.getByTestId('vol-new-item')).toHaveCount(0);
   await expect(card.getByTestId('survey-from')).toHaveText('Base: Toe surface');
-  // with the other measurements of the survey date in the left sidebar, no figure yet
+  await volumeSettled(card, 1, 240_000);
+  // with the other measurements of the survey date in the left sidebar, its figure
   await measureTree(win);
   const row = measureRow(win, name);
   await expect(row).toHaveCount(1);
-  await expect(row).toContainText('No figure for this date');
-  // Recompute works it out on the base shown, Toe surface
-  await card.getByTestId('survey-recompute').click();
-  await volumeSettled(card, 1, 240_000);
   await expect(row).not.toContainText('No figure for this date', { timeout: 60_000 });
   await expect(row).toContainText(/\d m³/);
 

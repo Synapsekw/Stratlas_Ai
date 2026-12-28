@@ -6,7 +6,12 @@
 // exports refuse and the model kind carries on. The model's input keeps every pile (one never
 // computed too), names the overlapping pairs and carries each pile's profile, sampled against the
 // date the model compares with.
-import { pagePlan, type VolumetricModel, type VolumetricPileProfile } from '@aio/project/export';
+import {
+  pagePlan,
+  savedFileRevision,
+  type VolumetricModel,
+  type VolumetricPileProfile,
+} from '@aio/project/export';
 import type {
   ProjectManifest,
   ReportTextFile,
@@ -264,6 +269,27 @@ describe("the model's input from the app's figures", () => {
     ]);
   });
 
+  it('says of a pile moved to the new calculation that it waits, until a person accepts', () => {
+    const f = files();
+    const [a] = f.measurements;
+    if (!a) throw new Error('no pile');
+    const moved = {
+      from: 'kit' as const,
+      changedAt: '2026-12-05T00:00:00.000Z',
+      rows: [{ item: a.items[0]?.id ?? '', capture: 'c2', netM3: 9, base: 'tin', cellM: 0.1 }],
+    };
+    a.methodReview = moved;
+    const base = () =>
+      volumetricInputOf(f, survey(), { compareWith: null, frame: null }).piles[0]?.base;
+    const pending = () =>
+      volumetricInputOf(f, survey(), { compareWith: null, frame: null }).piles[0]?.pendingBase;
+    expect(base()).toBe('Toe surface (new calculation, waiting for review)');
+    expect(pending()).toBe('Toe surface');
+    a.methodReview = { ...moved, acceptedAt: '2026-12-06T00:00:00.000Z' };
+    expect(base()).toBe('Toe surface');
+    expect(pending()).toBeUndefined();
+  });
+
   it('leaves out a stale date', () => {
     const s = survey();
     const row = s.volumes.piles[1]?.rows[0];
@@ -321,7 +347,7 @@ describe('every pile, overlaps and profiles in the input', () => {
     expect(input.piles[1]?.dates.map((d) => d.densityTPerM3)).toEqual([1.5, 1.6]);
   });
 
-  it('names two piles whose outlines share half or more of the smaller one on the latest date', () => {
+  it('names two piles whose outlines share ground on the latest date, as the Volumes header does', () => {
     const at = (offsets: number[]) => {
       const s = survey();
       s.volumes.piles.forEach((p, i) => {
@@ -332,16 +358,32 @@ describe('every pile, overlaps and profiles in the input', () => {
     };
     // 60 % of the first two in common, the third far away
     expect(at([0, 4, 500])).toEqual([{ a: 'm0', b: 'm1' }]);
-    // 30 % is a neighbour, not the same material twice
-    expect(at([0, 7, 500])).toEqual([]);
+    // 30 % too: that ground is in the site total twice
+    expect(at([0, 7, 500])).toEqual([{ a: 'm0', b: 'm1' }]);
+    // piles that touch, or cross by a sliver, are neighbours
+    expect(at([0, 10, 500])).toEqual([]);
+    expect(at([0, 9.8, 500])).toEqual([]);
     // every pair once
     expect(at([0, 1, 2])).toHaveLength(3);
+  });
+
+  it("names the piles measured with another date's outlines, as the Volumes header does", () => {
+    const f = files();
+    const m = f.measurements[0];
+    if (!m) throw new Error('no pile');
+    const traced = { ...m, outlines: [{ capture: 'c1', points: m.points }] };
+    const input = volumetricInputOf(
+      { ...f, measurements: [traced, ...f.measurements.slice(1)] },
+      survey(),
+      { compareWith: null, frame: null },
+    );
+    expect(input.oldOutlines).toEqual([{ capture: 'c2', from: 'c1', piles: [m.id] }]);
   });
 
   it('reads the overlap on the newest date that has a figure', () => {
     const s = survey();
     s.volumes.piles.forEach((p, i) => {
-      p.outlines = { c1: square(4 * i, 10), c2: square(100 * i, 10) };
+      p.outlines = { c1: square(6 * i, 10), c2: square(100 * i, 10) };
       // nothing computed on the newest date
       const last = p.rows[1];
       if (last) last.valueM3 = null;
@@ -367,6 +409,36 @@ describe('every pile, overlaps and profiles in the input', () => {
 });
 
 describe('the volumetric run', () => {
+  const bytesOf = (v: unknown) => new TextEncoder().encode(JSON.stringify(v));
+
+  it('refuses report text that is not the revision the export checked', async () => {
+    const read = { ...reader(), bytes: () => Promise.resolve(bytesOf({ ...TEXT, later: true })) };
+    const h = harness('volumetric-pdf', {
+      read,
+      textRevision: await savedFileRevision(bytesOf(TEXT)),
+    });
+    await expect(runVolumetric(h.run)).rejects.toThrow(/report text.*changed/i);
+    expect(h.root.innerHTML).toBe('');
+  });
+
+  it('prints the checked bytes, not a later read of the text file', async () => {
+    const paths: string[] = [];
+    const read = {
+      ...reader({ text: { ...TEXT, parts: {} } }),
+      bytes: (path: string) => {
+        paths.push(path);
+        return Promise.resolve(bytesOf(TEXT));
+      },
+    };
+    const h = harness('volumetric-pdf', {
+      read,
+      textRevision: await savedFileRevision(bytesOf(TEXT)),
+    });
+    await runVolumetric(h.run);
+    expect(paths).toEqual(['report/volumetric.json']);
+    expect(h.root.textContent).toContain('Our own words.');
+  });
+
   it('publishes the model for the editor and lays nothing out', async () => {
     const h = harness('volumetric-model', { compare: 'c1' });
     await runVolumetric(h.run);
@@ -403,6 +475,24 @@ describe('the volumetric run', () => {
     });
     await runVolumetric(g.run);
     expect(other).toHaveBeenCalledWith('c2', 'c1');
+  });
+
+  it('prints whether the two surveys agree in height, asked of the dates the model compares', async () => {
+    const surveyHeights = vi.fn(() => Promise.resolve({ state: 'lean' as const }));
+    const h = harness('volumetric-model', {
+      compare: 'c1',
+      build: () => Promise.resolve({ ...survey(), surveyHeights }),
+    });
+    await runVolumetric(h.run);
+    expect(surveyHeights).toHaveBeenCalledExactlyOnceWith('c2', 'c1');
+    expect((h.state().model as VolumetricModel).heights).toEqual({ state: 'lean' });
+    // the printed page says it
+    const pdf = harness('volumetric-pdf', {
+      read: reader({ text: null }),
+      build: () => Promise.resolve({ ...survey(), surveyHeights }),
+    });
+    await runVolumetric(pdf.run);
+    expect(pdf.root.querySelector('.vr-c-heat-note')?.textContent).toContain('lean');
   });
 
   it('prints the report without profiles when sampling them fails', async () => {

@@ -4,7 +4,7 @@
  * step, or over the covered cells; samples without data are left out. A level needs one valid
  * sample, a plane or a TIN three, else the item is refused with the reason.
  */
-import type { BaseSpec } from '@aio/schema';
+import { isZeroShift, shiftEN, type BaseSpec, type DateShift } from '@aio/schema';
 import type { XY } from './geometry';
 import { delaunay } from './delaunay';
 import { Tin, type Planar } from './tin';
@@ -98,6 +98,11 @@ export interface BaseInputs {
   interior: () => Promise<[number, number] | null>;
   atPoints: (xs: Float64Array, ys: Float64Array) => Promise<Float64Array>;
   toLocal: (e: number, n: number) => [number, number];
+  /**
+   * The line-up already put on `ring`: a custom base's vertices are stored as the ring was, so they
+   * take it too (E and N only), before a height is read under them. Absent: nothing moves.
+   */
+  placed?: DateShift | null;
 }
 
 /**
@@ -186,14 +191,17 @@ export async function buildBase(spec: BaseSpec, inp: BaseInputs): Promise<[Plana
     }
     case 'custom': {
       const n = spec.vertices.length;
+      const placed = isZeroShift(inp.placed) ? null : (inp.placed ?? null);
+      const sx = new Float64Array(n);
+      const sy = new Float64Array(n);
       const xs = new Float64Array(n);
       const ys = new Float64Array(n);
       const zs = new Float64Array(n);
       const need: number[] = [];
       spec.vertices.forEach((v, k) => {
-        const [x, y] = inp.toLocal(v.e, v.n);
-        xs[k] = x;
-        ys[k] = y;
+        [sx[k], sy[k]] = inp.toLocal(v.e, v.n);
+        const [e, no] = shiftEN<[number, number]>([v.e, v.n], placed);
+        [xs[k], ys[k]] = inp.toLocal(e, no);
         if (v.z !== undefined) zs[k] = v.z;
         else need.push(k);
       });
@@ -209,7 +217,10 @@ export async function buildBase(spec: BaseSpec, inp: BaseInputs): Promise<[Plana
           zs[k] = z + (spec.vertices[k]?.offsetM ?? 0);
         });
       }
-      const tris = delaunay(xs, ys);
+      // The triangles are those of the vertices as stored. A shift, turn and scale keep a Delaunay
+      // triangulation, but rounding would pick the other diagonal of a rectangle, and with it
+      // another volume.
+      const tris = delaunay(sx, sy);
       if (tris.length === 0) throw new Refused('The custom base vertices lie on a line.');
       return [new Tin(xs, ys, zs, tris), `Custom base (${n} vertices)`];
     }

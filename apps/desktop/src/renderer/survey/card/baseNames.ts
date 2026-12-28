@@ -7,7 +7,7 @@
  */
 import { baseIdOf, type BaseId } from '@aio/project/export';
 import type { SurfaceRef } from '@aio/schema';
-import { sideKey, type SideOption } from '@aio/survey';
+import { awaitsMethodReview, methodReviewOf, sideKey, type SideOption } from '@aio/survey';
 import type { MessageKey } from '@aio/ui';
 
 // which base a side is: one function, shared with the CSV exports (`@aio/project`)
@@ -49,6 +49,22 @@ export const KIT_BASES: Readonly<Record<string, MessageKey>> = {
 export const kitBaseName = (base: string, t: (k: MessageKey) => string): string => {
   const key = KIT_BASES[base];
   return key ? t(key) : base;
+};
+
+/**
+ * A pile's base as the reports and the CSV name it: a pile the app moved from the old kit's
+ * calculation says it waits for review until a person accepts it.
+ */
+export const reviewedBase = (
+  base: string,
+  m: Parameters<typeof awaitsMethodReview>[0],
+  t: (k: MessageKey, vars?: Record<string, string>) => string,
+): string => (awaitsMethodReview(m) ? t('vol.method.base', { base }) : base);
+
+/** The CSV's word on a moved pile: waiting for review, accepted, or nothing for any other pile. */
+export const reviewCell = (m: Parameters<typeof methodReviewOf>[0]): string => {
+  const review = methodReviewOf(m);
+  return review ? (review.pending ? 'waiting for review' : 'accepted') : '';
 };
 
 /** A survey or design side that is no longer in the project, named by what it was. */

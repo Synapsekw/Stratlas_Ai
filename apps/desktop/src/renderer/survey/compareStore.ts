@@ -15,6 +15,8 @@
  */
 import { useEffect } from 'react';
 import {
+  acceptMethodReview,
+  heightsMissing,
   outlineOn,
   pileNeighbours,
   SPREAD_BASES,
@@ -22,6 +24,7 @@ import {
   seriesRequests,
   type BaseSpread,
   type DraftRegion,
+  resolveCurrentPrevious,
 } from '@aio/survey';
 import type {
   ComparisonItem,
@@ -37,6 +40,7 @@ import type {
 import { t } from '@aio/ui';
 import { createStore, useStore } from 'zustand';
 import { captureShift, shiftKey, workspace } from '@aio/workspace';
+import { authorName } from '../author';
 import { bridge, jobs } from '../shell';
 import { connectEngine, RunCancelled, startEngineWorker, type EngineClient } from './engineClient';
 import { designs as designsStore } from './designsStore';
@@ -46,7 +50,7 @@ import { fetchKitText } from './kitHeights';
 import { prepareKitSurfaces } from './kitSurface';
 import { inLocalFrame, type FrameManifest } from '../tools/localFrame';
 import { refreshQa, sourceOfCapture } from './qaStore';
-import { prepareRunningOn, preparedSurfaces } from './surfaceStates';
+import { movedTo, prepareRunningOn, preparedSurfaces } from './surfaceStates';
 import { carriedItem, datesToRun, lineUps, seriesDate, seriesKeyOf } from './seriesRule';
 import {
   acceptKitQuietly,
@@ -227,14 +231,18 @@ export const captureOf = (m: SurveyMeasurement): string | undefined =>
 /**
  * The other piles' outlines next to `ring` on `capture` (the engine's `neighbours`: an edge shared
  * with one is left out of the perimeter base), from the measurements as they are now. `capture`
- * absent: the date the measurement is viewed on (its own survey, else the latest).
+ * absent: the date the measurement is viewed on (its own survey, else the latest with a surface, as
+ * `current` resolves: a date just added, still without data, has no outlines and says nothing).
  */
 export function neighboursOf(
   m: SurveyMeasurement,
   ring: readonly SitePoint[],
   capture?: string,
 ): [number, number][][] {
-  const date = capture ?? captureOf(m) ?? get().captures.at(-1)?.id;
+  const { surfaces, captures } = get();
+  const ids = captures.map((c) => c.id);
+  const latest = () => resolveCurrentPrevious(surfaces, ids).current?.capture ?? ids.at(-1);
+  const date = capture ?? captureOf(m) ?? latest();
   const all = measureStore.getState().file.measurements;
   return pileNeighbours({ id: m.id, scope: m.scope, points: ring }, all, date);
 }
@@ -251,6 +259,27 @@ export function neighboursKey(m: SurveyMeasurement): string {
   return JSON.stringify(get().captures.map((c) => neighboursOf(m, outlineOn(m, c.id), c.id)));
 }
 
+/** The manifest's survey dates as the store holds them, in date order. */
+const capturesOf = (manifest: Pick<ProjectManifest, 'captures'>): CaptureInfo[] =>
+  [...manifest.captures]
+    .sort((a, b) => (a.date === b.date ? 0 : a.date < b.date ? -1 : 1))
+    .map((c) => ({ id: c.id, label: c.label, date: c.date }));
+
+/**
+ * Take the open project's survey dates when they changed (a stockpile build or an import added
+ * one, a date was edited). True when they did. While the project is still loading they are taken
+ * too: the load hands the engine the dates the store holds when it ends.
+ */
+function takeCaptures(): boolean {
+  const project = workspace.getState().project;
+  const { projectId } = get();
+  if (projectId === null || project?.id !== projectId) return false;
+  const captures = capturesOf(project.manifest);
+  if (JSON.stringify(captures) === JSON.stringify(get().captures)) return false;
+  set({ captures });
+  return true;
+}
+
 /** Load the open project's surfaces and designs and hand them to the engine. */
 export async function loadCompare(
   project: { id: string; root: string; manifest: ProjectManifest } | null,
@@ -265,12 +294,15 @@ export async function loadCompare(
     status: id ? 'loading' : 'idle',
   });
   if (!project) return;
-  const captures = [...project.manifest.captures]
-    .sort((a, b) => (a.date === b.date ? 0 : a.date < b.date ? -1 : 1))
-    .map((c) => ({ id: c.id, label: c.label, date: c.date }));
-  set({ captures });
+  // the manifest as it is now: it can have changed since the render that asked for the load
+  const open = workspace.getState().project;
+  set({ captures: capturesOf(open?.id === project.id ? open.manifest : project.manifest) });
   await refreshSurfaces();
 }
+
+/** Reads of the surfaces begun, and the newest one whose answer was taken. */
+let surfaceReads = 0;
+let surfacesTaken = 0;
 
 /**
  * Read `survey:surfaces` and `survey:readDesigns` again (after a prepare job). The QA store's
@@ -282,6 +314,7 @@ export async function refreshSurfaces(): Promise<void> {
   void refreshQa();
   const projectId = get().projectId;
   if (!projectId) return;
+  const read = ++surfaceReads;
   const [s, d] = await Promise.all([
     bridge.call('survey:surfaces', { projectId }),
     bridge.call('survey:readDesigns', { projectId }),
@@ -296,6 +329,9 @@ export async function refreshSurfaces(): Promise<void> {
     set({ status: 'error', error });
     return;
   }
+  // a read begun after this one has answered already: what it found is newer
+  if (read < surfacesTaken) return;
+  surfacesTaken = read;
   const surfaces = s.value.surfaces;
   // designs are G6's; without them the pickers offer surveys and bases only
   const designs = d.ok && d.value.ok ? d.value.file.designs : [];
@@ -319,6 +355,7 @@ function pushContext(projectId: string, surfaces: HeightTiles[], designs: Design
     base: `aio://project/${encodeURIComponent(projectId)}/`,
     surfaces,
     captures: get().captures.map((c) => c.id),
+    dates: Object.fromEntries(get().captures.map((c) => [c.id, c.date])),
     designs,
     // the same line-ups the report's engine is handed (`seriesRule.ts`)
     ...lineUps(manifest),
@@ -528,9 +565,15 @@ async function computeNow(
         opts.onAccepted({ m: { ...next, results: merged(next, false) }, key: asked });
       } else
         updateMeasurement(id, (x) => {
-          // accepted: the carried kit figures are replaced and kept as "was"
+          // accepted: the carried kit figures are replaced and kept as "was". The person asked for
+          // it, so the change of calculation waits for no review
           const next = acceptStandard(x, r.results);
-          return { ...next, results: merged(next, false) };
+          const done = { ...next, results: merged(next, false) };
+          const headline = done.results.find((y) => y.item === x.items[0]?.id);
+          // with no figure there is nothing accepted yet
+          return hasCarried(x) && headline && headline.status !== 'refused'
+            ? acceptMethodReview(done, new Date().toISOString(), authorName())
+            : done;
         });
       if (accepting) carriedInputs.delete(id);
       set({
@@ -706,6 +749,24 @@ export function seriesStale(m: SurveyMeasurement, r: ComparisonResult): boolean 
   if (inputs !== undefined && inputs !== inputsKey(m, true)) return true;
   const fp = get().seriesCurrent[m.id]?.[seriesKeyOf(r)];
   return fp !== undefined && fp !== r.fingerprint;
+}
+
+/**
+ * Whether a figure is stale as the figure of its own survey date, the rule for totals, charts and
+ * tables per date. A stored result (`stored`) follows the latest survey: once a later date has a
+ * surface, the current fingerprint is that date's and says nothing about this figure's own date, so
+ * the figure is judged as any other date's (`seriesStale`), before a reopened project has worked its
+ * dates out too.
+ */
+export function datedStale(m: SurveyMeasurement, r: ComparisonResult, stored: boolean): boolean {
+  if (!stored) return seriesStale(m, r);
+  if (!isStale(get(), m, r)) return false;
+  const { surfaces, captures } = get();
+  const ids = captures.map((c) => c.id);
+  const now = resolveCurrentPrevious(surfaces, ids, captureOf(m)).current?.capture;
+  const own = seriesDate(r);
+  if (now === undefined || own === '' || own === now) return true;
+  return seriesStale(m, r);
 }
 
 /** The series run of each measurement in flight: a second ask waits, then looks again. */
@@ -922,7 +983,9 @@ export function scheduleCheck(delayMs = 120): void {
         // edit of its points or items
         if (!accepted && carriedItem(m, it.id)) return false;
         const r = m.results.find((x) => x.item === it.id);
-        return !r || r.status === 'stale' || r.fingerprint !== cur[k];
+        if (!r || r.status === 'stale' || r.fingerprint !== cur[k]) return true;
+        // between two surveys, saved before their heights were checked against each other
+        return heightsMissing(it, r);
       });
       const shown = get().computed[m.id];
       if (needs) await compute(m.id, { auto: true });
@@ -961,17 +1024,25 @@ export function followMeasurements(): () => void {
   const offDesigns = designsStore.subscribe((s, prev) => {
     if (s.file && s.file !== prev.file && s.projectId === get().projectId) takeDesigns(s.file);
   });
-  // a line-up changes the fingerprints: hand the engine the new shifts, then check again
-  let shiftsKey = shiftsKeyOf(workspace.getState().project?.manifest);
-  const offShifts = workspace.subscribe((ws, prev) => {
-    if (ws.project === prev.project) return;
-    const key = shiftsKeyOf(ws.project?.manifest);
-    if (key === shiftsKey) return;
-    shiftsKey = key;
+  /** Hand the engine the dates and line-ups as they are now, then check the figures again. */
+  const tellEngine = () => {
     const { projectId, status, surfaces, designs } = get();
+    // still loading: the load tells the engine when it ends
     if (!projectId || status !== 'ready') return;
     pushContext(projectId, surfaces, designs);
     scheduleCheck();
+  };
+  // a line-up or a survey date changes the fingerprints. The dates may have changed while the
+  // measurements layer was off screen too
+  let shiftsKey = shiftsKeyOf(workspace.getState().project?.manifest);
+  if (takeCaptures()) tellEngine();
+  const offShifts = workspace.subscribe((ws, prev) => {
+    if (ws.project === prev.project) return;
+    const dated = takeCaptures();
+    const key = shiftsKeyOf(ws.project?.manifest);
+    if (key === shiftsKey && !dated) return;
+    shiftsKey = key;
+    tellEngine();
   });
   noteCarried(measureStore.getState().file.measurements);
   const off = measureStore.subscribe((s, prev) => {
@@ -1045,11 +1116,27 @@ const safeId = (s: string) =>
     .replace(/^[^A-Za-z0-9]+/, '')
     .slice(0, 80) || 'surface';
 
+/** The prepared surfaces whose layer is on another date now, each with that date, to record again. */
+export function redatedSurfaces(
+  manifest: Pick<ProjectManifest, 'captures'> & FrameManifest,
+  prepared: readonly HeightTiles[],
+): SurveyPrepareParams['surfaces'] {
+  const label = new Map(manifest.captures.map((c) => [c.id, c.label]));
+  return prepared.flatMap((p) => {
+    const capture = movedTo(p, manifest);
+    const { source } = p;
+    if (capture === null || (source.kind !== 'dsm' && source.kind !== 'cloud')) return [];
+    const kind = source.kind === 'dsm' ? 'DSM' : 'cloud';
+    return [{ id: p.id, name: `${label.get(capture) ?? capture} ${kind}`, source, capture }];
+  });
+}
+
 /**
  * `survey.prepare` parameters for every survey date without a prepared surface: its DSM raster,
  * else its point cloud (as the QA checks prepare one), each with its `capture`. A DSM with no date
  * is prepared too, unless `only` names the dates to cover. A layer in a local frame is left out:
- * it cannot be made a survey surface.
+ * it cannot be made a survey surface. A surface whose layer went to another date since is always
+ * asked for again under its own id: the job then writes the new date without new tiles.
  */
 export function prepareParams(
   manifest: Pick<ProjectManifest, 'captures'> & FrameManifest,
@@ -1057,10 +1144,11 @@ export function prepareParams(
   only?: readonly string[],
 ): SurveyPrepareParams | null {
   const haveLayer = new Set(prepared.flatMap((p) => ('layer' in p.source ? [p.source.layer] : [])));
-  const haveDate = new Set(prepared.flatMap((p) => (p.capture ? [p.capture] : [])));
+  const surfaces: SurveyPrepareParams['surfaces'] = redatedSurfaces(manifest, prepared);
+  const redated = new Map(surfaces.map((s) => [s.id, s.capture]));
+  const haveDate = new Set(prepared.flatMap((p) => redated.get(p.id) ?? p.capture ?? []));
   const label = new Map(manifest.captures.map((c) => [c.id, c.label]));
   const wanted = only ? new Set(only) : null;
-  const surfaces: SurveyPrepareParams['surfaces'] = [];
   const taken = new Set<string>();
   for (const l of manifest.layers) {
     if (l.kind !== 'raster' || l.role !== 'dsm' || l.capture || wanted || haveLayer.has(l.id))

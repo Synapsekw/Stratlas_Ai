@@ -151,6 +151,23 @@ describe('the Find cut and fill regions dialog', () => {
     expect(q('survey-site-accept')?.textContent).toBe('Keep 1 as volume measurements');
   });
 
+  it('warns beside the result when the surveys stand at different heights', () => {
+    s.compare.site = {
+      job: null,
+      progress: 1,
+      out: 'survey/compare/site-x',
+      from: { kind: 'previous' },
+      to: { kind: 'current' },
+      deadbandM: null,
+      result: { ...result, heights: { state: 'offset', offsetM: -0.4 } },
+      tiles: null,
+      error: null,
+      drafts: [],
+    };
+    render();
+    expect(q('survey-heights')?.textContent).toMatch(/0\.40 m lower than the earlier one/);
+  });
+
   it('while the job runs the button says how far it is', () => {
     s.compare.site = {
       job: 'j1',

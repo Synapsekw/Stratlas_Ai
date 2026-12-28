@@ -29,6 +29,7 @@ vi.mock('../compareStore', () => ({
   engineClient: () => ({ run: engine.run, site: engine.site }),
   isStale: () => false,
   seriesStale: () => false,
+  datedStale: () => false,
 }));
 vi.mock('../measureStore', () => ({
   useMeasure: (sel: (x: unknown) => unknown) => sel(s.measure),
@@ -185,6 +186,76 @@ describe('the Cut & fill pane', () => {
     });
   });
 
+  it('explains the inventory change whenever the two answers differ, larger or smaller', async () => {
+    const measured = (c1: number, c2: number) => {
+      const at = (toCapture: string, valueM3: number) =>
+        ({
+          item: 'v',
+          status: 'ok',
+          valueM3,
+          netM3: valueM3,
+          toCapture,
+        }) as unknown as ComparisonResult;
+      s.measure = {
+        settings: defaultSurveySettings(),
+        file: {
+          measurements: [
+            {
+              ...pile(1),
+              items: [{ id: 'v', from: { kind: 'smart' }, to: { kind: 'current' } }],
+              results: [at('c2', c2)],
+              series: [at('c1', c1)],
+            },
+          ],
+        },
+      };
+    };
+    // the pile's ground: 90 cut, 10 fill
+    figures = new Map([[1, [90, 10]]]);
+    const again = async (c1: number, c2: number) => {
+      act(() => root?.unmount());
+      host?.remove();
+      measured(c1, c2);
+      await render();
+    };
+    await again(500, 480);
+    expect(text('.cf-note')).toContain('inventory change is −20 m³');
+    await again(500, 200);
+    expect(text('.cf-note')).toContain('inventory change is −300 m³');
+    await again(500, 420);
+    expect(text('.cf-note')).toBe('');
+    // the whole site has its own reason
+    await again(500, 480);
+    const site = all('.cf-area button').find((b) => b.textContent === 'Whole site');
+    act(() => site?.click());
+    await flush();
+    expect(text('.cf-note')).toContain('also outside the piles');
+  });
+
+  it('warns once when the two surveys lean against each other, and not when they are level', async () => {
+    const heights = { state: 'lean' as const, lowM: -2, highM: 2, slopeMPer100M: 1.7 };
+    engine.run.mockResolvedValue({ results: [res(10, 5, { heights })] });
+    await render();
+    expect(all('[data-testid="survey-heights"]')).toHaveLength(1);
+    expect(q('[data-testid="survey-heights"]').dataset.tone).toBe('warn');
+    expect(text('[data-testid="survey-heights"]')).toContain('leans against the earlier one');
+    // the figures stay
+    expect(text('[data-kpi="cut"]')).toContain('30.0');
+    act(() => root?.unmount());
+    host?.remove();
+    clearCutFillCache();
+    engine.run.mockResolvedValue({ results: [res(10, 5, { heights: { state: 'level' } })] });
+    await render();
+    expect(all('[data-testid="survey-heights"]')).toHaveLength(0);
+  });
+
+  it('whole site warns from its own answer', async () => {
+    cutFillPrefs.setState({ project: null, thresholdM: 0.1, area: 'site' });
+    engine.site.mockResolvedValue({ result: res(9, 2, { heights: { state: 'unknown' } }) });
+    await render();
+    expect(q('[data-testid="survey-heights"]').dataset.tone).toBe('muted');
+  });
+
   it('whole site shows the site figures and passes the threshold to the engine', async () => {
     await render();
     const site = all('.cf-area button').find((b) => b.textContent === 'Whole site');
@@ -297,6 +368,22 @@ describe('the Cut & fill pane', () => {
       { defaultName: string; data: string } | undefined;
     // named after what it holds: the pane and the pair of dates
     expect(arg?.defaultName).toMatch(/^Cut-fill-.+\.csv$/);
-    expect(arg?.data.split('\n')[1]).toBe('P01,5115.90,0.00,-5115.90');
+    expect(arg?.data.split('\n')[1]).toBe('P01,5115.90,0.00,-5115.90,');
+  });
+
+  it('Export carries the warning on the heights of the two surveys', async () => {
+    const heights = { state: 'offset' as const, offsetM: 0.4 };
+    engine.run.mockResolvedValue({ results: [res(10, 5, { heights })] });
+    await render();
+    act(() => {
+      all('button')
+        .find((b) => b.textContent === 'Export')
+        ?.click();
+    });
+    await flush();
+    const call = engine.save.mock.calls.at(-1) as unknown as [string, { data: string }];
+    const lines = call[1].data.split('\n');
+    expect(lines).toHaveLength(5);
+    for (const line of lines.slice(1)) expect(line).toContain('0.40 m higher than the earlier one');
   });
 });

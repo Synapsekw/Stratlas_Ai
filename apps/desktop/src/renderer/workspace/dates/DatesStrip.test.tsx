@@ -314,6 +314,20 @@ describe('DatesStripView', () => {
     expect(q('.pc-axis-title').textContent).toBe('Change (m³)');
   });
 
+  it('Cut & fill says when some of the surveys differ in height', () => {
+    const cutFill = (state: 'level' | 'bent') => ({
+      bars: [{ from: 'c1', to: 'c2', cutM3: 5, fillM3: 1, heights: { state } }],
+      waiting: [],
+      computing: false,
+    });
+    render({ mode: 'cutFill', cutFill: cutFill('level') });
+    expect(host?.querySelector('[data-testid="strip-heights"]')).toBeNull();
+    render({ mode: 'cutFill', cutFill: cutFill('bent') });
+    expect(q('[data-testid="strip-heights"]').textContent).toBe(
+      'Some surveys differ in height: these volumes may be wrong',
+    );
+  });
+
   it('the bar plays, steps, cycles the speed, loops and switches modes', () => {
     render();
     act(() => {

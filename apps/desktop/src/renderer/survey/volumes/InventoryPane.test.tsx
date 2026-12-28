@@ -48,6 +48,8 @@ vi.mock('../compareStore', () => ({
   useCompare: (sel: (x: unknown) => unknown) => sel(s.compare),
   isStale: (_s: unknown, m: { id: string }) => stale.stored.has(m.id),
   seriesStale: (m: { id: string }) => stale.series.has(m.id),
+  datedStale: (m: { id: string }, _r: unknown, stored: boolean) =>
+    (stored ? stale.stored : stale.series).has(m.id),
   computeSeries: calls.computeSeries,
   computeAll: calls.computeAll,
   recomputeCarried: vi.fn(() => Promise.resolve([])),

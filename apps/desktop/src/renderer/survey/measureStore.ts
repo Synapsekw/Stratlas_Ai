@@ -53,6 +53,7 @@ import {
   telecomProblem,
   flipFace,
   kitBaseLabel,
+  methodReviewOfCarried,
   kitConversion,
   measurementFrom,
   MIN_POINTS,
@@ -86,6 +87,7 @@ import { authorName } from '../author';
 import { bridge } from '../shell';
 import { timeline } from '../workspace/timeline';
 import { rowText } from './card/cardModel';
+import { volumeItem } from './card/volumeItem';
 import { designs, loadDesigns } from './designsStore';
 import {
   captureOfEpoch,
@@ -99,7 +101,7 @@ import {
   wantsKitHeights,
   type DsmCache,
 } from './kitHeights';
-import { drawnPoints, scopeShift, storedPoints } from './measureDates';
+import { drawnPoints, scopeShift, storedItems, storedPoints } from './measureDates';
 import { editedOutline, outlineEdit } from './measureMove';
 import { alignPicks, creationDating, realignPickedOn, type VertexPick } from './measureSource';
 import {
@@ -958,6 +960,7 @@ const holdsCarried = (m: SurveyMeasurement): boolean =>
 function withAccepted(m: SurveyMeasurement, a: SurveyMeasurement): SurveyMeasurement {
   const next: SurveyMeasurement = { ...m, results: a.results };
   if (a.previousResults) next.previousResults = a.previousResults;
+  if (a.methodReview) next.methodReview = a.methodReview;
   if (a.series) next.series = a.series;
   else delete next.series;
   return next;
@@ -1070,7 +1073,16 @@ export function migrationCommands(
   return out;
 }
 
-/** Write the file, chained after the project's writes in flight (a load waits for them). */
+/** Chain a write after the project's writes in flight: a load and `writesSettled` wait for it. */
+function track(projectId: string, write: Promise<unknown>): void {
+  const chain = Promise.allSettled([writing.get(projectId), write]);
+  writing.set(projectId, chain);
+  void chain.then(() => {
+    if (writing.get(projectId) === chain) writing.delete(projectId);
+  });
+}
+
+/** Write the file, tracked as a write in flight. */
 function writeFile(
   projectId: string,
   file: MeasurementsFile,
@@ -1081,11 +1093,7 @@ function writeFile(
     file,
     ...(commands?.length ? { commands } : {}),
   });
-  const chain = Promise.allSettled([writing.get(projectId), write]);
-  writing.set(projectId, chain);
-  void chain.then(() => {
-    if (writing.get(projectId) === chain) writing.delete(projectId);
-  });
+  track(projectId, write);
   return write;
 }
 
@@ -1113,6 +1121,118 @@ export async function saveMeasurements(): Promise<boolean> {
   // an edit made while this save was in flight (an Undo right after a Delete) is saved too
   if (ok && get().autosave && get().status === 'ready' && isDirty(get())) void saveMeasurements();
   return ok;
+}
+
+/**
+ * Materials Save owns the site materials and the requested pile assignments only. Start from the
+ * saved measurement file so this never commits a different edit (including a pending deletion).
+ * An assigned pile drawn since the last save needs its whole record on disk for the first time.
+ * The two are separate files: `onMaterialsSaved` says the materials reached disk, whatever
+ * happens to the assignments (or to the open project) after it.
+ */
+export async function saveMaterials(
+  materials: SiteMaterial[],
+  assignments: Readonly<Record<string, string | null>>,
+  onMaterialsSaved?: () => void,
+): Promise<string | null> {
+  const start = get();
+  const projectId = start.projectId;
+  const epoch = loadEpoch;
+  const current = () => get().projectId === projectId && loadEpoch === epoch;
+  if (!projectId || start.status !== 'ready') return 'The measurements are not ready.';
+  if (start.readOnly) return t('materials.error.readOnly');
+
+  const targets = new Map(Object.entries(assignments));
+  const available = new Set(materials.map((m) => m.id));
+  const valid = (m: SurveyMeasurement) => m.family === 'polygon' && m.tool === 'volume';
+  const original = new Map(
+    start.file.measurements.filter((m) => targets.has(m.id) && valid(m)).map((m) => [m.id, m]),
+  );
+  const missing = 'An assigned pile or material is no longer available. Review the assignments.';
+  if (
+    original.size !== targets.size ||
+    [...targets.values()].some((id) => id !== null && !available.has(id))
+  )
+    return missing;
+
+  const err = await saveSiteSettings({ ...start.settings, materials }, onMaterialsSaved);
+  if (err) return t('materials.error.notSaved', { error: err });
+  if (!targets.size) return null;
+
+  const partial = (why: string) => 'Site materials saved. Pile assignments were not saved. ' + why;
+  if (!(await writesSettled(projectId)) || !current())
+    return partial('The project changed or is still saving.');
+  const state = get();
+  if (state.saving) return partial('Measurements are still being saved. Try again.');
+  if (state.readOnly || state.status !== 'ready') return partial(t('materials.error.readOnly'));
+  const matches = (m: SurveyMeasurement) => {
+    const before = original.get(m.id);
+    return before && valid(m) && m.createdAt === before.createdAt && m.material === before.material;
+  };
+  if (state.file.measurements.filter(matches).length !== targets.size) return partial(missing);
+  const assign = (m: SurveyMeasurement) => {
+    const id = targets.get(m.id);
+    if (id === undefined) return m;
+    const next = { ...m };
+    if (id === null) delete next.material;
+    else next.material = id;
+    return next;
+  };
+  const baseline = JSON.parse(state.savedText) as MeasurementsFile;
+  const savedIds = new Set(baseline.measurements.map((m) => m.id));
+  if (
+    baseline.measurements.some(
+      (m) => targets.has(m.id) && (!valid(m) || original.get(m.id)?.createdAt !== m.createdAt),
+    )
+  )
+    return partial(missing);
+  const added = [...original.values()].filter((m) => !savedIds.has(m.id));
+  const withAssignments = (file: MeasurementsFile): MeasurementsFile => {
+    const present = file === baseline ? savedIds : new Set(file.measurements.map((m) => m.id));
+    return {
+      ...file,
+      measurements: [...file.measurements, ...added.filter((m) => !present.has(m.id))].map(assign),
+    };
+  };
+  const written = withAssignments(baseline);
+  set({ saving: true });
+  let failure: string | null;
+  try {
+    const result = await writeFile(projectId, written);
+    failure = !result.ok ? result.error : result.value.ok ? null : result.value.error;
+  } catch (e) {
+    failure = e instanceof Error ? e.message : String(e);
+  }
+  if (!current())
+    return 'The project changed while saving materials. Check the assignments in the original project.';
+  if (failure !== null) {
+    set({ saving: false });
+    return partial(failure);
+  }
+  const live = get();
+  // Calculated results can refresh the baseline while the file is being written. Keep them,
+  // and never overwrite a later edit to a pile or resurrect a pile the person removed.
+  const sameBaseline = live.savedText === state.savedText;
+  const saved = sameBaseline
+    ? written
+    : withAssignments(JSON.parse(live.savedText) as MeasurementsFile);
+  const file = {
+    ...live.file,
+    measurements: live.file.measurements.map((m) => (matches(m) ? assign(m) : m)),
+  };
+  set({
+    file,
+    savedText: text(saved),
+    saving: false,
+    ...(sameBaseline ? { resultsUnwritten: false } : {}),
+  });
+  // A recompute during the assignment write updates both the file and savedText. It can
+  // therefore be clean but still waiting for the autosave blocked by this write.
+  const after = get();
+  if (after.autosave && (after.resultsUnwritten || isDirty(after))) void saveMeasurements();
+  return live.file.measurements.filter(matches).length === targets.size
+    ? null
+    : 'A pile changed during Save. Review the assignments.';
 }
 
 /** Put the file back as it was last saved. */
@@ -1156,6 +1276,7 @@ const asReplaced = (m: SurveyMeasurement | undefined): string =>
         results: undefined,
         series: undefined,
         previousResults: undefined,
+        methodReview: undefined,
         updatedAt: undefined,
       })
     : '';
@@ -1279,14 +1400,40 @@ function setDerived(
     measurements: s.file.measurements.map((m) => (m.id === id ? { ...m, ...patch } : m)),
   };
   // the same fields on the baseline (when it has the measurement), so only a person's edits
-  // count as unsaved; JSON text round trips keep the key order
-  const saved = JSON.parse(s.savedText) as { measurements?: { id?: unknown }[] };
-  if (Array.isArray(saved.measurements))
-    saved.measurements = saved.measurements.map((m) => (m.id === id ? { ...m, ...patch } : m));
+  // count as unsaved; JSON text round trips keep the key order. Materials Save writes that
+  // baseline as it is, so it never takes figures of an outline or base that is not saved
+  const saved = JSON.parse(s.savedText) as MeasurementsFile;
+  const was = saved.measurements.find((m) => m.id === id);
+  if (!was || !derivedFits(was, target, patch)) {
+    set({ file });
+    return;
+  }
+  saved.measurements = saved.measurements.map((m) => (m.id === id ? { ...m, ...patch } : m));
   set({
     file,
     savedText: JSON.stringify(saved),
     ...(s.readOnly ? {} : { resultsUnwritten: true }),
+  });
+}
+
+/**
+ * Whether derived fields put on the live measurement belong to its saved version too: the two
+ * have the same inputs, and every row carried over unchanged from the live version is one the
+ * saved version holds (after an edit put back by hand, the rest may still be that edit's).
+ */
+function derivedFits(
+  saved: SurveyMeasurement,
+  live: SurveyMeasurement,
+  patch: Partial<Pick<SurveyMeasurement, 'results' | 'series'>>,
+): boolean {
+  if (measureInputsKey(saved) !== measureInputsKey(live)) return false;
+  return (['results', 'series'] as const).every((field) => {
+    const onDisk = new Set((saved[field] ?? []).map((r) => JSON.stringify(r)));
+    const before = new Set((live[field] ?? []).map((r) => JSON.stringify(r)));
+    return (patch[field] ?? []).every((r) => {
+      const row = JSON.stringify(r);
+      return onDisk.has(row) || !before.has(row);
+    });
   });
 }
 
@@ -1317,7 +1464,8 @@ export function setSeries(id: string, results: readonly ComparisonResult[]): voi
 /**
  * The measurement with a standard-base result in place of the one for the same item. A carried
  * kit figure it replaces is kept in `previousResults` ("was X m³"), and the carried figures over
- * time are dropped (the engine computes those dates on demand). Pure: `recomputeStandard`
+ * time are dropped (the engine computes those dates on demand). Every carried figure is kept per
+ * date in `methodReview`, waiting for a person to accept the change. Pure: `recomputeStandard`
  * (compareStore) runs the engine and stores this as an edit.
  */
 export function replaceWithStandard(
@@ -1327,7 +1475,10 @@ export function replaceWithStandard(
   const old = m.results.find((r) => r.item === result.item);
   const results = old ? m.results.map((r) => (r === old ? result : r)) : [...m.results, result];
   const next: SurveyMeasurement = { ...m, results };
-  if (old?.carried)
+  const review = methodReviewOfCarried(m, result.computedAt);
+  if (review) next.methodReview = review;
+  // a date the kit could not be read for had no figure: nothing to keep as "was"
+  if (old?.carried && old.status !== 'refused')
     next.previousResults = [
       ...(m.previousResults ?? []),
       {
@@ -1599,13 +1750,21 @@ export function copyToSurvey(id: string, capture: string): void {
     createdAt: now(),
   };
   delete copy.updatedAt;
+  // a new measurement: not the kit pile the original came from, and none of its older figures or
+  // of the review of them
+  delete copy.origin;
+  delete copy.series;
+  delete copy.previousResults;
+  delete copy.methodReview;
   const by = authorName();
   if (by) copy.createdBy = by;
   else delete copy.createdBy;
   // it stays where the original is drawn, whatever shift either date carries
   const manifest = openManifest();
-  if (shiftKey(scopeShift(m.scope, manifest)) !== shiftKey(scopeShift(copy.scope, manifest)))
+  if (shiftKey(scopeShift(m.scope, manifest)) !== shiftKey(scopeShift(copy.scope, manifest))) {
     copy.points = storedPoints(drawnPoints(m, manifest), copy.scope, manifest);
+    copy.items = storedItems(m, copy.scope, manifest);
+  }
   addMeasurement(copy);
 }
 
@@ -1622,6 +1781,7 @@ export function setScope(id: string, scope: MeasurementScope): void {
   patchMeasurement(id, {
     scope,
     points: storedPoints(drawnPoints(m, manifest), scope, manifest),
+    items: storedItems(m, scope, manifest),
     results: m.results.map((r) => ({ ...r, status: 'stale' as const })),
   });
 }
@@ -1966,7 +2126,7 @@ export function drawEvent(e: DrawEvent, env: DrawEnv, pick?: VertexPick): void {
     // the first vertex's layer says the measurement's date; its points are saved in that date's frame
     const manifest = openManifest();
     const dating = datePicks(drawPicks, manifest, s.space);
-    const m: SurveyMeasurement = {
+    const drawn: SurveyMeasurement = {
       ...measurementFrom(
         template ?? tool,
         {
@@ -1982,6 +2142,13 @@ export function drawEvent(e: DrawEvent, env: DrawEnv, pick?: VertexPick): void {
       ...(dating.source ? { source: dating.source } : {}),
       pickedOn: dating.pickedOn,
     };
+    // a volume has its comparison from the start, so its figure is worked out without a Recompute;
+    // one drawn for a comparison of its own (against a design) must lead with that instead
+    const ownItem = s.tool.then !== undefined && !s.tool.inspectionLabel;
+    const m: SurveyMeasurement =
+      tool === 'volume' && !ownItem && drawn.items.length === 0
+        ? { ...drawn, items: [volumeItem(drawn.items)] }
+        : drawn;
     drawPicks = [];
     addMeasurement(m);
     if (s.tool.then) {
@@ -2080,7 +2247,13 @@ export function editEvent(e: EditEvent, surface?: VertexPick): void {
         pickedOn = pickedOn.map((kind, i) => (i === vertex ? surface.on : kind));
       patchMeasurement(m.id, {
         ...patch,
-        ...(dating ? { scope: dating.scope, source: dating.source } : {}),
+        ...(dating
+          ? {
+              scope: dating.scope,
+              source: dating.source,
+              items: storedItems(m, dating.scope, manifest),
+            }
+          : {}),
         ...(patch.points && pickedOn ? { pickedOn } : {}),
         results: m.results.map((r) => ({ ...r, status: 'stale' as const })),
       });
@@ -2143,11 +2316,24 @@ async function writeTemplates(
   return null;
 }
 
-/** Write the site units (G1's settings channel; refused until it exists). */
-export async function saveSiteSettings(settings: SurveySettings): Promise<string | null> {
+/**
+ * Write the site units (G1's settings channel; refused until it exists). `onWritten` is called
+ * once they are on disk, also when another project was opened meanwhile.
+ */
+export async function saveSiteSettings(
+  settings: SurveySettings,
+  onWritten?: () => void,
+): Promise<string | null> {
   const s = get();
   if (!s.projectId) return 'No project is open.';
-  const r = await bridge.call('survey:writeSettings', { projectId: s.projectId, settings });
+  const epoch = loadEpoch;
+  const write = bridge.call('survey:writeSettings', { projectId: s.projectId, settings });
+  // opening the project again waits for this, so it never reads the settings from before
+  track(s.projectId, write);
+  const r = await write;
+  if (r.ok && r.value.ok) onWritten?.();
+  if (loadEpoch !== epoch || get().projectId !== s.projectId)
+    return 'The project changed while saving site settings.';
   if (!r.ok) return r.error;
   if (!r.value.ok) return r.value.error;
   set({ settings, settingsExist: true });

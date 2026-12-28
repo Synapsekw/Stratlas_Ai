@@ -13,3 +13,5 @@ export * from './processing';
 export * from './baseNames';
 export * from './surveyCsv';
 export * from './volumetric';
+
+export * from './fileNames';

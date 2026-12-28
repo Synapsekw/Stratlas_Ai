@@ -17,6 +17,7 @@ from typing import Any
 
 import numpy as np
 
+from ..similarity import Similarity
 from .tin import Planar, Tin, delaunay
 
 #: Perimeter sample step on the exact path (no grid), unless the item gives ``cellM``.
@@ -99,8 +100,15 @@ def build_base(
     interior: Callable[[], tuple[float, float] | None],
     at_points: Callable[[np.ndarray, np.ndarray], np.ndarray],
     to_local: Callable[[float, float], tuple[float, float]],
+    placed: Similarity | None = None,
 ) -> tuple[Planar | Tin, str]:
-    """A base as a side of the comparison and its label (``Refused`` when it cannot be built)."""
+    """A base as a side of the comparison and its label (``Refused`` when it cannot be built).
+
+    ``placed`` is the line-up already put on ``ring``: a custom base's vertices are stored as the
+    ring was, so they take it too (E and N only), before a height is read under them. The triangles
+    are those of the vertices as stored. A shift, turn and scale keep a Delaunay triangulation, but
+    rounding would pick the other diagonal of a rectangle, and with it another volume.
+    """
     kind = spec["kind"]
     if kind == "reference":
         mode = spec["mode"]
@@ -144,12 +152,17 @@ def build_base(
         return Tin(s.xs, s.ys, s.zs, tris), "Smart base (triangulated perimeter)"
     if kind == "custom":
         verts = spec["vertices"]
+        moves = placed is not None and not placed.is_identity()
+        sx = np.zeros(len(verts))
+        sy = np.zeros(len(verts))
         xs = np.zeros(len(verts))
         ys = np.zeros(len(verts))
         zs = np.zeros(len(verts))
         need = []
         for k, v in enumerate(verts):
-            xs[k], ys[k] = to_local(float(v["e"]), float(v["n"]))
+            e, n = float(v["e"]), float(v["n"])
+            sx[k], sy[k] = to_local(e, n)
+            xs[k], ys[k] = to_local(*placed.apply_en(e, n)) if moves else (sx[k], sy[k])
             if v.get("z") is not None:
                 zs[k] = float(v["z"])
             else:
@@ -161,7 +174,7 @@ def build_base(
                 if not np.isfinite(under[m]):
                     raise Refused(f"Custom base vertex {k + 1} has no survey under it.")
                 zs[k] = float(under[m]) + float(verts[k]["offsetM"])
-        tris = delaunay(xs, ys)
+        tris = delaunay(sx, sy)
         if len(tris) == 0:
             raise Refused("The custom base vertices lie on a line.")
         return Tin(xs, ys, zs, tris), f"Custom base ({len(verts)} vertices)"

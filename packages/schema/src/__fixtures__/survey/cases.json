@@ -1419,6 +1419,440 @@
       }
     },
     {
+      "id": "custom-base-lined-up",
+      "note": "A custom base on a lined-up date: its vertices are shifted with the ring",
+      "ring": [
+        [302016.0, 2574011.0],
+        [302011.75, 2574017.495190528],
+        [302003.9, 2574018.101408311],
+        [302000.2, 2574011.0],
+        [302003.95, 2574003.9851942295],
+        [302011.8, 2574004.418206931]
+      ],
+      "item": {
+        "id": "a",
+        "from": {
+          "kind": "custom",
+          "vertices": [
+            {
+              "e": 302016.0,
+              "n": 2574011.0,
+              "offsetM": -0.1
+            },
+            {
+              "e": 302011.75,
+              "n": 2574017.495190528,
+              "z": 100.2
+            },
+            {
+              "e": 302003.9,
+              "n": 2574018.101408311,
+              "offsetM": -0.1
+            },
+            {
+              "e": 302000.2,
+              "n": 2574011.0,
+              "z": 100.2
+            },
+            {
+              "e": 302003.95,
+              "n": 2574003.9851942295,
+              "offsetM": -0.1
+            },
+            {
+              "e": 302011.8,
+              "n": 2574004.418206931,
+              "z": 100.2
+            }
+          ]
+        },
+        "to": {
+          "kind": "survey",
+          "surface": "cone"
+        },
+        "useDeadband": false
+      },
+      "site": {
+        "verticalDatum": {
+          "kind": "project"
+        }
+      },
+      "lineUp": {
+        "ringShift": [2.0, -1.0],
+        "ringCurrent": [3.5, 0.5]
+      },
+      "expected": {
+        "item": "a",
+        "status": "ok",
+        "cutM3": 0.8450469155800971,
+        "fillM3": 182.18373834312575,
+        "netM3": 181.33869142754565,
+        "totalM3": 183.02878525870585,
+        "areaM2": 160.64771240143628,
+        "areaCutM2": 7.124949347369084,
+        "areaFillM2": 153.52276305406718,
+        "areaUnchangedM2": 0.0,
+        "uncoveredM2": 0.0,
+        "fromLabel": "Custom base (6 vertices)",
+        "toLabel": "Cone survey",
+        "deadbandM": 0.0,
+        "usedDeadband": false,
+        "cellM": 0.5,
+        "fingerprint": "sha256:621fdd30f7297230cf5db42809726c16e10cbf6b994489ded5863b070a9b608c",
+        "peakM": 3.5978515625000114
+      }
+    },
+    {
+      "id": "custom-base-turned",
+      "note": "A custom base on the To side of a turned date: its vertices are turned with the ring",
+      "ring": [
+        [302017.833074372, 2574009.107034099],
+        [302013.63991670974, 2574015.639065086],
+        [302005.79550579464, 2574016.31376309],
+        [302002.0336759876, 2574009.2449133596],
+        [302005.7223182475, 2574002.1976501835],
+        [302013.5757980443, 2574002.562143094]
+      ],
+      "item": {
+        "id": "a",
+        "from": {
+          "kind": "survey",
+          "surface": "cone"
+        },
+        "to": {
+          "kind": "custom",
+          "vertices": [
+            {
+              "e": 302017.833074372,
+              "n": 2574009.107034099,
+              "offsetM": -0.1
+            },
+            {
+              "e": 302013.63991670974,
+              "n": 2574015.639065086,
+              "z": 100.2
+            },
+            {
+              "e": 302005.79550579464,
+              "n": 2574016.31376309,
+              "offsetM": -0.1
+            },
+            {
+              "e": 302002.0336759876,
+              "n": 2574009.2449133596,
+              "z": 100.2
+            },
+            {
+              "e": 302005.7223182475,
+              "n": 2574002.1976501835,
+              "offsetM": -0.1
+            },
+            {
+              "e": 302013.5757980443,
+              "n": 2574002.562143094,
+              "z": 100.2
+            }
+          ]
+        },
+        "useDeadband": false
+      },
+      "site": {
+        "verticalDatum": {
+          "kind": "project"
+        }
+      },
+      "lineUp": {
+        "ringShift": [2.0, -1.0]
+      },
+      "lineUpTurn": {
+        "ring": {
+          "rotationDeg": 0.5,
+          "scale": 1.0,
+          "pivotE": 301800.0,
+          "pivotN": 2573800.0
+        }
+      },
+      "expected": {
+        "item": "a",
+        "status": "ok",
+        "cutM3": 182.18373834314485,
+        "fillM3": 0.8450469154080491,
+        "netM3": -181.3386914277368,
+        "totalM3": 183.02878525855292,
+        "areaM2": 160.647712401703,
+        "areaCutM2": 153.5227630552535,
+        "areaFillM2": 7.124949346449482,
+        "areaUnchangedM2": 0.0,
+        "uncoveredM2": 0.0,
+        "fromLabel": "Cone survey",
+        "toLabel": "Custom base (6 vertices)",
+        "deadbandM": 0.0,
+        "usedDeadband": false,
+        "cellM": 0.5,
+        "fingerprint": "sha256:001b0c4d8a648014eb36abe436d5c7af5fe1fc6abf4d545fc5bb46c0a73de0c4",
+        "peakM": 3.5978515625000114
+      }
+    },
+    {
+      "id": "custom-base-scaled",
+      "note": "A custom base on a turned and scaled date",
+      "ring": [
+        [302015.6763112594, 2574007.0366674247],
+        [302011.5246700096, 2574013.5040248376],
+        [302003.7579265294, 2574014.172042663],
+        [302000.033342562, 2574007.1731815445],
+        [302003.68546361144, 2574000.1956932507],
+        [302011.46118618245, 2574000.55657732]
+      ],
+      "item": {
+        "id": "a",
+        "from": {
+          "kind": "custom",
+          "vertices": [
+            {
+              "e": 302015.6763112594,
+              "n": 2574007.0366674247,
+              "offsetM": -0.1
+            },
+            {
+              "e": 302011.5246700096,
+              "n": 2574013.5040248376,
+              "z": 100.2
+            },
+            {
+              "e": 302003.7579265294,
+              "n": 2574014.172042663,
+              "offsetM": -0.1
+            },
+            {
+              "e": 302000.033342562,
+              "n": 2574007.1731815445,
+              "z": 100.2
+            },
+            {
+              "e": 302003.68546361144,
+              "n": 2574000.1956932507,
+              "offsetM": -0.1
+            },
+            {
+              "e": 302011.46118618245,
+              "n": 2574000.55657732,
+              "z": 100.2
+            }
+          ]
+        },
+        "to": {
+          "kind": "survey",
+          "surface": "cone"
+        },
+        "useDeadband": false
+      },
+      "site": {
+        "verticalDatum": {
+          "kind": "project"
+        }
+      },
+      "lineUp": {
+        "ringShift": [2.0, -1.0]
+      },
+      "lineUpTurn": {
+        "ring": {
+          "rotationDeg": 0.5,
+          "scale": 1.01,
+          "pivotE": 301800.0,
+          "pivotN": 2573800.0
+        }
+      },
+      "expected": {
+        "item": "a",
+        "status": "ok",
+        "cutM3": 0.8450469157258929,
+        "fillM3": 182.18373834283108,
+        "netM3": 181.33869142710518,
+        "totalM3": 183.02878525855698,
+        "areaM2": 160.64771240724977,
+        "areaCutM2": 7.124949348660746,
+        "areaFillM2": 153.522763058589,
+        "areaUnchangedM2": 0.0,
+        "uncoveredM2": 0.0,
+        "fromLabel": "Custom base (6 vertices)",
+        "toLabel": "Cone survey",
+        "deadbandM": 0.0,
+        "usedDeadband": false,
+        "cellM": 0.5,
+        "fingerprint": "sha256:1a497d031ad5025c8fa2593f0df362594467c3a46593fa482237367d3349ae71",
+        "peakM": 3.597851562499997
+      }
+    },
+    {
+      "id": "custom-base-line-up-removed",
+      "note": "The date's line-up is taken off, its surface is not prepared again: the base still moves",
+      "ring": [
+        [302016.0, 2574011.0],
+        [302011.75, 2574017.495190528],
+        [302003.9, 2574018.101408311],
+        [302000.2, 2574011.0],
+        [302003.95, 2574003.9851942295],
+        [302011.8, 2574004.418206931]
+      ],
+      "item": {
+        "id": "a",
+        "from": {
+          "kind": "custom",
+          "vertices": [
+            {
+              "e": 302016.0,
+              "n": 2574011.0,
+              "offsetM": -0.1
+            },
+            {
+              "e": 302011.75,
+              "n": 2574017.495190528,
+              "z": 100.2
+            },
+            {
+              "e": 302003.9,
+              "n": 2574018.101408311,
+              "offsetM": -0.1
+            },
+            {
+              "e": 302000.2,
+              "n": 2574011.0,
+              "z": 100.2
+            },
+            {
+              "e": 302003.95,
+              "n": 2574003.9851942295,
+              "offsetM": -0.1
+            },
+            {
+              "e": 302011.8,
+              "n": 2574004.418206931,
+              "z": 100.2
+            }
+          ]
+        },
+        "to": {
+          "kind": "survey",
+          "surface": "cone"
+        },
+        "useDeadband": false
+      },
+      "site": {
+        "verticalDatum": {
+          "kind": "project"
+        }
+      },
+      "lineUp": {
+        "ringShift": [2.0, -1.0],
+        "ringCurrent": [0.0, 0.0]
+      },
+      "expected": {
+        "item": "a",
+        "status": "ok",
+        "cutM3": 0.8450469155800971,
+        "fillM3": 182.18373834312575,
+        "netM3": 181.33869142754565,
+        "totalM3": 183.02878525870585,
+        "areaM2": 160.64771240143628,
+        "areaCutM2": 7.124949347369084,
+        "areaFillM2": 153.52276305406718,
+        "areaUnchangedM2": 0.0,
+        "uncoveredM2": 0.0,
+        "fromLabel": "Custom base (6 vertices)",
+        "toLabel": "Cone survey",
+        "deadbandM": 0.0,
+        "usedDeadband": false,
+        "cellM": 0.5,
+        "fingerprint": "sha256:700b638ec3770680b6e29d3d772678babccdfaf044f0565d4654df0a4d498f0b",
+        "peakM": 3.5978515625000114
+      }
+    },
+    {
+      "id": "custom-base-prepared-before-line-up",
+      "note": "Lined up after its surface was prepared: neither the ring nor the base moves",
+      "ring": [
+        [302018.0, 2574010.0],
+        [302013.75, 2574016.495190528],
+        [302005.9, 2574017.101408311],
+        [302002.2, 2574010.0],
+        [302005.95, 2574002.9851942295],
+        [302013.8, 2574003.418206931]
+      ],
+      "item": {
+        "id": "a",
+        "from": {
+          "kind": "custom",
+          "vertices": [
+            {
+              "e": 302018.0,
+              "n": 2574010.0,
+              "offsetM": -0.1
+            },
+            {
+              "e": 302013.75,
+              "n": 2574016.495190528,
+              "z": 100.2
+            },
+            {
+              "e": 302005.9,
+              "n": 2574017.101408311,
+              "offsetM": -0.1
+            },
+            {
+              "e": 302002.2,
+              "n": 2574010.0,
+              "z": 100.2
+            },
+            {
+              "e": 302005.95,
+              "n": 2574002.9851942295,
+              "offsetM": -0.1
+            },
+            {
+              "e": 302013.8,
+              "n": 2574003.418206931,
+              "z": 100.2
+            }
+          ]
+        },
+        "to": {
+          "kind": "survey",
+          "surface": "cone"
+        },
+        "useDeadband": false
+      },
+      "site": {
+        "verticalDatum": {
+          "kind": "project"
+        }
+      },
+      "lineUp": {
+        "ringShift": [0.0, 0.0],
+        "ringCurrent": [2.0, -1.0]
+      },
+      "expected": {
+        "item": "a",
+        "status": "ok",
+        "cutM3": 0.8450469155800971,
+        "fillM3": 182.18373834312575,
+        "netM3": 181.33869142754565,
+        "totalM3": 183.02878525870585,
+        "areaM2": 160.64771240143628,
+        "areaCutM2": 7.124949347369084,
+        "areaFillM2": 153.52276305406718,
+        "areaUnchangedM2": 0.0,
+        "uncoveredM2": 0.0,
+        "fromLabel": "Custom base (6 vertices)",
+        "toLabel": "Cone survey",
+        "deadbandM": 0.0,
+        "usedDeadband": false,
+        "cellM": 0.5,
+        "fingerprint": "sha256:8aa85f4d0d941bad05596bde3d32d33cc2baa820fe14edb0e3e91988456bcfb5",
+        "peakM": 3.5978515625000114
+      }
+    },
+    {
       "id": "deadband-noise",
       "note": "Noise below the deadband gives exactly zero",
       "ring": [

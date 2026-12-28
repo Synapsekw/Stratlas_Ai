@@ -166,6 +166,16 @@ export const enChange = {
   'change.note': 'Note',
   'change.notePlaceholder': 'Why, what to do next',
   'change.saveNote': 'Save note',
+  'change.retrySave': 'Retry saving reviews',
+  'change.reloadDiscardsReviews':
+    'Reload discards your unsaved change reviews after reading the saved version.',
+  'change.aiLabel.evidenceChanged': 'The change evidence changed. Label this region again.',
+  'change.previousEvidence.changed': 'Evidence changed. Review this region again.',
+  'change.previousEvidence.unknown':
+    'Earlier inputs could not be verified. Review this region again.',
+  'change.previousEvidence.title': 'Previous review and AI label',
+  'change.previousDiscussion': 'Previous discussion',
+  'change.previousEvidence.issue': 'Open previous issue',
   'change.makeIssue': 'Make issue',
   'change.makeIssueTip': 'Make a draft issue on the later date from this change',
   'change.openIssue': 'Open issue',

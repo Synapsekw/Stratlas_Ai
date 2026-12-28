@@ -5,14 +5,48 @@ import { workspace } from '@aio/workspace';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const calls = vi.hoisted(() => [] as { channel: string; req: Record<string, unknown> }[]);
+const io = vi.hoisted(
+  (): {
+    saved: unknown;
+    saveError: string | null;
+    dialog: (() => void) | null;
+    cancel: boolean;
+  } => ({
+    saved: null,
+    saveError: null,
+    dialog: null,
+    cancel: false,
+  }),
+);
 vi.mock('../../shell', () => ({
   bridge: {
     call: (channel: string, req: Record<string, unknown>) => {
       calls.push({ channel, req });
+      if (channel === 'survey:writeMeasurements') {
+        if (io.saveError)
+          return Promise.resolve({ ok: true, value: { ok: false, error: io.saveError } });
+        io.saved = structuredClone(req.file);
+        return Promise.resolve({ ok: true, value: { ok: true } });
+      }
+      if (channel === 'survey:readMeasurements')
+        return Promise.resolve({
+          ok: true,
+          value: { ok: true, file: io.saved, readOnly: false, revision: 'a'.repeat(64) },
+        });
+      if (channel === 'dialog:saveFile' || channel === 'dialog:savePath') io.dialog?.();
       if (channel === 'dialog:saveFile')
         return Promise.resolve({ ok: true, value: { path: `C:/out/${String(req.defaultName)}` } });
       if (channel === 'dialog:savePath')
-        return Promise.resolve({ ok: true, value: { path: 'C:/out/line.dxf' } });
+        return Promise.resolve({
+          ok: true,
+          value: {
+            path: io.cancel
+              ? null
+              : String(req.defaultName).endsWith('.csv')
+                ? `C:/out/${String(req.defaultName)}`
+                : 'C:/out/line.dxf',
+          },
+        });
       if (channel === 'jobs:start')
         return Promise.resolve({ ok: true, value: { ok: true, job: { id: 'j1' } } });
       return Promise.resolve({ ok: false, error: 'Not configured' });
@@ -28,7 +62,8 @@ vi.mock('../../charts/exportChart', () => png);
 
 const { exportMeasurement, exportChoices, chartOf } = await import('./exportMeasurement');
 const { measurementHasChart } = await import('./chartRule');
-const { measureStore } = await import('../measureStore');
+const { forgetMeasureWrites, isDirty, measureStore, renameMeasurement } =
+  await import('../measureStore');
 
 const manifest = {
   captures: [],
@@ -59,16 +94,29 @@ const m = (id: string, tool: 'distance' | 'area' | 'azimuth' | 'volume' | 'eleva
 });
 
 beforeEach(() => {
+  forgetMeasureWrites();
   calls.length = 0;
+  io.saveError = null;
+  io.dialog = null;
+  io.cancel = false;
   png.chartPng.mockClear();
   png.savePng.mockClear();
   vi.stubGlobal('fetch', () => Promise.resolve(new Response(null, { status: 404 })));
   workspace.getState().openProject({ id: 'p1', root: '/p1', manifest });
+  const file = {
+    ...emptyMeasurements(),
+    measurements: [m('line', 'distance'), m('pad', 'area')],
+  };
+  io.saved = structuredClone(file);
   measureStore.setState({
-    file: {
-      ...emptyMeasurements(),
-      measurements: [m('line', 'distance'), m('pad', 'area')],
-    },
+    file,
+    projectId: 'p1',
+    status: 'ready',
+    readOnly: false,
+    savedText: JSON.stringify(file),
+    saving: false,
+    autosave: false,
+    resultsUnwritten: false,
     focus: 'line',
   });
 });
@@ -79,6 +127,108 @@ afterEach(() => {
 });
 
 describe('export one measurement', () => {
+  it.each(['csv', 'dxf'] as const)(
+    '%s persists the requested edit and binds the output to that revision',
+    async (format) => {
+      renameMeasurement('line', 'Requested line');
+      const file = measureStore.getState().file;
+      const points: SitePoint[] = [
+        [0, 0, 0],
+        [6, 8, 0],
+      ];
+      measureStore.setState({
+        file: {
+          ...file,
+          measurements: file.measurements.map((m) => (m.id === 'line' ? { ...m, points } : m)),
+        },
+      });
+      await exportMeasurement('line', format);
+      expect(io.saved).toMatchObject({ measurements: [{ label: 'Requested line', points }, {}] });
+      const output = calls.find(
+        (c) => c.channel === (format === 'csv' ? 'dialog:saveFile' : 'jobs:start'),
+      );
+      expect(output?.req).toMatchObject(
+        format === 'csv'
+          ? {
+              outPath: 'C:/out/Requested-line.csv',
+              measurementSource: { projectId: 'p1', revision: 'a'.repeat(64) },
+            }
+          : { params: { measurementRevision: 'a'.repeat(64) } },
+      );
+      if (format === 'csv') {
+        const rows = String(output?.req.data)
+          .trim()
+          .split(/\r?\n/)
+          .map((row) => row.split(','));
+        expect(
+          rows.some(
+            (row) => row[1] === 'line' && row[2] === 'Requested line' && Number(row[13]) === 10,
+          ),
+        ).toBe(true);
+      }
+      expect(measureStore.getState().autosave).toBe(false);
+    },
+  );
+
+  it.each(['csv', 'dxf'] as const)(
+    '%s refuses a failed save and retains the unsaved edit',
+    async (format) => {
+      renameMeasurement('line', 'Unsaved line');
+      io.saveError = 'Disk full';
+      await expect(exportMeasurement('line', format)).rejects.toThrow(/save|Disk full/i);
+      expect(
+        calls.filter((c) => c.channel === 'jobs:start' || c.channel === 'dialog:saveFile'),
+      ).toEqual([]);
+      expect(isDirty(measureStore.getState())).toBe(true);
+    },
+  );
+
+  it.each(['csv', 'dxf'] as const)(
+    '%s refuses an edit during the destination dialog',
+    async (format) => {
+      io.dialog = () => renameMeasurement('line', 'Later edit');
+      await expect(exportMeasurement('line', format)).rejects.toThrow(/changed/i);
+      expect(
+        calls.filter((c) => c.channel === 'jobs:start' || c.channel === 'dialog:saveFile'),
+      ).toEqual([]);
+      expect(measureStore.getState().file.measurements[0]?.label).toBe('Later edit');
+    },
+  );
+
+  it.each(['csv', 'dxf'] as const)(
+    '%s refuses a project switch during the destination dialog',
+    async (format) => {
+      io.dialog = () => {
+        workspace.getState().openProject({ id: 'other', root: '/other', manifest });
+      };
+      await expect(exportMeasurement('line', format)).rejects.toThrow(/changed/i);
+      expect(
+        calls.filter((c) => c.channel === 'jobs:start' || c.channel === 'dialog:saveFile'),
+      ).toEqual([]);
+    },
+  );
+
+  it.each(['csv', 'dxf'] as const)(
+    '%s cancellation leaves edits unsaved and creates no output',
+    async (format) => {
+      renameMeasurement('line', 'Keep this edit');
+      io.cancel = true;
+      expect(await exportMeasurement('line', format)).toBeNull();
+      expect(calls.map((c) => c.channel)).toEqual(['dialog:savePath']);
+      expect(isDirty(measureStore.getState())).toBe(true);
+    },
+  );
+
+  it('refuses an edit while CSV figures are being computed and writes no output', async () => {
+    vi.stubGlobal('fetch', () => {
+      renameMeasurement('line', 'Changed during figures');
+      return Promise.resolve(new Response(null, { status: 404 }));
+    });
+    await expect(exportMeasurement('line', 'csv')).rejects.toThrow(/changed/i);
+    expect(calls.filter((c) => c.channel === 'dialog:saveFile')).toEqual([]);
+    expect(measureStore.getState().file.measurements[0]?.label).toBe('Changed during figures');
+  });
+
   it('export csv writes one measurement', async () => {
     const path = await exportMeasurement('pad', 'csv');
     const save = calls.find((c) => c.channel === 'dialog:saveFile');

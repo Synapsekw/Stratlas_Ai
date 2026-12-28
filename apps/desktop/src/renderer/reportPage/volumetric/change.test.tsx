@@ -153,6 +153,26 @@ describe('page C, what changed', () => {
     expect(legend?.textContent).toContain(t('cutfill.legendFill', { value: '2.0 m' }));
   });
 
+  it('says by the picture when the two surveys do not agree in height', () => {
+    expect(render(model).querySelector('.vr-c-heat-note')).toBeNull();
+    const on = (state: 'level' | 'offset' | 'lean' | 'bent' | 'unknown') =>
+      render({ ...model, heights: { state } });
+    expect(on('level').querySelector('.vr-c-heat-note')).toBeNull();
+    for (const state of ['offset', 'lean', 'bent', 'unknown'] as const) {
+      const note = text(on(state), '.vr-c-heat .vr-c-heat-note');
+      expect(note).toBe(t(`vreport.change.heights.${state}`));
+      // one printed line
+      expect(note.length).toBeLessThanOrEqual(115);
+    }
+    // the line's height is taken from the pictures and rows, so the page still fits
+    const plain = changeLayout({ rows: 3, continued: false });
+    const tall = changeLayout({ rows: 24, continued: false });
+    const noted = changeLayout({ rows: 24, continued: false, note: true });
+    expect(noted.rowH).toBeLessThan(tall.rowH);
+    expect(noted.rowH).toBeGreaterThanOrEqual(3.6);
+    expect(changeLayout({ rows: 3, continued: false, note: true }).rowH).toBe(plain.rowH);
+  });
+
   it('explains the colours in plain words with the deadband the pictures were taken with', () => {
     const d = render(model);
     expect(text(d, '.vr-c-heat h2')).toBe(t('vreport.change.heatTitle'));

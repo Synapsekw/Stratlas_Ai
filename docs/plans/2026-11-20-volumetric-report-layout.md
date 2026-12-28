@@ -38,6 +38,8 @@ Paths starting with `R/` mean `apps/desktop/src/renderer/`.
 | D13 | No new page id. The site overview and the pile pages are both switched by the existing "piles" page switch, relabelled "B. Site overview and pile pages". `ReportPageId` and the saved text file do not change.                                                                                                                                                           | this plan                        |
 | D14 | Each pile's pictures are views of two new kinds in the pictures' frame (`pile-photo`, `pile-3d`), with typed keys. The spike's loose `pile` and `pileView` keys on a `photo` view are not used: an older build would have read such a view as the site photo.                                                                                                             | this plan                        |
 
+Amended 27 Dec 2026, after the workflow evaluation the founder asked to have fixed: the Volumes panel now warns about overlapping piles too (D2), and both places flag a pair that shares more than 5 % of the smaller outline instead of half (D3, `overlappingPiles` in `packages/survey/src/calc/outlines.ts`). Smaller overlaps were counted twice without a word.
+
 ## 3. Out of scope
 
 Feature freeze (18 Nov 2026) is in force. Nothing below is built here.

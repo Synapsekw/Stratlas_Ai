@@ -49,11 +49,13 @@ To correct a pile's outline, right-click the pile and choose **Edit boundary**, 
 
 ### Piles from an earlier version
 
-A project from an earlier version kept its piles and their figures in the old stockpile register. When it opens, each pile becomes a volume measurement in **Stockpiles** that keeps the old figures on every date, marked "From an earlier version (kit, Toe surface)" with the base the register used. Nothing is recomputed, and nothing shows as unsaved.
+A project from an earlier version kept its piles and their figures in the old stockpile register. When it opens, each pile becomes a volume measurement in **Stockpiles** that keeps the old figures on every date, marked "From an earlier version (kit, Smooth toe surface)" with the base the register used. Nothing shows as unsaved.
+
+Once every date of a pile has a prepared surface, the app works its volumes out itself, on the **Toe surface** base, and the **Volumes** tab says "1 pile moved to the current calculation". Click **Review** for the old and new figure on each date, the difference, when the pile moved, and the base and grid of both. **Accept** takes one pile, **Accept all** every pile with a new figure. It is an ordinary edit: **Undo** takes it back, and it waits for Save. Until you accept, the pile, the reports and the CSV files say it is waiting for review. A pile that an earlier version moved without saying so is listed too, with the one old figure that was kept.
 
 - **Recompute with the standard base** on the card replaces the old figure with the engine's, on the **Toe surface** base. The card keeps the old figure as "was ...".
 - Editing the pile's outline accepts the standard base too.
-- The old register's base was a smooth surface over the toe, while the engine's **Toe surface** triangulates the toe line, so the two figures can differ a little, though both carry the same name.
+- The old register's base was a smooth surface over the toe, while the engine's **Toe surface** triangulates the toe line, so the two figures can differ. The old one is named **Smooth toe surface**.
 
 ### Piles in 3D
 

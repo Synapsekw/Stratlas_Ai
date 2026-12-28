@@ -12,6 +12,8 @@
  * offline window (every request but `file:`, `data:` and `blob:` cancelled and recorded: none
  * is), carries each pile's own pictures, boots its viewer, selects a pile from its marker,
  * switches to tonnes, downloads its CSV and prints the same number of pages as the PDF.
+ * Last, a pile renamed and not saved: the report asks, and Save and continue brings the preview
+ * and the export buttons back.
  * Off-screen, zero network, pipeline Python needed.
  */
 import type { ElectronApplication, Locator, Page } from '@playwright/test';
@@ -19,7 +21,7 @@ import { mkdir, readdir, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, hasPipelinePython, PIPELINE_ENV, test, VENV_PYTHON } from './fixtures';
 import { openOffline } from './htmlOffline';
-import { volumesView } from './island';
+import { saveMeasures, measureTree, volumesView } from './island';
 import { pdfText } from './pdf';
 import { openDemo } from './surveyJobs';
 import type { SurveyDemoProject } from './surveyFixtures';
@@ -171,6 +173,7 @@ test('the volumetric report shows the Volumes tab figures, prints them to PDF an
   }
 
   // ---- the editor's preview: the ranked table and the KPIs
+  await saveMeasures(win);
   await win.locator('.sb-nav .nav-item', { hasText: 'Reports' }).first().click();
   const block = win.getByTestId('customer-reports');
   await expect(block).toBeVisible({ timeout: 60_000 });
@@ -594,4 +597,29 @@ test('the volumetric report shows the Volumes tab figures, prints them to PDF an
   } finally {
     await offline.close();
   }
+
+  // ---- an unsaved edit: the report asks for a save, and Save and continue goes on by itself
+  const renamed = 'Stockpile renamed';
+  await win.locator('.sb-nav .nav-item', { hasText: 'Scene' }).first().click();
+  const tree = await measureTree(win);
+  const row = (label: string) => tree.getByTestId('measure-row').filter({ hasText: label });
+  await row(PILES[0]).locator('.tn').click({ button: 'right' });
+  await win.getByTestId('ctx-item-measure.rename').click();
+  const nameField = win.getByTestId('measure-rename');
+  await nameField.fill(renamed);
+  await nameField.press('Enter');
+  await expect(row(renamed)).toHaveCount(1);
+  await win.locator('.sb-nav .nav-item', { hasText: 'Reports' }).first().click();
+  // the editor stays open across screens
+  await expect(editor).toBeVisible({ timeout: 60_000 });
+  const ask = editor.getByTestId('volumetric-save-first');
+  await expect(ask).toContainText('unsaved changes');
+  await expect(preview).toHaveCount(0);
+  await expect(editor.getByRole('button', { name: 'Export PDF' })).toBeDisabled();
+  await ask.getByRole('button', { name: 'Save and continue' }).click();
+  await expect(preview).toBeVisible({ timeout: 120_000 });
+  await expect(ask).toHaveCount(0);
+  await expect(table).toContainText(renamed);
+  await expect(editor.getByRole('button', { name: 'Export PDF' })).toBeEnabled();
+  await expect(editor.getByRole('button', { name: 'Export HTML' })).toBeEnabled();
 });

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { ChangeSet, type AioBridge } from '@aio/schema';
+import { collabStore, resetCollabStore } from '@aio/collab/ui';
 import { workspace } from '@aio/workspace';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -21,6 +22,7 @@ afterEach(() => {
   host?.remove();
   delete (globalThis as { aio?: AioBridge }).aio;
   workspace.getState().closeProject();
+  resetCollabStore();
   changeStore.setState({
     projectId: null,
     sets: {},
@@ -88,7 +90,126 @@ function open(lined: boolean) {
   );
 }
 
+it('explains reopened evidence and exposes the previous decision, note and issue separately', async () => {
+  open(false);
+  const before = {
+    kind: 'region',
+    id: 'region:0001',
+    verdict: 'changed',
+    outlineLocal: [
+      [0, 0, 0],
+      [2, 0, 0],
+      [0, 0, 2],
+    ],
+    review: {
+      status: 'dismissed',
+      by: 'reviewer',
+      at: '2026-10-06T09:00:00Z',
+      note: 'Earlier shadow',
+      issueId: 'old-issue',
+    },
+    aiLabel: { kind: 'vehicle', what: 'Earlier truck', at: '2026-10-06T09:00:00Z' },
+  };
+  const changed = ChangeSet.parse({
+    ...set(),
+    producer: 'change.raster',
+    items: [
+      {
+        ...before,
+        review: undefined,
+        aiLabel: undefined,
+        previousEvidence: { reason: 'changed', at: '2026-10-07T09:00:00Z', item: before },
+      },
+    ],
+  });
+  const openIssue = vi.fn();
+  changeStore.setState({ projectId: 'p', sets: { [changed.id]: changed }, readOnly: false });
+  await render({
+    actions: {
+      confirm: () => Promise.resolve(null),
+      closeResolved: () => Promise.resolve(null),
+      makeIssue: () => Promise.resolve(null),
+      openIssue,
+      canMakeIssue: () => false,
+      issueCode: () => null,
+      author: () => 'me',
+    },
+  });
+  act(() => {
+    changeStore.getState().select({ setId: changed.id, itemId: 'region:0001' });
+  });
+  expect(q('change-row')?.getAttribute('data-status')).toBe('open');
+  expect(q('change-previous-evidence')?.textContent).toContain('Evidence changed');
+  expect(q('change-previous-evidence')?.textContent).toContain('Earlier shadow');
+  expect(q('change-previous-evidence')?.textContent).toContain('Earlier truck');
+  expect(q('change-ai-label')).toBeNull();
+  act(() => {
+    (q('change-previous-issue') as HTMLButtonElement).click();
+  });
+  expect(openIssue).toHaveBeenCalledWith('old-issue');
+});
+
 const q = (id: string) => host?.querySelector(`[data-testid="${id}"]`) ?? null;
+
+it('shows previous comments read-only without migrating the old assignment or thread controls', async () => {
+  open(false);
+  const id = `region:g1-${'a'.repeat(24)}`;
+  const changed = ChangeSet.parse({
+    ...set(),
+    producer: 'change.raster',
+    items: [
+      {
+        kind: 'region',
+        id,
+        verdict: 'changed',
+        previousDiscussionId: 'region:0001',
+      },
+    ],
+  });
+  const target = { kind: 'change-item' as const, id: 'region:0001', in: changed.id };
+  const actor = `a_${'r'.repeat(26)}`;
+  const at = `1790000000000.0000.d_${'a'.repeat(52)}`;
+  collabStore.setState({
+    projectId: 'p',
+    loaded: true,
+    me: { actor, name: 'Rana Example', initials: 'RE', role: 'owner' },
+    state: {
+      comments: [
+        {
+          id: 'c_aaaaaaaaaaaaaaaa',
+          target,
+          author: actor,
+          text: 'Earlier discussion survives',
+          visibility: 'team',
+          mentions: [],
+          createdAt: at,
+          versions: 1,
+          deleted: false,
+        },
+      ],
+      assignments: [{ target, assignee: actor, by: actor, at }],
+      approvals: [],
+      policy: null,
+    },
+  });
+  changeStore.setState({ projectId: 'p', sets: { [changed.id]: changed }, readOnly: false });
+  await render();
+  act(() => {
+    changeStore.getState().select({ setId: changed.id, itemId: id });
+  });
+  const previous = q('change-previous-discussion');
+  expect(previous?.textContent).toContain('Previous discussion');
+  expect(previous?.textContent).toContain('Earlier discussion survives');
+  expect(previous?.querySelector('[data-testid="comment-composer"]')).toBeNull();
+  expect(previous?.querySelector('[data-testid="assign-menu"]')).toBeNull();
+  expect(previous?.querySelector('button, textarea, [role="tablist"]')).toBeNull();
+  const current = q('change-collab');
+  expect(current?.textContent).not.toContain('Earlier discussion survives');
+  expect(current?.querySelector('[data-testid="assignee"]')).toBeNull();
+  expect(collabStore.getState().state.assignments).toEqual([
+    { target, assignee: actor, by: actor, at },
+  ]);
+});
 
 describe('the Changes panel and a line-up', () => {
   it('shows the gap and Line up dates when a run was refused', async () => {

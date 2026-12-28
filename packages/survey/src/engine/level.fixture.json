@@ -1,0 +1,181 @@
+{
+  "note": "Expected values from the Python check_level (aio_pipelines/change/level.py at 9314e875e); level.test.ts builds the same surfaces.",
+  "cases": [
+    {
+      "name": "level",
+      "n": 60,
+      "cell": 1,
+      "state": "level",
+      "offsetM": 0.0003,
+      "lowM": 0.0,
+      "highM": 0.0,
+      "slopeMPer100M": 0.0,
+      "share": 0.9375
+    },
+    {
+      "name": "offset",
+      "n": 60,
+      "cell": 1,
+      "state": "offset",
+      "offsetM": -1.69953,
+      "lowM": -1.70059,
+      "highM": -1.69839,
+      "slopeMPer100M": 0.0038,
+      "share": 1.0
+    },
+    {
+      "name": "lean",
+      "n": 100,
+      "cell": 1,
+      "state": "lean",
+      "offsetM": -0.00851,
+      "lowM": -0.76532,
+      "highM": 0.74917,
+      "slopeMPer100M": 1.69963,
+      "share": 1.0
+    },
+    {
+      "name": "small-lean",
+      "n": 60,
+      "cell": 2,
+      "state": "lean",
+      "offsetM": -0.00478,
+      "lowM": -0.26983,
+      "highM": 0.26084,
+      "slopeMPer100M": 0.49851,
+      "share": 1.0
+    },
+    {
+      "name": "lean-earthworks",
+      "n": 140,
+      "cell": 1,
+      "state": "lean",
+      "offsetM": 0.29783,
+      "lowM": -0.89761,
+      "highM": 1.26303,
+      "slopeMPer100M": 1.69728,
+      "share": 0.86
+    },
+    {
+      "name": "pad",
+      "n": 60,
+      "cell": 1,
+      "state": "level",
+      "offsetM": -0.0016,
+      "lowM": 0.0,
+      "highM": 0.0,
+      "slopeMPer100M": 0.0,
+      "share": 0.29
+    },
+    {
+      "name": "ramp",
+      "n": 100,
+      "cell": 0.5,
+      "state": "level",
+      "offsetM": 0.00255,
+      "lowM": 0.0,
+      "highM": 0.0,
+      "slopeMPer100M": 0.0,
+      "share": 0.3228
+    },
+    {
+      "name": "changed",
+      "n": 100,
+      "cell": 1,
+      "state": "unknown",
+      "offsetM": null,
+      "lowM": null,
+      "highM": null,
+      "slopeMPer100M": null,
+      "share": 0.0
+    },
+    {
+      "name": "holes",
+      "n": 200,
+      "cell": 1,
+      "state": "lean",
+      "offsetM": 1.26377,
+      "lowM": 0.11909,
+      "highM": 2.41428,
+      "slopeMPer100M": 1.70036,
+      "share": 1.0
+    },
+    {
+      "name": "too-few",
+      "n": 60,
+      "cell": 1,
+      "state": "unknown",
+      "offsetM": null,
+      "lowM": null,
+      "highM": null,
+      "slopeMPer100M": null,
+      "share": 0.0
+    },
+    {
+      "name": "bowl",
+      "n": 100,
+      "cell": 1,
+      "state": "bent",
+      "offsetM": -0.00944,
+      "lowM": -0.29573,
+      "highM": 0.38905,
+      "slopeMPer100M": null,
+      "share": 0.9472
+    },
+    {
+      "name": "twist",
+      "n": 200,
+      "cell": 1,
+      "state": "bent",
+      "offsetM": 0.00226,
+      "lowM": -0.58289,
+      "highM": 0.58942,
+      "slopeMPer100M": null,
+      "share": 0.9232
+    },
+    {
+      "name": "thin-side",
+      "n": 100,
+      "cell": 1,
+      "state": "level",
+      "offsetM": 0.00043,
+      "lowM": 0.0,
+      "highM": 0.0,
+      "slopeMPer100M": 0.0,
+      "share": 0.6944
+    },
+    {
+      "name": "thin-band",
+      "n": 100,
+      "cell": 1,
+      "state": "level",
+      "offsetM": 0.00051,
+      "lowM": 0.0,
+      "highM": 0.0,
+      "slopeMPer100M": 0.0,
+      "share": 0.707
+    },
+    {
+      "name": "thin-low",
+      "n": 200,
+      "cell": 1,
+      "state": "level",
+      "offsetM": 0.00061,
+      "lowM": 0.0,
+      "highM": 0.0,
+      "slopeMPer100M": 0.0,
+      "share": 0.69415
+    },
+    {
+      "name": "small-offset",
+      "n": 100,
+      "cell": 1,
+      "state": "offset",
+      "offsetM": 0.12047,
+      "lowM": 0.12024,
+      "highM": 0.12061,
+      "slopeMPer100M": 0.00039,
+      "share": 1.0
+    }
+  ]
+}

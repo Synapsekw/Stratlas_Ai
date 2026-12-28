@@ -1,4 +1,4 @@
-import { ChangeCollab } from '@aio/collab/ui';
+import { ChangeCollab, CommentThread } from '@aio/collab/ui';
 import type { ChangeItem, ChangeKind, ChangeSet, ChangeVerdict } from '@aio/schema';
 import { Icon, Menu, t, useT, type MenuEntry, type MessageKey } from '@aio/ui';
 import { captureIndex, workspace } from '@aio/workspace';
@@ -568,6 +568,22 @@ export function ChangePanel({
       {s.error && (
         <p className="chg-err" role="alert">
           {s.error}
+          {s.unsaved && !s.saving && s.projectId && (
+            <button
+              type="button"
+              className="chg-btn ghost"
+              onClick={() =>
+                void act(async () => {
+                  const token = s.captureSaveRevision(s.projectId ?? '');
+                  if (!token.ok) return token.error;
+                  const saved = await s.flushSaves(token.value);
+                  return saved.ok ? null : saved.error;
+                })
+              }
+            >
+              {t('change.retrySave')}
+            </button>
+          )}
         </p>
       )}
       {refused && pair && (
@@ -629,6 +645,12 @@ export function ChangePanel({
           const { item } = row;
           const text = detailText(item, t);
           const ai = item.kind === 'region' ? item.aiLabel : undefined;
+          const prior = item.kind === 'region' ? item.previousEvidence : undefined;
+          const previousDiscussionId =
+            item.kind === 'region'
+              ? (item.previousDiscussionId ??
+                (prior?.item.id !== item.id ? prior?.item.id : undefined))
+              : undefined;
           const fromIssue = item.kind === 'issue' ? actions.issueCode(item.from) : null;
           const toIssue = item.kind === 'issue' ? actions.issueCode(item.to) : null;
           const codes =
@@ -683,6 +705,54 @@ export function ChangePanel({
                     <p className="chg-note">{t('change.notSeenTip')}</p>
                   )}
                   {item.review?.note && <p className="chg-note">{item.review.note}</p>}
+                  {previousDiscussionId && previousDiscussionId !== item.id && (
+                    <details data-testid="change-previous-discussion">
+                      <summary>{t('change.previousDiscussion')}</summary>
+                      <CommentThread
+                        key={`${row.setId}/${previousDiscussionId}`}
+                        target={{ kind: 'change-item', id: previousDiscussionId, in: row.setId }}
+                        readOnly
+                      />
+                    </details>
+                  )}
+                  {prior && (
+                    <div data-testid="change-previous-evidence">
+                      {row.status === 'open' && (
+                        <p className="chg-note">{t(`change.previousEvidence.${prior.reason}`)}</p>
+                      )}
+                      <details>
+                        <summary>{t('change.previousEvidence.title')}</summary>
+                        {prior.item.review && (
+                          <p className="chg-note">
+                            {t(sKey(prior.item.review.status))} · {prior.item.review.by} ·{' '}
+                            {prior.item.review.at}
+                          </p>
+                        )}
+                        {prior.item.review?.note && (
+                          <p className="chg-note">{prior.item.review.note}</p>
+                        )}
+                        {prior.item.aiLabel && (
+                          <p className="chg-note">
+                            {t(`change.aiLabel.kind.${prior.item.aiLabel.kind}` as MessageKey)}
+                            {prior.item.aiLabel.what ? `: ${prior.item.aiLabel.what}` : ''}
+                          </p>
+                        )}
+                        {prior.item.review?.issueId && (
+                          <button
+                            type="button"
+                            className="chg-btn ghost"
+                            data-testid="change-previous-issue"
+                            onClick={() => {
+                              const id = prior.item.review?.issueId;
+                              if (id) actions.openIssue(id);
+                            }}
+                          >
+                            {t('change.previousEvidence.issue')}
+                          </button>
+                        )}
+                      </details>
+                    </div>
+                  )}
                   {item.kind === 'region' && (
                     <TrackHistory
                       track={trackOf(regions, `${row.setId}/${item.id}`)}

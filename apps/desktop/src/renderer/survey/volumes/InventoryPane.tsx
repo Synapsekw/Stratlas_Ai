@@ -14,7 +14,12 @@
 import { useAnnotateReadOnly } from '@aio/annotate';
 import { formatNumber, localeOf } from '@aio/geo';
 import type { SurveyMeasurement } from '@aio/schema';
-import { effectiveUnits, KIT_MATERIAL_NAME, type NotCounted } from '@aio/survey';
+import {
+  awaitsMethodReview,
+  effectiveUnits,
+  KIT_MATERIAL_NAME,
+  type NotCounted,
+} from '@aio/survey';
 import { Button, EmptyState, formatDate, useT, type MessageKey } from '@aio/ui';
 import { assetUrl, useWorkspace } from '@aio/workspace';
 import {
@@ -214,6 +219,8 @@ export function InventoryPane({ model, piles, onPile }: InventoryPaneProps): Rea
     return n ? notCountedReason(n) : t('vol.status.none');
   };
   const partial = new Set(model?.partial ?? []);
+  // moved to the app's calculation and not accepted yet: said beside the name
+  const waiting = new Set(piles.filter(awaitsMethodReview).map((m) => m.id));
 
   const row = (id: string, label: ReactNode, cells: ReactNode, hidden = false) => {
     const onKey = (e: KeyboardEvent<HTMLTableRowElement>) => {
@@ -237,6 +244,11 @@ export function InventoryPane({ model, piles, onPile }: InventoryPaneProps): Rea
       >
         <th scope="row" className="vi-name">
           {label}
+          {waiting.has(id) && (
+            <span className="vi-review" data-testid="volumes-pile-review">
+              {t('vol.method.pending')}
+            </span>
+          )}
         </th>
         {cells}
       </tr>

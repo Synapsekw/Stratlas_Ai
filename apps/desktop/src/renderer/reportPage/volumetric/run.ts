@@ -6,7 +6,7 @@
 // person's edits (`report/volumetric.json`) and pictures (`report/views/volumetric/frame.json`)
 // are read here, never passed in: the exports pass no compared date, the editor passes its own.
 // Every volume measurement is in the input, one never computed too (its outline and footprint on
-// each date, no figure). The input also names the piles whose outlines substantially overlap on the
+// each date, no figure). The input also names the piles whose outlines overlap on the
 // latest date, and carries each pile's elevation profile (`pileProfiles.ts`), which the survey
 // data samples against the date the model compares with.
 //
@@ -22,6 +22,7 @@ import {
   type VolumetricModel,
   type VolumetricPileProfile,
   type VolumetricT,
+  verifiedReportText,
 } from '@aio/project/export';
 import {
   ReportTextFile,
@@ -32,10 +33,11 @@ import {
   type ReportViewsFrame as ReportViewsFrameT,
 } from '@aio/schema';
 import {
+  awaitsMethodReview,
   densityOn,
-  overlapShare,
+  oldOutlinesOn,
+  overlappingPiles,
   pileSeries,
-  SAME_PILE_SHARE,
   surfaceOfCapture,
 } from '@aio/survey';
 import { t } from '@aio/ui';
@@ -47,7 +49,7 @@ import {
   resolveTexts,
 } from '../../report/volumetric/editorModel';
 import { captureDateOf } from '../../survey/volumes/surveyDates';
-import { kitBaseName } from '../../survey/card/baseNames';
+import { kitBaseName, reviewedBase } from '../../survey/card/baseNames';
 import {
   standardBaseName,
   type ReportSurveyData,
@@ -85,6 +87,8 @@ export interface VolumetricRun {
   build: (files: SurveyFiles) => Promise<ReportSurveyData>;
   /** `volumetric-model` only: the date the editor compares with (query `compare`). */
   compare: string | null;
+  /** The exports: the saved report text's revision the app checked; other bytes refuse. */
+  textRevision?: string | null;
   /** Settings, Report branding, company name: the generated "Prepared by". */
   companyName: string | null;
   /** The URL of a project file (`assetUrl`). */
@@ -116,7 +120,8 @@ function ringArea(ring: readonly (readonly [number, number])[]): number {
 /**
  * A pile's base by the base picker's name, from its measurement's base spec (the first item's
  * `from`, as the Volumes view reads it); a figure carried over from the kit is named by the kit
- * base it was computed on.
+ * base it was computed on, and a pile moved to the app's own calculation says it waits for review
+ * until a person accepts it.
  */
 function baseOf(
   m: SurveyFiles['measurements'][number],
@@ -125,16 +130,16 @@ function baseOf(
   const carried = series.find((r) => r.carried)?.carried;
   if (carried) return kitBaseName(carried.base, t);
   const it = m.items[0];
-  return it ? standardBaseName(it.from) : '';
+  return it ? reviewedBase(standardBaseName(it.from), m, t) : '';
 }
 
 /** Each pile's sampled profile by measurement id; a pile left out, or null, has none. */
 export type PileProfiles = Readonly<Record<string, VolumetricPileProfile | null>>;
 
 /**
- * The pairs of piles whose outlines substantially overlap on `capture`: the engine's test for
- * "the same pile drawn again" (`overlapShare` at `SAME_PILE_SHARE`, half or more of the smaller
- * outline; plan D3, no threshold of the report's own). Each pair once, in the piles' order.
+ * The pairs of piles whose outlines share ground on `capture`, by the Volumes header's own rule
+ * (`overlappingPiles`), so the report warns wherever the app does. The outlines are as drawn. Each
+ * pair once, in the piles' order; the model keeps the pairs that both have a volume that date.
  */
 function overlapsOn(
   piles: readonly {
@@ -143,16 +148,12 @@ function overlapsOn(
   }[],
   capture: string,
 ): { a: string; b: string }[] {
-  const rings = piles.flatMap((p) => {
-    const ring = p.dates.find((d) => d.capture === capture)?.outline ?? [];
-    return ring.length >= 3 ? [{ id: p.id, ring }] : [];
-  });
-  const out: { a: string; b: string }[] = [];
-  rings.forEach((x, i) => {
-    for (const y of rings.slice(i + 1))
-      if (overlapShare(x.ring, y.ring) >= SAME_PILE_SHARE) out.push({ a: x.id, b: y.id });
-  });
-  return out;
+  return overlappingPiles(
+    piles.map((p) => ({
+      id: p.id,
+      ring: p.dates.find((d) => d.capture === capture)?.outline ?? [],
+    })),
+  );
 }
 
 /**
@@ -189,6 +190,9 @@ export function volumetricInputOf(
       label: p.label,
       material: p.material ? { id: p.material.id, name: p.material.name } : null,
       base: m ? baseOf(m, series) : p.base,
+      ...(m && awaitsMethodReview(m) && m.items[0] && !series.some((r) => r.carried)
+        ? { pendingBase: standardBaseName(m.items[0].from) }
+        : {}),
       profile: opts.profiles?.[p.id] ?? null,
       dates: rows.map((r) => {
         const outline = p.outlines[r.capture] ?? p.outline;
@@ -221,6 +225,18 @@ export function volumetricInputOf(
     captures,
     piles,
     overlaps: figured ? overlapsOn(piles, figured.id) : [],
+    // by the Volumes header's own rule, over the piles with a figure on the date
+    oldOutlines: captures.flatMap((c) => {
+      const on = new Set(
+        piles.flatMap((p) =>
+          p.dates.some((d) => d.capture === c.id && d.volumeM3 !== null) ? [p.id] : [],
+        ),
+      );
+      return oldOutlinesOn(
+        files.measurements.filter((m) => on.has(m.id)),
+        c.id,
+      ).map((o) => ({ capture: c.id, ...o }));
+    }),
     compareWith: opts.compareWith,
     project: {
       name: manifest.name,
@@ -288,7 +304,11 @@ export async function runVolumetric(r: VolumetricRun): Promise<void> {
   if (!files || !volumetricTemplate.offered({ manifest: files.manifest, survey: files }))
     throw new Error(t('vreport.error.notOffered'));
   const [file, frame] = await Promise.all([
-    readParsed(r.read, reportTextPath('volumetric'), ReportTextFile),
+    r.textRevision
+      ? r.read
+          .bytes(reportTextPath('volumetric'))
+          .then((bytes) => verifiedReportText(bytes, r.textRevision ?? ''))
+      : readParsed(r.read, reportTextPath('volumetric'), ReportTextFile),
     readParsed(r.read, `${reportViewsDir('volumetric')}/frame.json`, ReportViewsFrame),
   ]);
   const exporting = r.kind !== 'volumetric-model';
@@ -309,6 +329,10 @@ export async function runVolumetric(r: VolumetricRun): Promise<void> {
       // a report without profiles prints their placeholders; it never fails for them
       console.warn('Report: the pile profiles could not be sampled and are left out', e);
     }
+  }
+  if (survey.surveyHeights && model.latest && model.compared) {
+    const heights = await survey.surveyHeights(model.latest.id, model.compared.id);
+    if (heights) model = { ...model, heights };
   }
   if (r.kind === 'volumetric-model') {
     r.set({ state: 'ready', phase: 'Ready', done: 1, total: 1, count: model.piles.length, model });

@@ -1,15 +1,20 @@
 // @vitest-environment jsdom
 import {
   defaultSurveySettings,
+  type Capture,
   type ComparisonResult,
   type SurveyMeasurement,
   type SurveySettings,
+  type Vec3,
 } from '@aio/schema';
+import { measurementReadout } from '@aio/survey';
+import type * as WorkspaceModule from '@aio/workspace';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SurfaceState } from '../surfaceStates';
 import { linkedHover } from '../linkedHover';
+import { drawnPoints } from '../measureDates';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -22,7 +27,9 @@ const s = vi.hoisted(() => ({
     file: { measurements: SurveyMeasurement[] };
   },
   dates: [] as { capture: string; label: string; date: string; state: SurfaceState }[],
-  surveys: [] as { id: string; date: string; label: string }[],
+  surveys: [] as Capture[],
+  origin: [0, 0, 0] as Vec3,
+  projectOpen: true,
   focus: null as string | null,
   /** The focused measurement (`measureStore`), as the panel reads it when it closes. */
   picked: null as string | null,
@@ -96,10 +103,18 @@ vi.mock('../surfaceStates', () => ({
   usePreparingSoon: () => false,
 }));
 vi.mock('@aio/annotate', () => ({ useAnnotateReadOnly: () => false }));
-vi.mock('@aio/workspace', () => ({
-  useWorkspace: (sel: (x: unknown) => unknown) =>
-    sel({ project: { id: 'p1', manifest: { captures: s.surveys, layers: [] } } }),
-}));
+vi.mock('@aio/workspace', async (original) => {
+  const { captureShift } = await original<typeof WorkspaceModule>();
+  return {
+    captureShift,
+    useWorkspace: (sel: (x: unknown) => unknown) =>
+      sel({
+        project: s.projectOpen
+          ? { id: 'p1', manifest: { captures: s.surveys, layers: [], origin: s.origin } }
+          : null,
+      }),
+  };
+});
 vi.mock('../../workspace/timeline', () => ({
   useTimeline: (sel: (x: unknown) => unknown) => sel({ focus: s.focus }),
 }));
@@ -189,6 +204,8 @@ const click = (el: Element | null | undefined) => {
 beforeEach(() => {
   vi.clearAllMocks();
   s.surveys = [];
+  s.origin = [0, 0, 0];
+  s.projectOpen = true;
   s.focus = null;
   s.picked = null;
   pileOrigin.setState({ id: null, order: null });
@@ -225,6 +242,115 @@ afterEach(() => {
 });
 
 describe('PilePanel', () => {
+  it('reads the aligned footprint without changing the stored polygon or its dated outlines', () => {
+    s.origin = [500000, 3200000, 0];
+    s.surveys = [
+      { id: 'c1', date: '2026-01-01', label: 'First' },
+      {
+        id: 'c2',
+        date: '2026-02-01',
+        label: 'Second',
+        lineUp: { eastM: 3, northM: 5, with: 'c1', at: NOW },
+        lineUpTurn: { rotationDeg: 1, scale: 1.01, pivotE: 500010, pivotN: 3200020 },
+      },
+    ];
+    const m = pile('02', {
+      scope: { kind: 'survey', capture: 'c2' },
+      points: [
+        [500000, 3200000, 10],
+        [500010, 3200000, 10],
+        [500010, 3200020, 10],
+        [500000, 3200020, 10],
+      ],
+      outlines: [
+        {
+          capture: 'c1',
+          points: [
+            [0, 0, 0],
+            [1, 0, 0],
+            [0, 1, 0],
+          ],
+        },
+      ],
+    });
+    const saved = structuredClone(m);
+    s.measure.file.measurements = [m];
+    s.measure.settings = { ...settings, precision: { ...settings.precision, area: 2 } };
+    const shown = {
+      ...m,
+      points: drawnPoints(m, { captures: s.surveys, layers: [], origin: s.origin }),
+    };
+    expect(measurementReadout(shown).find((r) => r.key === 'area')?.value).toBeCloseTo(204.02, 5);
+    render();
+    expect(text('[data-testid="pile-footprint"]')).toContain('204.02');
+    expect(m).toEqual(saved);
+
+    // A new line-up updates the view, without converting the stored points twice.
+    s.surveys = s.surveys.map((c) =>
+      c.lineUpTurn ? { ...c, lineUpTurn: { ...c.lineUpTurn, scale: 1 } } : c,
+    );
+    render();
+    expect(text('[data-testid="pile-footprint"]')).toContain('200.00');
+    expect(m).toEqual(saved);
+  });
+
+  it('keeps a site-wide footprint unchanged by the focused date alignment', () => {
+    s.surveys = [
+      {
+        id: 'c2',
+        date: '2026-02-01',
+        label: 'Second',
+        lineUp: { eastM: 3, northM: 5, with: 'c1', at: NOW },
+        lineUpTurn: { rotationDeg: 1, scale: 1.01, pivotE: 10, pivotN: 20 },
+      },
+    ];
+    s.focus = 'c2';
+    render();
+    expect(text('[data-testid="pile-footprint"]')).toContain('800');
+  });
+
+  it('shows a survey footprint unchanged when its project manifest is unavailable', () => {
+    s.projectOpen = false;
+    s.measure.file.measurements = [pile('02', { scope: { kind: 'survey', capture: 'c2' } })];
+    render();
+    expect(text('[data-testid="pile-footprint"]')).toContain('800');
+  });
+
+  it('says when its figures are another date than the one in focus', () => {
+    const note = '[data-testid="pile-other-date"]';
+    s.surveys = [...CAPTURES, { id: 'c3', date: '2021-01-29', label: '29 Jan 2021' }];
+    (s.compare as { captures: unknown }).captures = s.surveys;
+    // nothing in focus is the latest survey, which has no figure
+    render();
+    expect(text(note)).toBe('Figures are from 10 Jan. The 29 Jan survey has none yet.');
+    s.focus = 'c2';
+    render();
+    expect(q(note)).toBeNull();
+    // the panel keeps the latest figure on an earlier date that has its own
+    s.focus = 'c1';
+    render();
+    expect(text('[data-testid="pile-kpi-volume"]')).toContain('11 378.7');
+    expect(text(note)).toBe(
+      'Figures are from 10 Jan 2021, the latest survey with one. The date in focus is 31 Dec 2020.',
+    );
+    // a pile with no figure at all has its status line, not this
+    s.focus = 'c3';
+    s.measure.file.measurements = [pile('02', { results: [], series: [] })];
+    render();
+    expect(q(note)).toBeNull();
+  });
+
+  it('opens at its top when the list before it was scrolled', () => {
+    host.className = 'wb-panel-scroll';
+    host.scrollTop = 140;
+    render();
+    expect(host.scrollTop).toBe(0);
+    // a step to another pile keeps the place
+    host.scrollTop = 60;
+    render('01');
+    expect(host.scrollTop).toBe(60);
+  });
+
   it('the panel shows name, material, density, Volume, Tonnes and vs previous', () => {
     render();
     expect(q('[data-testid="pile-panel"]')?.getAttribute('data-id')).toBe('02');
@@ -440,6 +566,20 @@ describe('PilePanel', () => {
     );
     // a base that is no single level has none
     expect(on({ kind: 'smart' }, 'Triangulated toe')).not.toMatch(/Toe surface \(/);
+  });
+
+  it('a pile measured from another survey says when the two differ in height', () => {
+    s.measure.file.measurements = [
+      pile('02', {
+        items: [
+          { id: 'a', from: { kind: 'previous' }, to: { kind: 'current' }, useDeadband: false },
+        ],
+        results: [result(11378.7, 'c2', { heights: { state: 'bent', lowM: -1, highM: 1 } })],
+      }),
+    ];
+    render();
+    expect(text('[data-testid="survey-heights"]')).toContain('bends against the earlier one');
+    expect(text('[data-testid="pile-split"]')).toContain('11 378.7');
   });
 
   it('More holds heat map, swell and weighed tonnage', () => {

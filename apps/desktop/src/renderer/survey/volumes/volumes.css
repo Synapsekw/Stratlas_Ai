@@ -326,3 +326,84 @@
 .vi-why::first-letter {
   text-transform: uppercase;
 }
+
+/* ---------- piles moved to the app's own calculation, until accepted ---------- */
+.vi-review {
+  display: block;
+  font-size: var(--t-11);
+  color: var(--fg-3);
+}
+.vm {
+  display: grid;
+  gap: var(--sp-4);
+  min-width: 0;
+  padding: var(--sp-4) var(--sp-5);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--r-6);
+}
+.vm p {
+  margin: 0;
+}
+.vm-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  font-size: var(--t-13);
+  color: var(--fg-1);
+}
+.vm-list {
+  display: grid;
+  gap: var(--sp-5);
+  min-width: 0;
+}
+.vm-why,
+.vm-how {
+  font-size: var(--t-13);
+  color: var(--fg-2);
+}
+.vm-how {
+  margin-block-start: var(--sp-2);
+  font-size: var(--t-11);
+  color: var(--fg-3);
+}
+.vm-pile {
+  min-width: 0;
+}
+.vm-name {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 500;
+  color: var(--fg-0);
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.vm-name:hover {
+  text-decoration: underline;
+}
+.vm-name:focus-visible {
+  outline: 1px solid var(--acc);
+  outline-offset: 2px;
+}
+/* four columns in the docked panel: small figures close together, the percentage under its
+   difference, so a five-digit volume leaves room for its date on two lines */
+.vm .vi-table {
+  font-size: var(--t-11);
+}
+.vm .vi-table th,
+.vm .vi-table td {
+  padding-inline: var(--sp-2);
+}
+.vm .vi-table tbody th {
+  font-weight: 400;
+  white-space: normal;
+}
+.vm .vi-table small {
+  display: block;
+  font-size: var(--t-11);
+  color: var(--fg-3);
+}

@@ -9,6 +9,7 @@ and in one with map coordinates that holds a local space.
 from __future__ import annotations
 
 import csv
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -93,6 +94,25 @@ def run(root: Path, out: Path, job: str = "j1", **params) -> dict:
 
 
 PROJECTS = pytest.mark.parametrize("make", [wizard_project, dropped_project], ids=["wizard", "dropped"])
+
+
+def test_export_refuses_changed_saved_measurements(tmp_path):
+    root = wizard_project(tmp_path)
+    path = root / "survey" / "measurements.json"
+    revision = hashlib.sha256(path.read_bytes()).hexdigest()
+    path.write_bytes(path.read_bytes() + b"\n")
+    out = tmp_path / "changed.csv"
+    with pytest.raises(JobError, match="measurements changed"):
+        run(root, out, what="measurements", format="csv", measurementRevision=revision)
+    assert not out.exists()
+
+
+def test_export_accepts_exact_saved_measurement_bytes(tmp_path):
+    root = wizard_project(tmp_path)
+    revision = hashlib.sha256((root / "survey" / "measurements.json").read_bytes()).hexdigest()
+    out = tmp_path / "saved.csv"
+    run(root, out, what="measurements", format="csv", measurementRevision=revision)
+    assert "Wall" in out.read_text("utf-8-sig")
 
 
 @PROJECTS

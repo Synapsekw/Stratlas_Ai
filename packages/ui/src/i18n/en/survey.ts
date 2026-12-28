@@ -149,7 +149,9 @@ export const enSurvey = {
   'base.mean': 'Average edge level',
   'base.meanHint': "a rough check against the toe's average height",
   // the old stockpile kit's triangulated base (carried figures only, never a live base)
-  'base.kitTin': 'Toe surface',
+  // the old kit's smooth surface through the toe line: another method than `base.smart`, so
+  // another name (Volumetrics Phase 2)
+  'base.kitTin': 'Smooth toe surface',
   'vol.ignoreSmaller': 'Ignore changes smaller than',
   'vol.highPrecision': 'High precision',
   'vol.gridCell': 'Grid {cell}',
@@ -171,6 +173,19 @@ export const enSurvey = {
   'vol.view.notCounted': 'Not counted',
   'vol.view.notCountedEntry': '{name} ({reason})',
   'vol.view.partial': 'Partly outside the survey: {names}',
+  // {from}: the date the outlines were traced on
+  'vol.view.oldOutlines_one':
+    '{count} pile is measured with its outline from {from}. If it moved or changed size, its volume here is wrong until you correct the outline.',
+  'vol.view.oldOutlines_other':
+    '{count} piles are measured with their outlines from {from}. Where a pile moved or changed size, its volume here is wrong until you correct the outline.',
+  'vol.view.overlap': '{pair} overlap, so the total counts that ground twice.',
+  'vol.view.overlapMany': 'These piles overlap, so the total counts that ground twice: {pairs}.',
+  'vol.view.overlapPair': '{a} and {b}',
+  // the figures shown are another survey date's than the one in focus
+  'vol.elsewhere.none': 'Figures are from {figures}. The {focus} survey has none yet.',
+  'vol.elsewhere.stale': 'Figures are from {figures}. The {focus} figure is stale.',
+  'vol.elsewhere.latest':
+    'Figures are from {figures}, the latest survey with one. The date in focus is {focus}.',
   'vol.view.ofPiles_one': '{n} of {count} pile',
   'vol.view.ofPiles_other': '{n} of {count} piles',
   'vol.view.totalOn': 'Total on {date}',
@@ -184,6 +199,22 @@ export const enSurvey = {
   'vol.notCounted.failed': 'could not compute',
   'vol.notCounted.failedWhy': 'could not compute: {reason}',
   'vol.notCounted.noComparison': 'no comparison',
+  // beside a figure between two surveys whose heights do not agree over unchanged ground
+  'vol.heights.lean':
+    'The later survey leans against the earlier one ({low} to {high} across the site, {slope} {unit} per 100 {unit}), so these volumes may be wrong. Process both surveys again with ground control points in the same height datum.',
+  'vol.heights.bent':
+    'The later survey bends against the earlier one ({low} to {high} across the site), so these volumes may be wrong. Process both surveys again with ground control points in the same height datum.',
+  'vol.heights.higher':
+    'The later survey is {by} higher than the earlier one over unchanged ground, so these volumes may be wrong. Check that both surveys use the same height datum.',
+  'vol.heights.lower':
+    'The later survey is {by} lower than the earlier one over unchanged ground, so these volumes may be wrong. Check that both surveys use the same height datum.',
+  'vol.heights.unknown':
+    'The heights of these two surveys could not be checked against each other.',
+  'vol.heights.dates':
+    'These volumes may be wrong: the two surveys compared differ in height on {dates}.',
+  'vol.heights.datesUnknown':
+    'The heights of the two surveys compared could not be checked against each other on {dates}.',
+  'vol.heights.strip': 'Some surveys differ in height: these volumes may be wrong',
   'vol.status.ok': 'Up to date',
   'vol.status.partial': 'Partly outside the survey',
   'vol.status.refused': 'Not computed: the survey does not cover it',
@@ -279,6 +310,32 @@ export const enSurvey = {
   'chart.keys': 'Left and right arrows move along the line, Enter pins the point, Esc clears it.',
   'chart.keysFly':
     'Left and right arrows move along the line, Enter pins the point, F flies the view there, Esc clears it.',
+  // piles the app moved from the old kit's calculation to its own, until a person accepts them
+  'vol.method.notice_one': '{count} pile moved to the current calculation',
+  'vol.method.notice_other': '{count} piles moved to the current calculation',
+  'vol.method.why':
+    'The app now works these volumes out itself. Check the new figures against the old ones, then accept them. Reports say they are waiting for review until you do.',
+  'vol.method.review': 'Review',
+  'vol.method.hide': 'Hide',
+  'vol.method.accept': 'Accept',
+  'vol.method.acceptPile': 'Accept the new figures of {name}',
+  'vol.method.acceptAll': 'Accept all {count}',
+  'vol.method.accepted_one': 'New figures accepted for {count} pile.',
+  'vol.method.accepted_other': 'New figures accepted for {count} piles.',
+  'vol.method.old': 'Old {unit}',
+  'vol.method.new': 'New {unit}',
+  'vol.method.diff': 'Difference',
+  'vol.method.moved': 'Moved {date}',
+  'vol.method.grid': '{base}, {cell} grid',
+  'vol.method.exact': '{base}, exact surface',
+  'vol.method.from': 'Old: {method}',
+  'vol.method.to': 'New: {method}',
+  'vol.method.noFigure': 'A pile can be accepted once its new figures are worked out.',
+  'vol.method.noDate': 'Date not known',
+  'vol.method.notCompared': 'Not compared',
+  'vol.method.pending': 'New calculation, waiting for review',
+  'vol.method.pendingWas': 'New calculation, waiting for review. The old figure was {value}.',
+  'vol.method.base': '{base} (new calculation, waiting for review)',
   'volumes.title': 'Stockpile inventory',
   'volumes.source': '{date} · {source}',
   'volumes.export': 'Export',
@@ -311,13 +368,16 @@ export const enSurvey = {
   'cutfill.fill': 'Fill',
   'cutfill.added': '{value} added',
   'cutfill.net': 'Net',
+  'cutfill.csv.notes': 'Notes',
   'cutfill.netPiles': '{value} · {count} piles',
   'cutfill.wholeSiteLine': 'Whole site: cut {cut} · fill {fill} · net {net}',
   'cutfill.byPile': 'By pile',
   'cutfill.byPileHeader': 'cut ◂ │ ▸ fill · net {unit}',
   'cutfill.folded': '+ {count} piles within ±{value}',
   'cutfill.note':
-    'Surface to surface between the two surveys. The inventory change ({delta}) is smaller because each date measures its piles above their own base.',
+    'The inventory change is {delta}. It differs because this page compares the ground inside each pile’s latest outline, while the inventory measures the pile on each date, above its base and inside the outline used for that date.',
+  'cutfill.noteSite':
+    'The inventory change is {delta}. It differs because this page now compares all the ground both surveys cover, also outside the piles.',
   'cutfill.legendTitle': 'Height change {to} minus {from}',
   'cutfill.legendOwnTitle': '{name}: {to} minus {from}',
   'cutfill.legendCut': '{value} cut',

@@ -32,6 +32,12 @@ describe('volumeRows', () => {
     expect(rows.map((r) => r.latest)).toEqual([false, false, true]);
   });
 
+  it('keeps how the two surveys of a figure agree in height', () => {
+    const rows = volumeRows([res('c1', 100, { heights: { state: 'lean' } })], caps, { isStale });
+    expect(rows.find((r) => r.capture === 'c1')?.heights?.state).toBe('lean');
+    expect(rows.find((r) => r.capture === 'c2')?.heights).toBeUndefined();
+  });
+
   it('a refused date has no value and keeps its reason', () => {
     const rows = volumeRows(
       [res('c1', 100), res('c2', 0, { status: 'refused', reason: '23% outside the survey' })],
@@ -59,6 +65,25 @@ describe('volumeRows', () => {
     expect(at(volumeRows([res('c1', 100)], caps, { isStale, quantity: 'total' }), 0).valueM3).toBe(
       101,
     );
+  });
+
+  it('preserves stale history but skips it when comparing eligible dates', () => {
+    const rows = volumeRows(
+      [res('c1', 100), res('c2', 900), res('c3', 120, { status: 'partial' })],
+      caps,
+      { isStale: (r) => r.toCapture === 'c2' },
+    );
+    expect(rows[1]).toMatchObject({ valueM3: 900, stale: true, status: 'ok' });
+    expect(rows.map((r) => r.changeM3)).toEqual([null, null, 20]);
+    expect(rows.map((r) => r.latest)).toEqual([false, false, true]);
+  });
+
+  it('keeps the latest marker off a stored stale value even when the callback says fresh', () => {
+    const rows = volumeRows([res('c1', 100), res('c2', 900, { status: 'stale' })], caps, {
+      isStale,
+    });
+    expect(rows[1]).toMatchObject({ valueM3: 900, status: 'stale', stale: true, changeM3: null });
+    expect(rows.map((r) => r.latest)).toEqual([true, false, false]);
   });
 
   it('flags stale rows', () => {

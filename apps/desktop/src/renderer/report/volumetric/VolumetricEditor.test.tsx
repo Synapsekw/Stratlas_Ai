@@ -1,12 +1,20 @@
 // @vitest-environment jsdom
 import { volumetricModel, type VolumetricInput, type VolumetricModel } from '@aio/project/export';
-import type { ReportTextFile, SurveyMeasurement } from '@aio/schema';
+import {
+  MeasurementsFile,
+  ProjectManifest,
+  type ReportTextFile,
+  type SurveyMeasurement,
+} from '@aio/schema';
+import { workspace } from '@aio/workspace';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { forgetMeasureWrites, measureStore } from '../../survey/measureStore';
 import { editText } from './editorModel';
 import { exportRun, picturesFingerprint, volumetricView } from './editorView';
 import { VolumetricEditor } from './VolumetricEditor';
+import { flushVolumetricText } from './textOutputs';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -14,6 +22,8 @@ const { call } = vi.hoisted(() => ({ call: vi.fn() }));
 vi.mock('../../shell', () => ({ bridge: { call } }));
 vi.mock('../../author', () => ({ authorName: () => 'Surveyor' }));
 vi.mock('../../diskChanged', () => ({
+  diskChanged: { getState: () => ({ reloads: 0 }) },
+  CHANGED_ON_DISK_PHRASE: 'was changed by someone else since you opened it.',
   reportIfChangedOnDisk: vi.fn(),
   useDiskChanged: (pick: (s: { reloads: number }) => unknown) => pick({ reloads: 0 }),
 }));
@@ -66,21 +76,47 @@ const oneDate = volumetricModel({
   piles: input.piles.map((p) => ({ ...p, dates: p.dates.slice(1) })),
 });
 
-const measurements = [
-  {
-    id: 'm1',
-    tool: 'volume',
-    family: 'polygon',
-    label: 'SP1',
-    points: [
-      [0, 0, 0],
-      [10, 0, 0],
-      [10, 10, 0],
-    ],
-    items: [{ from: { kind: 'lowest' }, to: { kind: 'current' } }],
-    results: [],
-  },
-] as unknown as SurveyMeasurement[];
+const measurementFile = MeasurementsFile.parse({
+  schema: 'aio.measurements/1',
+  measurements: [
+    {
+      id: 'm1',
+      tool: 'volume',
+      family: 'polygon',
+      label: 'SP1',
+      scope: { kind: 'site' },
+      points: [
+        [0, 0, 0],
+        [10, 0, 0],
+        [10, 10, 0],
+      ],
+      items: [
+        {
+          id: 'volume',
+          from: { kind: 'reference', mode: 'interior-min' },
+          to: { kind: 'current' },
+          useDeadband: false,
+        },
+      ],
+      results: [],
+      createdAt: '2026-01-01T00:00:00Z',
+    },
+  ],
+});
+const measurements = measurementFile.measurements;
+const manifest = ProjectManifest.parse({
+  schema: 'aio.project/1',
+  id: 'p1',
+  name: input.project.name,
+  crs: { epsg: 32639 },
+  origin: [0, 0, 0],
+  captures: input.captures,
+  layers: [],
+  severityModels: [],
+  classCatalogues: [],
+});
+const originalWorkspace = workspace.getState();
+const originalMeasurements = measureStore.getState();
 
 const frameOf = (fingerprint: string): VolumetricModel['frame'] => ({
   schema: 'aio.report-views/1',
@@ -102,6 +138,7 @@ let host: HTMLDivElement;
 let root: Root | undefined;
 
 async function mount(props: { exportsAllowed?: boolean } = {}) {
+  measureStore.setState({ readOnly });
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
@@ -144,6 +181,18 @@ const blur = (el: HTMLElement) => {
 };
 
 beforeEach(() => {
+  forgetMeasureWrites();
+  workspace.setState({ project: { id: 'p1', root: 'C:/p1', manifest } });
+  measureStore.setState({
+    projectId: 'p1',
+    status: 'ready',
+    file: measurementFile,
+    savedText: JSON.stringify(measurementFile),
+    saving: false,
+    readOnly: false,
+    autosave: false,
+    resultsUnwritten: false,
+  });
   model = twoDates;
   saved = null;
   readOnly = false;
@@ -158,6 +207,16 @@ beforeEach(() => {
   takePicturesNow.mockResolvedValue('done');
   call.mockReset();
   call.mockImplementation((channel: string, req: Record<string, unknown>) => {
+    if (channel === 'survey:readMeasurements')
+      return Promise.resolve({
+        ok: true,
+        value: {
+          ok: true,
+          file: measurementFile,
+          readOnly,
+          revision: 'a'.repeat(64),
+        },
+      });
     if (channel === 'report:readText')
       return Promise.resolve({ ok: true, value: { ok: true, file: saved, readOnly } });
     if (channel === 'report:writeText') {
@@ -175,9 +234,21 @@ afterEach(() => {
   host.remove();
   volumetricView.setState({ openFor: null, taken: {} });
   exportRun.setState({ phase: 'idle', format: null, error: null });
+  workspace.setState(originalWorkspace, true);
+  measureStore.setState(originalMeasurements, true);
+  forgetMeasureWrites();
 });
 
 describe('the volumetric report editor', () => {
+  it('flushes an unblurred field before an output outside the editor toolbar', async () => {
+    await mount();
+    const title = field('Title');
+    if (!title) throw new Error('Title field missing');
+    type(title, 'Menu export title');
+    expect(writes).toHaveLength(0);
+    await act(async () => flushVolumetricText('p1'));
+    expect(writes.at(-1)?.parts.title?.versions.at(-1)?.text).toBe('Menu export title');
+  });
   it('shows the fields with their defaults and the preview pages', async () => {
     await mount();
     expect(field('Title')?.value).toBe('Volumetric report');
@@ -210,6 +281,75 @@ describe('the volumetric report editor', () => {
     });
   });
 
+  /** A finished background job swaps the manifest; the model read again waits for `finish`. */
+  function jobFinishes() {
+    let finish: (value: unknown) => void = () => undefined;
+    const pending = new Promise((resolve) => {
+      finish = resolve;
+    });
+    const original = call.getMockImplementation();
+    call.mockImplementation((channel: string, req: Record<string, unknown>): unknown =>
+      channel === 'report:volumetricModel' ? pending : original?.(channel, req),
+    );
+    act(() => {
+      workspace.getState().replaceManifest({ ...manifest });
+    });
+    return (value: unknown) =>
+      act(async () => {
+        finish({ ok: true, value });
+        await Promise.resolve();
+      });
+  }
+
+  it('keeps the field, its focus and a cleared text while a finished job refreshes the preview', async () => {
+    await mount();
+    const summary = field('In short');
+    if (!summary) throw new Error('no summary field');
+    summary.focus();
+    type(summary, '');
+    const finish = jobFinishes();
+    await act(() => new Promise((r) => setTimeout(r, 550)));
+    // the old figures are gone and nothing can be exported, but the person keeps typing
+    expect(preview()).toBeNull();
+    expect(button('Export PDF')?.disabled).toBe(true);
+    expect(field('In short')).toBe(summary);
+    expect(document.activeElement).toBe(summary);
+    expect(summary.value).toBe('');
+    await finish({ ok: true, model });
+    await act(() => new Promise((r) => setTimeout(r, 700)));
+    expect(preview()).not.toBeNull();
+    expect(field('In short')).toBe(summary);
+    expect(summary.value).toBe('');
+    expect(writes.at(-1)?.parts.summary?.versions.at(-1)).toMatchObject({
+      text: '',
+      source: 'user',
+    });
+  });
+
+  it('does not save an unchanged generated text as an edit while the preview refreshes', async () => {
+    await mount();
+    const summary = field('In short');
+    if (!summary) throw new Error('no summary field');
+    const generated = summary.value;
+    type(summary, 'x');
+    type(summary, generated);
+    const finish = jobFinishes();
+    await act(() => new Promise((r) => setTimeout(r, 550)));
+    await finish({ ok: true, model });
+    await act(() => new Promise((r) => setTimeout(r, 700)));
+    expect(writes).toHaveLength(0);
+    expect(field('In short')?.value).toBe(generated);
+  });
+
+  it('hides the old fields and says why when the refreshed figures cannot be read', async () => {
+    await mount();
+    const finish = jobFinishes();
+    await finish({ ok: false, error: 'no figures' });
+    expect(field('In short')).toBeNull();
+    expect(preview()).toBeNull();
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain('no figures');
+  });
+
   it('puts the generated sentence back with Reset to generated', async () => {
     saved = editText(null, 'summary', 'Written by hand.');
     await mount();
@@ -220,6 +360,52 @@ describe('the volumetric report editor', () => {
     act(() => reset?.click());
     expect(field('In short')?.value).not.toBe('Written by hand.');
     expect(preview()?.textContent).not.toContain('Written by hand.');
+  });
+
+  it('asks for unsaved edits to be saved, and Save and continue brings the preview and exports', async () => {
+    const [first] = measurementFile.measurements;
+    if (!first) throw new Error('no measurement');
+    const edited = { ...measurementFile, measurements: [{ ...first, label: 'Renamed pile' }] };
+    let onDisk: unknown = measurementFile;
+    let refuse = true;
+    const original = call.getMockImplementation();
+    call.mockImplementation((channel: string, req: Record<string, unknown>): unknown => {
+      if (channel === 'survey:writeMeasurements') {
+        if (refuse) return Promise.resolve({ ok: true, value: { ok: false, error: 'Disk full' } });
+        onDisk = req.file;
+        return Promise.resolve({ ok: true, value: { ok: true } });
+      }
+      if (channel === 'survey:readMeasurements')
+        return Promise.resolve({
+          ok: true,
+          value: { ok: true, file: onDisk, readOnly: false, revision: 'b'.repeat(64) },
+        });
+      return original?.(channel, req);
+    });
+    measureStore.setState({ file: edited });
+    await mount();
+    const ask = () => host.querySelector('[data-testid="volumetric-save-first"]');
+    expect(ask()?.textContent).toContain('unsaved changes');
+    expect(host.textContent).not.toContain('The preview could not be made');
+    expect(host.querySelector('.vre-preview-empty')?.textContent).toBe(
+      'The preview shows here once the measurements are saved.',
+    );
+    expect(button('Export PDF')?.disabled).toBe(true);
+    const save = async () => {
+      await act(async () => {
+        button('Save and continue')?.click();
+        await new Promise((r) => setTimeout(r, 20));
+      });
+    };
+    await save();
+    expect(ask()?.textContent).toContain('Disk full');
+    expect(preview()).toBeNull();
+    refuse = false;
+    await save();
+    expect(ask()).toBeNull();
+    expect(preview()).not.toBeNull();
+    expect(button('Export PDF')?.disabled).toBe(false);
+    expect(button('Export HTML')?.disabled).toBe(false);
   });
 
   const note = () => host.querySelector('[data-testid="volumetric-pictures"]');

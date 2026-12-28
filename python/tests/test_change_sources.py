@@ -64,6 +64,9 @@ def test_without_a_grid_the_dsm_says_what_to_import(tmp_path):
         JobError, match=r'The DSM "DSM A" has no height grid \(sources/dsm-a\.json\); import a GeoTIFF'
     ):
         grid_source(tmp_path, DSM, MANIFEST)
+    # a file added before the import kept heights: the same file again is what helps
+    with pytest.raises(JobError, match="added as a GeoTIFF, import the file again"):
+        grid_source(tmp_path, {**DSM, "format": "image"}, MANIFEST)
 
 
 @pytest.mark.parametrize(

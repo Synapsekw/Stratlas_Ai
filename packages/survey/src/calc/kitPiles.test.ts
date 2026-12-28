@@ -7,6 +7,7 @@ import type {
 } from '@aio/schema';
 import { MeasurementsFile as MeasurementsFileSchema } from '@aio/schema';
 import { describe, expect, it } from 'vitest';
+import { inventorySeries } from './bulk';
 import {
   KIT_BASE_LABEL,
   KIT_FOLDER,
@@ -244,6 +245,43 @@ describe('convertKitPiles', () => {
     expect(latest.areaM2).toBe(48);
     // The unedited date keeps the automatic figure.
     expect(at(m.series, 0).netM3).toBe(v4(100).plane.net);
+  });
+
+  it('a date that covers only part of a pile carries a partial figure, never a plain one', () => {
+    const v = volumes();
+    const p = at(v.piles, 0);
+    p.coverage = { common: 0.9, missing: { e1: 0.02, e2: 0.1 } };
+    const m = at(convertKitPiles(v, null, empty(), opts(true)).added, 0);
+    const [first, last] = m.series ?? [];
+    expect(first).toMatchObject({ status: 'ok', uncoveredM2: 0 });
+    expect(first).not.toHaveProperty('reason');
+    expect(last).toMatchObject({ status: 'partial', reason: '10% outside the survey' });
+    // the zone is 6 m2
+    expect(last?.uncoveredM2).toBeCloseTo(0.6, 9);
+    expect(m.results[0]?.status).toBe('partial');
+  });
+
+  it('a date that sees too little of a pile carries no figure, and gives no change', () => {
+    const v = volumes();
+    const p = at(v.piles, 0);
+    p.coverage = { common: 0.4, missing: { e1: 0, e2: 0.6 } };
+    const m = at(convertKitPiles(v, null, empty(), opts(true)).added, 0);
+    const [first, last] = m.series ?? [];
+    expect(first?.status).toBe('ok');
+    expect(last).toMatchObject({
+      status: 'refused',
+      reason: '60% outside the survey',
+      netM3: 0,
+      totalM3: 0,
+    });
+    const totals = inventorySeries(
+      [m],
+      [
+        { id: 'c1', date: '2026-01-01', label: 'c1' },
+        { id: 'c2', date: '2026-02-01', label: 'c2' },
+      ],
+    );
+    expect(totals.map((x) => x.change ?? null)).toEqual([null, null]);
   });
 
   it('a membrane-only base (tin) is carried, never offered as a live base', () => {

@@ -2,7 +2,8 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { REPORT_RUNS_MAX, surveyRunIds } from './survey';
+import { hasSurveyMeasurements, REPORT_RUNS_MAX, surveyRunIds } from './survey';
+import { readMeasurements, writeMeasurements } from '../survey';
 
 const HAUL = join(
   import.meta.dirname,
@@ -29,6 +30,21 @@ afterEach(async () => {
 });
 
 describe('surveyRunIds', () => {
+  it('checking available report data does not acknowledge an external measurement replacement', async () => {
+    dir = await mkdtemp(join(tmpdir(), 'aio-survey-availability-'));
+    await mkdir(join(dir, 'survey'));
+    const path = join(dir, 'survey', 'measurements.json');
+    const original = '{"schema":"aio.measurements/1","measurements":[]}';
+    await writeFile(path, original);
+    const projects = { root: () => dir, package: () => undefined };
+    const loaded = await readMeasurements(projects, 'p');
+    if (!loaded.ok) throw new Error(loaded.error);
+    await writeFile(path, `${original}\n`);
+    expect(await hasSurveyMeasurements(projects, 'p')).toBe(false);
+    expect(await writeMeasurements(projects, 'p', loaded.file)).toMatchObject({ ok: false });
+    expect(await readFile(path, 'utf8')).toBe(`${original}\n`);
+  });
+
   it('names the haul-road and hydrology runs newest first, as the panels list them', async () => {
     dir = await mkdtemp(join(tmpdir(), 'aio-runs-'));
     const haul = JSON.parse(await readFile(HAUL, 'utf8')) as Record<string, unknown>;

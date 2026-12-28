@@ -15,7 +15,7 @@ import type {
 } from '@aio/schema';
 import { isTelecomTool, surfaceOfCapture } from '@aio/survey';
 import { counterpart, type CaptureIndex } from '@aio/workspace';
-import { drawnPoints, storedPoints } from './measureDates';
+import { drawnPoints, storedItems, storedPoints } from './measureDates';
 import { baseLayer } from './measureSource';
 
 export type MoveRefusal =
@@ -87,10 +87,13 @@ function rewriteRef(
   surfaces: readonly HeightTiles[],
   from: string,
   to: string | undefined,
+  capture: string,
 ): SurfaceRef {
   if (ref.kind !== 'survey' || !to) return ref;
   const of = surfaces.find((s) => s.id === ref.surface)?.capture;
-  return of === from ? { ...ref, surface: to } : ref;
+  if (of !== from) return ref;
+  // the date it names moves with it: the engine refuses a surface named with another date
+  return { ...ref, surface: to, ...(ref.capture ? { capture } : {}) };
 }
 
 /** Whether a comparison already compared one surface with itself before the move. */
@@ -212,10 +215,10 @@ export async function planMoveToDate(
     if (z.some((v) => !Number.isFinite(v)))
       return { ok: false, refusal: { kind: 'no-data', id: r.m.id } };
     const drawn = r.drawn.map((p, i): SitePoint => [p[0], p[1], z[i] ?? p[2]]);
-    const items = r.m.items.map((it) => ({
+    const items = storedItems(r.m, target, manifest).map((it) => ({
       ...it,
-      from: rewriteRef(it.from, surfaces, r.from, surfaceTo),
-      to: rewriteRef(it.to, surfaces, r.from, surfaceTo),
+      from: rewriteRef(it.from, surfaces, r.from, surfaceTo, capture),
+      to: rewriteRef(it.to, surfaces, r.from, surfaceTo, capture),
     }));
     // a comparison of the old date with the target would read 0 cut and fill: refused instead
     const self = (a: SurfaceRef, b: SurfaceRef) =>
@@ -248,6 +251,7 @@ export async function planMoveToDate(
       // a site-wide measurement is drawn where it is stored: re-stored, it stays there
       points: storedPoints(m.points, target, manifest),
       ...movedOutlines(m, target, manifest),
+      items: storedItems(m, target, manifest),
       results: m.results.map((x) => ({ ...x, status: 'stale' as const })),
     };
     if (layer) out.source = { layer };

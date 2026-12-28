@@ -90,7 +90,8 @@ def test_a_painted_square_gives_one_region_with_its_area(tmp_path, fmt):
     assert len(cs["items"]) == 1
     item = cs["items"][0]
     assert item["kind"] == "region" and item["verdict"] == "changed"
-    assert item["id"] == "region:0001"
+    assert item["id"].startswith("region:g1-")
+    assert cs["reviewEvidence"]["version"] == 1
     assert item["areaM2"] == pytest.approx(SQUARE * SQUARE * CELL * CELL, rel=0.02)
     assert 0 < item["score"] <= 1
     # the square's centre in the local frame (x east, z south)
@@ -128,8 +129,9 @@ def test_a_painted_square_gives_one_region_with_its_area(tmp_path, fmt):
                 assert (tmp_path / lvl["pattern"].format(z=lvl["z"], x=tx, y=ty)).is_file()
     assert regions["kind"] == "vector" and regions["format"] == "geojson"
     fc = json.loads((tmp_path / regions["src"]["path"]).read_text("utf-8"))
-    assert [f["properties"]["id"] for f in fc["features"]] == ["region:0001"]
-    assert item["layer"] == "c1-c2-raster-regions" and item["feature"] == "region:0001"
+    assert [f["properties"]["id"] for f in fc["features"]] == [item["id"]]
+    assert fc["features"][0]["id"] == item["id"]
+    assert item["layer"] == "c1-c2-raster-regions" and item["feature"] == item["id"]
     assert set(cs["layers"]) == {"c1-c2-raster-heat", "c1-c2-raster-regions"}
     assert any(p["path"] == "manifest.json" for p in rec.of("artifact"))
 

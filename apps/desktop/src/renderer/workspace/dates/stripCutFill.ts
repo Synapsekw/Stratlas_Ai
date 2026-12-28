@@ -113,13 +113,25 @@ export function useStripCutFill(
               { pair: pk, signal: ac.signal },
             );
             if (site.status !== 'refused' && site.status !== 'stale')
-              bars.push({ ...p, cutM3: site.cutM3, fillM3: site.fillM3 });
+              bars.push({
+                ...p,
+                cutM3: site.cutM3,
+                fillM3: site.fillM3,
+                ...(site.heights ? { heights: site.heights } : {}),
+              });
           } else {
             const rows = await cutFillByPile(subset, refs, thresholdM, stripRun, ac.signal, {
               pair: pk,
             });
             const tot = cutFillTotals(rows);
-            if (tot.counted > 0) bars.push({ ...p, cutM3: tot.cutM3, fillM3: tot.fillM3 });
+            const heights = rows.find((r) => r.heights)?.heights;
+            if (tot.counted > 0)
+              bars.push({
+                ...p,
+                cutM3: tot.cutM3,
+                fillM3: tot.fillM3,
+                ...(heights ? { heights } : {}),
+              });
           }
           // each pair's bar shows as soon as it is known
           if (!ac.signal.aborted) setDone({ key, bars: [...bars], all: false });

@@ -5,7 +5,7 @@
  * working out. Pure: no store, so the report page works the dates out exactly as the app does.
  */
 import { turnOf, type CaptureLineUpTurn, type SurveyMeasurement } from '@aio/schema';
-import { seriesDate, seriesKeyOf } from '@aio/survey';
+import { heightsMissing, seriesDate, seriesKeyOf } from '@aio/survey';
 import { captureShift } from '@aio/workspace';
 
 type Manifest = Parameters<typeof captureShift>[0];
@@ -63,7 +63,8 @@ export function carriedItem(m: SurveyMeasurement, item: string): boolean {
 /**
  * The dates of an item to work out: of `captures` (with `fps` their fingerprints now, in the same
  * order), the `wanted` ones whose row is missing, or stale (marked, or worked out from other
- * inputs) and not carried over from an earlier version.
+ * inputs) and not carried over from an earlier version. A figure between two surveys saved before
+ * their heights were checked is worked out again too, so it can say whether they agree.
  */
 export function datesToRun(
   m: SurveyMeasurement,
@@ -73,9 +74,14 @@ export function datesToRun(
   wanted: ReadonlySet<string> = new Set(captures),
 ): string[] {
   const have = new Map((m.series ?? []).map((r) => [seriesKeyOf(r), r]));
+  const it = m.items.find((x) => x.id === item);
   return captures.filter((c, k) => {
     if (!wanted.has(c)) return false;
     const r = have.get(seriesKeyOf({ item, toCapture: c }));
-    return !r || (!r.carried && (r.status === 'stale' || r.fingerprint !== fps[k]));
+    return (
+      !r ||
+      (!r.carried && (r.status === 'stale' || r.fingerprint !== fps[k])) ||
+      (it !== undefined && heightsMissing(it, r))
+    );
   });
 }

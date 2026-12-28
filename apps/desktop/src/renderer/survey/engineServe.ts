@@ -4,13 +4,15 @@
  * for the same polygon cancels the old one in the client); results carry `engine: 'ts'` and the
  * fingerprint of every input, so the panel can tell a stale result from a current one.
  */
-import type { ComparisonItem, SurfaceRef } from '@aio/schema';
+import type { ComparisonItem, ComparisonResult, SurfaceRef } from '@aio/schema';
 import {
   baseSpread,
   bilinear,
   compareItem,
   compareSeries,
   fingerprint,
+  HeightChecks,
+  heightsMissing,
   isSurface,
   newShared,
   normalRing,
@@ -20,6 +22,7 @@ import {
   seriesApplies,
   TileCache,
   toleranceShare,
+  type CompareOptions,
   type GridOut,
   type Resolve,
   type ResolvedSurface,
@@ -57,6 +60,12 @@ function siteDeadband(m: number | undefined): Pick<ComparisonItem, 'useDeadband'
     : { useDeadband: false };
 }
 
+/**
+ * How each pair of surveys agrees in height, once per pair: kept beyond a session, which is made
+ * anew whenever a date, a line-up or a design changes.
+ */
+const heightChecks = new HeightChecks();
+
 /** One project's engine: resolvers per viewed capture over one tile cache. */
 export class EngineSession {
   private cache = new TileCache();
@@ -77,12 +86,39 @@ export class EngineSession {
         designs: this.ctx.designs,
         ...(this.ctx.shifts ? { shifts: this.ctx.shifts } : {}),
         ...(this.ctx.turns ? { turns: this.ctx.turns } : {}),
+        ...(this.ctx.dates ? { dates: this.ctx.dates } : {}),
         fetchBytes: (path) => this.fetch(joinUrl(this.ctx.base, path)),
         cache: this.cache,
       });
       this.resolvers.set(key, r);
     }
     return r;
+  }
+
+  /** `CompareOptions.heights` of this project: later minus earlier, by its survey dates. */
+  readonly heights: NonNullable<CompareOptions['heights']> = (from, to) =>
+    heightChecks.check(from, to, this.ctx.captures, this.ctx.base);
+
+  /**
+   * A saved figure with how its two surveys agree in height, when it was saved without (before
+   * the check, or by the Python core). The figure is not worked out again.
+   */
+  async withHeights(
+    item: ComparisonItem,
+    r: ComparisonResult,
+    capture?: string,
+  ): Promise<ComparisonResult> {
+    if (!heightsMissing(item, r)) return r;
+    try {
+      const resolve = this.resolver(capture);
+      const from = await resolve(item.from);
+      const to = await resolve(item.to);
+      if (from.kind !== 'grid' || to.kind !== 'grid') return r;
+      return { ...r, heights: await this.heights(from, to) };
+    } catch {
+      // a survey that is gone: the figure stays as it was saved
+      return r;
+    }
   }
 
   /** The ring of a survey-scoped measurement is stored unshifted: see `ringShifts`. */
@@ -106,6 +142,7 @@ export class EngineSession {
         resolve,
         {
           site: this.ctx.site,
+          heights: this.heights,
           ...(signal ? { signal } : {}),
           shared,
           ...this.ringShifts(req.capture),
@@ -161,6 +198,9 @@ export class EngineSession {
       shifts.ringCurrent,
       shifts.ringCurrentTurn,
       neighbours,
+      undefined,
+      shifts.ringShift,
+      shifts.ringTurn,
     );
   }
 
@@ -169,6 +209,7 @@ export class EngineSession {
     if (!seriesApplies(req.item)) return [];
     return compareSeries(req.ring, req.item, (c) => this.resolver(c), req.captures, {
       site: this.ctx.site,
+      heights: this.heights,
       ...(signal ? { signal } : {}),
       ...this.ringShifts(req.scope),
       ...(req.neighbours ? { neighbours: req.neighbours } : {}),
@@ -242,6 +283,7 @@ export class EngineSession {
       // comparison, never a reason to refuse it (that answered 0, 0, 0 for most drone surveys)
       {
         site: this.ctx.site,
+        heights: this.heights,
         ...(signal ? { signal } : {}),
         ...(req.ring ? {} : { overlapOnly: true }),
       },

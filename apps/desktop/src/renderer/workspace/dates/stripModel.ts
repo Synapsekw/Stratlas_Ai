@@ -1,3 +1,4 @@
+import type { SurfaceHeights } from '@aio/schema';
 import { formatCompact, getLocale } from '@aio/ui';
 
 /**
@@ -238,6 +239,8 @@ export interface CutFillPair {
   to: string;
   cutM3: number;
   fillM3: number;
+  /** How the two surveys agree in height. */
+  heights?: SurfaceHeights;
 }
 
 export interface CutFillBar extends CutFillPair {

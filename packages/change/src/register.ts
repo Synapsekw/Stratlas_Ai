@@ -7,9 +7,10 @@ import {
   type ChangeSet,
   type ChangeSetSummary,
 } from '@aio/schema';
+import { mergeRegionEvidence } from './regionEvidence';
 
 /**
- * The change register: change sets merged across recomputes (reviews carried over by item id),
+ * The change register: reviews carried over by identity and, for regions, unchanged evidence,
  * their totals, and the rows the Changes panel lists with filters and sort.
  */
 
@@ -58,14 +59,15 @@ export function buildChangeSet(o: {
 }
 
 /**
- * A recomputed set with the person's reviews of the previous one: each `review` is copied as it
- * was onto the item with the same id. Items that are gone take their reviews with them.
+ * A recomputed set with prior reviews. Regions need unique geometry and unchanged evidence;
+ * other producers retain their existing item-id semantics. Gone items are not reassigned.
  */
 export function mergeReviews(previous: ChangeSet | null | undefined, next: ChangeSet): ChangeSet {
   if (!previous) return next;
   const reviews = new Map<string, ChangeReview>();
-  for (const i of previous.items) if (i.review) reviews.set(i.id, i.review);
-  const items = next.items.map((i) => {
+  for (const i of previous.items) if (i.kind !== 'region' && i.review) reviews.set(i.id, i.review);
+  const items = mergeRegionEvidence(previous, next).map((i) => {
+    if (i.kind === 'region') return i;
     const r = reviews.get(i.id);
     return r ? { ...i, review: r } : i;
   });

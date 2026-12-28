@@ -120,6 +120,7 @@ export async function makeRemoveProject(): Promise<{ dir: string; root: string }
     'flights/f1.json',
     'models/shared.glb',
     `sources/${RUN_DONE}-ortho.json`,
+    `sources/${RUN_DONE}-ortho.png`,
     'jobs/job-done/job.log',
     'jobs/job-failed/job.log',
     'change/chg-1/stats.json',

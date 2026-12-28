@@ -405,15 +405,35 @@ describe('the pieces around the figures', () => {
     ).toBeNull();
   });
 
+  const HEAD = {
+    pile: 'Pile',
+    cut: 'Cut m³',
+    fill: 'Fill m³',
+    net: 'Net m³',
+    note: 'Notes',
+    total: 'Site total',
+  };
+
   it('the CSV has a row per pile and the totals, with plain numbers', () => {
     const csv = cutFillCsv(
       [{ id: 'a', label: 'Pile, 05', cutM3: 10.04, fillM3: 1, netM3: -9.04, status: 'ok' }],
-      { pile: 'Pile', cut: 'Cut m³', fill: 'Fill m³', net: 'Net m³', total: 'Site total' },
+      HEAD,
     );
     expect(csv.split('\n')).toEqual([
-      'Pile,Cut m³,Fill m³,Net m³',
-      '"Pile, 05",10.04,1.00,-9.04',
-      'Site total,10.04,1.00,-9.04',
+      'Pile,Cut m³,Fill m³,Net m³,Notes',
+      '"Pile, 05",10.04,1.00,-9.04,',
+      'Site total,10.04,1.00,-9.04,',
+    ]);
+  });
+
+  it('the CSV notes surveys that differ in height on every figure between them', () => {
+    const row = { id: 'a', label: 'P05', cutM3: 10, fillM3: 1, netM3: -9, status: 'ok' as const };
+    const csv = cutFillCsv([{ ...row, heights: { state: 'lean' } }], HEAD, (r) =>
+      r.heights?.state === 'lean' ? 'The later survey leans, so check' : '',
+    );
+    expect(csv.split('\n').slice(1)).toEqual([
+      'P05,10.00,1.00,-9.00,"The later survey leans, so check"',
+      'Site total,10.00,1.00,-9.00,"The later survey leans, so check"',
     ]);
   });
 });

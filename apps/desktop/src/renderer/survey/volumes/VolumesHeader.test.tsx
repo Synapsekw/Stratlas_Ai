@@ -25,11 +25,19 @@ vi.mock('../compareStore', () => ({
     sel({ captures: s.captures, current: {}, seriesCurrent: {}, seriesInputs: {} }),
   isStale: (_s: unknown, m: { id: string }) => s.stale.has(m.id),
   seriesStale: () => false,
+  datedStale: (m: { id: string }, _r: unknown, stored: boolean) => stored && s.stale.has(m.id),
 }));
 vi.mock('../measureStore', () => ({
   useMeasure: (sel: (x: unknown) => unknown) => sel({ settings: s.settings }),
 }));
 vi.mock('../card/CardActions', () => ({ CardActions: () => null, CardMenu: () => null }));
+// the saved-state check has its own tests (exports/materialsSaveGuard.test.ts)
+vi.mock('../../exports/measuredCsv', () => ({
+  saveMeasuredCsv: async (defaultName: string, data: string) => {
+    await s.saveFile('csv', { defaultName, data });
+    return 'x.csv';
+  },
+}));
 vi.mock('../../shell', () => ({
   bridge: { call: s.saveFile },
   useShell: (sel: (x: unknown) => unknown) => sel({ pkg: null }),
@@ -38,6 +46,9 @@ vi.mock('../../shell', () => ({
 const { VolumesHeader } = await import('./VolumesHeader');
 const { datesPlayer } = await import('../../workspace/dates/datesPlayer');
 const { timelapseStore } = await import('../../workspace/dates/timelapse');
+
+const { timeline } = await import('../../workspace/timeline');
+const { workspace } = await import('@aio/workspace');
 
 const settings = defaultSurveySettings();
 const CAPTURES = [
@@ -231,6 +242,122 @@ describe('VolumesHeader', () => {
     const lines = s.saveFile.mock.calls.at(-1)?.[1].data.split(/\r?\n/) ?? [];
     expect(lines.find((l) => l.includes('2021-01-10'))).toMatch(/,stale,/);
     expect(lines.find((l) => l.includes('2020-12-31'))).toMatch(/,ok,/);
+  });
+});
+
+describe('VolumesHeader: figures of another date', () => {
+  const surveys = [...CAPTURES, { id: 'c3', date: '2021-01-29', label: 'January' }];
+  beforeEach(() => {
+    workspace.setState({ project: { id: 'p1', manifest: { captures: surveys } } as never });
+  });
+  afterEach(() => {
+    timeline.setState({ focus: null });
+    workspace.setState({ project: null });
+    datesPlayer.setState({ playing: false, frame: null, t: null });
+  });
+
+  it('says so when the survey in focus has none yet', () => {
+    timeline.setState({ focus: 'c3' });
+    render(model());
+    expect(text('volumes-other-date')).toBe(
+      'Figures are from 10 Jan. The 29 Jan survey has none yet.',
+    );
+  });
+
+  it('says nothing on the date in focus, nor when no figure shows', () => {
+    timeline.setState({ focus: 'c2' });
+    render(model());
+    expect(text('volumes-other-date')).toBeNull();
+    timeline.setState({ focus: 'c3' });
+    render(model({ piles: 0 }));
+    expect(text('volumes-other-date')).toBeNull();
+  });
+});
+
+describe('VolumesHeader: piles over each other', () => {
+  const at = (x: number): SurveyMeasurement['points'] => [
+    [x, 0, 0],
+    [x + 10, 0, 0],
+    [x + 10, 10, 0],
+    [x, 10, 0],
+  ];
+  const counted = (...ids: string[]) =>
+    model({
+      groups: [{ piles: ids.map((id) => ({ id })) }] as unknown as InventoryModel['groups'],
+    });
+
+  it('names one pair, and leaves the total as it is', () => {
+    const piles = [pile('02', { points: at(0) }), pile('03', { points: at(5) })];
+    render(counted('02', '03'), piles);
+    expect(text('volumes-overlap')).toBe(
+      'Pile 02 and Pile 03 overlap, so the total counts that ground twice.',
+    );
+    expect(text('volumes-kpi-volume')).toBe('63 402.1 m³');
+    // one of them is not counted: its ground is in the total once
+    render(counted('02'), piles);
+    expect(text('volumes-overlap')).toBeNull();
+  });
+
+  it('compares a site-wide pile with one drawn on a survey date where both are drawn', () => {
+    // the second survey is lined up 20 m east: what is stored at x is drawn at x + 20
+    const c2 = { ...CAPTURES[1], lineUp: { eastM: 20, northM: 0, with: 'c1', at: '2026-10-16' } };
+    workspace.setState({
+      project: {
+        id: 'p1',
+        manifest: { captures: [CAPTURES[0], c2], layers: [], origin: [0, 0, 0] },
+      },
+    } as never);
+    const drawn = (x: number) =>
+      pile('03', { points: at(x), scope: { kind: 'survey', capture: 'c2' } });
+    // drawn 5 m along the site-wide pile
+    render(counted('02', '03'), [pile('02', { points: at(0) }), drawn(-15)]);
+    expect(text('volumes-overlap')).toBe(
+      'Pile 02 and Pile 03 overlap, so the total counts that ground twice.',
+    );
+    // over it as stored, 20 m beside it as drawn
+    render(counted('02', '03'), [pile('02', { points: at(0) }), drawn(0)]);
+    expect(text('volumes-overlap')).toBeNull();
+    workspace.setState({ project: null });
+  });
+
+  it("reads the date's own outline", () => {
+    const moved = pile('03', {
+      points: at(50),
+      outlines: [{ capture: 'c2', points: at(5) }],
+    });
+    render(counted('02', '03'), [pile('02', { points: at(0) }), moved]);
+    expect(text('volumes-overlap')).toContain('Pile 02 and Pile 03');
+  });
+
+  it("says when piles are measured with another date's outlines", () => {
+    const traced = (id: string, x: number, on: string[]) =>
+      pile(id, { points: at(x), outlines: on.map((capture) => ({ capture, points: at(x) })) });
+    render(counted('02', '03'), [traced('02', 0, ['c1']), traced('03', 50, ['c1'])]);
+    expect(text('volumes-old-outlines')).toContain(
+      '2 piles are measured with their outlines from 31 Dec 2020.',
+    );
+    // only the piles the date has no outline of, and only those in the total
+    render(counted('02', '03'), [traced('02', 0, ['c1', 'c2']), traced('03', 50, ['c1'])]);
+    expect(text('volumes-old-outlines')).toContain('1 pile is measured with its outline from');
+    render(counted('02'), [traced('02', 0, ['c1', 'c2']), traced('03', 50, ['c1'])]);
+    expect(text('volumes-old-outlines')).toBeNull();
+    // corrected on this date (`points` is no date's outline any more), or drawn once for all dates
+    render(counted('02', '03'), [
+      { ...traced('02', 0, ['c1']), points: at(1) },
+      pile('03', { points: at(50) }),
+    ]);
+    expect(text('volumes-old-outlines')).toBeNull();
+  });
+
+  it('names several pairs in one line', () => {
+    render(counted('1', '2', '3'), [
+      pile('1', { points: at(0) }),
+      pile('2', { points: at(6) }),
+      pile('3', { points: at(12) }),
+    ]);
+    expect(text('volumes-overlap')).toBe(
+      'These piles overlap, so the total counts that ground twice: Pile 1 and Pile 2, Pile 2 and Pile 3.',
+    );
   });
 });
 

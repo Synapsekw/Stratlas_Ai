@@ -21,7 +21,12 @@ import type {
   MeasurementReport,
   SurveyBasis,
 } from '@aio/project/export';
-import { DEFAULT_ANGLES, type ComparisonResult, type SurveySettings } from '@aio/schema';
+import {
+  DEFAULT_ANGLES,
+  type ComparisonResult,
+  type SurveySettings,
+  type SurveyUnits,
+} from '@aio/schema';
 import {
   TOOL_LABELS,
   type ChartSeries,
@@ -30,6 +35,7 @@ import {
   type TimeRow,
 } from '@aio/survey';
 import { kitBaseName } from '../../survey/card/baseNames';
+import { heightsNote } from '../../survey/heightsNote';
 import { t } from '@aio/ui';
 import type { ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -159,7 +165,7 @@ function statusOf(r: ComparisonResult | null, reason: string): string {
   if (!r) return reason || statusText('missing');
   if (r.carried) return tk('vol.status.carried', { base: kitBaseName(r.carried.base, tk) });
   const s = statusText(r.status);
-  return [s, r.reason ?? ''].filter(Boolean).join(': ');
+  return [s, r.reason ?? '', reason].filter(Boolean).join(': ');
 }
 
 const usable = (r: ComparisonResult | null): r is ComparisonResult =>
@@ -628,6 +634,12 @@ function changeText(s: StackRow, f: Formats): string {
   return `${f.volume(c.m3)}${of}`;
 }
 
+/** One pile's row on a date: its status, then whether its two surveys agree in height. */
+function rowNote(r: TimeRow, p: PileOverTime, units: SurveyUnits): string {
+  const heights = r.valueM3 === null ? null : heightsNote(r.heights, units);
+  return [rowStatus(r, p), heights?.text].filter(Boolean).join('. ');
+}
+
 /** One pile's row on a date, as its card's table words it. */
 function rowStatus(r: TimeRow, p: PileOverTime): string {
   if (r.stale) return tk('vol.status.stale');
@@ -668,7 +680,7 @@ function pileOverTime(p: Pager, pile: PileOverTime, data: ReportSurveyData): voi
           r.valueM3 === null ? '' : esc(f.volume(r.valueM3)),
           r.changeM3 === null ? '' : esc(f.volume(r.changeM3)),
           ...(tonnes ? [r.tonnes === null ? '' : esc(f.mass(r.tonnes))] : []),
-          txt(rowStatus(r, pile)),
+          txt(rowNote(r, pile, data.basis.units)),
         ],
         r.stale || r.status === 'refused' ? 'num flag' : 'num',
       ),
@@ -1137,9 +1149,9 @@ export function layoutLandfill(p: Pager, ctx: HouseContext, n: string): void {
             txt(
               l.volumeM3 === null
                 ? [statusText(l.status), l.reason].filter(Boolean).join(': ')
-                : l.tonnes === null
-                  ? tk('house.survey.lf.noWeigh')
-                  : '',
+                : [l.reason, l.tonnes === null ? tk('house.survey.lf.noWeigh') : '']
+                    .filter(Boolean)
+                    .join(' '),
             ),
           ],
           'num',

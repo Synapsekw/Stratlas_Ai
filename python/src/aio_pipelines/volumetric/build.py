@@ -32,6 +32,7 @@ from datetime import date as Date
 from pathlib import Path
 from typing import Any
 
+from ..elevation import encoding_of
 from ..params import known_keys, text
 from ..runtime import (
     INPUTS_CHANGED,
@@ -431,6 +432,7 @@ def _grid(given: dict | None, epochs: list[dict], epsg: int | None, ctx: StepCon
         if "dsm" in e:
             with rasterio.open(e["dsm"]) as d:
                 _check_crs(d, epsg, e["label"], "DSM", ctx)
+                encoding_of(d)  # an unknown unit is refused before the long steps
                 exts.append(tuple(d.bounds))
         else:
             h = LasHeader(Path(e["las"]))
@@ -620,7 +622,7 @@ def _publish(ctx: StepContext, job: dict, site: dict, manifest: dict) -> dict:
                 "areaM2": m["area_m2"],
                 "topM": m["top_m"],
                 "heightM": m["height_m"],
-                "surveyErrM3": m.get("survey_err_m3"),
+                **({"surveyErrM3": m["survey_err_m3"]} if "survey_err_m3" in m else {}),
                 "groundToeFrac": m.get("ground_toe_frac"),
                 "node": f"{p['id']}_{e}",
                 "ring": [loc(x, y) for x, y in m["ring"]],
@@ -636,7 +638,9 @@ def _publish(ctx: StepContext, job: dict, site: dict, manifest: dict) -> dict:
                 "centreEN": [round(float(v), 2) for v in _centroid(ring)],
                 "zoneRing": [loc(x, y) for x, y in p["zone_ring"]],
                 "epochs": eps,
-                "change": p.get("change") or dict(zero),
+                # null: a survey does not cover the pile well enough to say
+                "change": p.get("change") or (None if two else dict(zero)),
+                "coverage": p["coverage"],
             }
         )
     vol = job["volume"]
@@ -671,6 +675,7 @@ def _publish(ctx: StepContext, job: dict, site: dict, manifest: dict) -> dict:
         "piles": pile_docs,
         "totals": site["totals"],
         "pileChange": site.get("pile_change") if two else dict(zero),
+        **({"changeNotCovered": site["change_not_covered"]} if two else {}),
         "siteChange": site.get("site_change") if two else dict(zero),
         "aoi": [loc(x, y) for x, y in site["aoi"]] if site.get("aoi") else None,
         "excluded": [

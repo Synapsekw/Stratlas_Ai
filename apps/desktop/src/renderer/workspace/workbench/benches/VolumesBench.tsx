@@ -27,6 +27,7 @@ import {
   VolumesEmpty,
 } from '../../../survey/volumes/InventoryPane';
 import { MaterialsPane } from '../../../survey/volumes/MaterialsPane';
+import { MethodReview } from '../../../survey/volumes/MethodReview';
 import { VolumesHeader } from '../../../survey/volumes/VolumesHeader';
 import { volumesPane, type VolumesPane } from '../../../survey/volumes/volumesPane';
 import './benches.css';
@@ -79,6 +80,7 @@ export function VolumesBench(): ReactElement {
     <div className="vol-bench" data-testid="volumes-bench">
       <div className="vb-view ctx-fill" data-testid="volumes-view">
         {pane === 'inventory' && piles.length > 0 && <VolumesHeader model={model} piles={piles} />}
+        {pane === 'inventory' && <MethodReview piles={piles} onPile={open} />}
         <Segments pane={pane} />
         {pane === 'cutFill' ? (
           <CutFillPane onPile={open} />

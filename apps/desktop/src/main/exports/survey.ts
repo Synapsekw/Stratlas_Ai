@@ -24,7 +24,7 @@ export async function hasSurveyMeasurements(
   projects: SurveyProjects,
   projectId: string,
 ): Promise<boolean> {
-  const r = await readMeasurements(projects, projectId);
+  const r = await readMeasurements(projects, projectId, true);
   return r.ok && r.file.measurements.length > 0;
 }
 

@@ -20,6 +20,7 @@ import {
 } from '@aio/schema';
 import {
   inventoryPiles,
+  awaitsMethodReview,
   kitBaseLabel,
   inventorySeries,
   openWithKitPiles,
@@ -242,6 +243,8 @@ function compareVolumes(
       name: m.label,
       base: carried ? `kit, ${kitBaseLabel(carried.base)}` : (item?.from.kind ?? null),
       ...(carried ? { carried: true } : {}),
+      // moved from the kit's calculation to the app's, not accepted by a person yet
+      ...(awaitsMethodReview(m) ? { awaitingReview: true } : {}),
       ...(a !== undefined ? { from: round1(a.netM3), fromText: fmt(a.netM3) } : {}),
       ...(b !== undefined ? { to: round1(b.netM3), toText: fmt(b.netM3) } : {}),
       ...(staleAt(a) || staleAt(b) ? { stale: true } : {}),

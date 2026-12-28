@@ -8,9 +8,10 @@ import {
   type MeasurementScope,
   type ProjectManifest,
   type SitePoint,
+  type SurfaceRef,
   type SurveyMeasurement,
 } from '@aio/schema';
-import { captureShift, scopeOnScreen, type Workspace } from '@aio/workspace';
+import { captureShift, scopeOnScreen, shiftKey, type Workspace } from '@aio/workspace';
 import type { MeasureState } from './measureStore';
 
 /** What decides which survey dates are on screen: the capture index and the layer switches. */
@@ -62,4 +63,30 @@ export function storedPoints(
 ): SitePoint[] {
   const s = scopeShift(scope, manifest);
   return s ? drawn.map((p) => shiftEN(p, s, -1)) : [...drawn];
+}
+
+/**
+ * A measurement's comparisons as they are saved under another scope. The vertices of a custom base
+ * are stored in the frame of `points`, so whatever re-stores the points for a new scope re-stores
+ * them too, and the base stays under its polygon (heights and offsets are kept). Every other side
+ * holds no positions; the same array comes back when nothing moves.
+ */
+export function storedItems(
+  m: Pick<SurveyMeasurement, 'items' | 'scope'>,
+  scope: MeasurementScope,
+  manifest: Dated | null,
+): SurveyMeasurement['items'] {
+  const from = scopeShift(m.scope, manifest);
+  const to = scopeShift(scope, manifest);
+  if (shiftKey(from) === shiftKey(to)) return m.items;
+  const side = (ref: SurfaceRef): SurfaceRef => {
+    if (ref.kind !== 'custom') return ref;
+    const vertices = ref.vertices.map((v) => {
+      const [e, n] = shiftEN(shiftEN<[number, number]>([v.e, v.n], from), to, -1);
+      return { ...v, e, n };
+    });
+    return { ...ref, vertices };
+  };
+  const holds = m.items.some((it) => it.from.kind === 'custom' || it.to.kind === 'custom');
+  return holds ? m.items.map((it) => ({ ...it, from: side(it.from), to: side(it.to) })) : m.items;
 }

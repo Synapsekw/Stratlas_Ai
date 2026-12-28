@@ -17,10 +17,12 @@ import { Button, useT } from '@aio/ui';
 import { useMemo, useState, type ReactElement } from 'react';
 import { TimeChart, type TimeValueOf } from '../../charts/TimeChart';
 import { addToReport } from '../../report/templateStore';
-import { bridge } from '../../shell';
+import { saveMeasuredCsv } from '../../exports/measuredCsv';
+import { reviewCell } from '../card/baseNames';
 import { recomputeVolume } from '../card/VolumeDetail';
 import { recomputeStandard, useCompare } from '../compareStore';
 import { fileBase } from '../exportHelpers';
+import { HeightsOverTime, heightsText } from '../heightsNote';
 import { carriedItem } from '../seriesRule';
 import { massParts, volumeParts } from './PileHeader';
 import type { PileData } from './PilePanel';
@@ -110,18 +112,19 @@ export function PileHistory({ data }: { data: PileData }): ReactElement {
       units,
       settings.precision,
       {
+        review: reviewCell,
+        noteOf: (r) => heightsText(r, units),
         densityOf: (_m, capture) => densityAt(capture) ?? null,
         isStale: (_m, r: ComparisonResult) =>
           r.status === 'stale' || staleOf.get(seriesDate(r)) === true,
       },
     );
-    const r = await bridge.call('dialog:saveFile', {
+    try {
       // the pile and what the file holds
-      defaultName: `${fileBase(`${m.label} ${t('vol.overTime')}`)}.csv`,
-      data: csv,
-    });
-    if (!r.ok) setDone({ text: r.error, warn: true });
-    else if (r.value.error) setDone({ text: r.value.error, warn: true });
+      await saveMeasuredCsv(`${fileBase(`${m.label} ${t('vol.overTime')}`)}.csv`, csv);
+    } catch (e) {
+      setDone({ text: e instanceof Error ? e.message : String(e), warn: true });
+    }
   };
   const report = () => {
     setDone(null);
@@ -274,6 +277,8 @@ export function PileHistory({ data }: { data: PileData }): ReactElement {
           </tbody>
         </table>
       )}
+
+      <HeightsOverTime rows={rows} dateOf={(r) => r.label} />
 
       {material && firstWithValue && densityAt(firstWithValue.capture) !== undefined && (
         <p className="pp-note" data-testid="pile-history-note">

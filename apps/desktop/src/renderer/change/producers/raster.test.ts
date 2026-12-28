@@ -129,6 +129,17 @@ describe('surface change producer', () => {
     expect(surfacePair(pair([raster('o1', 'ortho')], [cloud('p2')]))).toMatch(/DSM or a point/);
   });
 
+  it('offers a DSM added as a file, after the surfaces of the processing tools', () => {
+    const added = pair([raster('d1', 'dsm', 'cog')], [raster('d2', 'dsm', 'image')]);
+    expect(surfacePair(added)).toEqual({
+      from: { layer: 'd1', kind: 'dsm' },
+      to: { layer: 'd2', kind: 'dsm' },
+    });
+    // one added before its heights were kept has none: a date's cloud is still what is compared
+    const both = pair([raster('d1', 'dsm', 'cog')], [raster('d2', 'dsm', 'image'), cloud('p2')]);
+    expect(surfacePair(both)).toMatchObject({ to: { layer: 'p2', kind: 'cloud' } });
+  });
+
   it('offers shaded-relief DSMs and viewer clouds, whose heights the pipeline reads from sources', () => {
     const dsms = pair([raster('d1', 'dsm', 'kit-pyramid')], [raster('d2', 'dsm', 'kit-pyramid')]);
     expect(surfacePair(dsms)).toEqual({

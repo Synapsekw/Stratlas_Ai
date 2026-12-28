@@ -95,6 +95,14 @@ describe('stripDays', () => {
     expect(days[1]?.piles.get('p3')).toEqual({ volumeM3: 10, tonnes: null });
   });
 
+  it('names the date the outlines come from when a survey has none of its own', () => {
+    const p1 = pile('p1', { c1: 100, c2: 80 });
+    const traced = { ...p1, outlines: [{ capture: 'c1', points: p1.points }] };
+    const [first, second] = stripDays(CAPTURES, [traced], MATERIALS, tag, all);
+    expect(first?.oldOutlines).toBeUndefined();
+    expect(second?.oldOutlines).toEqual([{ from: 'c1', piles: ['p1'] }]);
+  });
+
   it('stacks by material with No material on top', () => {
     const s = stackSeries(stripDates(days), 'volume');
     expect(s.layers.map((l) => l.key)).toEqual(['agg', 'sand', '']);

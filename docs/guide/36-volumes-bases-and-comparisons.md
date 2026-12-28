@@ -67,8 +67,8 @@ A volume measurement with **Current survey** on one side has a volume on every s
 - **The report**: the **Volume over time** section prints each pile's dates and the totals.
 - **The CSV**: **Export** in the header of the Volumes view saves "Volume-over-time.csv", one row per pile and date, in the site's units, with its status ("ok", "stale", "partial", "refused" or "missing") and whether the figure came from an earlier version.
 
-A total adds current figures only: a stale, refused or missing figure is named, never added. A pile whose figures were carried from an earlier version keeps them on their own dates until **Recompute with the standard base**.
+A total adds current figures only: a stale, refused or missing figure is named, never added. A pile whose figures were carried from an earlier version keeps them on their own dates until every date has a prepared surface, or you choose **Recompute with the standard base**. The CSV's last column says whether a pile moved to the current calculation is waiting for review or accepted.
 
 ## Stockpile projects
 
-The piles of a stockpile project are volume measurements in the **Stockpiles** folder, with the bases above. A project from an earlier version keeps the old register's figures, marked "From an earlier version", until you choose **Recompute with the standard base** (see [Volumes and roads](09-volumes-and-roads.md#piles-from-an-earlier-version)).
+The piles of a stockpile project are volume measurements in the **Stockpiles** folder, with the bases above. A project from an earlier version keeps the old register's figures, marked "From an earlier version", until every date has a prepared surface and the pile moves to the current calculation, for you to review and accept (see [Volumes and roads](09-volumes-and-roads.md#piles-from-an-earlier-version)).

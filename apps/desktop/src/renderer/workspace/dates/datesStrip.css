@@ -358,3 +358,6 @@
   color: var(--fg-3);
   white-space: nowrap;
 }
+.ds-ro-warn {
+  color: var(--warn-ink);
+}

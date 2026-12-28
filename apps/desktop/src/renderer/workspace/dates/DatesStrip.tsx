@@ -35,6 +35,7 @@ import { useMeasure, select } from '../../survey/measureStore';
 import { useCounted } from '../../survey/useInventory';
 import { useFocusCapture } from '../../survey/qaHelpers';
 import { useSurfaceStates, type SurfaceState } from '../../survey/surfaceStates';
+import { heightsDiffer } from '../../survey/heightsNote';
 import { cutFillPrefs } from '../../survey/volumes/cutFill';
 import { materialsDraft } from '../../survey/volumes/materialsDraft';
 import { timeline } from '../timeline';
@@ -517,6 +518,9 @@ export function DatesStripView(p: DatesStripViewProps): ReactElement {
   const dragDay = drag !== null ? nearestDay(days, drag) : null;
   const readDay = dayOf(hover) ?? dragDay ?? passedDay ?? focusDay;
   const ro = readDay ? readoutOf(days, readDay.capture, mode, pile?.id ?? null, stateOf) : null;
+  const oldFrom = (readDay?.oldOutlines ?? [])
+    .filter((g) => !pile || g.piles.includes(pile.id))
+    .map((g) => days.find((d) => d.capture === g.from)?.label ?? g.from);
   // while playing the card stands at the last survey passed (it changes only there)
   const roX =
     hover !== null && readDay
@@ -688,6 +692,11 @@ export function DatesStripView(p: DatesStripViewProps): ReactElement {
                 </li>
               ))}
             </ul>
+          )}
+          {mode === 'cutFill' && bars.some((b) => heightsDiffer(b.heights)) && (
+            <span className="ds-preview" data-testid="strip-heights">
+              {t('vol.heights.strip')}
+            </span>
           )}
           {p.preview && mode === 'tonnes' && (
             <span className="ds-preview" data-testid="strip-preview">
@@ -1140,6 +1149,11 @@ export function DatesStripView(p: DatesStripViewProps): ReactElement {
               ) : null}
               {ro.vs && (
                 <p className="ds-ro-note">{t('strip.readout.vs', { date: ro.vs.label })}</p>
+              )}
+              {oldFrom.length > 0 && (
+                <p className="ds-ro-note ds-ro-warn" data-testid="strip-old-outlines">
+                  {t('strip.oldOutlines', { from: oldFrom.join(', ') })}
+                </p>
               )}
             </div>
           )}

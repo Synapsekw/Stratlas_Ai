@@ -65,6 +65,31 @@ describe('pilePosition', () => {
 });
 
 describe('pileFigures', () => {
+  it('compares a partial figure with the previous eligible date, skipping a stale value', () => {
+    const first = row('c1', '2026-01-01', 100);
+    const stale = { ...row('c2', '2026-02-01', 900), stale: true };
+    const partial = { ...row('c3', '2026-03-01', 120), status: 'partial' as const };
+    expect(pileFigures([first, stale, partial])).toEqual({
+      current: partial,
+      previous: first,
+      changeM3: 20,
+      changePct: 20,
+    });
+  });
+
+  it.each([
+    { stale: true, status: 'ok' as const },
+    { stale: false, status: 'stale' as const },
+    { stale: false, status: 'refused' as const },
+  ])('gives no headline for an ineligible numeric row ($status, stale=$stale)', (flags) => {
+    expect(pileFigures([{ ...row('c1', '2026-01-01', 900), ...flags }])).toEqual({
+      current: null,
+      previous: null,
+      changeM3: null,
+      changePct: null,
+    });
+  });
+
   it('takes the latest date with a figure and the one before with a figure', () => {
     const rows = [row('c1', '2020-12-31', 14686.7), row('c2', '2021-01-10', 11378.7)];
     const f = pileFigures(rows);

@@ -9,9 +9,11 @@
 // twelfth continue on "A, continued" pages (`pagePlan`). No text is cut: the texts grow with
 // their length and the photo row gives them the room, by counts (`leadHeightMm`).
 import {
+  formatStockM3,
   formatVolumeM3,
   pileTonnesShown,
   type VolumetricModel,
+  type VolumetricOldOutlines,
   type VolumetricOverlap,
   type VolumetricPile,
   type VolumetricPileRef,
@@ -49,6 +51,8 @@ const TEXT_LINE = 4.5;
 const TEXT_LINE_CHARS = 112;
 const TABLE_HEAD = 11;
 const TABLE_ROW = 6.6;
+/** The one line under the table that explains the marked bases, with its margin, mm. */
+const PENDING_H = 6.5;
 
 const lines = (chars: number, perLine: number) => Math.max(1, Math.ceil(chars / perLine));
 
@@ -62,6 +66,7 @@ export function leadHeightMm(c: {
   introChars: number;
   noticeChars: number;
   rows: number;
+  pending?: boolean;
   lastMm?: number;
 }): number {
   const used =
@@ -71,6 +76,7 @@ export function leadHeightMm(c: {
     (c.introChars > 0 ? 3.5 + lines(c.introChars, TEXT_LINE_CHARS) * TEXT_LINE : 0) +
     TABLE_HEAD +
     c.rows * TABLE_ROW +
+    (c.pending ? PENDING_H : 0) +
     (c.noticeChars > 0 ? 6 + lines(c.noticeChars, TEXT_LINE_CHARS) * TEXT_LINE : 0) +
     (c.lastMm ?? 0);
   const left = BODY_H - used;
@@ -132,7 +138,7 @@ function Kpis({ model }: { model: VolumetricModel }): ReactElement {
     <div className="vr-kpis">
       <div className="vr-kpi vr-kpi-stock">
         <span className="vr-kpi-label">{t('vreport.kpi.stock')}</span>
-        <span className="vr-kpi-figure">{formatVolumeM3(k.stockM3)}</span>
+        <span className="vr-kpi-figure">{formatStockM3(k.stockM3)}</span>
         {tonnesLine ? <span className="vr-kpi-sub">{tonnesLine}</span> : null}
       </div>
       {change !== null && model.compared ? (
@@ -198,7 +204,8 @@ function RankedTable({
           const c = p.changeM3;
           const width = c !== null && most > 0 ? (Math.abs(c) / most) * 50 : 0;
           const way = c === null || c === 0 ? 'is-flat' : c < 0 ? 'is-down' : 'is-up';
-          const base = p.base.trim();
+          // the review remark is said once under the table, so a row keeps its one line
+          const base = (p.pendingBase ?? p.base).trim();
           // a pile at or under zero prints no tonnes (the site's tonnes still add them)
           const tonnes = pileTonnesShown(p.latestM3, p.tonnes);
           const lead = (
@@ -211,6 +218,7 @@ function RankedTable({
               </td>
               <td className={`vr-col-base${base === '' ? ' is-quiet' : ''}`}>
                 {base === '' ? t('vreport.pile.baseNotSet') : base}
+                {p.pendingBase !== undefined ? <span className="vr-mark">*</span> : null}
               </td>
             </>
           );
@@ -256,6 +264,16 @@ function RankedTable({
   );
 }
 
+/** Says once under a table what its marked bases mean; nothing when no row is marked. */
+function PendingNote({ rows }: { rows: readonly VolumetricPile[] }): ReactElement | null {
+  if (!rows.some((p) => p.pendingBase !== undefined)) return null;
+  return (
+    <p className="vr-pending" data-notice="pending">
+      {`* ${t('vol.method.pending')}`}
+    </p>
+  );
+}
+
 /** A pile as a sentence names it: its badge, then its name. */
 function PileName({ pile }: { pile: VolumetricPileRef }): ReactElement {
   return (
@@ -279,7 +297,7 @@ function withSlots(sentence: string, slots: Readonly<Record<string, ReactNode>>)
 }
 
 /**
- * The overlap warning (D2): piles whose outlines substantially overlap, so the site total may
+ * The overlap warning (D2): piles whose outlines overlap, so the site total may
  * count the same material twice. A plain notice; nothing without overlaps.
  */
 export function OverlapNotice({
@@ -309,11 +327,37 @@ export function OverlapNotice({
   );
 }
 
-/** The characters the overlap notice prints, for the page's budget. */
-const noticeChars = (overlaps: readonly VolumetricOverlap[]) =>
-  overlaps.length === 0
+const oldOutlinesText = (o: VolumetricOldOutlines) =>
+  t('vreport.oldOutlines', {
+    count: o.count,
+    date: dateText(o.date),
+    from: dateText(o.from),
+  });
+
+/** Piles measured with another date's outlines, a sentence per date; nothing without any. */
+export function OldOutlinesNotice({
+  old,
+}: {
+  old: readonly VolumetricOldOutlines[];
+}): ReactElement | null {
+  if (old.length === 0) return null;
+  return (
+    <p className="vr-notice" data-notice="old-outlines">
+      {old.map(oldOutlinesText).join(' ')}
+    </p>
+  );
+}
+
+/** The characters the notices print, for the page's budget. */
+const noticeChars = (
+  overlaps: readonly VolumetricOverlap[],
+  old: readonly VolumetricOldOutlines[],
+) =>
+  // each notice stands on its own lines
+  (old.length === 0 ? 0 : old.map(oldOutlinesText).join(' ').length + 2 * TEXT_LINE_CHARS) +
+  (overlaps.length === 0
     ? 0
-    : 70 + overlaps.reduce((n, o) => n + o.a.label.length + o.b.label.length + 16, 0);
+    : 70 + overlaps.reduce((n, o) => n + o.a.label.length + o.b.label.length + 16, 0));
 
 /** Page A, or one of its "A, continued" pages. */
 export function CoverPage({
@@ -328,12 +372,15 @@ export function CoverPage({
   const last = page.number === total;
   // the notice stands under the end of the table: on the page that holds the last row
   const notice = page.to >= model.piles.length ? model.overlaps : [];
+  const old = page.to >= model.piles.length ? model.oldOutlines : [];
   if (page.continued)
     return (
       <Page kind="cover" number={page.number} by={texts.preparedBy}>
         <h2 className="vr-continued">{t('vreport.page.coverContinued')}</h2>
         <RankedTable model={model} rows={rows} />
+        <PendingNote rows={rows} />
         <OverlapNotice overlaps={notice} />
+        <OldOutlinesNotice old={old} />
         <LastBlocks texts={texts} last={last} />
       </Page>
     );
@@ -341,8 +388,9 @@ export function CoverPage({
   const leadH = leadHeightMm({
     summaryChars: texts.summary?.length ?? 0,
     introChars: texts.intro?.length ?? 0,
-    noticeChars: noticeChars(notice),
+    noticeChars: noticeChars(notice, old),
     rows: rows.length,
+    pending: rows.some((p) => p.pendingBase !== undefined),
     lastMm: lastBlocksMm(texts, last),
   });
   return (
@@ -368,7 +416,9 @@ export function CoverPage({
       </div>
       {texts.intro ? <p className="vr-intro">{texts.intro}</p> : null}
       <RankedTable model={model} rows={rows} />
+      <PendingNote rows={rows} />
       <OverlapNotice overlaps={notice} />
+      <OldOutlinesNotice old={old} />
       <LastBlocks texts={texts} last={last} />
     </Page>
   );

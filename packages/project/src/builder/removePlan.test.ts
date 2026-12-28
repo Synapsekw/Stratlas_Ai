@@ -80,6 +80,7 @@ describe('planRemoval', () => {
         `rasters/${RUN_FAILED}-ortho`,
         `rasters/${RUN_DONE}-dsm`,
         `sources/${RUN_DONE}-ortho.json`,
+        `sources/${RUN_DONE}-ortho.png`,
         'photos/p1.jpg',
         'photos/p2.jpg',
         'photos/thumbs/p1.jpg',
@@ -825,7 +826,7 @@ describe('helpers', () => {
         role: 'ortho',
         format: 'kit-pyramid',
       }),
-    ).toEqual(['rasters/r-ortho', 'sources/r-ortho.json']);
+    ).toEqual(['rasters/r-ortho', 'sources/r-ortho.json', 'sources/r-ortho.png']);
     expect(
       ownedPaths({
         kind: 'photos',

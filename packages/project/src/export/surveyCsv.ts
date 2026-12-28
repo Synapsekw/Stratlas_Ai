@@ -132,6 +132,7 @@ export interface ComparisonReport {
   to?: SurfaceRef;
   /** The engine's result; null when the item could not be computed (`reason` says why). */
   result: ComparisonResult | null;
+  /** Why there is no result; beside one, what else to say of it (the surveys differ in height). */
   reason: string;
 }
 
@@ -606,6 +607,7 @@ export function measurementsCsv(data: SurveyReportData): string {
       const note = r
         ? [
             r.reason ?? '',
+            c.reason,
             r.usedDeadband ? `deadband ${String(r.deadbandM)} m used` : '',
             `${sideWords(c.from, r, r.fromLabel, level)} to ${sideWords(c.to, r, r.toLabel, level)}`,
           ]
@@ -771,7 +773,8 @@ export function stockpileCsv(
  * to the same answers): net volume per date, the change since the previous date with a value, and
  * tonnes when `opts.densityOf` gives a density on that date. A refused or missing date has an empty volume and
  * says why in Status; a stale one (`opts.isStale`, the card's rule) says "stale" with its figure;
- * a figure carried over from an earlier version says yes in the last column. Tonnage is rounded
+ * a figure carried over from an earlier version says yes in its column. The last column says of a
+ * pile the app moved to its own calculation whether a person accepted that. Tonnage is rounded
  * to the mass precision (the volume's, as the cards format it).
  */
 export function volumeSeriesCsv(
@@ -787,6 +790,10 @@ export function volumeSeriesCsv(
     densityOf?(m: SurveyMeasurement, capture: string): number | null;
     /** Whether a row's figure is not current (the card's and the inventory's rule). */
     isStale?(m: SurveyMeasurement, r: ComparisonResult): boolean;
+    /** What is said of a pile the app moved to its own calculation ("waiting for review"). */
+    review?(m: SurveyMeasurement): string;
+    /** What else a row's Status says of its figure (two surveys that differ in height), or ''. */
+    noteOf?(r: ComparisonResult): string;
   } = {},
 ): string {
   const vu = unitLabel(units.volume);
@@ -806,11 +813,12 @@ export function volumeSeriesCsv(
       `Tonnage (${mu})`,
       'Status',
       'From an earlier version',
+      'New calculation',
     ],
   ];
   const statusOf = (m: SurveyMeasurement, r: ComparisonResult): string => {
     const status = r.status !== 'refused' && opts.isStale?.(m, r) === true ? 'stale' : r.status;
-    return r.reason ? `${status}: ${r.reason}` : status;
+    return [status, r.reason, opts.noteOf?.(r)].filter(Boolean).join(': ');
   };
   for (const m of ms) {
     let prev: number | null = null;
@@ -832,6 +840,7 @@ export function volumeSeriesCsv(
           : places(fromSI(si * density * 1000, 'mass', units.mass)),
         r ? statusOf(m, r) : 'missing',
         r?.carried ? 'yes' : 'no',
+        opts.review?.(m) ?? '',
       ]);
       if (si !== null) prev = si;
     }

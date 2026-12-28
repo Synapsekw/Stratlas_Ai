@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ProjectManifest } from '@aio/schema';
+import { methodReviewOf } from '@aio/survey';
 import { t } from '@aio/ui';
 import { workspace } from '@aio/workspace';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -37,6 +38,8 @@ const {
   loadCompare,
   hasCarried,
   isStale,
+  neighboursOf,
+  checkFingerprints,
   keepsCarried,
   acceptCarriedQuietly,
   prepareSurfaces,
@@ -45,13 +48,21 @@ const {
   refreshSurfaces,
   scheduleCheck,
   seriesStale,
+  datedStale,
   setEnginePort,
   setTonnes,
   spreadItem,
   setEngineStarter,
 } = await import('./compareStore');
-const { isDirty, measureStore, patchMeasurement, revertMeasurements, saveMeasurements } =
-  await import('./measureStore');
+const {
+  isDirty,
+  measureStore,
+  patchMeasurement,
+  revertMeasurements,
+  saveMeasurements,
+  undoMeasureChange,
+} = await import('./measureStore');
+const { acceptMethod } = await import('./methodAccept');
 const { serveEngine } = await import('./engineServe');
 const { RunCancelled } = await import('./engineClient');
 
@@ -434,6 +445,135 @@ describe('a live run while editing a lined-up date', () => {
   });
 });
 
+describe('survey dates that arrive while the project is open', () => {
+  const manifest = (dates: Record<string, string>): ProjectManifest => ({
+    schema: 'aio.project/1',
+    id: 'p1',
+    name: 'P',
+    crs: { epsg: 32640 },
+    origin: [0, 0, 0],
+    captures: Object.entries(dates).map(([id, date]) => ({ id, label: id, date })),
+    layers: [],
+    severityModels: [],
+    classCatalogues: [],
+  });
+  const open = (m: ProjectManifest) => {
+    workspace.getState().openProject({ id: 'p1', root: 'E:/t', manifest: m });
+  };
+  const ids = () => compareStore.getState().captures.map((c) => c.id);
+  let off: () => void = () => undefined;
+
+  beforeEach(() => {
+    compareStore.setState({ captures: [], surfaces: [{ ...cone, capture: 'c2' }], designs: [] });
+  });
+  afterEach(() => {
+    off();
+    call.mockReset();
+    call.mockImplementation((channel: string) =>
+      Promise.resolve(
+        channel === 'survey:writeMeasurements'
+          ? { ok: true, value: { ok: true } }
+          : { ok: false, error: 'not in this test' },
+      ),
+    );
+    workspace.getState().closeProject();
+    compareStore.setState({ captures: [], surfaces: [] });
+  });
+
+  it('are taken in date order, told to the engine, and the focused volume is computed', async () => {
+    open(manifest({}));
+    off = followMeasurements();
+    const context = vi.spyOn(engineClient(), 'setContext');
+    measureStore.setState({ focus: 'm1' });
+    workspace.getState().replaceManifest(manifest({ c2: '2026-02-01', c1: '2026-01-01' }));
+    expect(ids()).toEqual(['c1', 'c2']);
+    expect(context).toHaveBeenCalledTimes(1);
+    expect(context.mock.calls[0]?.[0].captures).toEqual(['c1', 'c2']);
+    await vi.waitFor(
+      () => {
+        expect(stored()?.results[0]?.status).toBe('ok');
+      },
+      { timeout: 5000 },
+    );
+    // a date changed is taken too; any other edit of the manifest leaves the dates as they are
+    workspace.getState().replaceManifest(manifest({ c2: '2025-12-01', c1: '2026-01-01' }));
+    expect(ids()).toEqual(['c2', 'c1']);
+    const same = compareStore.getState().captures;
+    workspace
+      .getState()
+      .replaceManifest({ ...manifest({ c2: '2025-12-01', c1: '2026-01-01' }), name: 'Q' });
+    expect(compareStore.getState().captures).toBe(same);
+    expect(context).toHaveBeenCalledTimes(2);
+  });
+
+  it('are not lost while the project is still loading', async () => {
+    const answers: (() => void)[] = [];
+    call.mockImplementation(
+      (channel: string) =>
+        new Promise((resolve) => {
+          answers.push(() => {
+            resolve(
+              (channel === 'survey:surfaces'
+                ? { ok: true, value: { ok: true, surfaces: [{ ...cone, capture: 'c2' }] } }
+                : { ok: false, error: 'not in this test' }) as never,
+            );
+          });
+        }),
+    );
+    compareStore.setState({ projectId: null, status: 'idle' });
+    const first = manifest({});
+    open(first);
+    off = followMeasurements();
+    const context = vi.spyOn(engineClient(), 'setContext');
+    const load = loadCompare({ id: 'p1', root: 'E:/t', manifest: first });
+    expect(compareStore.getState().status).toBe('loading');
+    workspace.getState().replaceManifest(manifest({ c1: '2026-01-01', c2: '2026-02-01' }));
+    for (const a of answers) a();
+    await load;
+    expect(compareStore.getState().status).toBe('ready');
+    expect(ids()).toEqual(['c1', 'c2']);
+    expect(context.mock.calls.at(-1)?.[0].captures).toEqual(['c1', 'c2']);
+  });
+
+  it('that came before the load began, or while nothing followed, are taken as well', async () => {
+    // the load is handed the manifest of the render before
+    compareStore.setState({ projectId: null, status: 'idle' });
+    open(manifest({ c1: '2026-01-01' }));
+    await loadCompare({ id: 'p1', root: 'E:/t', manifest: manifest({}) });
+    expect(ids()).toEqual(['c1']);
+    // the measurements layer was off screen when the manifest changed
+    compareStore.setState({ status: 'ready' });
+    workspace.getState().replaceManifest(manifest({ c1: '2026-01-01', c2: '2026-02-01' }));
+    expect(ids()).toEqual(['c1']);
+    off = followMeasurements();
+    expect(ids()).toEqual(['c1', 'c2']);
+  });
+
+  it('an older read of the surfaces that answers late does not undo a newer one', async () => {
+    const answers: ((capture: string) => void)[] = [];
+    call.mockImplementation((channel: string) =>
+      channel === 'survey:surfaces'
+        ? new Promise((resolve) => {
+            answers.push((capture) => {
+              resolve({
+                ok: true,
+                value: { ok: true, surfaces: [{ ...cone, capture }] },
+              } as never);
+            });
+          })
+        : Promise.resolve({ ok: false, error: 'not in this test' }),
+    );
+    const older = refreshSurfaces();
+    const asked = answers.length;
+    const newer = refreshSurfaces();
+    for (const a of answers.slice(asked)) a('new');
+    await newer;
+    for (const a of answers.slice(0, asked)) a('old');
+    await older;
+    expect(compareStore.getState().surfaces.map((x) => x.capture)).toEqual(['new']);
+  });
+});
+
 describe('a weighed tonnage typed into the weight calculator', () => {
   const project = (id: string): { id: string; root: string; manifest: ProjectManifest } => ({
     id,
@@ -585,6 +725,25 @@ describe('results over time and the spread across bases', () => {
     const rows = must(stored()?.series);
     expect(rows.some((r) => seriesStale(must(stored()), r))).toBe(false);
 
+    // a later survey date without heights yet, on which the traced neighbour has no outline: the
+    // pile's current figure is still the one of the latest survey, with its neighbour
+    const traced = { ...west, outlines: [{ capture: 'c2', points: west.points }] };
+    const before = compareStore.getState();
+    measureStore.setState({
+      file: {
+        ...measureStore.getState().file,
+        measurements: measureStore
+          .getState()
+          .file.measurements.map((m) => (m.id === 'm2' ? traced : m)),
+      },
+    });
+    compareStore.setState({
+      surfaces: [{ ...cone, capture: 'c2' }],
+      captures: [...before.captures, { id: 'c3', label: 'Three', date: '2026-03-01' }],
+    });
+    expect(neighboursOf(must(stored()), must(stored()).points)).toEqual(nb);
+    compareStore.setState({ surfaces: before.surfaces, captures: before.captures });
+
     // the neighbour moves away: m1's dates are worked out on other inputs
     measureStore.setState({
       file: {
@@ -671,6 +830,46 @@ describe('results over time and the spread across bases', () => {
     expect(seriesStale(must(stored()), row)).toBe(true);
     expect(await computeSeries('m1')).toBe(true);
     expect(stored()?.series?.some((x) => seriesStale(must(stored()), x))).toBe(false);
+  });
+
+  it('a stored figure still counts on its own date once a later survey date is added', async () => {
+    // the pile was opened while c2 was the latest date: its stored figure is c2's
+    await compute('m1', { auto: true });
+    await computeSeries('m1');
+    const figure = must(stored()?.results[0]);
+    expect(figure.toCapture).toBe('c2');
+    // c3 arrives with its own surface, and "current" means c3 from now on
+    const later = [...caps, { id: 'c3', label: 'Three', date: '2026-03-01' }];
+    const surfaces = [
+      { ...cone, capture: 'c2' },
+      { ...cone, id: 'cone3', capture: 'c3', fingerprint: 'sha256:c3' },
+    ];
+    compareStore.setState({ captures: later, surfaces });
+    engineClient().setContext({
+      base: 'aio://project/p1/',
+      surfaces,
+      captures: ['c1', 'c2', 'c3'],
+      designs: [],
+      site: { verticalDatum: { kind: 'project' } },
+    });
+    await checkFingerprints();
+    const m = must(stored());
+    expect(isStale(compareStore.getState(), m, figure)).toBe(true);
+    expect(datedStale(m, figure, true)).toBe(false);
+    // a reopened project has not worked its dates out yet
+    const { seriesCurrent, seriesInputs } = compareStore.getState();
+    compareStore.setState({ seriesCurrent: {}, seriesInputs: {} });
+    expect(datedStale(m, figure, true)).toBe(false);
+    compareStore.setState({ seriesCurrent, seriesInputs });
+    // an edited outline makes it stale on its own date too
+    const moved = ring.map(([e, n, z]): [number, number, number] => [e + 1, n, z]);
+    expect(datedStale({ ...m, points: moved }, figure, true)).toBe(true);
+    // and so do other heights on that date
+    expect(datedStale(m, { ...figure, fingerprint: 'sha256:other' }, true)).toBe(true);
+    // on the latest date the stored figure goes by the current fingerprints as before
+    compareStore.setState({ captures: caps, surfaces: surfaces.slice(0, 1) });
+    expect(datedStale(m, figure, true)).toBe(true);
+    compareStore.setState({ surfaces: [] });
   });
 
   it("works each date out on that date's own outline; a changed outline makes it stale", async () => {
@@ -906,6 +1105,12 @@ describe('results over time and the spread across bases', () => {
     ]);
     // the carried figures over time go; the engine computes those dates on demand
     expect(m?.series).toBeUndefined();
+    // both dates' old figures stay on record, and the person's own Recompute is the acceptance
+    expect(m?.methodReview?.rows.map((x) => [x.capture, x.netM3, x.base])).toEqual([
+      ['c1', 60, 'plane'],
+      [fresh.toCapture, 60, 'plane'],
+    ]);
+    expect(m?.methodReview?.acceptedAt).toBeDefined();
     // the person accepted it: an edit
     expect(m?.updatedAt).not.toBe(UPDATED);
     expect(isStale(compareStore.getState(), must(m), must(m?.results[0]))).toBe(false);
@@ -964,6 +1169,29 @@ describe('results over time and the spread across bases', () => {
       expect.objectContaining({ netM3: 60, totalM3: 64, label: 'kit, Best-fit plane' }),
     ]);
     expect(carriedIds(['m1'])).toEqual([]);
+    // moved by the app: waits for a person, on disk too
+    expect(disk?.methodReview?.rows).toHaveLength(1);
+    expect(disk?.methodReview?.acceptedAt).toBeUndefined();
+    expect(methodReviewOf(must(disk))?.pending).toBe(true);
+    // accepted: an ordinary edit that one Undo takes back
+    expect(acceptMethod([must(stored())])).toBe(1);
+    expect(methodReviewOf(must(stored()))?.pending).toBe(false);
+    expect(isDirty(measureStore.getState())).toBe(true);
+    const { undoChange } = measureStore.getState();
+    expect(undoMeasureChange(must(undoChange).seq)).toBe(true);
+    expect(methodReviewOf(must(stored()))?.pending).toBe(true);
+  });
+
+  it('a new figure that is stale cannot be accepted, nor any in a read-only project', async () => {
+    await carriedSaved();
+    await acceptCarriedQuietly(['m1']);
+    const m = must(stored());
+    expect(
+      acceptMethod([{ ...m, results: m.results.map((x) => ({ ...x, status: 'stale' })) }]),
+    ).toBe(0);
+    measureStore.setState({ readOnly: true });
+    expect(acceptMethod([m])).toBe(0);
+    expect(methodReviewOf(must(stored()))?.pending).toBe(true);
   });
 
   it('acceptCarriedQuietly leaves a person edit unsaved and unwritten', async () => {

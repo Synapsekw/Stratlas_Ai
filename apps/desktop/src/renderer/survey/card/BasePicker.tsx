@@ -27,8 +27,7 @@ export {
   type BaseId,
 } from './baseNames';
 
-/** The default base of a new volume: a triangulated surface through the pile's toe. */
-export const DEFAULT_BASE: BaseSpec = { kind: 'smart' };
+export { DEFAULT_BASE } from './volumeItem';
 
 /** The surveys and designs a base can be (never the current survey: that is what is measured). */
 const surfaceChoices = (surfaces: readonly SideOption[]) =>

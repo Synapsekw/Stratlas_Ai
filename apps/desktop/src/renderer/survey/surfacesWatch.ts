@@ -14,17 +14,18 @@
  * A project imported from the old stockpile kit, whose dates have the kit's DSM grids but no DSM
  * raster or point cloud, gets those dates' surfaces made by the app itself (`kitSurface.ts`, no
  * Python needed), under the same setting and with the same once-per-open rule; its dates read as
- * preparing meanwhile.
+ * preparing meanwhile. Which dates those are is read again whenever the manifest changes: a
+ * stockpile build in an open project adds its dates to both the manifest and the kit's data.
  *
  * Whenever a `survey.prepare` job on the open project ends, however it was started, the prepared
  * surfaces are read again and published (`preparedSurfaces`), and the comparison and QA stores
  * are refreshed.
  */
-import type { HeightTiles, JobRecord, SurveyPrepareParams } from '@aio/schema';
+import type { HeightTiles, JobRecord, ProjectManifest, SurveyPrepareParams } from '@aio/schema';
 import type { Workspace } from '@aio/workspace';
 import type { StoreApi } from 'zustand/vanilla';
 import { isActive, sameFolder } from '../jobs';
-import { prepareParams } from './compareStore';
+import { prepareParams, redatedSurfaces } from './compareStore';
 import type { PreparedSurfaces } from './surfaceStates';
 
 /** Whether to start the background preparation now. */
@@ -91,8 +92,12 @@ export function connectSurfacesWatch(deps: SurfacesWatchDeps): () => void {
     settled: boolean;
     cancelled: boolean;
     tried: Set<string>;
+    /** Surfaces already asked to be recorded on their layer's new date (id and date). */
+    redated: Set<string>;
     ours: string | null;
     kitDates?: string[];
+    /** The manifest `kitDates` was read for. */
+    kitDatesFor?: ProjectManifest;
   } | null = null;
 
   const current = () => deps.workspace.getState().project;
@@ -121,15 +126,17 @@ export function connectSurfacesWatch(deps: SurfacesWatchDeps): () => void {
     let surfaces = await deps.readSurfaces(mine.id);
     if (!still()) return;
     publish(mine.id, surfaces);
-    if (deps.kitDates && mine.kitDates === undefined) {
-      let dates: string[] = [];
+    const manifest = current()?.manifest;
+    if (deps.kitDates && manifest && mine.kitDatesFor !== manifest) {
+      let dates = mine.kitDates ?? [];
       try {
         dates = await deps.kitDates(mine.id);
       } catch {
-        // no kit dates
+        // the dates known before, if any
       }
       if (!still()) return;
       mine.kitDates = dates;
+      mine.kitDatesFor = manifest;
       deps.prepared.setState({ kitDates: dates });
     }
     const have = new Set((surfaces ?? []).flatMap((s) => (s.capture ? [s.capture] : [])));
@@ -159,8 +166,18 @@ export function connectSurfacesWatch(deps: SurfacesWatchDeps): () => void {
     }
     const now = current();
     if (!now || !surfaces || prepareRunning(now.root)) return;
+    // a surface whose layer changed date is recorded again, once per change; the date it left and
+    // the one it went to can want a surface of their own afterwards
+    const redated = redatedSurfaces(now.manifest, surfaces);
+    const key = (s: { id: string; capture?: string | undefined }) => `${s.id} ${s.capture ?? ''}`;
+    const waiting = new Set(redated.map(key));
+    for (const k of mine.redated) if (!waiting.has(k)) mine.redated.delete(k);
+    const left = new Set(redated.filter((s) => !mine.redated.has(key(s))).map((s) => s.id));
+    for (const s of surfaces) if (left.has(s.id) && s.capture) mine.tried.delete(s.capture);
     const dates = now.manifest.captures.map((c) => c.id).filter((d) => !mine.tried.has(d));
-    const params = dates.length ? prepareParams(now.manifest, surfaces, dates) : null;
+    const all = prepareParams(now.manifest, surfaces, dates)?.surfaces ?? [];
+    const asked = all.filter((s) => !mine.redated.has(key(s)));
+    const params = asked.length ? { surfaces: asked } : null;
     const go = shouldAutoPrepare({
       setting: deps.setting(),
       writable: deps.writable(),
@@ -169,7 +186,10 @@ export function connectSurfacesWatch(deps: SurfacesWatchDeps): () => void {
       missing: params?.surfaces.length ?? 0,
     });
     if (!go || !params) return;
-    for (const s of params.surfaces) if (s.capture) mine.tried.add(s.capture);
+    for (const s of params.surfaces) {
+      if (left.has(s.id)) mine.redated.add(key(s));
+      else if (s.capture) mine.tried.add(s.capture);
+    }
     let r: { jobId: string } | { error: string };
     try {
       r = await deps.start({ pipeline: 'survey.prepare', project: now.root, params });
@@ -201,7 +221,14 @@ export function connectSurfacesWatch(deps: SurfacesWatchDeps): () => void {
   const unWorkspace = deps.workspace.subscribe((s, prev) => {
     if (s.project?.id !== prev.project?.id) {
       open = s.project
-        ? { id: s.project.id, settled: false, cancelled: false, tried: new Set(), ours: null }
+        ? {
+            id: s.project.id,
+            settled: false,
+            cancelled: false,
+            tried: new Set(),
+            redated: new Set(),
+            ours: null,
+          }
         : null;
       if (!s.project)
         deps.prepared.setState({ projectId: null, surfaces: [], kitDates: [], kitPreparing: [] });
@@ -242,7 +269,14 @@ export function connectSurfacesWatch(deps: SurfacesWatchDeps): () => void {
 
   const first = current();
   if (first) {
-    open = { id: first.id, settled: false, cancelled: false, tried: new Set(), ours: null };
+    open = {
+      id: first.id,
+      settled: false,
+      cancelled: false,
+      tried: new Set(),
+      redated: new Set(),
+      ours: null,
+    };
     void run();
   }
   return () => {

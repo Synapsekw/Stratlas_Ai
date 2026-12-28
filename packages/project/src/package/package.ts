@@ -88,6 +88,8 @@ export interface ExportPackageOptions {
    * (`packs/<id>.pmtiles` and `packs/<id>.json`); a project file of the same name is left out.
    */
   extra?: readonly ZipMember[];
+  /** Project files (relative paths) to leave out, even when they appear after the caller looked. */
+  omit?: readonly string[];
 }
 
 /** Free space of the volume that holds `dir`, or undefined when the OS does not say. */
@@ -138,7 +140,7 @@ export async function exportPackage(o: ExportPackageOptions): Promise<{ bytes: n
     return i < 0 ? FIRST.length : i;
   };
   const extra = o.extra ?? [];
-  const replaced = new Set(extra.map((m) => m.name));
+  const replaced = new Set([...extra.map((m) => m.name), ...(o.omit ?? [])]);
   const rest = plan.members
     .filter((f) => !replaced.has(f.path))
     .sort((a, b) => rank(a.path) - rank(b.path) || a.path.localeCompare(b.path));

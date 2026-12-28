@@ -34,7 +34,7 @@ import {
   setMediaView,
 } from '../screens/mediaView';
 import { shell } from '../shell';
-import { compareStore, isStale, seriesStale } from '../survey/compareStore';
+import { datedStale } from '../survey/compareStore';
 import { measureStore } from '../survey/measureStore';
 import { stagePrefs } from '../workspace/stagePrefs';
 import { isDockScreen } from './dockScreens';
@@ -232,8 +232,7 @@ export function registerAgentHooks(): () => void {
       return { id: cls.id, label: cls.label };
     },
     // a volume figure is stale as the Volumes view judges it (`useInventory`)
-    volumeStale: (m, r, stored) =>
-      stored ? isStale(compareStore.getState(), m, r) : seriesStale(m, r),
+    volumeStale: datedStale,
     // what the app shows of the project: its store, when it has the project open
     surveyMeasurements: (projectId) => {
       const s = measureStore.getState();

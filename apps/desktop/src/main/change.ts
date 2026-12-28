@@ -22,17 +22,20 @@ import {
 } from '@aio/schema';
 import { captureIndex } from '@aio/workspace/captures';
 import { imageSize } from '@aio/project/image';
+import { createHash } from 'node:crypto';
 import { mkdir, open, readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { folderFiles, readDetectionPasses } from './detections';
 import {
   isChangedOnDisk,
+  ChangedOnDiskError,
   readBytesSeen,
   readJson,
   seenFiles,
   writeJsonAtomic,
   writeJsonSeen,
-  type SeenFiles,
+  writeJsonVersion,
+  SeenFiles,
 } from './fsutil';
 import { newerOnDisk, newerThanThisBuild } from './newer';
 import type { Handle } from './notYet';
@@ -223,7 +226,12 @@ export async function readChangeSet(
   if (text === null) return { ok: false, error: `There is no change set "${id}" in this project.` };
   const r = parseSet(name, text);
   if ('set' in r)
-    return { ok: true, set: await withScope(r.set, src, {}), readOnly: !('root' in src) };
+    return {
+      ok: true,
+      set: await withScope(r.set, src, {}),
+      readOnly: !('root' in src),
+      revision: createHash('sha256').update(text).digest('hex'),
+    };
   return { ok: false, error: r.newer ? r.error : `change/${name} is ${r.error}` };
 }
 
@@ -235,6 +243,7 @@ export async function writeChangeSet(
   root: string,
   input: ChangeSetInput,
   seen?: SeenFiles,
+  expectedRevision?: string,
 ): Promise<IpcResponse<'change:write'>> {
   const set = ChangeSet.parse(input);
   const file = join(root, CHANGE_DIR, `${set.id}.json`);
@@ -242,6 +251,21 @@ export async function writeChangeSet(
   if (newer) return { ok: false, error: newer };
   try {
     await mkdir(join(root, CHANGE_DIR), { recursive: true });
+    if (expectedRevision !== undefined) {
+      // Bind this write to its caller's loaded bytes, never the process-wide latest read.
+      const captured = new SeenFiles();
+      await readBytesSeen(file, captured);
+      const expected = captured.expect(file);
+      if (expected?.hash !== expectedRevision)
+        throw new ChangedOnDiskError(file, `change/${set.id}.json`);
+      const written = await writeJsonVersion(file, set, {
+        backup: true,
+        name: `change/${set.id}.json`,
+        expect: expected,
+      });
+      seen?.remember(file, written);
+      return { ok: true, revision: written.hash };
+    }
     if (seen) await writeJsonSeen(file, set, { backup: true, name: `change/${set.id}.json` }, seen);
     else await writeJsonAtomic(file, set, { backup: true });
     return { ok: true };
@@ -293,10 +317,12 @@ export function registerChangeIpc(deps: ChangeIpcDeps): void {
     const src = source(projectId);
     return src ? readChangeSet(src, id, seenFiles) : notOpen(projectId);
   });
-  handle('change:write', ({ projectId, set }) => {
+  handle('change:write', ({ projectId, set, expectedRevision }) => {
     if (registry.package(projectId)) return { ok: false, error: READ_ONLY, code: 'read-only' };
     const root = registry.root(projectId);
-    return root === undefined ? notOpen(projectId) : writeChangeSet(root, set, seenFiles);
+    return root === undefined
+      ? notOpen(projectId)
+      : writeChangeSet(root, set, seenFiles, expectedRevision);
   });
   handle('change:compute', async ({ jobId, projectId, from, to, kinds }) => {
     if (registry.package(projectId))

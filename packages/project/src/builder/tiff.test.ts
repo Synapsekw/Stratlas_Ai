@@ -52,6 +52,22 @@ describe('decodeTiff', () => {
     });
   }
 
+  for (const [name, o] of [
+    ['with the floating point predictor', { predictor: 3, samples: 1 }],
+    ['with the floating point predictor and two bands', { predictor: 3, samples: 2 }],
+    ['with a plane per band', { planar: true, samples: 3 }],
+    ['with a plane per band and the predictor', { planar: true, predictor: 3, samples: 2 }],
+  ] as const) {
+    it(`reads float heights ${name}`, () => {
+      const values = Array.from({ length: 7 * 5 * o.samples }, (_, i) =>
+        Math.fround(51.5 + i * 0.137 - (i % 5) * 20),
+      );
+      const file = { width: 7, height: 5, bits: 32, format: 'float', values, ...o } as const;
+      const t = decodeTiff(makeTiff({ ...file, compression: 8, rowsPerStrip: 2 }, deflate));
+      expect([...t.data]).toEqual(values);
+    });
+  }
+
   it('reads a float DSM with its no-data value', () => {
     const t = decodeTiff(
       makeTiff(
@@ -114,6 +130,24 @@ describe('georeference', () => {
     expect(c).toEqual({ tl: [1000, 2000], tr: [1050, 2000], bl: [1000, 1975] });
   });
 
+  it('puts the first pixel around the tiepoint of a point raster, not beside it', () => {
+    const c = tiffCorners({
+      width: 100,
+      height: 50,
+      geo: { pixelScale: [0.5, 0.5], tiepoint: [0, 0, 1000, 2000], pixelIsPoint: true },
+    });
+    expect(c).toEqual({ tl: [999.75, 2000.25], tr: [1049.75, 2000.25], bl: [999.75, 1975.25] });
+    const turned = tiffCorners({
+      width: 100,
+      height: 50,
+      geo: {
+        transform: [0.5, 0, 0, 1000, 0, -0.5, 0, 2000, 0, 0, 0, 0, 0, 0, 0, 1],
+        pixelIsPoint: true,
+      },
+    });
+    expect(turned).toEqual(c);
+  });
+
   it('reads a world file (centre of the first pixel) the same way', () => {
     const wf = parseWorldFile('0.5\n0\n0\n-0.5\n1000.25\n1999.75\n');
     const c = tiffCorners({ width: 100, height: 50, geo: { pixelIsPoint: false } }, wf);
@@ -172,6 +206,70 @@ describe('rasterToRgba', () => {
     expect(img.range).toEqual([10, 12]);
     expect(img.data[6 * 4 + 3]).toBe(0);
     expect(img.data[3]).toBe(255);
+  });
+
+  it('reports the height range in metres for heights stored as scaled numbers or in feet', () => {
+    const range = (values: number[], items: string) =>
+      rasterToRgba(
+        decodeTiff(
+          makeTiff(
+            {
+              width: 3,
+              height: 1,
+              samples: 1,
+              bits: 16,
+              values,
+              nodata: '0',
+              gdalMetadata: `<GDALMetadata>\n${items}\n</GDALMetadata>`,
+              pixelScale: [1, 1],
+            },
+            deflate,
+          ),
+        ),
+        'dsm',
+      ).range?.map((v) => Math.round(v * 1e4) / 1e4);
+    const item = (role: string, v: string) =>
+      `  <Item name="${role.toUpperCase()}" sample="0" role="${role}">${v}</Item>`;
+    expect(range([0, 1000, 1200], `${item('offset', '100')}\n${item('scale', '0.01')}`)).toEqual([
+      110, 112,
+    ]);
+    expect(range([0, 100, 200], item('unittype', 'ft'))).toEqual([30.48, 60.96]);
+    expect(range([0, 100, 200], item('unittype', 'U.S.  survey foot'))).toEqual([30.4801, 60.9601]);
+    // a unit that is not known gives no figure in metres
+    expect(range([0, 100, 200], item('unittype', 'fathom'))).toBeUndefined();
+  });
+});
+
+describe('the unit of the heights in the GeoTIFF keys', () => {
+  const heights = (verticalUnit: number, gdalMetadata?: string) =>
+    decodeTiff(
+      makeTiff(
+        {
+          width: 1,
+          height: 1,
+          samples: 1,
+          bits: 32,
+          format: 'float',
+          values: [100],
+          epsg: 32631,
+          verticalUnit,
+          ...(gdalMetadata ? { gdalMetadata } : {}),
+        },
+        deflate,
+      ),
+    ).heights;
+
+  it('is used when the band names none', () => {
+    expect(heights(9001)).toBeUndefined();
+    expect(heights(9002)).toEqual({ scale: 1, offset: 0, unitM: 0.3048 });
+    expect(heights(9003)).toEqual({ scale: 1, offset: 0, unitM: 1200 / 3937 });
+    expect(heights(9014)).toEqual({ scale: 1, offset: 0, unitM: null });
+  });
+
+  it('gives way to the unit of the band', () => {
+    const m =
+      '<GDALMetadata><Item name="UNITTYPE" sample="0" role="unittype">m</Item></GDALMetadata>';
+    expect(heights(9002, m)).toBeUndefined();
   });
 });
 

@@ -301,6 +301,13 @@ describe('planPackage', () => {
     expect(paths(both)).not.toContain('flights/f101.json');
   });
 
+  it('carries the height grid of a DSM in a working archive', () => {
+    const grid = ['sources/raster-a.json', 'sources/raster-a.png'];
+    const source = grid.map((path) => ({ path, size: 1 }));
+    const p = planPackage(manifest(), source, [], [], { readOnly: false });
+    expect(p.members.map((f) => f.path)).toEqual(grid);
+  });
+
   it('drops a tile pyramid folder and photo thumbnails', () => {
     const p = planPackage(manifest(), files, ['ortho', 'photos'], [], {
       assets: { byLayer: new Map(), base: new Set(['photos/masks/p1_mask.png']) },

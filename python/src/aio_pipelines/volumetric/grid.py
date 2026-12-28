@@ -16,6 +16,8 @@ from pathlib import Path
 
 import numpy as np
 
+from ..elevation import encoding_of, read_heights, reproject_heights, without_sentinel
+
 BLOCK_ROWS = 128
 
 
@@ -35,7 +37,7 @@ def _src_rows_for(ytop, ybot, d):
 
 
 def _bin_block(d, bands, ytop, nrows, res, W, X0):
-    """Block-mean the source pixels whose centres fall in target rows [0, nrows) below ytop."""
+    """``bands`` (None: the heights, in metres) of the source pixels whose centres fall in target rows [0, nrows) below ytop."""
     from rasterio.windows import Window
 
     ybot = ytop - nrows * res
@@ -43,7 +45,8 @@ def _bin_block(d, bands, ytop, nrows, res, W, X0):
     if r1 <= r0:
         return None, None
     t = d.transform
-    arr = d.read(bands, window=Window(0, r0, d.width, r1 - r0))
+    win = Window(0, r0, d.width, r1 - r0)
+    arr = read_heights(d, win) if bands is None else d.read(bands, window=win)
     xs = t.c + (np.arange(d.width) + 0.5) * t.a
     ys = t.f + (np.arange(r0, r1) + 0.5) * t.e
     ci = np.floor((xs - X0) / res).astype(np.int64)
@@ -60,25 +63,13 @@ def source_res(d) -> float:
 
 def _bilinear_block(d, ytop, nrows, res, W, X0):
     """Bilinear sample of band 1 at the centres of target rows [0, nrows) below ytop (NaN = no data)."""
-    import rasterio
     from rasterio.transform import from_origin
-    from rasterio.warp import Resampling, reproject
 
     # both sides share the job CRS; a raster without one is taken as already in it
     crs = d.crs or "EPSG:3857"
-    dst = np.full((nrows, W), np.nan, np.float32)
-    reproject(
-        source=rasterio.band(d, 1),
-        destination=dst,
-        src_crs=crs,
-        dst_transform=from_origin(X0, ytop, res, res),
-        dst_crs=crs,
-        dst_nodata=np.nan,
-        src_nodata=d.nodata,
-        resampling=Resampling.bilinear,
+    return reproject_heights(
+        d, (nrows, W), src_crs=crs, dst_transform=from_origin(X0, ytop, res, res), dst_crs=crs
     )
-    dst[dst < -9000] = np.nan
-    return dst
 
 
 def resample_dsm(
@@ -107,7 +98,7 @@ def resample_dsm(
     start = int(prog.read_text().strip() or 0)
     try:
         with rasterio.open(src) as d:
-            nod = d.nodata
+            enc = encoding_of(d)
             coarse = source_res(d) > res * 1.01
             for rb in range(start, H, BLOCK_ROWS):
                 try:
@@ -119,16 +110,16 @@ def resample_dsm(
                 n = min(BLOCK_ROWS, H - rb)
                 ytop = Y1 - rb * res
                 if coarse:
-                    m[rb : rb + n] = _bilinear_block(d, ytop, n, res, W, X0)
+                    m[rb : rb + n] = without_sentinel(_bilinear_block(d, ytop, n, res, W, X0), enc)
                     arr = None
                 else:
-                    arr, ix = _bin_block(d, 1, ytop, n, res, W, X0)
+                    arr, ix = _bin_block(d, None, ytop, n, res, W, X0)
                 if arr is not None:
                     ri, ci, okr, okc = ix
-                    z = arr[okr][:, okc]
-                    v = (z > -9000) if nod is None else (z != nod) & (z > -9000)
+                    z = without_sentinel(arr[okr][:, okc], enc)
+                    v = np.isfinite(z)
                     idx = ri[okr][:, None] * W + ci[okc][None, :]
-                    s = np.bincount(idx[v], weights=z[v].astype(np.float64), minlength=n * W)
+                    s = np.bincount(idx[v], weights=z[v], minlength=n * W)
                     c = np.bincount(idx[v], minlength=n * W)
                     with np.errstate(invalid="ignore", divide="ignore"):
                         blk = (s / c).reshape(n, W).astype(np.float32)

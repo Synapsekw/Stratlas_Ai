@@ -171,7 +171,11 @@ export async function importMasafi(opts: MasafiImportOptions): Promise<ImportRes
         topM: round(top, 2),
         heightM: round(height, 2),
         kitHeightM: kit.height_m,
-        surveyErrM3: kit.survey_err_m3 ?? null,
+        // the kit wrote 0 for a survey without checkpoints: that is not known, not an error of 0
+        ...(kit.survey_err_m3 !== undefined &&
+        (kit.survey_err_m3 > 0 || typeof epochOf(e).cp_rmse_z_m === 'number')
+          ? { surveyErrM3: kit.survey_err_m3 }
+          : {}),
         groundToeFrac: kit.ground_toe_frac ?? null,
         node: pileNode(p.id, e),
         ring: ringLocal(kit.ring),
@@ -180,7 +184,8 @@ export async function importMasafi(opts: MasafiImportOptions): Promise<ImportRes
     }
     let change: { fill: number; cut: number; net: number } | null = null;
     const [e1, e2] = [EPS[0], EPS[EPS.length - 1]];
-    if (e1 && e2 && e1 !== e2) {
+    // a kit that says a survey does not cover the pile gives no change; none is made up here
+    if (e1 && e2 && e1 !== e2 && p.status !== 'not-covered') {
       const c = pileChange(g, e1, e2, db);
       change = { fill: round(c.fill, 1), cut: round(c.cut, 1), net: round(c.net, 1) };
       if (p.change)
@@ -202,6 +207,7 @@ export async function importMasafi(opts: MasafiImportOptions): Promise<ImportRes
       zoneRing: ringLocal(p.zone_ring),
       epochs,
       change,
+      ...(p.coverage ? { coverage: p.coverage } : {}),
     };
   });
   const vCheck = volumeCheck(pairs);
@@ -490,6 +496,7 @@ export async function importMasafi(opts: MasafiImportOptions): Promise<ImportRes
     piles: pileDocs,
     totals: site.totals,
     pileChange: site.pile_change,
+    ...(site.change_not_covered ? { changeNotCovered: site.change_not_covered } : {}),
     siteChange: site.site_change,
     aoi: site.aoi ? ringLocal(site.aoi) : null,
     excluded: (site.excluded ?? []).map((x) => ({ reason: x.reason, ring: ringLocal(x.ring) })),
