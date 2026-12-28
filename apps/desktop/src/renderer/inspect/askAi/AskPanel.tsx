@@ -8,13 +8,16 @@
  */
 import { ASK_MODELS, modelLabel, routeAsk, type AskRoute } from '@aio/ai';
 import { useAnnotateReadOnly } from '@aio/annotate';
+import { aiPassName } from '@aio/annotate/detections';
 import type { AiRequest, AskModelChoice, ProjectManifest } from '@aio/schema';
 import { Icon, useT, type MessageKey, type PhotoPick } from '@aio/ui';
 import { useMemo, useRef, useState, type ReactElement } from 'react';
 import { authorName } from '../../author';
-import type { DetectItem } from '../../detections/convert';
+import { itemKey, type DetectItem } from '../../detections/convert';
+import { dispatch } from '../../detections/store';
 import { bridge, shell, useCall } from '../../shell';
 import { CloudConfirm } from './CloudConfirm';
+import { CompareModels } from './CompareModels';
 import { askConfirmInfo, requestName, useAskStatus } from './custom';
 import { DatePairPicker, type DatePair } from './DatePairPicker';
 import { askAiPrefs, cloudConfirmSkipped } from './prefs';
@@ -29,7 +32,8 @@ import {
   type FindScope,
   type RequestWhere,
 } from './RequestEditor';
-import { startAskRun, useAskAiRun } from './runs';
+import { clearAskRun, startAskRun, useAskAiRun } from './runs';
+import { sampleItems, TRIAL_PHOTOS } from './sample';
 import { askThread } from './thread';
 import { ThreadView } from './ThreadView';
 import type { CloudConfirm as ConfirmInfo } from './backend';
@@ -45,6 +49,11 @@ const photoItem = (p: PhotoPick): PhotoItem => ({
 
 const PROVIDER = { anthropic: 'Anthropic', openai: 'OpenAI' } as const;
 const choiceValue = (c: AskModelChoice) => (typeof c === 'string' ? c : `${c.provider}:${c.model}`);
+/** What a press runs on: the photos, and for a try-out the ones it leaves. */
+interface RunItems {
+  items: readonly PhotoItem[];
+  rest?: readonly PhotoItem[];
+}
 const usecaseValue = (where: RequestWhere, id: string) => `${where}:${id}`;
 
 export function AskPanel({
@@ -67,9 +76,9 @@ export function AskPanel({
   const t = useT();
   const readOnly = useAnnotateReadOnly();
   const status = useAskStatus(projectId);
-  const running = useAskAiRun(
-    (s) => s.run?.phase === 'running' || s.run?.phase === 'queued' || s.run?.phase === 'stopping',
-  );
+  const lastRun = useAskAiRun((s) => s.run);
+  const running =
+    lastRun?.phase === 'running' || lastRun?.phase === 'queued' || lastRun?.phase === 'stopping';
 
   const [editor, setEditor] = useState<EditorState>(emptyEditor);
   // the thread's question box, so a saved Ask request fills it and Save can keep it
@@ -81,9 +90,17 @@ export function AskPanel({
   const [deleting, setDeleting] = useState(false);
   const [message, setMessage] = useState<{ text: string; err?: true } | null>(null);
   const [pair, setPair] = useState<{ key: string; capture: string; pair: DatePair } | null>(null);
-  const [confirm, setConfirm] = useState<{ info: ConfirmInfo; go: () => void } | null>(null);
+  const [confirmed, setConfirm] = useState<{
+    info: ConfirmInfo;
+    go: () => void;
+    /** The run it is about (`runState`): once that changes, the confirm no longer holds. */
+    of?: string;
+  } | null>(null);
+  const runState = `${lastRun?.runIds[0] ?? ''}|${lastRun?.phase ?? ''}`;
+  const confirm = confirmed?.of !== undefined && confirmed.of !== runState ? null : confirmed;
   const [runError, setRunError] = useState<string | null>(null);
   const starting = useRef(false);
+  const [doubleCheck, setDoubleCheck] = useState(false);
 
   const edit = (s: EditorState) => {
     setEditor(s);
@@ -158,7 +175,24 @@ export function AskPanel({
   const problem = editorProblem(editor, editor.kind === 'ask' ? question : editor.prompt);
   const runOff = readOnly || running || route === null || problem !== null || items.length === 0;
 
-  const start = async (r: AskRoute, confirmed: boolean) => {
+  // a try-out that read something, also one that was stopped or left a photo unread
+  const tried =
+    lastRun?.projectId === projectId &&
+    !running &&
+    lastRun.trialRest !== undefined &&
+    lastRun.find !== undefined &&
+    lastRun.find.answers.length > 0 &&
+    editor.kind === 'find'
+      ? { rest: [...lastRun.remaining, ...lastRun.trialRest], find: lastRun.find }
+      : null;
+  const keys = (xs: readonly DetectItem[]) => xs.map(itemKey).toSorted().join('\n');
+  const sameRequest =
+    tried !== null &&
+    keys(items) === keys([...tried.find.answers.map((a) => a.item), ...tried.rest]) &&
+    JSON.stringify([tried.find.request, tried.find.route]) ===
+      JSON.stringify([draftRequest(editor), route]);
+
+  const start = async (r: AskRoute, confirmed: boolean, what: RunItems) => {
     if (starting.current) return;
     starting.current = true;
     setRunError(null);
@@ -168,7 +202,7 @@ export function AskPanel({
         projectId,
         projectRoot,
         manifest,
-        items,
+        items: what.items,
         check: { kind: 'everything' },
         what: requestName(request),
         // a custom run goes by its route; the backend is not read
@@ -179,6 +213,8 @@ export function AskPanel({
           request,
           route: r,
           ...(editor.kind === 'change' && datePair ? { pair: datePair.pair } : {}),
+          ...(editor.kind === 'find' && doubleCheck ? { doubleCheck: true } : {}),
+          ...(what.rest ? { trialRest: what.rest } : {}),
         },
       });
     } catch (e) {
@@ -187,22 +223,42 @@ export function AskPanel({
       starting.current = false;
     }
   };
-  const run = () => {
+  const run = (what: RunItems = { items }) => {
     if (runOff || editor.kind === 'ask') return;
     if (route.kind === 'cloud' && !cloudConfirmSkipped(projectId)) {
       const request = draftRequest(editor);
       setConfirm({
         info: askConfirmInfo({
           route,
-          items,
+          items: what.items,
           request,
-          requests: editor.kind === 'change' ? 1 : items.length,
+          requests: editor.kind === 'change' ? 1 : what.items.length,
+          doubleCheck: editor.kind === 'find' && doubleCheck,
         }),
         go: () => {
-          void start(route, true);
+          void start(route, true, what);
         },
+        of: runState,
       });
-    } else void start(route, false);
+    } else void start(route, false, what);
+  };
+  /** A few photos first, spread over the scope; the rest wait for "Run on the other". */
+  const tryOut = () => {
+    const sample = sampleItems(items, TRIAL_PHOTOS);
+    const taken = new Set(sample);
+    run({ items: sample, rest: items.filter((x) => !taken.has(x)) });
+  };
+  /** Take the try-out's suggestions back, so other words start clean. */
+  const discardTrial = () => {
+    if (!tried) return;
+    // a Try again wrote its own pass
+    for (const id of tried.find.runIds)
+      dispatch({
+        type: 'discardDrafts',
+        pass: aiPassName(id),
+        label: t('askPanel.trial.discardUndo'),
+      });
+    clearAskRun();
   };
 
   // saved requests
@@ -652,6 +708,25 @@ export function AskPanel({
           </p>
         )}
 
+        {editor.kind === 'find' && (
+          <label className="askp-check">
+            <input
+              type="checkbox"
+              data-testid="ask-double-check"
+              checked={doubleCheck}
+              disabled={readOnly || running}
+              onChange={(e) => {
+                setDoubleCheck(e.target.checked);
+                setConfirm(null);
+              }}
+            />
+            <span>
+              {t('askPanel.doubleCheck')}
+              <span className="askp-sub">{t('askPanel.doubleCheck.hint')}</span>
+            </span>
+          </label>
+        )}
+
         {confirm && !readOnly && (
           <CloudConfirm
             projectId={projectId}
@@ -682,16 +757,82 @@ export function AskPanel({
                 {t('askPanel.run.failed', { error: runError })}
               </p>
             )}
-            <button
-              type="button"
-              className="btn primary askp-run"
-              data-testid="ask-run"
-              disabled={runOff || confirm !== null}
-              onClick={run}
-            >
-              <Icon name="agent" size={14} />
-              {t(running ? 'askPanel.running' : 'askPanel.run')}
-            </button>
+            {tried && !readOnly && (
+              <div className="askp-trial" data-testid="ask-trial" role="status">
+                <p className="askp-note">
+                  {t('askPanel.trial.done', {
+                    count: tried.find.answers.length,
+                    found: tried.find.found,
+                  })}{' '}
+                  {t(sameRequest ? 'askPanel.trial.next' : 'askPanel.trial.changed')}
+                </p>
+                <div className="askp-acts">
+                  {sameRequest && (
+                    <button
+                      type="button"
+                      className="btn sm primary"
+                      data-testid="ask-trial-rest"
+                      disabled={route === null || confirm !== null}
+                      onClick={() => {
+                        run({
+                          items: tried.rest.filter((x): x is PhotoItem => x.kind === 'photo'),
+                        });
+                      }}
+                    >
+                      {t('askPanel.trial.rest', { count: tried.rest.length })}
+                    </button>
+                  )}
+                  {tried.find.found > 0 && (
+                    <button
+                      type="button"
+                      className="btn sm"
+                      data-testid="ask-trial-discard"
+                      onClick={discardTrial}
+                    >
+                      {t('askPanel.trial.discard')}
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+            {editor.kind === 'find' && items.length > TRIAL_PHOTOS && !(tried && sameRequest) && (
+              <button
+                type="button"
+                className="btn askp-run"
+                data-testid="ask-try"
+                disabled={runOff || confirm !== null}
+                onClick={tryOut}
+              >
+                {t('askPanel.trial.try', { count: TRIAL_PHOTOS })}
+              </button>
+            )}
+            {!(tried && sameRequest) && (
+              <button
+                type="button"
+                className="btn primary askp-run"
+                data-testid="ask-run"
+                disabled={runOff || confirm !== null}
+                onClick={() => {
+                  run();
+                }}
+              >
+                <Icon name="agent" size={14} />
+                {t(running ? 'askPanel.running' : 'askPanel.run')}
+              </button>
+            )}
+            {editor.kind === 'find' && lastRun?.projectId === projectId && !running && (
+              <CompareModels
+                key={lastRun.runIds[0]}
+                projectId={projectId}
+                manifest={manifest}
+                run={lastRun}
+                readOnly={readOnly}
+                whyOff={whyOff}
+                onConfirm={(info, go) => {
+                  setConfirm({ info, go, of: runState });
+                }}
+              />
+            )}
           </>
         )}
       </footer>

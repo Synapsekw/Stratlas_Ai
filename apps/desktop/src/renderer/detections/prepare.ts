@@ -3,7 +3,7 @@
  * a time, scaled to at most SEND_MAX_PX on the long side and encoded as JPEG. What leaves the
  * machine is exactly this data URL. Also small frame thumbnails for the contact sheet.
  */
-import { SEND_MAX_PX, sendSize } from '@aio/ai';
+import { SEND_MAX_PX, sendSize, type AskView } from '@aio/ai';
 import type { Layer } from '@aio/schema';
 import { assetUrl } from '@aio/workspace';
 import type { DetectItem } from './convert';
@@ -30,6 +30,13 @@ async function loadImage(url: string): Promise<HTMLImageElement> {
   img.src = url;
   await img.decode();
   return img;
+}
+
+function photoOf(layers: readonly Layer[], item: DetectItem & { kind: 'photo' }) {
+  const layer = layers.find((l) => l.id === item.layer);
+  const photo = layer?.kind === 'photos' ? layer.items.find((p) => p.id === item.photo) : undefined;
+  if (!photo) throw new Error(`Photo ${item.photo} is not in layer ${item.layer}.`);
+  return photo;
 }
 
 /** A frame of a video at `t` seconds, drawn when the seek lands. */
@@ -70,6 +77,37 @@ export async function grabFrame(
   }
 }
 
+/** A photo opened once, from which the whole and any part of it are made (a closer look). */
+export interface OpenPhoto {
+  width: number;
+  height: number;
+  /** A part of the photo, in its own pixels, scaled down to `maxPx` on the long side; never stretched. */
+  part(view: AskView, maxPx: number): { dataUrl: string; width: number; height: number };
+}
+
+export async function openPhoto(
+  projectId: string,
+  layers: readonly Layer[],
+  item: DetectItem & { kind: 'photo' },
+): Promise<OpenPhoto> {
+  const img = await loadImage(assetUrl(projectId, photoOf(layers, item).src));
+  return {
+    width: img.naturalWidth,
+    height: img.naturalHeight,
+    part(view, maxPx) {
+      const [width, height] = sendSize(view.width, view.height, maxPx);
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('The image could not be drawn.');
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(img, view.x, view.y, view.width, view.height, 0, 0, width, height);
+      return { dataUrl: canvas.toDataURL('image/jpeg', JPEG_QUALITY), width, height };
+    },
+  };
+}
+
 /**
  * The image of one item as sent to the model, with its original size. `maxPx` caps the long side
  * as sent (custom requests send at `ASK_SEND_MAX_PX`); the sent size is `sendSize(width, height,
@@ -83,10 +121,7 @@ export async function prepareItem(
 ): Promise<PreparedImage> {
   const layer = layers.find((l) => l.id === item.layer);
   if (item.kind === 'photo') {
-    const photo =
-      layer?.kind === 'photos' ? layer.items.find((p) => p.id === item.photo) : undefined;
-    if (!photo) throw new Error(`Photo ${item.photo} is not in layer ${item.layer}.`);
-    const img = await loadImage(assetUrl(projectId, photo.src));
+    const img = await loadImage(assetUrl(projectId, photoOf(layers, item).src));
     return {
       dataUrl: toJpeg(img, img.naturalWidth, img.naturalHeight, maxPx),
       width: img.naturalWidth,

@@ -6,9 +6,11 @@
  */
 import {
   ASK_PROMPT_VERSION,
-  ASK_SEND_MAX_PX,
+  CHECK_SEND_MAX_PX,
   CHANGE_FIELDS,
   askPrompt,
+  askSendMaxPx,
+  checkQuestion,
   estimateAsk,
   sendSize,
   type AskRoute,
@@ -21,6 +23,9 @@ import { useMemo } from 'react';
 import { itemSource, type DetectItem } from '../../detections/convert';
 import { useCall, useShell } from '../../shell';
 import { guessSize, PREVIEW_IMAGES, providerLabelOf, type CloudConfirm } from './backend';
+
+/** Second questions a photo is expected to need, for the estimate before a double-checked run. */
+const CHECKS_PER_PHOTO = 5;
 
 /** A request as a run needs it: saved (with its id) or typed in for this run. */
 export type AskDraftRequest = Pick<
@@ -108,31 +113,56 @@ export function askConfirmInfo(o: {
   items: readonly DetectItem[];
   request: AskDraftRequest;
   requests: number;
+  /** Each find gets a second question; the estimate counts CHECKS_PER_PHOTO of them a photo. */
+  doubleCheck?: boolean;
 }): CloudConfirm {
   const { provider, model } = o.route;
   const sent = o.items.map((x) => {
     const g = guessSize(x);
-    const [width, height] = sendSize(g.width, g.height, ASK_SEND_MAX_PX.cloud);
+    const [width, height] = sendSize(g.width, g.height, askSendMaxPx(o.request.kind, 'cloud'));
     return { width, height };
   });
   const fields = sendFields(o.request);
   const first = o.request.kind === 'change' ? sent.slice(0, 2) : sent.slice(0, 1);
   const photos = o.items.filter((x) => x.kind === 'photo').length;
+  const estimate = estimateAsk({
+    provider,
+    model,
+    kind: o.request.kind,
+    images: sent,
+    prompt: o.request.prompt,
+    fields,
+    requests: o.requests,
+  });
+  if (o.doubleCheck === true) {
+    const requests = photos * CHECKS_PER_PHOTO;
+    const checks = estimateAsk({
+      provider,
+      model,
+      kind: 'ask',
+      images: Array.from({ length: requests }, () => ({
+        width: CHECK_SEND_MAX_PX,
+        height: CHECK_SEND_MAX_PX,
+      })),
+      prompt: checkQuestion(o.request.prompt, ''),
+      fields: [],
+      requests,
+    });
+    estimate.requests += checks.requests;
+    estimate.inputTokens += checks.inputTokens;
+    estimate.outputTokens += checks.outputTokens;
+    estimate.costUsd =
+      estimate.costUsd === undefined || checks.costUsd === undefined
+        ? undefined
+        : estimate.costUsd + checks.costUsd;
+  }
   return {
     provider,
     providerLabel: providerLabelOf(provider),
     model,
     photos,
     frames: o.items.length - photos,
-    estimate: estimateAsk({
-      provider,
-      model,
-      kind: o.request.kind,
-      images: sent,
-      prompt: o.request.prompt,
-      fields,
-      requests: o.requests,
-    }),
+    estimate,
     preview: o.items.slice(0, PREVIEW_IMAGES),
     hint: '',
     instructions: '',

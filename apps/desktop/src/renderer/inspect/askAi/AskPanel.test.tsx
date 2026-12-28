@@ -27,6 +27,9 @@ const h = vi.hoisted(() => {
     status,
     spot,
     skip: false,
+    run: null,
+    clear: vi.fn(),
+    dispatch: vi.fn(),
   };
 });
 
@@ -39,8 +42,11 @@ vi.mock('@aio/annotate', () => ({ useAnnotateReadOnly: () => h.readOnly }));
 vi.mock('../../author', () => ({ authorName: () => 'tester' }));
 vi.mock('./runs', () => ({
   startAskRun: h.start,
-  useAskAiRun: (sel: (s: { run: unknown }) => unknown) => sel({ run: null }),
+  clearAskRun: h.clear,
+  useAskAiRun: (sel: (s: { run: unknown }) => unknown) => sel({ run: h.run }),
 }));
+vi.mock('./CompareModels', () => ({ CompareModels: () => <div data-testid="compare-stub" /> }));
+vi.mock('../../detections/store', () => ({ dispatch: h.dispatch }));
 vi.mock('./prefs', () => ({
   askAiPrefs: { getState: () => ({ backend: 'auto', localModel: null, cloudBatch: 4 }) },
   cloudConfirmSkipped: () => h.skip,
@@ -132,6 +138,9 @@ beforeEach(() => {
   h.status = READY;
   h.spot = { index: null, tags: {}, result: null, origin: undefined };
   h.skip = false;
+  h.run = null;
+  h.clear.mockReset();
+  h.dispatch.mockReset();
 });
 afterEach(() => {
   act(() => {
@@ -171,7 +180,7 @@ function setValue(
   });
 }
 
-function panel(p: { current?: PhotoPick | null } = {}) {
+function panel(p: { current?: PhotoPick | null; all?: PhotoPick[] } = {}) {
   act(() => {
     root.render(
       <AskPanel
@@ -180,12 +189,110 @@ function panel(p: { current?: PhotoPick | null } = {}) {
         manifest={manifest}
         current={p.current === undefined ? P1 : p.current}
         selected={[]}
-        all={[P1, P2]}
+        all={p.all ?? [P1, P2]}
         onClose={() => undefined}
       />,
     );
   });
 }
+
+describe('AskPanel, a try-out on a few photos', () => {
+  const many = Array.from({ length: 9 }, (_, n) => ({
+    layerId: 'photos',
+    photoId: `q${String(n)}`,
+  }));
+  const local = async () => {
+    setValue(select('ask-model-pick'), 'local');
+    setValue(area('ask-prompt'), 'find all the cars');
+    await click('ask-scope-all');
+  };
+  interface Started {
+    items: { photo: string }[];
+    custom: { request: object; route: object; trialRest?: { photo: string }[]; doubleCheck?: true };
+  }
+  const started = (n: number) => h.start.mock.calls[n]?.[0] as Started;
+
+  it('is offered for more than three photos and spreads them over the scope', async () => {
+    panel({ all: many });
+    expect(q('ask-try')).toBeNull();
+    await local();
+    await click('ask-try');
+    expect(started(0).items.map((x) => x.photo)).toEqual(['q1', 'q4', 'q7']);
+    expect(started(0).custom.trialRest).toHaveLength(6);
+    expect(started(0).custom.doubleCheck).toBeUndefined();
+  });
+
+  it('runs on the other photos after it, or takes its suggestions back', async () => {
+    panel({ all: many });
+    await local();
+    await click('ask-try');
+    const { request, route, trialRest } = started(0).custom;
+    h.run = {
+      runIds: ['20261227-1'],
+      projectId: 'proj',
+      phase: 'failed',
+      total: 1,
+      found: 0,
+      // one of the three gave no readable answer, also when tried again
+      remaining: [{ kind: 'photo', layer: 'photos', photo: 'q7' }],
+      find: {
+        request,
+        route,
+        runIds: ['20261227-0', '20261227-1'],
+        answers: ['q1', 'q4'].map((photo) => ({
+          item: { kind: 'photo', layer: 'photos', photo },
+          size: { width: 4, height: 3 },
+          items: [],
+        })),
+        found: 2,
+      },
+      trialRest,
+    } as unknown as typeof h.run;
+    panel({ all: many });
+    expect(text('ask-trial')).toContain('Tried on 2 photos and found 2.');
+    expect(q('ask-run')).toBeNull();
+    await click('ask-trial-rest');
+    expect(started(1).items.map((x) => x.photo)).toEqual([
+      'q7',
+      'q0',
+      'q2',
+      'q3',
+      'q5',
+      'q6',
+      'q8',
+    ]);
+    expect(started(1).custom.trialRest).toBeUndefined();
+
+    // another scope is another run: Run and Try come back
+    await click('ask-scope-photo');
+    expect(q('ask-trial-rest')).toBeNull();
+    expect(q('ask-run')).not.toBeNull();
+    await click('ask-scope-all');
+
+    await click('ask-trial-discard');
+    expect(h.dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'discardDrafts', pass: 'ai-20261227-0.json' }),
+    );
+    expect(h.dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'discardDrafts', pass: 'ai-20261227-1.json' }),
+    );
+    expect(h.clear).toHaveBeenCalled();
+
+    // other words: the rest of the old request is not offered, a new try is
+    setValue(area('ask-prompt'), 'find all the lorries');
+    expect(q('ask-trial-rest')).toBeNull();
+    expect(q('ask-try')).not.toBeNull();
+    expect(q('ask-run')).not.toBeNull();
+  });
+
+  it('sends the double-check choice with the run', async () => {
+    panel();
+    await local();
+    await click('ask-double-check');
+    await click('ask-run');
+    expect(started(0).custom.doubleCheck).toBe(true);
+  });
+});
 
 describe('AskPanel', () => {
   it('builds the request from the editor: a reading value gives key reading', async () => {

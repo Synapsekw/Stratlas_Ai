@@ -150,6 +150,11 @@ function RunLine(): ReactElement | null {
       >
         <span style={{ width: `${String(pct)}%` }} />
       </div>
+      {(run.rowsDropped ?? 0) > 0 && (
+        <p className="ask-note" data-testid="ask-ai-run-rows">
+          {t('askAi.run.rows', { count: run.rowsDropped ?? 0 })}
+        </p>
+      )}
       {error !== null && (
         <p className="ask-note err" role="alert" data-testid="ask-ai-run-error">
           {error}

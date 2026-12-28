@@ -186,6 +186,20 @@ describe('review decisions', () => {
     ).toEqual(['ai', 'mine']);
   });
 
+  it('takes back the untouched drafts of one run, as one step to undo', () => {
+    const s = loaded([
+      det('a'),
+      det('b'),
+      det('changed', { updatedAt: '2026-10-05T11:00:00.000Z' }),
+      det('done', { status: 'accepted', issueId: 'i1' }),
+      det('other', { pass: 'ai-r2.json' }),
+    ]);
+    const r = run(s, { type: 'discardDrafts', pass: 'ai-r1.json', label: 'x' });
+    expect(r.detections.map((d) => d.id).sort()).toEqual(['changed', 'done', 'other']);
+    expect(run(r, { type: 'undo' }).detections).toHaveLength(5);
+    expect(run(r, { type: 'discardDrafts', pass: 'ai-r1.json', label: 'x' })).toBe(r);
+  });
+
   it('add selects a hand-drawn shape but keeps the place for model results', () => {
     const s = loaded([det('a')]);
     const drawn = run(s, {

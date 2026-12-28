@@ -26,6 +26,14 @@ export const ASK_MARKER = '<aio-ask>';
 export const MAX_ASK_ITEMS = 30;
 /** Longest side of an image as sent. */
 export const ASK_SEND_MAX_PX = { cloud: 1568, local: 1344 } as const;
+/**
+ * A find on this PC sends its one photo larger: small objects are lost at 1344 px. Measured on
+ * labelled site photos, the same model finds more and invents less at this size, and looking at
+ * close-up sections instead made it invent more. About 4800 of the model's 16384 tokens for 4:3.
+ */
+const LOCAL_FIND_MAX_PX = 2560;
+export const askSendMaxPx = (kind: AskKind, backend: 'local' | 'cloud'): number =>
+  backend === 'local' && kind === 'find' ? LOCAL_FIND_MAX_PX : ASK_SEND_MAX_PX[backend];
 
 /** The two values every change request reads first. The item's label is `what`. */
 export const CHANGE_FIELDS: FieldSpec[] = [
@@ -265,23 +273,79 @@ const WHOLE_FRAME = 0.9;
 /** Boxes narrower or lower than this many sent pixels are noise. */
 const MIN_BOX_PX = 3;
 
+/** Boxes in a row with the same step, this many or more, are invented (`dropRepeats`). */
+const REPEAT_MIN = 5;
+/** Steps equal to within this share of the image count as the same step. */
+const REPEAT_TOLERANCE = 0.0021;
+
 /**
- * The guards on one image's items: tiny boxes out, whole-frame boxes out unless the request asks
+ * A small model that loses track repeats itself: "a car" again and again, each box the last one
+ * moved by exactly the same step along one side. Parked cars are never placed and sized that
+ * evenly, but solar modules or windows can be: only the model on this PC, which does invent rows,
+ * is filtered, and the person is told how many boxes went (`rowsDropped`).
+ */
+function dropRepeats(items: readonly AskItem[]): AskItem[] {
+  const same = (a: number, b: number) => Math.abs(a - b) <= REPEAT_TOLERANCE;
+  /** The step from item k to the next one when it moved without changing size, else null. */
+  const step = (k: number): [number, number] | null => {
+    const a = items[k]?.box;
+    const b = items[k + 1]?.box;
+    if (!a || !b) return null;
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    if (!same(b[2] - a[2], dx) || !same(b[3] - a[3], dy)) return null;
+    // along one side of the photo only, and really moved
+    return same(dx, 0) === same(dy, 0) ? null : [dx, dy];
+  };
+  const bad = new Set<number>();
+  for (let from = 0; from < items.length;) {
+    const first = step(from);
+    let to = from;
+    if (first) {
+      to++;
+      for (let next = step(to); next; next = step(to)) {
+        if (!same(next[0], first[0]) || !same(next[1], first[1])) break;
+        to++;
+      }
+      if (to - from + 1 >= REPEAT_MIN) for (let k = from; k <= to; k++) bad.add(k);
+    }
+    from = Math.max(to, from + 1);
+  }
+  return items.filter((_, k) => !bad.has(k));
+}
+
+const ROWS_DROPPED = ' boxes repeated in an even row and were dropped.';
+
+/** How many boxes the guards dropped as invented rows, read from an answer's warnings. */
+export function rowsDropped(warnings: readonly string[]): number {
+  return warnings.reduce(
+    (n, w) => n + (w.endsWith(ROWS_DROPPED) ? Number(w.slice(0, -ROWS_DROPPED.length)) : 0),
+    0,
+  );
+}
+
+/**
+ * The guards on one image's items: with `dropRows` (the model on this PC) invented rows of boxes
+ * out (`dropRepeats`), tiny boxes out, whole-frame boxes out unless the request asks
  * for the whole image (before merging, so an "everything" box never swallows the real items),
  * overlapping boxes merged into the larger (largest first), then at most MAX_ASK_ITEMS kept in
  * the model's order.
  */
 export function guardItems(
   items: AskItem[],
-  o: { wholeImage?: boolean; sent: { width: number; height: number } },
+  o: { wholeImage?: boolean; dropRows?: boolean; sent: { width: number; height: number } },
 ): { items: AskItem[]; warnings: string[] } {
   const warnings: string[] = [];
-  const small = items.filter(
+  const real = o.dropRows === true ? dropRepeats(items) : items;
+  if (real.length < items.length) {
+    warnings.push(`${String(items.length - real.length)}${ROWS_DROPPED}`);
+  }
+  const small = real.filter(
     (it) =>
       (it.box[2] - it.box[0]) * o.sent.width >= MIN_BOX_PX &&
       (it.box[3] - it.box[1]) * o.sent.height >= MIN_BOX_PX,
   );
-  const tiny = items.length - small.length;
+  const tiny = real.length - small.length;
   if (tiny > 0) {
     warnings.push(
       tiny === 1
@@ -367,6 +431,8 @@ export function parseAskReply(
     sent: { width: number; height: number };
     fields: readonly FieldSpec[];
     wholeImage?: boolean;
+    /** Drop invented rows of boxes (`dropRepeats`). */
+    dropRows?: boolean;
   },
 ): { items: AskItem[]; warnings: string[] } | { error: string } {
   if (i.kind === 'ask') return { items: [], warnings: [] };
@@ -425,6 +491,7 @@ export function parseAskReply(
   const guarded = guardItems(items, {
     sent: i.sent,
     ...(i.wholeImage !== undefined ? { wholeImage: i.wholeImage } : {}),
+    ...(i.dropRows === true ? { dropRows: true } : {}),
   });
   return { items: guarded.items, warnings: [...warnings, ...guarded.warnings] };
 }

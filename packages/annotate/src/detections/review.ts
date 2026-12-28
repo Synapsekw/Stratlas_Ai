@@ -72,6 +72,8 @@ export type ReviewAction =
   | { type: 'add'; detections: readonly Detection[]; label: string; run?: DetectionRun }
   | { type: 'edit'; id: string; patch: DetectionPatch; now: string }
   | { type: 'remove'; id: string }
+  /** Take back what a try-out run suggested: its drafts nobody touched, as one undoable step. */
+  | { type: 'discardDrafts'; pass: string; label: string }
   | {
       type: 'reject';
       id: string;
@@ -632,6 +634,17 @@ export function reviewReducer(state: ReviewState, action: ReviewAction): ReviewS
       }
       if (Object.keys(after).length === 0) return state;
       return commit(state, { label: action.label, before, after });
+    }
+    case 'discardDrafts': {
+      const gone = state.detections.filter(
+        (d) => d.pass === action.pass && d.status === 'draft' && d.updatedAt === d.createdAt,
+      );
+      if (gone.length === 0) return state;
+      return commit(state, {
+        label: action.label,
+        before: Object.fromEntries(gone.map((d) => [d.id, d])),
+        after: Object.fromEntries(gone.map((d) => [d.id, null])),
+      });
     }
     case 'rejectMany': {
       const wanted = new Set(action.ids);

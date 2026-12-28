@@ -106,6 +106,16 @@ vi.mock('../../detections/prepare', () => ({
     h.prepared.push({ item, maxPx });
     return Promise.resolve({ dataUrl: 'data:image/jpeg;base64,x', width: 4000, height: 3000 });
   },
+  openPhoto: () =>
+    Promise.resolve({
+      width: 4000,
+      height: 3000,
+      part: (view: { width: number; height: number }) => ({
+        dataUrl: 'data:image/jpeg;base64,crop',
+        width: Math.min(768, view.width),
+        height: Math.min(768, view.height),
+      }),
+    }),
 }));
 
 const shell = (await import('../../shell')) as unknown as {
@@ -114,6 +124,8 @@ const shell = (await import('../../shell')) as unknown as {
 const { detections } = await import('../../detections/store');
 const { askAiRun, clearAskRun, retryAskRun, startAskRun, stopAskRun } = await import('./runs');
 const { readPrefs, lastCheck, skipCloudConfirm } = await import('./prefs');
+const { addMissed, compareTotals, missingCount, comparison, startComparison } =
+  await import('./compare');
 
 const MANIFEST = {
   layers: [
@@ -897,10 +909,10 @@ describe('custom request runs', () => {
       kind: 'find',
       prompt: 'Find every gauge.',
       requestId: 'gauges',
-      // the 4000 x 3000 original goes at the local cap, 1344 px on the long side
-      images: [{ key: 'photo:ph:ph-0', width: 1344, height: 1008 }],
+      // the 4000 x 3000 original goes at the local cap of a find, 2560 px on the long side
+      images: [{ key: 'photo:ph:ph-0', width: 2560, height: 1920 }],
     });
-    expect(h.prepared[0]?.maxPx).toBe(1344);
+    expect(h.prepared[0]?.maxPx).toBe(2560);
     answer(0, 2);
     await flush();
     expect(askAiRun.getState().run).toMatchObject({ done: 1, found: 2, phase: 'running' });
@@ -1026,5 +1038,245 @@ describe('custom request runs', () => {
     expect(drafts()).toHaveLength(2);
     expect(drafts().every((d) => d.source.kind === 'photo' && d.source.photo === 'new')).toBe(true);
     expect(askAiRun.getState().run).toMatchObject({ phase: 'done', done: 1, found: 2 });
+  });
+
+  const unreadable = { ok: true, value: { ok: false, error: 'No list.', code: 'format' } };
+
+  it('goes on after a photo whose answer cannot be read, and leaves it for Try again', async () => {
+    const items = photos(3);
+    void custom(items);
+    await flush();
+    answer(0);
+    await flush();
+    h.ask[1]?.answer.resolve(unreadable);
+    await flush();
+    answer(2);
+    await flush();
+    const run = askAiRun.getState().run;
+    expect(run).toMatchObject({ phase: 'failed', done: 2, found: 2 });
+    expect(run?.error).toBe('1 photo gave no readable answer. No list.');
+    expect(run?.remaining).toEqual([items[1]]);
+  });
+
+  it('gives up after three unreadable answers in a row, also once some were read', async () => {
+    void custom(photos(8));
+    await flush();
+    answer(0);
+    await flush();
+    for (const n of [1, 2, 3]) {
+      h.ask[n]?.answer.resolve(unreadable);
+      await flush();
+    }
+    expect(h.ask).toHaveLength(4);
+    expect(askAiRun.getState().run).toMatchObject({ phase: 'failed', done: 1 });
+    expect(askAiRun.getState().run?.remaining).toHaveLength(7);
+  });
+
+  it('Try again of a find keeps what it had: ids, answers and count', async () => {
+    const rest = photos(5).slice(3);
+    void custom(photos(3), { custom: { request: REQUEST, route: LOCAL, trialRest: rest } });
+    await flush();
+    answer(0);
+    await flush();
+    h.ask[1]?.answer.resolve(unreadable);
+    await flush();
+    answer(2);
+    await flush();
+    const first = askAiRun.getState().run;
+    void retryAskRun();
+    await flush();
+    answer(3);
+    await flush();
+    const run = askAiRun.getState().run;
+    expect(run).toMatchObject({ phase: 'done', done: 1, found: 1, trialRest: rest });
+    expect(run?.find?.runIds).toEqual([first?.runIds[0], run?.runIds[0]]);
+    expect(run?.find?.answers).toHaveLength(3);
+    expect(run?.find?.found).toBe(3);
+  });
+
+  it('gives up after three unreadable answers with nothing read', async () => {
+    void custom(photos(6));
+    await flush();
+    for (const n of [0, 1, 2]) {
+      h.ask[n]?.answer.resolve(unreadable);
+      await flush();
+    }
+    expect(h.ask).toHaveLength(3);
+    expect(askAiRun.getState().run).toMatchObject({ phase: 'failed', done: 0 });
+    expect(askAiRun.getState().run?.remaining).toHaveLength(6);
+  });
+
+  const say = (n: number, text: string) => {
+    h.ask[n]?.answer.resolve({
+      ok: true,
+      value: {
+        ok: true,
+        provider: 'local',
+        model: 'qwen3.5-9b-q4_k_m',
+        promptVersion: 'ask-v1',
+        items: [],
+        text,
+        inputTokens: 1,
+        outputTokens: 1,
+        warnings: [],
+      },
+    });
+  };
+
+  it('a double-checked find asks about each find on a crop and drops the ones denied', async () => {
+    void custom(photos(1), { custom: { request: REQUEST, route: LOCAL, doubleCheck: true } });
+    await flush();
+    answer(0, 3);
+    await flush();
+    const runId = askAiRun.getState().run?.runIds[0] ?? '';
+    expect(h.ask[1]?.req).toMatchObject({ runId: `${runId}-0-c0`, kind: 'ask', fields: [] });
+    expect(h.ask[1]?.req.prompt).toContain('"Find every gauge."');
+    expect(h.ask[1]?.req.images[0]?.dataUrl).toContain('crop');
+    say(1, 'Yes, a gauge.');
+    await flush();
+    say(2, 'No, a bolt.');
+    await flush();
+    expect(drafts()).toHaveLength(0);
+    say(3, 'Hard to tell.');
+    await flush();
+    expect(drafts()).toHaveLength(2);
+    expect(askAiRun.getState().run).toMatchObject({ phase: 'done', found: 2 });
+    expect(askAiRun.getState().run?.find?.answers[0]?.items).toHaveLength(2);
+  });
+
+  it('Stop during the double-check leaves the photo for Try again', async () => {
+    void custom(photos(1), { custom: { request: REQUEST, route: LOCAL, doubleCheck: true } });
+    await flush();
+    answer(0, 2);
+    await flush();
+    stopAskRun();
+    h.ask[1]?.answer.resolve({ ok: true, value: { ok: false, error: 'Stopped.', stopped: true } });
+    await flush();
+    expect(askAiRun.getState().run).toMatchObject({ phase: 'stopped', done: 0 });
+    expect(askAiRun.getState().run?.remaining).toHaveLength(1);
+    expect(drafts()).toHaveLength(0);
+  });
+
+  describe('compared with another model', () => {
+    const SOL = { kind: 'cloud' as const, provider: 'openai' as const, model: 'gpt-6.1-sol' };
+    const start = (over: object = {}) =>
+      startComparison({
+        projectId: 'p',
+        manifest: MANIFEST,
+        route: SOL,
+        runId: askAiRun.getState().run?.runIds[0] ?? '',
+        confirmed: true,
+        ...over,
+      });
+    const reference = (n: number, boxes: number[][]) => {
+      h.ask[n]?.answer.resolve({
+        ok: true,
+        value: {
+          ok: true,
+          provider: 'openai',
+          model: 'gpt-6.1-sol',
+          promptVersion: 'ask-v1',
+          items: boxes.map((box) => ({ box, label: 'gauge', note: '', fields: [] })),
+          inputTokens: 10,
+          outputTokens: 5,
+          costUsd: 0.01,
+          warnings: [],
+        },
+      });
+    };
+
+    async function found() {
+      void custom(photos(1));
+      await flush();
+      answer(0);
+      await flush();
+    }
+
+    it('does not start without the confirm', async () => {
+      await found();
+      await expect(start({ confirmed: false })).rejects.toThrow();
+      expect(h.ask).toHaveLength(1);
+    });
+
+    it('sends the same photos and words, counts, and adds the missed ones when asked', async () => {
+      await found();
+      void start();
+      await flush();
+      expect(h.ask[1]?.req).toMatchObject({
+        backend: SOL,
+        kind: 'find',
+        prompt: 'Find every gauge.',
+        images: [{ key: 'photo:ph:ph-0', width: 1568, height: 1176 }],
+      });
+      reference(1, [
+        [0.1, 0.1, 0.21, 0.2],
+        [0.6, 0.6, 0.7, 0.7],
+      ]);
+      await flush();
+      const c = comparison.getState().value;
+      expect(c?.phase).toBe('done');
+      expect(c && compareTotals(c)).toEqual({ both: 1, missed: 1, extra: 0 });
+      expect(drafts()).toHaveLength(1);
+      addMissed(MANIFEST);
+      addMissed(MANIFEST);
+      expect(drafts()).toHaveLength(2);
+      expect(drafts().at(-1)).toMatchObject({
+        status: 'draft',
+        geom: { type: 'box', x: 2400, y: 1800, w: 400, h: 300 },
+        origin: { provider: 'openai', model: 'gpt-6.1-sol' },
+      });
+    });
+
+    it('adds an object once, also when a second comparison finds it again', async () => {
+      await found();
+      void start();
+      await flush();
+      reference(1, [[0.6, 0.6, 0.7, 0.7]]);
+      await flush();
+      addMissed(MANIFEST);
+      expect(drafts()).toHaveLength(2);
+      void start();
+      await flush();
+      reference(2, [
+        [0.6, 0.6, 0.7, 0.71],
+        [0.8, 0.1, 0.9, 0.2],
+      ]);
+      await flush();
+      const c = comparison.getState().value;
+      expect(c && missingCount(c)).toBe(1);
+      addMissed(MANIFEST);
+      expect(drafts()).toHaveLength(3);
+    });
+
+    it('goes on after a photo it cannot read, and compares only the run it was asked for', async () => {
+      void custom(photos(2));
+      await flush();
+      answer(0);
+      await flush();
+      answer(1);
+      await flush();
+      await start({ runId: 'another' });
+      expect(h.ask).toHaveLength(2);
+      void start();
+      await flush();
+      h.ask[2]?.answer.resolve(unreadable);
+      await flush();
+      reference(3, [[0.6, 0.6, 0.7, 0.7]]);
+      await flush();
+      expect(comparison.getState().value).toMatchObject({ phase: 'done', unread: 1 });
+      expect(comparison.getState().value?.rows).toHaveLength(1);
+    });
+
+    it('ends when the run it belongs to is closed, and nothing late is kept', async () => {
+      await found();
+      void start();
+      await flush();
+      clearAskRun();
+      expect(comparison.getState().value).toBeNull();
+      expect(h.calls.some((c) => c.channel === 'ai:cancel')).toBe(true);
+      reference(1, [[0.6, 0.6, 0.7, 0.7]]);
+      await flush();
+      expect(comparison.getState().value).toBeNull();
+    });
   });
 });
